@@ -8,13 +8,14 @@ if ($LASTEXITCODE -ne 0) { throw 'TSDuck checkout failed' }
 Import-Module (Join-Path $PSScriptRoot '../NativePackageContracts.psm1') -Force
 Assert-NativeCheckout $fork $revision
 $env:PreferredToolArchitecture = 'x64'
-& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount:2 /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll'
+& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount:2 /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck producer build failed' }
 Assert-NativeCheckout $fork $revision
 $env:TSDUCK = Join-Path $env:RUNNER_TEMP 'tsduck-sdk'
 & (Join-Path $PSScriptRoot 'stage-tsduck-sdk.ps1') -ForkRoot $fork -Output $env:TSDUCK
 "TSDUCK=$env:TSDUCK" >> $env:GITHUB_ENV
-"QVN_TSDUCK_FORK_ROOT=$fork" >> $env:GITHUB_ENV
+$env:QVN_TSDUCK_FORK_ROOT = $fork
+"QVN_TSDUCK_FORK_ROOT=$env:QVN_TSDUCK_FORK_ROOT" >> $env:GITHUB_ENV
 $baseline = (Get-Content -LiteralPath 'vcpkg.json' -Raw | ConvertFrom-Json).'builtin-baseline'
 if ($baseline -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid vcpkg baseline' }
 $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP 'vcpkg'

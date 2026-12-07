@@ -79,8 +79,9 @@ TEST_CASE("Actual SDK log and event envelopes contain only sanitized condition I
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition fixture.cpp:14"));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition fixture.cpp:15"));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition unlocated"));
-    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner@0.1.0+"));
-    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("environment"));
+    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("\"release\":\"qvntuner@" QVN_VERSION "+" QVN_SOURCE_COMMIT "\""));
+    const auto environment = std::string_view(QVN_SOURCE_COMMIT) == "dev" ? "development" : "production";
+    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring(std::string("\"environment\":\"") + environment + "\""));
     for (const std::string_view forbidden : {"PRIVATE_USER_FIXTURE", "PRIVATE_HOST_FIXTURE", "PRIVATE_LEASE_FIXTURE", "PRIVATE_TOKEN_FIXTURE", "PRIVATE_INFO_FIXTURE", "PRIVATE_SITE_FIXTURE", "PRIVATE SITE FIXTURE", "C:/Users", "/private/file/path", "minidump", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "qqqqqqqqqqqqqqqqqqqq"}) {
         INFO(forbidden);
         CHECK(captured.bytes.find(forbidden) == std::string::npos);

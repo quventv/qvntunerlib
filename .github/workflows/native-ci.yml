@@ -18,7 +18,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           . ./cmake/ci/windows-dependencies.ps1
-          cmake --preset msvc -B build/ci-msvc -DCMAKE_BUILD_TYPE=Release -DQVN_SOURCE_COMMIT=$env:GITHUB_SHA
+          cmake --preset msvc -B build/ci-msvc -DCMAKE_BUILD_TYPE=Release -DQVN_SOURCE_COMMIT=$env:GITHUB_SHA "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-x64/tsp.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build/ci-msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -41,7 +41,7 @@ jobs:
           cmake --preset gcc -B build/ci-gcc -DCMAKE_BUILD_TYPE=Release \
             -DQVN_TSDUCK_BRIDGE_DIR="$(pwd -W)/build/ci-msvc/src/adapters/tsduck" -DQVN_SATIP_BRIDGE_DIR="$(pwd -W)/build/ci-msvc/src/delivery" \
             -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$(pwd -W)/build/ci-msvc/vcpkg_installed/x64-windows" \
-            -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
+            -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-x64/tsp.exe" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 4
           pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$(cygpath -m build/ci-gcc)"
       - name: Package Windows RID
