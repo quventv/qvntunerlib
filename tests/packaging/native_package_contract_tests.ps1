@@ -37,6 +37,30 @@ try {
     [BitConverter]::GetBytes([uint32]4096).CopyTo($pe,60)
     [IO.File]::WriteAllBytes($peFile,$pe)
     Refuses {Read-NativeMachine $peFile} 'PE offset'
+    & {
+        [BitConverter]::GetBytes([uint32]64).CopyTo($pe,60)
+        [IO.File]::WriteAllBytes($peFile,$pe)
+        $folder = Join-Path $fixture 'inspected-package'
+        $Rid = 'win-x64'
+        $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $runtimeNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $pendingBinaries = [Collections.Generic.Queue[string]]::new()
+        $tokens = $null; $errors = $null
+        $script = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path $Module -Parent) 'PackageNative.ps1'), [ref]$tokens, [ref]$errors)
+        $definitions = @($script.FindAll({
+            param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq 'Add-PackageFile'
+        }, $true))
+        Require ($errors.Count -eq 0 -and $definitions.Count -eq 1) 'Cannot resolve production package file function'
+        . ([scriptblock]::Create($definitions[0].Extent.Text))
+        Add-PackageFile $peFile 'qvntuner.exe' $true
+        Add-PackageFile $peFile 'qvntuner.exe' $true
+        $staged = Join-Path $folder 'qvntuner.exe'
+        Require ($pendingBinaries.Count -eq 1 -and $pendingBinaries.Peek() -ceq $staged) 'Inspected package file was not queued exactly once'
+        Require ($files.Count -eq 1 -and $runtimeNames.Contains('qvntuner.exe')) 'Inspected file missing from the runtime index'
+        Assert-SameNativeFile $staged $peFile 'qvntuner.exe'
+    }
+    $cases++
     $elf=[byte[]]::new(64)
     $elf[0]=0x7f; $elf[1]=0x45; $elf[2]=0x4c; $elf[3]=0x46; $elf[4]=2; $elf[5]=1; $elf[6]=1; $elf[18]=62
     $elfFile=Join-Path $fixture 'elf'

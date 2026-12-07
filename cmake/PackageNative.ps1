@@ -62,7 +62,7 @@ try {
     $runtimeRoots = @($exeDirectory) + @($RuntimeDirectory | ForEach-Object {(Resolve-Path -LiteralPath $_).Path})
     $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
     $runtimeNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $inspect = [Collections.Generic.Queue[string]]::new()
+    $pendingBinaries = [Collections.Generic.Queue[string]]::new()
     function Add-PackageFile([string] $Source, [string] $Name, [bool] $Inspect = $false, [bool] $Runtime = $false) {
         if ([string]::IsNullOrWhiteSpace($Name) -or [IO.Path]::IsPathRooted($Name) -or $Name -match '(^|/)\.\.?(/|$)|\\') { throw "Invalid package path: $Name" }
         $Source = (Resolve-Path -LiteralPath $Source).Path
@@ -80,7 +80,7 @@ try {
             [IO.File]::SetUnixFileMode($destination, [IO.File]::GetUnixFileMode($Source) -band [IO.UnixFileMode]511)
         }
         $files.Add($Name, $Source)
-        if ($Inspect) { $inspect.Enqueue($destination) }
+        if ($Inspect) { $pendingBinaries.Enqueue($destination) }
     }
     function Find-Runtime([string] $Name) { Resolve-NativeRuntime $Name $runtimeRoots }
     $exeName = if ($IsWindows) {'qvntuner.exe'} else {'qvntuner'}
@@ -126,8 +126,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ELF dependencies' }
         return @{Requirements=$requirements;Dependencies=@(Resolve-ElfDependencies $requirements $paths $Rid $Executable)}
     }
-    while ($inspect.Count -gt 0) {
-        $binary = $inspect.Dequeue()
+    while ($pendingBinaries.Count -gt 0) {
+        $binary = $pendingBinaries.Dequeue()
         if ($IsWindows) {
             $dependencies = & objdump -p $binary 2>&1
             if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $binary" }
