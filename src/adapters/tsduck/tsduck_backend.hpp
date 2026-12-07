@@ -6,11 +6,11 @@ namespace qvn::adapters {
 
 class TsduckPlatform;
 
-/// @brief Receives through the tuner TSDuck drives.
+/// @brief Receives through a TSDuck tuner.
 class TsduckBackend final : public application::TunerBackend {
 public:
     /// @brief Initializes the backend.
-    /// @param request The tuner as TSDuck names it, and the lock wait.
+    /// @param request TSDuck tuner name and lock timeout.
     /// @param platform The shared platform; null is refused.
     TsduckBackend(application::BackendRequest request, std::shared_ptr<const TsduckPlatform> platform);
 
@@ -25,7 +25,7 @@ private:
     std::shared_ptr<const TsduckPlatform> platform_;
 };
 
-/// @brief Receives from a recorded transport stream, which stands for one tuner.
+/// @brief Receives a recorded transport stream as one tuner.
 class TsFileBackend final : public application::TunerBackend {
 public:
     /// @brief Initializes the backend.

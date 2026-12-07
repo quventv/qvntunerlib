@@ -65,14 +65,14 @@ enum class ChannelOpenError {
     return "channel.failed";
 }
 
-/// @brief Represents one viewer's stream of one channel; destroying it gives the tuner back.
+/// @brief A viewer's channel stream; destruction releases its tuner claim.
 class ChannelStream {
 public:
     virtual ~ChannelStream() = default;
     ChannelStream(const ChannelStream&) = delete;
     ChannelStream& operator=(const ChannelStream&) = delete;
 
-    /// @brief Takes the next bytes of the channel, a transport stream of one program.
+    /// @brief Reads the next bytes of the channel's single-program transport stream.
     /// @param wait The longest wait.
     /// @return The bytes, or why none came.
     [[nodiscard]] virtual std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) = 0;

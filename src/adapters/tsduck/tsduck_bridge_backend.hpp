@@ -8,7 +8,7 @@ namespace qvn::adapters {
 class TsduckBridgeBackend final : public application::TunerBackend {
 public:
     /// @brief Initializes the bridge backend.
-    /// @param request The tuner as TSDuck names it, and the lock wait.
+    /// @param request TSDuck tuner name and lock timeout.
     explicit TsduckBridgeBackend(application::BackendRequest request);
 
     /// @inheritdoc
