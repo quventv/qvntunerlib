@@ -2,6 +2,7 @@
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
+#include "adapters/tsduck/tsduck_observed_tune.hpp"
 #include "adapters/bounded_diagnostic.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 
@@ -258,6 +259,11 @@ void event_to(const application::GuideEvent& event, void* context, qvn_td_event_
 
 uint32_t QVN_TD_CALL qvn_td_version(void) { return QVN_TD_ABI_VERSION; }
 uint32_t QVN_TD_CALL qvn_td_minor_version(void) { return QVN_TD_ABI_MINOR; }
+qvn_native_text QVN_TD_CALL qvn_td_source_commit(void)
+{
+    constexpr std::string_view revision = QVN_SOURCE_COMMIT;
+    return {revision.data(), revision.size()};
+}
 
 int32_t QVN_TD_CALL qvn_td_set_notice_cb(void* context, qvn_td_notice_cb callback)
 {
@@ -310,21 +316,7 @@ int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner* handle, const qvn_td_carr
 {
     return call_tuner(handle, [&]() -> int32_t {
         if (!value) { throw std::invalid_argument("carrier"); }
-        class CallbackObserver final : public application::ScanSignalObserver {
-        public:
-            CallbackObserver(void* context, qvn_td_signal_cb callback) : context_(context), callback_(callback) {}
-            void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
-            {
-                const auto wire = adapters::SignalWire().write(reading);
-                callback_(context_, &wire);
-            }
-        private:
-            void* context_;
-            qvn_td_signal_cb callback_;
-        };
-        std::optional<CallbackObserver> observer;
-        if (callback) { observer.emplace(context, callback); }
-        const auto result = handle->value->tune(*adapters::carrier_from_wire(*value), observer ? &*observer : nullptr);
+        const auto result = adapters::ObservedTuneWire().call(*handle->value, *adapters::carrier_from_wire(*value), context, callback);
         return result ? QVN_TD_OK : status(result.error());
     });
 }

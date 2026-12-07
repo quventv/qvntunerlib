@@ -161,6 +161,12 @@ struct qvn_si_server {
 };
 
 uint32_t QVN_SI_CALL qvn_si_version(void) { return QVN_SI_ABI_VERSION; }
+uint32_t QVN_SI_CALL qvn_si_minor_version(void) { return QVN_SI_ABI_MINOR; }
+qvn_native_text QVN_SI_CALL qvn_si_source_commit(void)
+{
+    constexpr std::string_view revision = QVN_SOURCE_COMMIT;
+    return {revision.data(), revision.size()};
+}
 
 qvn_si_client* QVN_SI_CALL qvn_si_client_create(qvn_native_text source, uint64_t index, uint64_t wait_ms)
 {

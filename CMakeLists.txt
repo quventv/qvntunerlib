@@ -34,6 +34,12 @@ endif()
 
 project(qvntuner VERSION 0.5.0 LANGUAGES CXX)
 
+set(QVN_SOURCE_COMMIT "dev" CACHE STRING "Source checkout SHA for packaged native telemetry")
+string(LENGTH "${QVN_SOURCE_COMMIT}" _commit_length)
+if(NOT QVN_SOURCE_COMMIT STREQUAL "dev" AND (NOT QVN_SOURCE_COMMIT MATCHES "^[0-9a-f]+$" OR NOT (_commit_length EQUAL 40 OR _commit_length EQUAL 64)))
+    message(FATAL_ERROR "QVN_SOURCE_COMMIT must be dev or a full lowercase checkout SHA")
+endif()
+
 # GCC is the reference compiler and takes C++26; MSVC names no such dialect and takes its latest.
 if(MSVC)
     set(CMAKE_CXX_STANDARD 23)

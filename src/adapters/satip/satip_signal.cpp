@@ -40,7 +40,7 @@ std::optional<application::SignalReading> SatIpSignal::read(std::uint32_t name, 
     }
     using application::SignalMeasure;
     using application::SignalUnit;
-    return application::SignalReading{locked == 1, SignalMeasure{level, SignalUnit::counter}, std::nullopt,
+    return application::SignalReading{locked == 1, SignalMeasure{level, SignalUnit::counter, application::SignalScale::ses1_level}, std::nullopt,
         SignalMeasure{(quality * 100 + 7) / 15, SignalUnit::percent}};
 }
 

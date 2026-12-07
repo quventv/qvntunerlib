@@ -23,8 +23,7 @@ RUN set -eux; \
 
 ENV PATH="/opt/cmake/bin:/opt/ninja:/opt/pwsh:${PATH}"
 ENV CC=gcc-16 CXX=g++-16 VCPKG_MAX_CONCURRENCY=2 LC_ALL=C.UTF-8 TSDUCK=/usr
-ENV QVN_CONTAINER_DIGEST=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
-ENV TSDUCK_REVISION=9c599d7672e22e89954a37295a604e49efea3b52
+ENV QVN_CONTAINER_BASE_DIGEST=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 RUN set -eux; \
     git clone --filter=blob:none --no-checkout https://github.com/nickayl/tsduck.git /tmp/tsduck; \
@@ -33,5 +32,5 @@ RUN set -eux; \
     cd /tmp/tsduck; \
     make -j2 CC=gcc-16 CXX=g++-16 NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOCURL=1 NOPCSC=1 NOOPENSSL=1 NOZLIB=1 NOSRT=1 NORIST=1 NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1; \
     make install CC=gcc-16 CXX=g++-16 NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOCURL=1 NOPCSC=1 NOOPENSSL=1 NOZLIB=1 NOSRT=1 NORIST=1 NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1; \
-    ldconfig; cd /; rm -rf /tmp/tsduck
+    git rev-parse HEAD > /opt/tsduck-revision; ldconfig; cd /; rm -rf /tmp/tsduck
 WORKDIR /src

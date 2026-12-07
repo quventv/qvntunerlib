@@ -1,4 +1,5 @@
 #include "adapters/tsduck/tsduck_c.h"
+#include "adapters/native_signal_wire.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
@@ -16,7 +17,10 @@
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 3);
+    CHECK(qvn_td_minor_version() >= 4);
+    const auto revision = qvn_td_source_commit();
+    REQUIRE(revision.data);
+    CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);
     CHECK(qvn_td_tune(nullptr, nullptr) == QVN_TD_FAILED);
     CHECK(qvn_td_tuner_create({nullptr, 1}, 100, 1) == nullptr);
     const char path[] = "qvn-absent-abi-recording.ts";
@@ -425,7 +429,16 @@ TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe r
         try { static_cast<std::vector<qvn_td_carrier>*>(raw)->push_back(*value); } catch (...) {}
     };
     qvn_td_carrier carrier{546000000, 8000000, 0, QVN_TD_TERRESTRIAL, -1, 0, 1};
-    REQUIRE(qvn_td_tune(tuner, &carrier) == QVN_TD_OK);
+    qvn::application::SignalBoard board(1);
+    auto publication = board.begin_scan(0, 1);
+    const auto observe = [](void* context, const qvn_native_signal* value) noexcept {
+        static_cast<qvn::application::SignalBoard::ScanPublication*>(context)->publish(qvn::adapters::SignalWire().read(*value));
+    };
+    REQUIRE(qvn_td_tune_observed(tuner, &carrier, &publication, observe) == QVN_TD_OK);
+    REQUIRE(board.read(0));
+    CHECK(board.read(0)->locked);
+    publication.close();
+    CHECK_FALSE(board.read(0));
     CHECK(qvn_td_services(tuner, nullptr, discard) == QVN_TD_PLP_REQUIRED);
     std::vector<qvn_td_carrier> found, actual;
     CHECK(qvn_td_discoveries(tuner, &found, capture) == QVN_TD_OK);

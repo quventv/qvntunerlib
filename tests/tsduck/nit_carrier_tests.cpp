@@ -2,6 +2,7 @@
 #include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
+#include "adapters/tsduck/tsduck_observed_tune.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -297,6 +298,61 @@ TEST_CASE("The strict emulator starts once per scan and repeated service reads u
     REQUIRE_FALSE(first->empty());
     CHECK(first->front().name == second->front().name);
     CHECK(first->front().service == second->front().service);
+}
+
+TEST_CASE("Scanner observations preserve injected measured values through the native callback wire", "[tsduck][nit][lifecycle]")
+{
+    using namespace application;
+    class MeasuredExtension final : public VendorExtension {
+    public:
+        std::optional<SignalReading> measure() override
+        {
+            return SignalReading{true, SignalMeasure{74, SignalUnit::percent},
+                SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}};
+        }
+        bool select(domain::Plp) override { return false; }
+    };
+    class MeasuredPlatform final : public adapters::TsduckPlatform {
+    public:
+        explicit MeasuredPlatform(std::shared_ptr<const adapters::TsduckPlatform> underlying) : underlying_(std::move(underlying)) {}
+        std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view path) const override
+        { return underlying_->identify(path); }
+        std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report& report) const override
+        { return underlying_->enter_thread(report); }
+        bool requires_pipe_confirmation() const noexcept override { return underlying_->requires_pipe_confirmation(); }
+        bool supports_quality() const noexcept override { return true; }
+        std::unique_ptr<VendorExtension> signal_extension(ts::Tuner&) const override
+        { return std::make_unique<MeasuredExtension>(); }
+    private:
+        std::shared_ptr<const adapters::TsduckPlatform> underlying_;
+    };
+    const EmulatedTuner emulation(false);
+    TestPlatform platform;
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, std::make_shared<MeasuredPlatform>(platform.value));
+    SignalBoard board(1);
+    auto publication = board.begin_scan(0, 42);
+    struct Observation { SignalBoard::ScanPublication& publication; unsigned count = 0; } observation{publication};
+    const auto callback = [](void* context, const qvn_td_signal* wire) noexcept {
+        auto& state = *static_cast<Observation*>(context);
+        ++state.count;
+        state.publication.publish(adapters::SignalWire().read(*wire));
+    };
+    REQUIRE(adapters::ObservedTuneWire().call(tuner, requested, &observation, callback));
+    CHECK(observation.count >= 2);
+    const auto reading = board.read(0);
+    REQUIRE(reading);
+    CHECK(reading->locked);
+    REQUIRE(reading->strength);
+    CHECK(reading->strength->value == 74);
+    CHECK(reading->strength->unit == SignalUnit::percent);
+    REQUIRE(reading->noise_ratio);
+    CHECK(reading->noise_ratio->value == 23800);
+    CHECK(reading->noise_ratio->unit == SignalUnit::millidecibel);
+    REQUIRE(reading->quality);
+    CHECK(reading->quality->value == 91);
+    CHECK(reading->quality->unit == SignalUnit::percent);
+    publication.close();
+    CHECK_FALSE(board.read(0));
 }
 
 TEST_CASE("Live selected-pipe verification reads the running emulator without restarting it", "[tsduck][nit][lifecycle]")

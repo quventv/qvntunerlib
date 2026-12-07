@@ -23,7 +23,7 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 3 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 4 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
 static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
@@ -75,6 +75,8 @@ typedef void (QVN_TD_CALL *qvn_td_end_cb)(void*);
 QVN_TD_API uint32_t QVN_TD_CALL qvn_td_version(void);
 /** @brief Gets the additive ABI minor version. */
 QVN_TD_API uint32_t QVN_TD_CALL qvn_td_minor_version(void);
+/** @brief Borrows the compiled source revision for runtime provenance checks. */
+QVN_TD_API qvn_native_text QVN_TD_CALL qvn_td_source_commit(void);
 /** @brief Registers future notices; null clears the receiver.
  * @details Register before opening handles, clear after joining all receivers. Notices before
  * registration are lost; registration reports the SDK quality capability. The callback may run

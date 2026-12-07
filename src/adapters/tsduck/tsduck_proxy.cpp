@@ -82,7 +82,7 @@ public:
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
 #define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_td_" #name)
-            QVN_RESOLVE(tuner_create); QVN_RESOLVE(tuner_destroy); QVN_RESOLVE(tune); QVN_RESOLVE(tune_observed); QVN_RESOLVE(services);
+            QVN_RESOLVE(tuner_create); QVN_RESOLVE(tuner_destroy); QVN_RESOLVE(tune); QVN_RESOLVE(tune_observed); QVN_RESOLVE(source_commit); QVN_RESOLVE(services);
             QVN_RESOLVE(last_failure); QVN_RESOLVE(last_error); QVN_RESOLVE(actual_carrier); QVN_RESOLVE(discoveries); QVN_RESOLVE(set_notice_cb); QVN_RESOLVE(inventory); QVN_RESOLVE(stream_create); QVN_RESOLVE(stream_destroy);
             QVN_RESOLVE(stream_start); QVN_RESOLVE(stream_stop); QVN_RESOLVE(filter_create); QVN_RESOLVE(filter_destroy);
             QVN_RESOLVE(filter_read); QVN_RESOLVE(event_reader_create); QVN_RESOLVE(event_reader_read);
@@ -98,7 +98,7 @@ public:
     Bridge& operator=(const Bridge&) = delete;
 
 #define QVN_PROC(name) decltype(&qvn_td_##name) name = nullptr
-    QVN_PROC(version); QVN_PROC(tuner_create); QVN_PROC(tuner_destroy); QVN_PROC(tune); QVN_PROC(tune_observed); QVN_PROC(services);
+    QVN_PROC(version); QVN_PROC(tuner_create); QVN_PROC(tuner_destroy); QVN_PROC(tune); QVN_PROC(tune_observed); QVN_PROC(source_commit); QVN_PROC(services);
     QVN_PROC(last_failure); QVN_PROC(last_error); QVN_PROC(actual_carrier); QVN_PROC(discoveries); QVN_PROC(set_notice_cb); QVN_PROC(inventory); QVN_PROC(stream_create); QVN_PROC(stream_destroy);
     QVN_PROC(stream_start); QVN_PROC(stream_stop); QVN_PROC(filter_create); QVN_PROC(filter_destroy);
     QVN_PROC(filter_read); QVN_PROC(event_reader_create); QVN_PROC(event_reader_read); QVN_PROC(event_reader_destroy);

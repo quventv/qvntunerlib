@@ -10,6 +10,9 @@ using namespace qvn::adapters;
 TEST_CASE("The SAT>IP C ABI rejects incomplete handles and validates the shared signal representation", "[satip][bridge]")
 {
     SatIpBridge bridge;
+    const auto revision = bridge.source_commit();
+    REQUIRE(revision.data);
+    CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);
     CHECK(bridge.client_create({nullptr, 1}, 0, 1) == nullptr);
     CHECK(bridge.client_create({"x", 1}, 0, 60001) == nullptr);
     CHECK(bridge.diagnostic(nullptr, nullptr) == "bridge.invalid_request");
@@ -67,6 +70,11 @@ TEST_CASE("The SAT>IP C ABI rejects incomplete handles and validates the shared 
     CHECK_FALSE(result.noise_ratio);
     REQUIRE(result.quality);
     CHECK(result.quality->value == 73);
+    wire.strength = {175, QVN_NATIVE_COUNTER, QVN_NATIVE_SCALE_SES1_LEVEL};
+    REQUIRE(SignalWire().read(wire).strength);
+    CHECK(SignalWire().read(wire).strength->scale == qvn::application::SignalScale::ses1_level);
+    wire.strength.scale = (std::numeric_limits<std::int32_t>::max)();
+    CHECK(SignalWire().read(wire).strength->scale == qvn::application::SignalScale::unspecified);
     wire.quality.unit = 42;
     CHECK_FALSE(SignalWire().read(wire).quality);
     board.clear(0);

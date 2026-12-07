@@ -36,12 +36,24 @@ enum class SignalUnit {
     return "unknown";
 }
 
+/// @brief Describes an explicitly known counter scale.
+enum class SignalScale {
+    /// @brief The driver's counter has no portable calibration.
+    unspecified,
+    /// @brief The SES1 signal level range from 0 to 255.
+    ses1_level,
+    /// @brief The SES1 quality range from 0 to 15.
+    ses1_quality,
+};
+
 /// @brief Holds one measure of a tuner.
 struct SignalMeasure {
     /// @brief The value.
     long long value;
     /// @brief Its unit.
     SignalUnit unit;
+    /// @brief The known scale of a counter, when available.
+    SignalScale scale = SignalScale::unspecified;
 };
 
 /// @brief Describes what a tuner receives at one moment.

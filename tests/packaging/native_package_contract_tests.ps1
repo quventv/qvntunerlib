@@ -8,9 +8,12 @@ $cases = 0
 function Require([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
 }
-function Refuses([scriptblock] $Action, [string] $Name) {
+function Refuses([scriptblock] $Action, [string] $Name, [string] $Expected = '') {
     $refused = $false
-    try { & $Action | Out-Null } catch { $refused = $true }
+    try { & $Action | Out-Null } catch {
+        if ($Expected -and $_.Exception.Message -notmatch $Expected) { throw "Wrong refusal for $($Name): $($_.Exception.Message)" }
+        $refused = $true
+    }
     Require $refused "Accepted hostile package case: $Name"
     $script:cases++
 }
@@ -75,11 +78,39 @@ try {
     Require ((Resolve-WindowsRuntimeNotice 'libstdc++-6.dll') -eq 'licenses/ucrt-libgcc/COPYING.RUNTIME') 'GNU notice mapping absent'; $cases++
     Refuses {Resolve-WindowsRuntimeNotice 'unknown.dll'} 'unlicensed runtime'
 
+    $producer = Join-Path $fixture 'producer'
+    $producerBridge = Join-Path $producer 'src/adapters/tsduck/qvn_tsduck_bridge.dll'
+    New-Item -ItemType Directory -Path (Split-Path $producerBridge -Parent) -Force | Out-Null
+    Set-Content -LiteralPath $producerBridge 'producer'
+    $stagedBridge = Join-Path $fixture 'staged-bridge.dll'
+    Set-Content -LiteralPath $stagedBridge 'stale'
+    Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'} 'stale compatible producer bytes' 'Conflicting dependency'
+    Set-Content -LiteralPath $stagedBridge 'producer'
+    Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'; $cases++
+
     $versions = @('Version definition section', 'Name: GLIBC_2.99', 'Version needs section', 'Name: GLIBC_2.34', 'Name: GLIBC_2.35')
     Require ((Get-GlibcRequirement $versions) -eq [version]'2.35') 'glibc definitions mistaken for needs'; $cases++
     Assert-GlibcFloor ([version]'2.35') ([version]'2.35'); $cases++
     Refuses {Assert-GlibcFloor ([version]'2.43') ([version]'2.35')} 'glibc newer than floor'
     Refuses {Get-GlibcRequirement @('Version needs section','Name: GLIBC_PRIVATE')} 'private glibc symbols'
+
+    $inventory = @(Get-DpkgInventory @("ii `tlibz1`t1.2.11","rc `tremoved`t1","ii `tlibc6:amd64`t2.35"))
+    Require ($inventory.Count -eq 2 -and $inventory[0].name -ceq 'libc6:amd64') 'Installed inventory not sorted or filtered'; $cases++
+    Refuses {Get-DpkgInventory @("ii `tlibc6`t2.35","ii `tlibc6`t2.36")} 'duplicate installed inventory'
+    Refuses {Get-DpkgInventory @("ii `tmissing")} 'malformed installed inventory'
+    Refuses {Assert-NativeCheckout $fixture $revision} 'failed git checkout probe'
+
+    $requirements = Read-ElfRequirements @(' 0x1 (NEEDED) Shared library: [libexample.so]',' 0x1 (NEEDED) Shared library: [libc.so.6]') @(' [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]')
+    $paths = @('linux-vdso.so.1 (0x123)','libexample.so => /outside/libexample.so (0x123)','libc.so.6 => /lib/libc.so.6 (0x123)','/lib64/ld-linux-x86-64.so.2 (0x123)')
+    $resolved = @(Resolve-ElfDependencies $requirements $paths 'linux-x64' $true)
+    Require ($resolved.Count -eq 2 -and @($resolved | Where-Object system).Count -eq 1) 'DT_NEEDED resolution incomplete'; $cases++
+    Refuses {Read-ElfRequirements @(' 0x1 (NEEDED) Shared library: [/outside/libexample.so]') @()} 'absolute DT_NEEDED'
+    Refuses {Resolve-ElfDependencies $requirements ($paths + '/outside/hidden.so (0x123)') 'linux-x64' $true} 'unmapped absolute loader entry'
+    Refuses {Resolve-ElfDependencies $requirements ($paths | Where-Object {$_ -notmatch '^libexample'}) 'linux-x64' $true} 'unresolved needed name'
+    Refuses {Resolve-ElfDependencies $requirements $paths 'linux-arm64' $true} 'wrong ELF interpreter'
+    Refuses {Assert-RelocatedElfClosure $resolved $fixture} 'escaped relocated ELF library'
+    Set-Content -LiteralPath (Join-Path $fixture 'libexample.so') 'runtime'
+    Assert-RelocatedElfClosure @(@{name='libexample.so';path=(Join-Path $fixture 'libexample.so');system=$false}) $fixture; $cases++
 
     $destination=Join-Path $fixture 'win-x64'
     $stage=New-NativePackageStage $destination
@@ -113,7 +144,36 @@ try {
     Complete-NativePackageStage $stage $destination
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
     $shell=(Get-Process -Id $PID).Path
-    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline'
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Write("x" * 5000)') 3000} 'stdout ceiling' 'ceiling'
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Error.Write("x" * 5000)') 3000} 'stderr ceiling' 'ceiling'
+    $pidFile = Join-Path $fixture 'retained-child.pid'
+    $command = @'
+$info = [Diagnostics.ProcessStartInfo]::new('__SHELL__')
+$info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$info.ArgumentList.Add('-NoProfile')
+$info.ArgumentList.Add('-Command')
+$info.ArgumentList.Add('Start-Sleep -Seconds 30')
+$child = [Diagnostics.Process]::Start($info)
+[IO.File]::WriteAllText('__PID__', [string]$child.Id)
+exit 0
+'@
+    $command = $command.Replace('__SHELL__', $shell.Replace("'", "''")).Replace('__PID__', $pidFile.Replace("'", "''"))
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command',$command) 2000} 'retained inherited pipe' 'timed out'
+    Require (Test-Path -LiteralPath $pidFile) 'Retained pipe fixture never launched its child'
+    $childId = [int](Get-Content -LiteralPath $pidFile -Raw)
+    $until = [DateTime]::UtcNow.AddSeconds(1)
+    do {
+        $remaining = Get-Process -Id $childId -ErrorAction SilentlyContinue
+        if (-not $remaining) { break }
+        Start-Sleep -Milliseconds 20
+    } while ([DateTime]::UtcNow -lt $until)
+    if ($remaining -and $remaining.Path -eq $shell) {
+        Stop-Process -Id $childId -Force
+        throw 'Retained probe child survived its job or process group'
+    }
+    $cases++
     "Native package contracts: $cases cases passed"
 } finally {
     $resolved=(Resolve-Path -LiteralPath $fixture).Path

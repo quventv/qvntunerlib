@@ -59,7 +59,7 @@ endif()
 
 if(WIN32)
     add_library(qvn_tsduck_bridge SHARED tsduck_c.cpp)
-    target_compile_definitions(qvn_tsduck_bridge PRIVATE QVN_TD_EXPORT)
+    target_compile_definitions(qvn_tsduck_bridge PRIVATE QVN_TD_EXPORT QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
     target_link_libraries(qvn_tsduck_bridge PRIVATE ${_native})
     qvn_target_warnings(qvn_tsduck_bridge)
     add_dependencies(qvn_tsduck qvn_tsduck_bridge)

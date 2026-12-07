@@ -50,9 +50,10 @@ public:
     /// @return Whether a decoder is available, or why composition failed.
     [[nodiscard]] std::expected<bool, std::string> add_to(BackendCatalogue& catalogue) const;
 
-    /// @brief Opens the compiled runtime roles without accessing a tuner.
+    /// @brief Opens runtime roles and verifies the loaded bridge revisions.
+    /// @param revision The host's compiled source revision.
     /// @return Success, or a named runtime refusal.
-    [[nodiscard]] std::expected<void, std::string> verify_runtime() const;
+    [[nodiscard]] std::expected<void, std::string> verify_runtime(std::string_view revision) const;
 };
 
 } // namespace qvn::host

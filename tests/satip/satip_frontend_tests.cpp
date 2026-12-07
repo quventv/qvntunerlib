@@ -349,7 +349,7 @@ TEST_CASE("An absent signal emits the exact terrestrial SES1 packet and cable us
     CHECK(reading->strength->value == 0);
     REQUIRE(reading->quality);
     CHECK(reading->quality->value == 0);
-    const application::SignalReading locked{true, application::SignalMeasure{200, application::SignalUnit::counter},
+    const application::SignalReading locked{true, application::SignalMeasure{200, application::SignalUnit::counter, application::SignalScale::ses1_level},
         std::nullopt, application::SignalMeasure{80, application::SignalUnit::percent}};
     CHECK(delivery::SatIpReceptionReport().packet(0, locked, 0x01020304, cable->report) ==
         expected("ver=1.2;tuner=1,200,1,12,682.5,,dvbc,,6900,,,,;pids=all"));
@@ -525,4 +525,42 @@ TEST_CASE("Unknown extreme SAT>IP wire statuses are refused before enum conversi
     const auto first = log.find("Unknown SAT>IP ABI status");
     REQUIRE(first != log.npos);
     CHECK(log.find("Unknown SAT>IP ABI status", first + 1) == log.npos);
+}
+
+TEST_CASE("SES1 reports only counters with an explicit scale and bounded percentages", "[satip][server]")
+{
+    using application::SignalMeasure;
+    using application::SignalScale;
+    using application::SignalUnit;
+    const auto tuning = delivery::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
+    REQUIRE(tuning);
+    const auto decoded = [&](SignalMeasure strength, SignalMeasure quality) {
+        const auto packet = delivery::SatIpReceptionReport().packet(0, application::SignalReading{true, strength, std::nullopt, quality}, 7, tuning->report);
+        return adapters::SatIpSignal().read(0x53455331u, std::span(packet).subspan(12));
+    };
+    const auto unknown = decoded({200, SignalUnit::counter}, {12, SignalUnit::counter});
+    REQUIRE(unknown);
+    CHECK(unknown->strength->value == 0);
+    CHECK(unknown->quality->value == 0);
+    const auto known = decoded({200, SignalUnit::counter, SignalScale::ses1_level},
+        {12, SignalUnit::counter, SignalScale::ses1_quality});
+    REQUIRE(known);
+    CHECK(known->strength->value == 200);
+    CHECK(known->quality->value == 80);
+    const auto wrong = decoded({12, SignalUnit::counter, SignalScale::ses1_quality}, {16, SignalUnit::counter, SignalScale::ses1_quality});
+    REQUIRE(wrong);
+    CHECK(wrong->strength->value == 0);
+    CHECK(wrong->quality->value == 0);
+    const auto decibels = decoded({-3500, SignalUnit::millidecibel}, {30'000, SignalUnit::millidecibel});
+    REQUIRE(decibels);
+    CHECK(decibels->strength->value == 0);
+    CHECK(decibels->quality->value == 0);
+    const auto percent = decoded({50, SignalUnit::percent}, {100, SignalUnit::percent});
+    REQUIRE(percent);
+    CHECK(percent->strength->value == 127);
+    CHECK(percent->quality->value == 100);
+    const auto invalid = decoded({101, SignalUnit::percent}, {-1, SignalUnit::percent});
+    REQUIRE(invalid);
+    CHECK(invalid->strength->value == 0);
+    CHECK(invalid->quality->value == 0);
 }

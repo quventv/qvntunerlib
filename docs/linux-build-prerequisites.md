@@ -96,3 +96,4 @@ The transport-enabled release uses the manifest `telemetry` feature (Sentry Nati
 - Toolchain package: GCC 16 Jammy PPA snapshot, not the stable Windows GCC 16.2 reference.
 - Build entry point: `cmake/ci/build-linux-jammy.sh`, with the exact source revision and a writable lane-owned /work mount.
 - Packaging rejects any required GLIBC symbol version above the declared minimum. The Ubuntu 26.04 development build is not a distributable Linux payload.
+- Builder runs use fresh revision-private tool, cache and build directories. The manifest records the pinned base digest, the built image ID and installed package versions; mutable APT/PPA repositories do not establish bit-for-bit reproducibility.

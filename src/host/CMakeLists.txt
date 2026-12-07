@@ -51,11 +51,7 @@ target_link_libraries(qvn_host_logging PUBLIC spdlog::spdlog)
 qvn_target_warnings(qvn_host_logging)
 
 set(QVN_SENTRY_PREFIX "" CACHE PATH "MSVC-built Sentry 0.17.7 C SDK prefix for the MinGW host")
-set(QVN_SOURCE_COMMIT "dev" CACHE STRING "Source checkout SHA for packaged native telemetry")
-string(LENGTH "${QVN_SOURCE_COMMIT}" _commit_length)
-if(NOT QVN_SOURCE_COMMIT STREQUAL "dev" AND (NOT QVN_SOURCE_COMMIT MATCHES "^[0-9a-f]+$" OR NOT (_commit_length EQUAL 40 OR _commit_length EQUAL 64)))
-    message(FATAL_ERROR "QVN_SOURCE_COMMIT must be dev or a full lowercase checkout SHA")
-endif()
+
 set(_sentry_default ON)
 if(WIN32 AND NOT MSVC AND NOT QVN_SENTRY_PREFIX)
     set(_sentry_default OFF)

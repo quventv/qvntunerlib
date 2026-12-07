@@ -93,6 +93,7 @@ if(WIN32)
         add_executable(qvn_tsduck_abi_tests abi_tests.cpp ../support/no_dialogs.cpp)
         target_link_libraries(qvn_tsduck_abi_tests PRIVATE qvn_tsduck_bridge qvn::application Catch2::Catch2WithMain)
         qvn_target_warnings(qvn_tsduck_abi_tests)
+        target_compile_definitions(qvn_tsduck_abi_tests PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
         add_custom_command(TARGET qvn_tsduck_abi_tests POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:qvn_tsduck_bridge>"
                 ${_bridge_runtime} $<TARGET_FILE_DIR:qvn_tsduck_abi_tests>)

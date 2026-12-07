@@ -16,7 +16,7 @@ The process runs from a console, as a child of Quven, or under Windows SCM or sy
 
 ## Build
 
-GCC 16 is the reference compiler. On Windows, TSDuck and LIVE555 use MSVC-built C ABI bridges. Build the DLLs from a Visual Studio developer prompt with `VCPKG_ROOT` configured.
+GCC 16 is the reference compiler. On Windows, TSDuck and LIVE555 use MSVC-built C ABI bridges. Build the DLLs from a Visual Studio developer prompt with `VCPKG_ROOT` configured. The Windows Release package uses the pinned TSDuck signal-quality fork built in Release x64 by `cmake/ci/windows-dependencies.ps1`; `stage-tsduck-sdk.ps1` projects its SDK, and packaging verifies both runtime DLLs against its clean producer checkout.
 
 ```powershell
 cmake --preset msvc
@@ -29,7 +29,7 @@ The Windows GCC build stages its imported runtime DLLs beside the executable. Th
 
 The pinned LIVE555 source archive is in `third-party/live555`. CMake verifies its checksum and seeds the build-local vcpkg download cache.
 
-The packaging helpers in `cmake/ci` produce a RID directory, verify its packaged executable version and write a versioned SHA-256 manifest. These are build artifacts; no release is published by the workflows. Workflow runs are manual until hosted verification succeeds. Linux x64 delivery requires the pinned Jammy builder and a glibc 2.35 symbol floor; Ubuntu 26.04 development runs do not establish that compatibility.
+The packaging helpers in `cmake/ci` produce a RID directory, verify its packaged executable version and write a versioned SHA-256 manifest. These are build artifacts; no release is published by the workflows. Workflow runs are manual until hosted verification succeeds. Linux x64 delivery requires the pinned Jammy builder and a glibc 2.35 symbol floor; Ubuntu 26.04 development runs do not establish that compatibility. macOS RID publication remains unclaimed until its loader relocation and licence closure are proved.
 
 ## Verification
 

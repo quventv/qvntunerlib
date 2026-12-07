@@ -8,6 +8,8 @@
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #if defined(_WIN32)
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
+#include "adapters/native_bridge_library.hpp"
+#include "adapters/tsduck/tsduck_c.h"
 #else
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include <spdlog/spdlog.h>
@@ -108,7 +110,7 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] Backen
     return static_cast<bool>(decoding);
 }
 
-std::expected<void, std::string> BuiltInBackends::verify_runtime() const
+std::expected<void, std::string> BuiltInBackends::verify_runtime([[maybe_unused]] std::string_view revision) const
 {
     BackendCatalogue catalogue;
     const auto composed = add_to(catalogue);
@@ -118,9 +120,25 @@ std::expected<void, std::string> BuiltInBackends::verify_runtime() const
     if (catalogue.names().empty()) {
         return std::unexpected("No tuner backend is available");
     }
-#if defined(QVN_HAS_SATIP) && defined(_WIN32) && !defined(_MSC_VER)
+#if defined(_WIN32) && (defined(QVN_HAS_TSDUCK) || (defined(QVN_HAS_SATIP) && !defined(_MSC_VER)))
+    const auto matches = [revision](qvn_native_text value) noexcept {
+        return value.data && value.size == revision.size() &&
+            std::string_view(value.data, static_cast<std::size_t>(value.size)) == revision;
+    };
     try {
-        const adapters::SatIpBridge bridge;
+#if defined(QVN_HAS_TSDUCK)
+        const adapters::NativeBridgeLibrary tsduck(L"qvn_tsduck_bridge.dll", "qvn_tsduck_bridge.dll", QVN_TD_ABI_VERSION, "qvn_td_version");
+        tsduck.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
+        if (!matches(tsduck.load<decltype(&qvn_td_source_commit)>("qvn_td_source_commit")())) {
+            return std::unexpected("TSDuck bridge source revision mismatch");
+        }
+#endif
+#if defined(QVN_HAS_SATIP) && !defined(_MSC_VER)
+        const adapters::SatIpBridge satip;
+        if (!matches(satip.source_commit())) {
+            return std::unexpected("SAT>IP bridge source revision mismatch");
+        }
+#endif
     } catch (const std::exception& error) {
         return std::unexpected(std::string(error.what()));
     }

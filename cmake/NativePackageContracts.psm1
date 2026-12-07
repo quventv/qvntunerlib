@@ -52,36 +52,34 @@ function Assert-NativeMachine([string] $Path, [string] $Rid) {
 }
 
 function Invoke-NativeProbe([string] $Executable, [string[]] $Arguments, [int] $TimeoutMilliseconds = 10000) {
+    if (-not ('QvnNativeProbe' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'NativeProbe.cs') }
     if ($IsWindows) { . (Join-Path $PSScriptRoot 'NoNativeDialogs.ps1') }
+    elseif (-not $IsLinux) { throw 'Native package probes are not yet proved on this OS' }
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)
     $info.WorkingDirectory = Split-Path $Executable -Parent
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
-    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
-    if ($IsWindows) { $info.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot" }
-    else {
-        $null = $info.Environment.Remove('LD_LIBRARY_PATH')
-        $null = $info.Environment.Remove('DYLD_LIBRARY_PATH')
-        $null = $info.Environment.Remove('DYLD_FALLBACK_LIBRARY_PATH')
+    $info.Environment.Clear()
+    if ($IsWindows) {
+        $info.Environment['SystemRoot'] = $env:SystemRoot
+        $info.Environment['WINDIR'] = $env:SystemRoot
+        $info.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+        $info.Environment['TEMP'] = [IO.Path]::GetTempPath()
+        $info.Environment['TMP'] = [IO.Path]::GetTempPath()
+    } else {
+        $info.FileName = '/usr/bin/setsid'
+        $info.ArgumentList.Add($Executable)
+        $info.Environment['PATH'] = '/usr/bin:/bin'
+        $info.Environment['LC_ALL'] = 'C'
+        $info.Environment['HOME'] = $info.WorkingDirectory
     }
-    $process = [Diagnostics.Process]::Start($info)
-    try {
-        $output = $process.StandardOutput.ReadToEndAsync()
-        $errors = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit($TimeoutMilliseconds)) {
-            $process.Kill($true)
-            $process.WaitForExit()
-            throw "Native probe timed out"
-        }
-        $text = $output.GetAwaiter().GetResult()
-        $null = $errors.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0) { throw "Native probe failed ($($process.ExitCode))" }
-        $line = $text.TrimEnd("`r", "`n")
-        if ($line.Contains("`n") -or $line.Contains("`r") -or $line.Length -eq 0) { throw "Invalid native probe output" }
-        return $line
-    } finally { $process.Dispose() }
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $output = [QvnNativeProbe]::Run($info, $TimeoutMilliseconds, 4096)
+    $line = $output.TrimEnd("`r", "`n")
+    if ($line.Contains("`n") -or $line.Contains("`r") -or $line.Length -eq 0) { throw 'Invalid native probe output' }
+    return $line
 }
 
 function Assert-NativeBuildInfo([string] $Output, [string] $Version, [string] $SourceCommit) {
@@ -141,7 +139,7 @@ function New-NativePackageStage([string] $Destination) {
 function Remove-NativePackageStage([string] $Stage, [string] $Destination) {
     if (-not (Test-Path -LiteralPath $Stage -PathType Container)) { return }
     $parent = (Resolve-Path -LiteralPath (Split-Path ([IO.Path]::GetFullPath($Destination)) -Parent)).Path
-    if ((Get-Item -LiteralPath $Stage).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked package stage' }
+    if ((Get-Item -LiteralPath $Stage -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked package stage' }
     $resolved = (Resolve-Path -LiteralPath $Stage).Path
     $leaf = Split-Path $resolved -Leaf
     $expected = '.' + (Split-Path $Destination -Leaf) + '.'
@@ -260,4 +258,112 @@ function Read-NativeBuildMetadata([string] $Build) {
         Compiler=@{ id=$id[0].Matches[0].Groups[1].Value; version=$compilerVersion[0].Matches[0].Groups[1].Value } }
 }
 
-Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-GlibcFloor,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata
+function Assert-NativeCheckout([string] $Root, [string] $SourceCommit) {
+    $actual = @(& git -C $Root rev-parse HEAD)
+    if ($LASTEXITCODE -ne 0 -or $actual.Count -ne 1 -or $actual[0].Trim() -cne $SourceCommit) {
+        throw 'SourceCommit does not match the checkout'
+    }
+    $status = @(& git -C $Root status --porcelain)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot establish a clean source checkout' }
+    if ($status.Count -ne 0) { throw 'Source changes or untracked inputs prevent a provenance claim' }
+}
+
+function Get-DpkgInventory([string[]] $Lines) {
+    $packages = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach ($line in $Lines) {
+        $fields = $line -split "`t", 3
+        if ($fields.Count -ne 3 -or $fields[0].Length -ne 3) { throw 'Malformed package inventory' }
+        if ($fields[0] -cne 'ii ') { continue }
+        if ($fields[1] -cnotmatch '^[a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?$' -or
+            [string]::IsNullOrWhiteSpace($fields[2]) -or $fields[2] -match '[\p{Cc}]' -or
+            -not $packages.TryAdd($fields[1], $fields[2])) { throw 'Invalid or duplicate installed package' }
+    }
+    if ($packages.Count -eq 0) { throw 'Installed package inventory is empty' }
+    $names = [string[]]@($packages.Keys)
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    foreach ($name in $names) { [ordered]@{name=$name;version=$packages[$name]} }
+}
+
+function Read-ElfRequirements([string[]] $DynamicLines, [string[]] $ProgramLines) {
+    $needed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($line in $DynamicLines) {
+        if ($line -notmatch '\(NEEDED\)') { continue }
+        if ($line -notmatch '\[([^\]]+)\]\s*$') { throw 'Malformed ELF DT_NEEDED entry' }
+        $name = $Matches[1]
+        if ($name -match '[/\\\s]' -or -not $needed.Add($name)) { throw "Unsupported ELF DT_NEEDED entry: $name" }
+    }
+    $interpreter = $null
+    foreach ($line in $ProgramLines) {
+        if ($line -notmatch 'Requesting program interpreter:') { continue }
+        if ($interpreter -or $line -notmatch 'Requesting program interpreter:\s+(/[^\]]+)\]') { throw 'Malformed ELF interpreter' }
+        $interpreter = $Matches[1]
+    }
+    return @{ Needed = [string[]]@($needed); Interpreter = $interpreter }
+}
+
+function Test-LinuxSystemLibrary([string] $Name) {
+    return $Name -cmatch '^lib(c|m|mvec|pthread|dl|rt|resolv|util|anl|nss_files|nss_dns)\.so\.[0-9]+$'
+}
+
+function Assert-ElfInterpreter($Requirements, [string] $Rid, [bool] $Executable) {
+    $loaders = switch ($Rid) {
+        'linux-x64' { @('/lib64/ld-linux-x86-64.so.2','/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2') }
+        'linux-arm64' { @('/lib/ld-linux-aarch64.so.1','/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1') }
+        default { throw 'Unsupported ELF RID' }
+    }
+    if ($Executable -and -not $Requirements.Interpreter) { throw 'ELF executable has no program interpreter' }
+    if ($Requirements.Interpreter -and $Requirements.Interpreter -cnotin $loaders) { throw 'Unrecognized ELF program interpreter' }
+    return $loaders
+}
+function Resolve-ElfDependencies($Requirements, [string[]] $Lines, [string] $Rid, [bool] $Executable) {
+    $loaders = @(Assert-ElfInterpreter $Requirements $Rid $Executable)
+    $resolved = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $loaderSeen = $false
+    foreach ($line in $Lines) {
+        $entry = $line.Trim()
+        if (-not $entry) { continue }
+        if ($entry -match '=>\s+not found') { throw "Unresolved ELF dependency: $entry" }
+        if ($entry -match '^(\S+)\s+=>\s+(/.+?)\s+\(0x[0-9a-f]+\)$') {
+            $name = $Matches[1]; $path = $Matches[2]
+            if ($resolved.ContainsKey($name) -and $resolved[$name] -cne $path) { throw "Conflicting ELF dependency: $name" }
+            $resolved[$name] = $path
+            continue
+        }
+        if ($entry -match '^(/.+?)\s+\(0x[0-9a-f]+\)$') {
+            if ($Matches[1] -cnotin $loaders) { throw 'Unmapped absolute ELF dependency' }
+            $loaderSeen = $true
+            continue
+        }
+        if ($entry -match '^linux-vdso\.so\.1\s+\(0x[0-9a-f]+\)$') { continue }
+        if ($entry -eq 'statically linked' -and $Requirements.Needed.Count -eq 0 -and -not $Requirements.Interpreter) { continue }
+        throw 'Unrecognized ELF loader output'
+    }
+    if ($Requirements.Interpreter -and -not $loaderSeen) { throw 'ELF interpreter was not resolved' }
+    foreach ($name in $Requirements.Needed) {
+        if (-not $resolved.ContainsKey($name)) { throw "Missing ELF DT_NEEDED resolution: $name" }
+        [ordered]@{name=$name;path=$resolved[$name];system=(Test-LinuxSystemLibrary $name)}
+    }
+}
+
+function Assert-RelocatedElfClosure([object[]] $Dependencies, [string] $Stage) {
+    $root = [IO.Path]::GetFullPath($Stage)
+    foreach ($dependency in $Dependencies) {
+        if ($dependency.system) { continue }
+        $path = [IO.Path]::GetFullPath($dependency.path)
+        if ([IO.Path]::GetRelativePath($root, $path) -cne $dependency.name -or
+            -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Relocated ELF dependency escapes the package: $($dependency.name)" }
+    }
+}
+
+function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [string] $Name) {
+    $relative = switch ($Name) {
+        'qvn_tsduck_bridge.dll' {'src/adapters/tsduck/qvn_tsduck_bridge.dll'}
+        'qvn_satip_bridge.dll' {'src/delivery/qvn_satip_bridge.dll'}
+        default {throw 'Unknown native bridge producer'}
+    }
+    $producer = Join-Path $ProducerBuild $relative
+    if (-not (Test-Path -LiteralPath $producer -PathType Leaf)) { throw "Verified bridge build output is missing: $Name" }
+    Assert-SameNativeFile $Staged $producer $Name
+}
+
+Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-GlibcFloor,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile

@@ -1,12 +1,20 @@
 $ErrorActionPreference = 'Stop'
-$installer = Join-Path $env:RUNNER_TEMP 'TSDuck-Win64-3.45-4798.exe'
-Invoke-WebRequest 'https://github.com/tsduck/tsduck/releases/download/v3.45-4798/TSDuck-Win64-3.45-4798.exe' -OutFile $installer
-if ((Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'd1d1dae29e82d9c9dde8380fd562d2995e6cb702706031fa9574ebc06092bc57') { throw 'TSDuck checksum mismatch' }
-$installed = Start-Process $installer -ArgumentList '/S','/all=true' -WindowStyle Hidden -Wait -PassThru
-if ($installed.ExitCode -ne 0) { throw "TSDuck install failed: $($installed.ExitCode)" }
-$env:TSDUCK = Join-Path $env:ProgramFiles 'TSDuck'
-if (-not (Test-Path "$env:TSDUCK/include/tsduck")) { throw 'TSDuck SDK missing' }
+$revision = '9c599d7672e22e89954a37295a604e49efea3b52'
+$fork = Join-Path $env:RUNNER_TEMP 'tsduck-fork'
+git clone --filter=blob:none --no-checkout https://github.com/nickayl/tsduck.git $fork
+if ($LASTEXITCODE -ne 0) { throw 'TSDuck clone failed' }
+git -C $fork checkout --detach $revision
+if ($LASTEXITCODE -ne 0) { throw 'TSDuck checkout failed' }
+Import-Module (Join-Path $PSScriptRoot '../NativePackageContracts.psm1') -Force
+Assert-NativeCheckout $fork $revision
+$env:PreferredToolArchitecture = 'x64'
+& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount:2 /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll'
+if ($LASTEXITCODE -ne 0) { throw 'TSDuck producer build failed' }
+Assert-NativeCheckout $fork $revision
+$env:TSDUCK = Join-Path $env:RUNNER_TEMP 'tsduck-sdk'
+& (Join-Path $PSScriptRoot 'stage-tsduck-sdk.ps1') -ForkRoot $fork -Output $env:TSDUCK
 "TSDUCK=$env:TSDUCK" >> $env:GITHUB_ENV
+"QVN_TSDUCK_FORK_ROOT=$fork" >> $env:GITHUB_ENV
 $baseline = (Get-Content -LiteralPath 'vcpkg.json' -Raw | ConvertFrom-Json).'builtin-baseline'
 if ($baseline -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid vcpkg baseline' }
 $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP 'vcpkg'

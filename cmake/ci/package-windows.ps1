@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [string] $RuntimeBin,
     [Parameter(Mandatory)] [string] $Output,
     [Parameter(Mandatory)] [string] $SourceCommit,
-    [string] $TsduckRevision
+    [string] $TsduckForkRoot = $env:QVN_TSDUCK_FORK_ROOT
 )
 $ErrorActionPreference = 'Stop'
 $RuntimeBin = (Resolve-Path -LiteralPath $RuntimeBin).Path
@@ -38,5 +38,5 @@ $package = @{
     BridgeBuild = $MsvcBuild
     Live555Copyright = (Join-Path $vcShare 'live555/copyright')
 }
-if ($TsduckRevision) { $package.TsduckRevision = $TsduckRevision }
+$package.TsduckForkRoot = $TsduckForkRoot
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

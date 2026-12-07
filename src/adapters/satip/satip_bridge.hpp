@@ -11,7 +11,9 @@ class SatIpBridge final {
 public:
     SatIpBridge()
     {
+        library_.require_minor("qvn_si_minor_version", QVN_SI_ABI_MINOR);
 #define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_si_" #name)
+        QVN_RESOLVE(source_commit);
         QVN_RESOLVE(client_create);
         QVN_RESOLVE(client_destroy);
         QVN_RESOLVE(client_present);
@@ -27,6 +29,7 @@ public:
 #undef QVN_RESOLVE
     }
 #define QVN_PROC(name) decltype(&qvn_si_##name) name = nullptr
+    QVN_PROC(source_commit);
     QVN_PROC(client_create);
     QVN_PROC(client_destroy);
     QVN_PROC(client_present);

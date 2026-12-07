@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /** @brief Version one of the SAT>IP C ABI. Handles never cross allocator boundaries; callbacks borrow bytes and must not throw. */
-enum : int32_t { QVN_SI_ABI_VERSION = 1 };
+enum : int32_t { QVN_SI_ABI_VERSION = 1, QVN_SI_ABI_MINOR = 1 };
 enum : int32_t { QVN_SI_OK = 0, QVN_SI_BUSY = 1, QVN_SI_NO_SIGNAL = 2, QVN_SI_GONE = 3, QVN_SI_FAILED = 4,
     QVN_SI_PLP_REQUIRED = 5, QVN_SI_PLP_UNSUPPORTED = 6, QVN_SI_IDLE = 7, QVN_SI_SOURCE_ENDED = 8, QVN_SI_TOO_SLOW = 9, QVN_SI_INVALID_REQUEST = 10, QVN_SI_INTERNAL_FAILURE = 11, QVN_SI_CANCELLED = 12 };
 static_assert(QVN_SI_CANCELLED == 12, "cancel status ABI");
@@ -50,6 +50,10 @@ static_assert(sizeof(qvn_si_callbacks) == 48 && offsetof(qvn_si_callbacks, conte
 
 /** @brief Reads the bridge version. */
 QVN_SI_API uint32_t QVN_SI_CALL qvn_si_version(void);
+/** @brief Gets the additive minor version. */
+QVN_SI_API uint32_t QVN_SI_CALL qvn_si_minor_version(void);
+/** @brief Borrows the compiled source revision. */
+QVN_SI_API qvn_native_text QVN_SI_CALL qvn_si_source_commit(void);
 /** @brief Creates a session for a bounded UTF-8 RTSP source and wait in milliseconds. */
 QVN_SI_API qvn_si_client* QVN_SI_CALL qvn_si_client_create(qvn_native_text source, uint64_t index, uint64_t wait_ms);
 /** @brief Releases a session and its reception. */

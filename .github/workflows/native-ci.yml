@@ -70,7 +70,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/qvn-jammy"
-          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+          image_id=$(docker image inspect --format '{{.Id}}' qvntuner-jammy:local)
+          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e QVN_CONTAINER_IMAGE_ID="$image_id" \
             -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/qvn-jammy:/work" \
             qvntuner-jammy:local bash /src/cmake/ci/build-linux-jammy.sh "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

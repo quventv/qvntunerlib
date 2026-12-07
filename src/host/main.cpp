@@ -356,7 +356,7 @@ int main(int argc, char* argv[])
     if (arguments.size() == 1 && arguments.front() == "--check-runtime") {
         const auto quiet = std::make_shared<spdlog::logger>("runtime-probe", std::make_shared<spdlog::sinks::null_sink_mt>());
         const DefaultLoggerScope default_logger(quiet);
-        if (const auto runtime = host::BuiltInBackends().verify_runtime(); !runtime) {
+        if (const auto runtime = host::BuiltInBackends().verify_runtime(QVN_SOURCE_COMMIT); !runtime) {
             std::cerr << runtime.error() << '\n';
             return 2;
         }

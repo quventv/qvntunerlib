@@ -13,7 +13,8 @@ param(
     [string] $BridgeBuild,
     [version] $MinimumGlibc = [version]'2.35',
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
-    [ValidatePattern('^[0-9a-f]{40}$')] [string] $TsduckRevision
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
+    [string] $TsduckForkRoot, [string] $TsduckRevisionFile
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'NativePackageContracts.psm1') -Force
@@ -22,9 +23,8 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'Executable is not a file' }
 if (($Rid.StartsWith('win-') -ne $IsWindows) -or ($Rid.StartsWith('linux-') -ne $IsLinux) -or ($Rid.StartsWith('osx-') -ne $IsMacOS)) { throw 'RID does not match the packaging OS' }
 Assert-NativeMachine $Executable $Rid
-$actualCommit = (& git -C $root rev-parse HEAD).Trim()
-if ($LASTEXITCODE -ne 0 -or $actualCommit -cne $SourceCommit) { throw 'SourceCommit does not match the checkout' }
-if (& git -C $root status --porcelain) { throw 'Source changes or untracked inputs prevent a provenance claim' }
+if ($IsMacOS) { throw 'macOS payload is not yet claimed' }
+Assert-NativeCheckout $root $SourceCommit
 $exeDirectory = Split-Path $Executable -Parent
 $build = (Resolve-Path (Join-Path $exeDirectory '../..')).Path
 $cache = Join-Path $build 'CMakeCache.txt'
@@ -32,9 +32,22 @@ $metadata = Read-NativeBuildMetadata $build
 if ($metadata.SourceCommit -cne $SourceCommit) { throw 'Build provenance does not match SourceCommit' }
 $productVersion = $metadata.Version
 $bridgeMetadata = $null
+$tsduckRevision = $null
+$expectedTsduckRevision = '9c599d7672e22e89954a37295a604e49efea3b52'
+if ($IsWindows) {
+    if (-not $TsduckForkRoot) { throw 'TSDuck fork producer checkout is required' }
+    $TsduckForkRoot = (Resolve-Path -LiteralPath $TsduckForkRoot).Path
+    Assert-NativeCheckout $TsduckForkRoot $expectedTsduckRevision
+    $tsduckRevision = (& git -C $TsduckForkRoot rev-parse HEAD).Trim()
+    if ($LASTEXITCODE -ne 0 -or $tsduckRevision -cne $expectedTsduckRevision) { throw 'TSDuck producer revision mismatch' }
+} elseif ($TsduckRevisionFile) {
+    $tsduckRevision = (Get-Content -LiteralPath $TsduckRevisionFile -Raw).Trim()
+    if ($tsduckRevision -cne $expectedTsduckRevision) { throw 'Unexpected TSDuck producer revision' }
+}
 if ($IsWindows) {
     if (-not $BridgeBuild) { throw 'MSVC bridge build provenance is required' }
-    $bridgeMetadata = Read-NativeBuildMetadata (Resolve-Path -LiteralPath $BridgeBuild).Path
+    $BridgeBuild = (Resolve-Path -LiteralPath $BridgeBuild).Path
+    $bridgeMetadata = Read-NativeBuildMetadata $BridgeBuild
     if ($bridgeMetadata.SourceCommit -cne $SourceCommit -or $bridgeMetadata.Version -cne $productVersion) {
         throw 'MSVC bridge build does not match the host revision'
     }
@@ -42,7 +55,10 @@ if ($IsWindows) {
 $publishedFolder = Join-Path ([IO.Path]::GetFullPath($Output)) $Rid
 $folder = New-NativePackageStage $publishedFolder
 $published = $false
+$previousLocale = $env:LC_ALL
+$previousLibraryPath = $env:LD_LIBRARY_PATH
 try {
+    if ($IsLinux) { $env:LC_ALL = 'C'; $env:LD_LIBRARY_PATH = $null }
     $runtimeRoots = @($exeDirectory) + @($RuntimeDirectory | ForEach-Object {(Resolve-Path -LiteralPath $_).Path})
     $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
     $runtimeNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -74,11 +90,17 @@ try {
         foreach ($name in @('qvn_tsduck_bridge.dll','tsduck.dll','tscore.dll')) {
             $path = Find-Runtime $name
             if (-not $path) { throw "Missing required Windows runtime: $name" }
+            if ($name -ceq 'qvn_tsduck_bridge.dll') {
+                Assert-NativeBridgeFile $path $BridgeBuild $name
+            } else {
+                Assert-SameNativeFile $path (Join-Path $TsduckForkRoot "bin/Release-x64/$name") $name
+            }
             Add-PackageFile $path $name $true
         }
         if (Select-String -LiteralPath $cache -Pattern '^QVN_SATIP_BRIDGE_DIR:PATH=.+$' -Quiet) {
             $satip = Find-Runtime 'qvn_satip_bridge.dll'
             if (-not $satip) { throw 'Missing configured SAT>IP bridge' }
+            Assert-NativeBridgeFile $satip $BridgeBuild 'qvn_satip_bridge.dll'
             Add-PackageFile $satip 'qvn_satip_bridge.dll' $true
             $satipBridge = $true
         }
@@ -93,6 +115,17 @@ try {
         foreach ($config in $configs) { Add-PackageFile $config.FullName $config.Name $false $true }
     }
     foreach ($file in $RuntimeFile) { Add-PackageFile $file (Split-Path $file -Leaf) $true }
+    function Inspect-Elf([string] $Binary, [bool] $Executable) {
+        $dynamic = @(& readelf -d $Binary 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect ELF DT_NEEDED' }
+        $program = @(& readelf -l $Binary 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect ELF interpreter' }
+        $requirements = Read-ElfRequirements $dynamic $program
+        $null = Assert-ElfInterpreter $requirements $Rid $Executable
+        $paths = @(& ldd $Binary 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ELF dependencies' }
+        return @{Requirements=$requirements;Dependencies=@(Resolve-ElfDependencies $requirements $paths $Rid $Executable)}
+    }
     while ($inspect.Count -gt 0) {
         $binary = $inspect.Dequeue()
         if ($IsWindows) {
@@ -108,14 +141,9 @@ try {
                 Add-PackageFile $path $name $true
             }
         } elseif ($IsLinux) {
-            $dependencies = & ldd $binary 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $binary" }
-            foreach ($line in $dependencies) {
-                if ($line -match '=>\s+not found') { throw "Unresolved ELF dependency: $line" }
-                if ($line -notmatch '^\s*(\S+)\s+=>\s+(/\S+)\s+') { continue }
-                $name = $Matches[1]; $path = $Matches[2]
-                if ($name -match '^(lib(c|m|pthread|dl|rt|resolv|util|anl)\.so\.|ld-linux)') { continue }
-                Add-PackageFile $path $name $true
+            $elf = Inspect-Elf $binary ((Split-Path $binary -Leaf) -ceq $exeName)
+            foreach ($dependency in $elf.Dependencies) {
+                if (-not $dependency.system) { Add-PackageFile $dependency.path $dependency.name $true }
             }
         } else {
             $dependencies = & otool -L $binary 2>&1
@@ -140,9 +168,15 @@ try {
             $binary = Join-Path $folder $name
             & patchelf --set-rpath '$ORIGIN' $binary
             if ($LASTEXITCODE -ne 0) { throw "Cannot relocate $name" }
+        }
+        foreach ($name in $runtimeNames | Where-Object {$_ -eq $exeName -or $_ -match '\.so($|\.)'}) {
+            $binary = Join-Path $folder $name
             $versions = & readelf --version-info $binary 2>&1
             if ($LASTEXITCODE -ne 0) { throw "Cannot inspect ELF symbol versions: $name" }
+            $elf = Inspect-Elf $binary ($name -ceq $exeName)
+            Assert-RelocatedElfClosure $elf.Dependencies $folder
             $required = Get-GlibcRequirement $versions
+            if ('libc.so.6' -cin $elf.Requirements.Needed -and $required -eq [version]'0.0') { throw 'Missing required glibc symbol versions' }
             if ($required -gt $requiredGlibc) { $requiredGlibc = $required }
         }
         Assert-GlibcFloor $requiredGlibc $MinimumGlibc
@@ -248,7 +282,13 @@ try {
     $baseline = (Get-Content -LiteralPath (Join-Path $root 'vcpkg.json') -Raw | ConvertFrom-Json).'builtin-baseline'
     if ($baseline -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid vcpkg baseline' }
     $tools = [ordered]@{ compiler=$metadata.Compiler; cmake=$metadata.CMake; vcpkgBaseline=$baseline;
-        containerDigest= $(if ($ContainerDigest) {$ContainerDigest} else {$null}) }
+        containerBaseDigest= $(if ($ContainerDigest) {$ContainerDigest} else {$null});
+        containerImageId= $(if ($ContainerImageId) {$ContainerImageId} else {$null}) }
+    if ($IsLinux -and $ContainerDigest) {
+        $inventory = @(& dpkg-query -W '-f=${db:Status-Abbrev}\t${binary:Package}\t${Version}\n')
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot establish installed package provenance' }
+        $tools.installedPackages = @(Get-DpkgInventory $inventory)
+    }
     if ($bridgeMetadata) { $tools.bridgeCompiler = $bridgeMetadata.Compiler }
     if ($TsduckRevision) { $tools.tsduckRevision = $TsduckRevision }
     $manifest = [ordered]@{schema=1;repository='https://github.com/nickayl/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
@@ -271,5 +311,6 @@ try {
     $published = $true
     Write-Output $publishedFolder
 } finally {
+    if ($IsLinux) { $env:LC_ALL = $previousLocale; $env:LD_LIBRARY_PATH = $previousLibraryPath }
     if (-not $published) { Remove-NativePackageStage $folder $publishedFolder }
 }
