@@ -38,7 +38,7 @@ protected:
     GuideEventSource() = default;
 };
 
-/// @brief Keeps the events the air announced, for any number of threads.
+/// @brief Stores broadcast events safely across threads.
 class GuideStore final : public GuideEventSource {
 public:
     /// @brief Initializes an empty store.
@@ -46,7 +46,7 @@ public:
     /// @param telemetry The reporter; it outlives this store.
     GuideStore(std::size_t capacity, Telemetry& telemetry);
 
-    /// @brief Keeps an event, in place of the one its service announced under the same identifier.
+    /// @brief Inserts or replaces an event by service and identifier.
     /// @param event The event.
     /// @param now The present instant, in universal time.
     /// @return The stored event or the reason it was refused.

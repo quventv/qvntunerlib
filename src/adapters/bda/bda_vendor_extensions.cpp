@@ -33,7 +33,7 @@ private:
     BdaVendorExtensions::SignalReader signal_;
 };
 
-// The SoloHD can report BDA quality; no calibrated strength or SNR interface is supported.
+// SoloHD supports quality, but not calibrated power or SNR.
 std::unique_ptr<application::VendorExtension> solo_hd(BdaVendorExtensions::SignalReader signal)
 {
     return std::make_unique<BdaUncalibratedExtension>(std::move(signal));

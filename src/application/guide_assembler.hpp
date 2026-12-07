@@ -16,7 +16,7 @@ enum class GuideAssemblyError {
     time_overflow,
 };
 
-/// @brief Describes one event of a service as the air announced it.
+/// @brief Describes a broadcast service event.
 struct GuideEvent {
     /// @brief The network the service was first carried by.
     std::uint16_t original_network;
@@ -30,13 +30,13 @@ struct GuideEvent {
     std::chrono::sys_seconds starts;
     /// @brief The length of the event.
     std::chrono::seconds lasts;
-    /// @brief The title, in UTF-8 as far as the broadcaster kept to it.
+    /// @brief Broadcast title, potentially containing invalid UTF-8.
     std::string title;
-    /// @brief The description, empty when the air gave none.
+    /// @brief Broadcast description, or empty when absent.
     std::string description;
 };
 
-/// @brief Names the channel a guide writes the events of one service under.
+/// @brief Associates a guide channel with a service.
 struct GuideChannel {
     /// @brief The network the service was first carried by.
     std::uint16_t original_network;
@@ -44,9 +44,9 @@ struct GuideChannel {
     std::uint16_t transport_stream;
     /// @brief The service.
     domain::ServiceId service;
-    /// @brief The number of the channel, which the guide identifies it by.
+    /// @brief XMLTV channel identifier.
     std::uint32_t number;
-    /// @brief The name a person reads.
+    /// @brief Display name.
     std::string name;
 };
 
@@ -54,18 +54,17 @@ struct GuideChannel {
 class GuideAssembler final {
 public:
     /// @brief Assembles the guide.
-    /// @param events The events, in any order; an event announced twice is written once, as last announced.
-    /// @return An XMLTV document in UTF-8: channels named `network.stream.service`, programmes ordered by
-    /// channel and start, times in universal time, text escaped, bytes that are not UTF-8 replaced by
-    /// U+FFFD and control characters dropped. Events of no length are left out; an overflowing end is refused.
+    /// @param events Unordered events; the last duplicate wins.
+    /// @return UTF-8 XMLTV or a time-overflow refusal. Channel IDs use `network.stream.service`.
+    /// Programmes are ordered by channel and UTC start. Text is escaped, invalid UTF-8 replaced
+    /// by U+FFFD, and control characters removed. Zero-length events are omitted.
     [[nodiscard]] std::expected<std::string, GuideAssemblyError> assemble(std::span<const GuideEvent> events) const;
 
-    /// @brief Assembles the guide of the channels given.
-    /// @param events The events, in any order; an event announced twice is written once, as last announced.
-    /// @param channels The channels, in the order to write them; of two naming one service the first stands.
-    /// @return An XMLTV document in UTF-8: each channel identified by its number and carrying its name,
-    /// programmes ordered by channel and start under the same rules as the other form. Events of a
-    /// service no channel names are left out; an overflowing end is refused.
+    /// @brief Assembles a guide for the specified channels.
+    /// @param events Unordered events; the last duplicate wins.
+    /// @param channels Output order; the first channel for each service wins.
+    /// @return XMLTV or a time-overflow refusal. Channel IDs are their numbers.
+    /// Programmes follow the other overload's rules; events without a channel are omitted.
     [[nodiscard]] std::expected<std::string, GuideAssemblyError> assemble(std::span<const GuideEvent> events, std::span<const GuideChannel> channels) const;
 };
 

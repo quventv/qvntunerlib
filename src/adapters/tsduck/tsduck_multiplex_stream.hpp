@@ -14,16 +14,16 @@ namespace qvn::adapters {
 
 class TsduckPlatform;
 
-/// @brief Reads a whole multiplex from a tuner on a thread of its own and publishes its packets.
+/// @brief Reads and publishes a tuner multiplex on a dedicated thread.
 class TsduckMultiplexStream final : public application::MultiplexStream {
 public:
-    /// @brief Makes the stream of one device; nothing is opened until it starts.
-    /// @param device The device as TSDuck names it, such as ":0" for the first adapter.
+    /// @brief Constructs a stream without opening the device.
+    /// @param device TSDuck device name, such as ":0".
     /// @param lock_wait The longest wait for a lock.
-    /// @param packets Where the packets of the multiplex are published; closed when the stream ends.
-    /// @param events The store the events the multiplex announces are kept in; it outlives this object.
-    /// @param signal The board the signal is read onto about once a second; it outlives this object.
-    /// @param tuner The index the board knows this tuner by.
+    /// @param packets Packet fan-out; closed when the stream ends.
+    /// @param events Event store; must outlive this object.
+    /// @param signal Signal board, updated about once a second; must outlive this object.
+    /// @param tuner Signal board tuner index.
     /// @param platform The shared platform; null is refused.
     /// @param diagnostic The optional stream outcome sink.
     TsduckMultiplexStream(std::string device, std::chrono::milliseconds lock_wait, application::PacketFanOut& packets,
@@ -40,13 +40,12 @@ public:
     /// @brief Stops reading and waits for the reading thread.
     ~TsduckMultiplexStream() override;
 
-    /// @brief Locks the tuner to a multiplex and starts publishing its packets.
-    /// @param multiplex The multiplex to read; it must outlive the call alone.
-    /// @return Nothing once the tuner is locked, or why it did not lock. A lock lost later ends the stream,
-    /// which its readers see as the source ending.
+    /// @brief Locks the tuner and starts publishing multiplex packets.
+    /// @param multiplex Multiplex to read; must outlive the call.
+    /// @return Success once locked, or the failure. Later lock loss ends the stream.
     [[nodiscard]] std::expected<void, application::TunerError> start(const domain::Multiplex& multiplex) override;
 
-    /// @brief Stops reading; the readers see the source ending. Does nothing when not started.
+    /// @brief Stops reading and closes the source; does nothing when stopped.
     void stop() override;
 
 private:

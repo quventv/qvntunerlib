@@ -13,17 +13,17 @@
 
 namespace qvn::adapters {
 
-/// @brief Replays a recorded transport stream at its own pace, over and over, as a tuner would deliver it.
+/// @brief Replays a transport stream continuously at its recorded pace.
 class TsFileMultiplexStream final : public application::MultiplexStream {
 public:
-    /// @brief The pace of a recording that carries no clock to tell its own by.
+    /// @brief Replay rate when the recording has no clock.
     static constexpr std::uint64_t fallback_bits_per_second = 20'000'000;
 
     /// @brief Initializes a stream over a file.
     /// @param recording The transport stream of one multiplex.
     /// @param packets The fan-out the packets are published to; it outlives this object.
-    /// @param events The store the events the recording announces are kept in; it outlives this object.
-    /// @param signal The board the tuner is shown as locked on; it outlives this object.
+    /// @param events Event store; must outlive this object.
+    /// @param signal Signal board; must outlive this object.
     /// @param tuner The index the board knows this tuner by.
     TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, application::GuideStore& events,
         application::SignalBoard& signal, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
@@ -41,9 +41,9 @@ public:
     /// @brief Stops replaying and waits for the replay to end.
     void stop() override;
 
-    /// @brief Gets the pace of a stretch of packets from the first two clock references of one PID.
+    /// @brief Derives packet rate from the first two clock references of one PID.
     /// @param packets Whole 188-byte packets from the start of a recording.
-    /// @return The bits per second, or <see cref="fallback_bits_per_second"/> when no two references tell it.
+    /// @return Bits per second, or fallback_bits_per_second when insufficient clocks exist.
     [[nodiscard]] static std::uint64_t pace_of(std::span<const std::uint8_t> packets);
 
 private:
@@ -57,7 +57,7 @@ class TsFileReception final : public application::ReceptionFactory {
 public:
     /// @brief Initializes the factory.
     /// @param recording The transport stream of one multiplex.
-    /// @param events The store the events are kept in; it outlives this object.
+    /// @param events Event store; must outlive this object.
     /// @param signal The board of the tuners; it outlives this object.
     TsFileReception(std::filesystem::path recording, application::GuideStore& events, application::SignalBoard& signal,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});

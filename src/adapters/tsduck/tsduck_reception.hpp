@@ -20,8 +20,8 @@ public:
     /// @brief Makes the factory of some devices.
     /// @param devices The devices as TSDuck names them, one per tuner index.
     /// @param lock_wait The longest wait for a lock.
-    /// @param events The store the events every tuner reads are kept in; it outlives this object.
-    /// @param signal The board every tuner reads its signal onto; it outlives this object.
+    /// @param events Event store; must outlive this object.
+    /// @param signal Signal board; must outlive this object.
     /// @param platform The shared platform; null is refused.
     /// @param diagnostic The optional stream outcome sink.
     TsduckReception(std::vector<std::string> devices, std::chrono::milliseconds lock_wait, application::GuideStore& events,

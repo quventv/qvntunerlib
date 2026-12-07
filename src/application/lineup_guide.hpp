@@ -6,7 +6,7 @@
 
 namespace qvn::application {
 
-/// @brief Writes the guide of a line-up from the events a store keeps.
+/// @brief Builds a lineup guide from stored events.
 class LineupGuide final : public GuideSource {
 public:
     /// @brief Initializes the guide of a line-up.
@@ -15,7 +15,7 @@ public:
     LineupGuide(const LineupSource& lineup, const GuideEventSource& events);
 
     /// @brief Writes the guide as it stands.
-    /// @return An XMLTV document naming each channel of the line-up by its number, with the events kept for it.
+    /// @return XMLTV with numbered channels and their stored events.
     [[nodiscard]] std::string document() const override;
 
 private:

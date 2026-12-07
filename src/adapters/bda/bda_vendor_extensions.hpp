@@ -58,7 +58,7 @@ public:
     /// @brief Reads a model identifier; malformed paths report one notice.
     [[nodiscard]] std::optional<BdaDeviceId> identify(std::string_view path);
 
-    /// @brief Makes the extension of a model, falling back to lock-only generic reception.
+    /// @brief Selects a model extension or the uncalibrated fallback.
     /// @param device_path The driver's device path, used only for registry lookup.
     /// @param signal The reader of the current driver signal.
     [[nodiscard]] std::unique_ptr<application::VendorExtension> open(std::string_view device_path, SignalReader signal);

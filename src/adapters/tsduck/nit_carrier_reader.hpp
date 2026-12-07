@@ -19,16 +19,16 @@ struct NitCarriers {
     std::vector<std::shared_ptr<const domain::Multiplex>> carriers;
     /// @brief The current transport is announced as DVB-T2.
     bool current_t2 = false;
-    /// @brief Its physical carrier and T2 system announce more than one distinct pipe.
+    /// @brief The physical carrier and T2 system announce multiple pipes.
     bool multiple_pipes = false;
-    /// @brief The unique pipe associated with the actual transport identity, if distinguishable.
+    /// @brief Unique pipe for the actual transport, if identifiable.
     std::optional<domain::Plp> current_pipe;
 };
 
 /// @brief Reads delivery descriptors, excluding invalid frequencies and unknown modulation parameters.
 class NitCarrierReader final {
 public:
-    /// @brief Decodes a valid NIT using the currently requested carrier as the local fallback.
+    /// @brief Decodes a valid NIT using the requested carrier as fallback.
     /// @param duck The decoder context.
     /// @param nit The network table.
     /// @param current The requested carrier, used only for the current transport's frequency fallback.
@@ -36,7 +36,7 @@ public:
     [[nodiscard]] NitCarriers read(ts::DuckContext& duck, const ts::NIT& nit,
         const domain::Multiplex& current, std::optional<ts::TransportStreamId> transport) const;
 
-    /// @brief Reads the NIT and actual SDT identity collected by one table scanner.
+    /// @brief Reads the NIT and actual SDT identity from a scanner.
     [[nodiscard]] NitCarriers read(ts::DuckContext& duck, const ts::TSScanner& scanner,
         const domain::Multiplex& current) const;
 

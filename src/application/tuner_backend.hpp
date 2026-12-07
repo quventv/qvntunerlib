@@ -16,19 +16,19 @@
 
 namespace qvn::application {
 
-/// @brief Holds what a way of receiving is told when it is made.
+/// @brief Configuration for a receiving backend.
 struct BackendRequest {
-    /// @brief The tuner, the recording or the address the backend receives from, in the terms of that backend.
+    /// @brief Backend-specific tuner, recording or address.
     std::string source;
     /// @brief The longest wait for a tuner to lock.
     std::chrono::milliseconds lock_wait{8000};
-    /// @brief Decodes the tables of packets the backend receives undecoded; none when the build holds no decoder.
+    /// @brief Packet table decoder, if available.
     std::shared_ptr<const MultiplexDecoding> decoding{};
     /// @brief Receives stream outcomes when the host supplies a diagnostic sink.
     std::shared_ptr<StreamDiagnostic> stream_diagnostic{};
 };
 
-/// @brief Represents one way of receiving multiplexes: the tuners it has and what reads from them.
+/// @brief Provides tuners and multiplex reception for one backend.
 class TunerBackend {
 public:
     virtual ~TunerBackend() = default;
@@ -39,14 +39,14 @@ public:
     /// @return The number of tuners, at least one.
     [[nodiscard]] virtual std::size_t tuners() const = 0;
 
-    /// @brief Makes the tuner a scan reads through; the caller closes it before a reception opens the same tuner.
+    /// @brief Creates a scan tuner; close it before reception uses the same device.
     /// @param index The zero-based index of the tuner.
     /// @return The tuner.
     [[nodiscard]] virtual std::unique_ptr<Tuner> tuner(std::size_t index) const = 0;
 
-    /// @brief Makes what streams and filters the multiplexes of the backend's tuners.
-    /// @param events The store the events received are kept in; it outlives the factory.
-    /// @param signal The board the tuners read their signal onto; it outlives the factory.
+    /// @brief Creates multiplex streaming and filtering.
+    /// @param events Event store; must outlive the factory.
+    /// @param signal Signal board; must outlive the factory.
     /// @return The factory.
     [[nodiscard]] virtual std::unique_ptr<ReceptionFactory> reception(GuideStore& events, SignalBoard& signal) const = 0;
 
