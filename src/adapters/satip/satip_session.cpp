@@ -322,7 +322,8 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query));
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
-        SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error()));
+        if (result.error() == TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "SAT>IP reception cancelled."); }
+        else { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error())); }
         return result;
     }
     connection_ = std::move(connection);

@@ -1,0 +1,124 @@
+#include "../support/recording_telemetry.hpp"
+#include "adapters/tsduck/ts_file_tuner.hpp"
+#include "application/scan_job.hpp"
+#include "tsDuckContext.h"
+#include "tsOneShotPacketizer.h"
+#include "tsSDT.h"
+#include "tsServiceDescriptor.h"
+#include "tsTSPacket.h"
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <thread>
+#include <tuple>
+#include <vector>
+#include <catch2/catch_test_macros.hpp>
+
+using namespace qvn;
+using namespace std::chrono_literals;
+
+namespace {
+/// @brief Owns an independent transport stream used by clock cases.
+class Recording final {
+public:
+    Recording() : path_(std::filesystem::temp_directory_path() /
+        ("qvn-scan-clock-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts"))
+    {
+        ts::DuckContext duck;
+        ts::SDT sdt(true, 1, true, 10, 1);
+        sdt.services[1].descs.add(duck, ts::ServiceDescriptor(1, u"QVN", u"Clock fixture"));
+        ts::OneShotPacketizer packetizer(duck, 0x11);
+        packetizer.addTable(duck, sdt);
+        ts::TSPacketVector packets;
+        packetizer.getPackets(packets);
+        std::ofstream file(path_, std::ios::binary);
+        for (const auto& packet : packets) { file.write(reinterpret_cast<const char*>(packet.b), ts::PKT_SIZE); }
+        for (int index = 0; index < 8; ++index) { file.write(reinterpret_cast<const char*>(ts::NullPacket.b), ts::PKT_SIZE); }
+        REQUIRE(file.good());
+    }
+    ~Recording() { std::error_code error; std::filesystem::remove(path_, error); }
+    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+private:
+    std::filesystem::path path_;
+};
+
+struct Script {
+    std::atomic<bool> interrupt{true};
+    std::atomic<std::int64_t> seconds{10000};
+    std::atomic<unsigned> first{0};
+    std::atomic<unsigned> second{0};
+    std::int64_t jump_to = 0;
+};
+
+/// @brief Replays TS data and changes the injected clock on the first interruption.
+class ClockTuner final : public application::Tuner {
+public:
+    ClockTuner(const std::filesystem::path& path, Script& script) : file_(path), script_(script) {}
+    std::expected<void, application::TunerError> tune(const domain::Multiplex& carrier) override
+    {
+        if (carrier.frequency().hertz() == 498000000) { ++script_.first; }
+        else {
+            ++script_.second;
+            if (script_.interrupt.exchange(false)) {
+                script_.seconds = script_.jump_to;
+                return std::unexpected(application::TunerError::gone);
+            }
+        }
+        return file_.tune(carrier);
+    }
+    std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override
+    { return file_.read_services(); }
+private:
+    adapters::TsFileTuner file_;
+    Script& script_;
+};
+
+/// @brief Waits for the scan's bounded asynchronous completion.
+/// @param job The scan.
+/// @return Its final status.
+application::ScanStatus completed(application::ScanJob& job)
+{
+    const auto until = std::chrono::steady_clock::now() + 2s;
+    while (job.status().running && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(1ms); }
+    return job.status();
+}
+}
+
+TEST_CASE("Scan checkpoints reject backward and expired clocks after reading a transport stream", "[tsduck][scan][clock]")
+{
+    const Recording recording;
+    const auto first = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(498000000).value(), 8000000, std::nullopt);
+    const auto second = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
+    for (const auto [jump, after, resumes] : {std::tuple{5000LL, 4999LL, false}, std::tuple{20000LL, 20901LL, false}, std::tuple{20000LL, 20900LL, true}}) {
+        Script script;
+        script.jump_to = jump;
+        application::ChannelNumbering numbering;
+        application::ScanUseCase scan(numbering, [] {});
+        application::MultiplexSharing sharing(1, 100ms);
+        application::Lineup lineup;
+        application::DisabledLineupPersistence persistence;
+        testing::RecordingTelemetry telemetry;
+        const std::vector<std::shared_ptr<const domain::Multiplex>> carriers{first, second};
+        application::ScanJob job(scan, sharing, lineup, persistence, telemetry, carriers,
+            [&](std::size_t) { return std::make_unique<ClockTuner>(recording.path(), script); },
+            [&] { return std::chrono::steady_clock::time_point(std::chrono::seconds(script.seconds.load())); });
+        REQUIRE(job.start());
+        const auto interrupted = completed(job);
+        REQUIRE_FALSE(interrupted.running);
+        REQUIRE(interrupted.outcome == application::ScanOutcome::interrupted);
+        CHECK(lineup.services().empty());
+        script.seconds = after;
+        REQUIRE(job.start());
+        const auto finished = completed(job);
+        REQUIRE_FALSE(finished.running);
+        REQUIRE(finished.outcome == application::ScanOutcome::completed);
+        CHECK(finished.resumed_from == (resumes ? std::optional<std::size_t>(1) : std::nullopt));
+        CHECK(script.first == (resumes ? 1u : 2u));
+        CHECK(script.second == 2);
+        REQUIRE(lineup.services().size() == 1);
+        CHECK(lineup.services()[0].service.name == "Clock fixture");
+    }
+}

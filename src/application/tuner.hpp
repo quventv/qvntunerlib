@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,9 @@
 #include "application/multiplex_sharing.hpp"
 
 namespace qvn::application {
+
+/// @brief The inclusive maximum tuner lock wait in milliseconds.
+inline constexpr std::uint32_t maximum_lock_wait_ms = 60'000;
 
 /// @brief Names why a tuner did not do what it was asked.
 enum class TunerError {
@@ -24,6 +28,8 @@ enum class TunerError {
     plp_required,
     /// @brief The platform cannot select the requested DVB-T2 pipe.
     plp_unsupported,
+    /// @brief The operation was cancelled by its caller.
+    cancelled,
 };
 
 /// @brief Gets the stable code of a tuner failure.
@@ -44,6 +50,8 @@ enum class TunerError {
         return "tuner.plp_required";
     case TunerError::plp_unsupported:
         return "tuner.plp_unsupported";
+    case TunerError::cancelled:
+        return "tuner.cancelled";
     }
     return "tuner.unknown";
 }

@@ -62,16 +62,19 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
         bool failed = false;
         try {
             TsduckSession session(device_, lock_wait_, *platform_);
+            const StopRequested stop_requested(stop);
             auto locked = session.tune(multiplex);
-            if (locked) { locked = session.verify_reception(multiplex); }
+            if (locked) { locked = session.verify_reception(multiplex, &stop_requested); }
             tuned.set_value(locked);
             announced = true;
             if (!locked) {
-                if (output_.diagnostic) { output_.diagnostic->failed(locked.error()); }
+                if (output_.diagnostic) {
+                    if (stop.stop_requested()) { output_.diagnostic->ended(); }
+                    else { output_.diagnostic->failed(locked.error()); }
+                }
                 return;
             }
 
-            const StopRequested stop_requested(stop);
             TsduckEventReader guide(output_.event);
             std::vector<ts::TSPacket> buffer(packets_per_read);
             auto next_signal = std::chrono::steady_clock::now();

@@ -21,13 +21,14 @@ class SatIpStatus final {
     static constexpr std::array tuner_table{
         std::pair{Tuner::busy, QVN_SI_BUSY}, std::pair{Tuner::no_signal, QVN_SI_NO_SIGNAL},
         std::pair{Tuner::gone, QVN_SI_GONE}, std::pair{Tuner::failed, QVN_SI_FAILED},
-        std::pair{Tuner::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Tuner::plp_unsupported, QVN_SI_PLP_UNSUPPORTED}};
+        std::pair{Tuner::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Tuner::plp_unsupported, QVN_SI_PLP_UNSUPPORTED},
+        std::pair{Tuner::cancelled, QVN_SI_CANCELLED}};
     static constexpr std::array channel_table{
         std::pair{Channel::tuner_busy, QVN_SI_BUSY}, std::pair{Channel::no_signal, QVN_SI_NO_SIGNAL},
         std::pair{Channel::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Channel::plp_unsupported, QVN_SI_PLP_UNSUPPORTED},
         std::pair{Channel::failed, QVN_SI_FAILED}, std::pair{Channel::unknown_channel, QVN_SI_FAILED},
         std::pair{Channel::lease_unknown, QVN_SI_FAILED}, std::pair{Channel::lease_channel_mismatch, QVN_SI_FAILED},
-        std::pair{Channel::recording_disabled, QVN_SI_FAILED}};
+        std::pair{Channel::recording_disabled, QVN_SI_FAILED}, std::pair{Channel::cancelled, QVN_SI_CANCELLED}};
     static constexpr std::array stream_table{
         std::pair{End::idle, QVN_SI_IDLE}, std::pair{End::source_ended, QVN_SI_SOURCE_ENDED},
         std::pair{End::too_slow, QVN_SI_TOO_SLOW}};
@@ -84,7 +85,7 @@ public:
         return decode(stream_table, status, End::source_ended, logger);
     }
     /// @brief Determines whether the status belongs to this ABI.
-    [[nodiscard]] bool known(std::int32_t status) const noexcept { return status >= QVN_SI_OK && status <= QVN_SI_INTERNAL_FAILURE; }
+    [[nodiscard]] bool known(std::int32_t status) const noexcept { return status >= QVN_SI_OK && status <= QVN_SI_CANCELLED; }
 };
 
 } // namespace qvn::adapters

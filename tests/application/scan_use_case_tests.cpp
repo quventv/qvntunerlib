@@ -410,3 +410,26 @@ TEST_CASE("An auto-detected carrier announced by its own NIT is not discovered a
     REQUIRE(report.services.size() == 1);
     CHECK(report.services[0].multiplex.delivery == MultiplexDelivery::dvb_t2);
 }
+
+TEST_CASE("A cancelled tune or service read interrupts without creating a scan failure", "[application][scan][cancel]")
+{
+    const Carriers carriers{498000000, 546000000};
+    Rig rig;
+    rig.tuner.on(498000000, {TunerError::cancelled});
+    const auto tune = rig.use_case.scan(rig.tuner, carriers.span(), {});
+    CHECK(tune.interrupted);
+    CHECK(tune.skipped.empty());
+    CHECK(tune.services.empty());
+    CHECK(rig.tuner.tunes.size() == 1);
+
+    class CancelledRead final : public Tuner {
+    public:
+        std::expected<void, TunerError> tune(const qvn::domain::Multiplex&) override { return {}; }
+        std::expected<std::vector<ScannedService>, TunerError> read_services() override
+        { return std::unexpected(TunerError::cancelled); }
+    } reader;
+    const auto read = rig.use_case.scan(reader, carriers.span(), {});
+    CHECK(read.interrupted);
+    CHECK(read.skipped.empty());
+    CHECK(read.services.empty());
+}

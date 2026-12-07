@@ -1,4 +1,5 @@
 #include "../support/recording_telemetry.hpp"
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <cstdint>
@@ -75,7 +76,7 @@ void fill(Bytes& bytes, std::size_t packets)
     }
 }
 
-Bytes described_multiplex(bool numbered)
+Bytes described_multiplex(std::span<const std::uint8_t> numbers)
 {
     ts::DuckContext duck;
     ts::SDT description(true, 1, true, 203, 8572);
@@ -83,12 +84,11 @@ Bytes described_multiplex(bool numbered)
         description.services[service].descs.add(duck, ts::ServiceDescriptor(1, u"Rai", ts::UString(name)));
     }
     ts::NIT network(true, 1, true, 12289);
-    const std::uint8_t numbers[] = {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
-    network.transports[ts::TransportStreamId(203, 8572)].descs.add(numbers, sizeof(numbers));
+    if (!numbers.empty()) { network.transports[ts::TransportStreamId(203, 8572)].descs.add(numbers.data(), numbers.size()); }
 
     Bytes bytes;
     append(bytes, description, 0x11);
-    if (numbered) {
+    if (!numbers.empty()) {
         append(bytes, network, 0x10);
     }
     fill(bytes, 4);
@@ -114,7 +114,8 @@ Bytes clocked(std::uint64_t ticks_between, std::size_t packets_between)
 
 TEST_CASE("A recording lists the services it describes, numbered as its network says", "[tsduck][file]")
 {
-    const Recording recording(described_multiplex(true), "numbered");
+    constexpr std::array<std::uint8_t, 6> numbers{0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
+    const Recording recording(described_multiplex(numbers), "numbered");
     TsFileTuner tuner(recording.path());
 
     REQUIRE(tuner.tune(any_carrier).has_value());
@@ -132,7 +133,7 @@ TEST_CASE("A recording lists the services it describes, numbered as its network 
 
 TEST_CASE("A recording with no network table still lists its services, unnumbered", "[tsduck][file]")
 {
-    const Recording recording(described_multiplex(false), "unnumbered");
+    const Recording recording(described_multiplex({}), "unnumbered");
 
     const auto services = TsFileTuner(recording.path()).read_services();
 
@@ -238,4 +239,32 @@ TEST_CASE("Replay reports normal shutdown and callback failures without throwing
     run(false, false);
     run(true, false);
     run(false, true);
+}
+
+TEST_CASE("Duplicate broadcast channel numbers resolve identically for both service orders", "[tsduck][file][numbering]")
+{
+    constexpr std::array<std::uint8_t, 10> duplicate{0x83, 0x08, 0x06, 0x0F, 0xFC, 0x01, 0x06, 0x10, 0xFC, 0x01};
+    const Recording recording(described_multiplex(duplicate), "duplicate-lcn");
+    TsFileTuner tuner(recording.path());
+    REQUIRE(tuner.tune(any_carrier));
+    auto services = tuner.read_services();
+    REQUIRE(services);
+    REQUIRE(services->size() == 2);
+    REQUIRE((*services)[0].lcn);
+    REQUIRE((*services)[1].lcn);
+    CHECK((*services)[0].lcn->value() == 1);
+    CHECK((*services)[1].lcn->value() == 1);
+    const auto first = qvn::application::ChannelNumbering().number(*services);
+    std::ranges::reverse(*services);
+    const auto second = qvn::application::ChannelNumbering().number(*services);
+    REQUIRE(first.size() == 2);
+    REQUIRE(second.size() == 2);
+    CHECK(first[0].number == 1);
+    CHECK(first[0].service.service.value() == 1551);
+    CHECK(first[1].number == 2);
+    CHECK(first[1].service.service.value() == 1552);
+    CHECK(second[0].service.service == first[0].service.service);
+    CHECK(second[0].number == first[0].number);
+    CHECK(second[1].service.service == first[1].service.service);
+    CHECK(second[1].number == first[1].number);
 }

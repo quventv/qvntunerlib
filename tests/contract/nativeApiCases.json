@@ -24,7 +24,8 @@
   ],
   "streamRefusals": [
     { "code": "tuner.plp_required", "status": 503, "body": "{\"code\":\"tuner.plp_required\"}" },
-    { "code": "tuner.plp_unsupported", "status": 503, "body": "{\"code\":\"tuner.plp_unsupported\"}" }
+    { "code": "tuner.plp_unsupported", "status": 503, "body": "{\"code\":\"tuner.plp_unsupported\"}" },
+    { "code": "tuner.cancelled", "status": 409, "body": "{\"code\":\"tuner.cancelled\"}" }
   ],
   "scanRefusals": [
     { "name": "no token configured", "token": "", "sent": "Bearer 0123456789abcdef", "refusal": null, "status": 403, "body": "{\"code\":\"scan.disabled\"}" },

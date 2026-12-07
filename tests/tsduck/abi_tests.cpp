@@ -16,7 +16,7 @@
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 1);
+    CHECK(qvn_td_minor_version() >= 2);
     CHECK(qvn_td_tune(nullptr, nullptr) == QVN_TD_FAILED);
     CHECK(qvn_td_tuner_create({nullptr, 1}, 100, 1) == nullptr);
     const char path[] = "qvn-absent-abi-recording.ts";
@@ -571,4 +571,33 @@ TEST_CASE("A notice callback cannot replace itself reentrantly", "[tsduck][abi][
     }) == QVN_TD_OK);
     CHECK(result == QVN_TD_INVALID_REQUEST);
     CHECK(qvn_td_set_notice_cb(nullptr, nullptr) == QVN_TD_OK);
+}
+
+TEST_CASE("Tuner and stream creation enforce the inclusive lock wait bounds", "[tsduck][abi][wait]")
+{
+    const char path[] = "qvn-boundary-recording.ts";
+    const qvn_td_text source{path, sizeof(path) - 1};
+    const auto packets = [](void*, const uint8_t*, uint64_t) noexcept {};
+    const auto events = [](void*, const qvn_td_event*) noexcept {};
+    const auto signal = [](void*, const qvn_td_signal*) noexcept {};
+    const auto ended = [](void*) noexcept {};
+    for (const auto wait : {uint32_t{0}, uint32_t{1}, uint32_t{60000}, uint32_t{60001}}) {
+        const bool valid = wait == 1 || wait == 60000;
+        auto* tuner = qvn_td_tuner_create(source, wait, QVN_TD_SOURCE_RECORDING);
+        CHECK((tuner != nullptr) == valid);
+        if (!valid) {
+            std::array<char, 64> error{};
+            const auto length = qvn_td_last_error(nullptr, nullptr, nullptr, nullptr, error.data(), error.size());
+            CHECK(std::string_view(error.data(), length) == "tuner.invalid_request");
+        }
+        qvn_td_tuner_destroy(tuner);
+        auto* stream = qvn_td_stream_create(source, wait, QVN_TD_SOURCE_RECORDING, nullptr, packets, events, signal, ended);
+        CHECK((stream != nullptr) == valid);
+        if (!valid) {
+            std::array<char, 64> error{};
+            const auto length = qvn_td_last_error(nullptr, nullptr, nullptr, nullptr, error.data(), error.size());
+            CHECK(std::string_view(error.data(), length) == "tuner.invalid_request");
+        }
+        qvn_td_stream_destroy(stream);
+    }
 }

@@ -131,7 +131,8 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
         }
         if (!opened) {
             if (recording || opened.error() == application::ChannelOpenError::plp_required
-                || opened.error() == application::ChannelOpenError::plp_unsupported) {
+                || opened.error() == application::ChannelOpenError::plp_unsupported
+                || opened.error() == application::ChannelOpenError::cancelled) {
                 RecordingLeaseDocuments().refuse(opened.error(), response);
                 return;
             }

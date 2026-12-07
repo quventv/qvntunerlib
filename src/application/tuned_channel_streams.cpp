@@ -24,6 +24,8 @@ namespace {
         return ChannelOpenError::plp_required;
     case TunerError::plp_unsupported:
         return ChannelOpenError::plp_unsupported;
+    case TunerError::cancelled:
+        return ChannelOpenError::cancelled;
     case TunerError::gone:
     case TunerError::failed:
         return ChannelOpenError::failed;

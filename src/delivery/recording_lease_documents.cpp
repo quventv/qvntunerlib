@@ -42,6 +42,7 @@ void RecordingLeaseDocuments::refuse(application::ChannelOpenError error, httpli
         response.status = httplib::StatusCode::NotFound_404;
         break;
     case ChannelOpenError::tuner_busy:
+    case ChannelOpenError::cancelled:
     case ChannelOpenError::lease_channel_mismatch:
         response.status = httplib::StatusCode::Conflict_409;
         break;

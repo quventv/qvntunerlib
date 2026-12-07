@@ -30,7 +30,7 @@ namespace {
 
 using namespace application;
 
-enum class NoticeMeaning { unknown_device, uncalibrated, malformed, quality_available, quality_unavailable, stream_ended, stream_failed, unknown };
+enum class NoticeMeaning { unknown_device, uncalibrated, malformed, quality_available, quality_unavailable, stream_ended, stream_failed, stream_cancelled, unknown };
 using WireNotice = decltype(QVN_TD_NOTICE_BDA_UNKNOWN);
 constexpr std::array notice_table{
     std::pair{QVN_TD_NOTICE_BDA_UNKNOWN, NoticeMeaning::unknown_device},
@@ -40,6 +40,7 @@ constexpr std::array notice_table{
     std::pair{QVN_TD_NOTICE_QUALITY_UNAVAILABLE, NoticeMeaning::quality_unavailable},
     std::pair{QVN_TD_NOTICE_STREAM_ENDED, NoticeMeaning::stream_ended},
     std::pair{QVN_TD_NOTICE_STREAM_FAILED, NoticeMeaning::stream_failed},
+    std::pair{QVN_TD_NOTICE_STREAM_CANCELLED, NoticeMeaning::stream_cancelled},
 };
 std::string stream_failure_detail();
 std::string no_notice_detail() { return {}; }
@@ -57,6 +58,7 @@ constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::quality_unavailable, spdlog::level::info, "TSDuck SDK does not expose a separate signal quality measure", &no_notice_detail},
     NoticeLog{NoticeMeaning::stream_ended, spdlog::level::debug, "TSDuck stream ended.", &no_notice_detail},
     NoticeLog{NoticeMeaning::stream_failed, spdlog::level::warn, "TSDuck stream failed: ", &stream_failure_detail},
+    NoticeLog{NoticeMeaning::stream_cancelled, spdlog::level::debug, "TSDuck stream cancelled.", &no_notice_detail},
 };
 
 void QVN_TD_CALL on_notice(void*, int32_t notice) noexcept
@@ -66,7 +68,7 @@ void QVN_TD_CALL on_notice(void*, int32_t notice) noexcept
         static std::atomic_flag reported{};
         if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown TSDuck ABI notice"); }
     };
-    if (notice < QVN_TD_NOTICE_BDA_UNKNOWN || notice > QVN_TD_NOTICE_STREAM_FAILED) { unknown(); return; }
+    if (notice < QVN_TD_NOTICE_BDA_UNKNOWN || notice > QVN_TD_NOTICE_STREAM_CANCELLED) { unknown(); return; }
     const auto meaning = map_status(notice_table, static_cast<WireNotice>(notice), NoticeMeaning::unknown,
         [&](WireNotice) { unknown(); });
     const auto found = std::ranges::find(notice_logs, meaning, &NoticeLog::meaning);
@@ -349,7 +351,8 @@ public:
         CarrierWireWriter writer;
         const auto carrier = mux.accept(writer);
         const auto status = bridge().stream_start(handle_.get(), &carrier);
-        if (status != QVN_TD_OK) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck stream refused: {}.", bridge().diagnostic(handle_.get())); }
+        if (status == QVN_TD_CANCELLED) { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "TSDuck stream start cancelled."); }
+        else if (status != QVN_TD_OK) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck stream refused: {}.", bridge().diagnostic(handle_.get())); }
         return result_of(status);
     }
 

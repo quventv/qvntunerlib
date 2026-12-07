@@ -35,7 +35,8 @@ public:
         const auto carrier = multiplex.accept(writer);
         const auto status = bridge_.client_start(handle_.get(), &carrier);
         if (status != QVN_SI_OK) {
-            SPDLOG_LOGGER_WARN(&logger_, "SAT>IP tuning refused: {}.", bridge_.diagnostic(handle_.get(), nullptr));
+            if (status == QVN_SI_CANCELLED) { SPDLOG_LOGGER_DEBUG(&logger_, "SAT>IP tuning cancelled."); }
+            else { SPDLOG_LOGGER_WARN(&logger_, "SAT>IP tuning refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
             return std::unexpected(SatIpStatus().tuner(status, &logger_));
         }
         return {};

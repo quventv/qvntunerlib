@@ -52,11 +52,12 @@ Bytes short_event(const Bytes& title, const Bytes& description = {})
 /// @param length The packed duration.
 /// @param descriptors The descriptor bytes.
 /// @param claimed_descriptors The declared descriptor length.
+/// @param event_day The event's UTC day.
 /// @return The encoded event.
 Bytes event(std::uint16_t id, std::initializer_list<std::uint8_t> start, std::initializer_list<std::uint8_t> length, const Bytes& descriptors,
-    std::size_t claimed_descriptors = SIZE_MAX)
+    std::size_t claimed_descriptors = SIZE_MAX, std::chrono::sys_days event_day = day)
 {
-    const auto julian = static_cast<std::uint16_t>(day.time_since_epoch().count() + 40587);
+    const auto julian = static_cast<std::uint16_t>(event_day.time_since_epoch().count() + 40587);
     const std::size_t loop = claimed_descriptors == SIZE_MAX ? descriptors.size() : claimed_descriptors;
     Bytes written{static_cast<std::uint8_t>(id >> 8), static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(julian >> 8),
         static_cast<std::uint8_t>(julian)};
@@ -316,4 +317,22 @@ TEST_CASE("An event that has ended is not kept, and a full store loses none it h
 
     REQUIRE(events.size() == 1);
     CHECK(events[0].title == "In onda");
+}
+
+TEST_CASE("Broadcast events spanning DST transitions retain UTC times in the assembled guide", "[tsduck][guide][dst]")
+{
+    const std::chrono::sys_days spring = std::chrono::year(2026) / 3 / 29;
+    const std::chrono::sys_days autumn = std::chrono::year(2026) / 10 / 25;
+    Air air;
+    air.section(0x4E, 1551, {event(1, {0x00, 0x30, 0x00}, {0x02, 0x00, 0x00}, short_event(text("Spring")), SIZE_MAX, spring)}, event_pid, 1);
+    air.section(0x4E, 1551, {event(2, {0x00, 0x30, 0x00}, {0x02, 0x00, 0x00}, short_event(text("Autumn")), SIZE_MAX, autumn)}, event_pid, 2);
+    std::vector<GuideEvent> decoded;
+    TsduckEventReader reader([&](GuideEvent value) { decoded.push_back(std::move(value)); });
+    reader.read(air.bytes);
+    REQUIRE(decoded.size() == 2);
+    const auto assembled = qvn::application::GuideAssembler().assemble(decoded);
+    REQUIRE(assembled);
+    CHECK(assembled->find("start=\"20260329003000 +0000\" stop=\"20260329023000 +0000\"") != std::string::npos);
+    CHECK(assembled->find("start=\"20261025003000 +0000\" stop=\"20261025023000 +0000\"") != std::string::npos);
+    CHECK(assembled->find("Spring") < assembled->find("Autumn"));
 }

@@ -11,7 +11,9 @@ if(NOT WIN32 OR TARGET qvn_tsduck_native)
         ../support/no_dialogs.cpp
         event_reader_tests.cpp
         nit_carrier_tests.cpp
+        nit_gap_tests.cpp
         platform_lifetime_tests.cpp
+        scan_clock_tests.cpp
         service_filter_tests.cpp
         ts_file_tests.cpp)
     if(WIN32)

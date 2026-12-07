@@ -23,14 +23,15 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 1 };
-enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 2 };
+enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
+static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
 enum : int32_t { QVN_TD_SOURCE_DEVICE = 0, QVN_TD_SOURCE_RECORDING = 1 };
 /** @brief Satellite polarisation. */
 enum : int32_t { QVN_TD_HORIZONTAL = QVN_NATIVE_HORIZONTAL, QVN_TD_VERTICAL = QVN_NATIVE_VERTICAL, QVN_TD_LEFT = QVN_NATIVE_LEFT, QVN_TD_RIGHT = QVN_NATIVE_RIGHT };
 /** @brief Notices emitted without instance identifiers; stream end and failure describe reception termination. */
-enum : int32_t { QVN_TD_NOTICE_BDA_UNKNOWN = 1, QVN_TD_NOTICE_BDA_UNCALIBRATED = 2, QVN_TD_NOTICE_BDA_MALFORMED = 3, QVN_TD_NOTICE_QUALITY_AVAILABLE = 4, QVN_TD_NOTICE_QUALITY_UNAVAILABLE = 5, QVN_TD_NOTICE_STREAM_ENDED = 6, QVN_TD_NOTICE_STREAM_FAILED = 7 };
+enum : int32_t { QVN_TD_NOTICE_BDA_UNKNOWN = 1, QVN_TD_NOTICE_BDA_UNCALIBRATED = 2, QVN_TD_NOTICE_BDA_MALFORMED = 3, QVN_TD_NOTICE_QUALITY_AVAILABLE = 4, QVN_TD_NOTICE_QUALITY_UNAVAILABLE = 5, QVN_TD_NOTICE_STREAM_ENDED = 6, QVN_TD_NOTICE_STREAM_FAILED = 7, QVN_TD_NOTICE_STREAM_CANCELLED = 8 };
 /** @brief Delivery identifiers; a PLP of -1 means no selection. */
 enum : int32_t { QVN_TD_TERRESTRIAL = QVN_NATIVE_TERRESTRIAL, QVN_TD_CABLE = QVN_NATIVE_CABLE, QVN_TD_SATELLITE = QVN_NATIVE_SATELLITE, QVN_TD_ATSC = QVN_NATIVE_ATSC };
 /** @brief Measure units; absent means that the driver supplies no value. */

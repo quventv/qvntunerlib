@@ -9,6 +9,7 @@
 #include "application/signal_board.hpp"
 
 namespace ts {
+class AbortInterface;
 class DuckContext;
 class Tuner;
 class TSScanner;
@@ -53,7 +54,7 @@ public:
     [[nodiscard]] std::chrono::milliseconds lock_wait() const noexcept;
 
     /// @brief Confirms a selected DVB-T2 pipe before reception and restarts on success.
-    [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex);
+    [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex, const ts::AbortInterface* abort = nullptr);
 
     /// @brief Tunes and reads the tables with one scanner-owned start and stop.
     [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex);

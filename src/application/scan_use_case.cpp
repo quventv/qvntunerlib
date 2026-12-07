@@ -48,6 +48,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
             const auto locked = tune(tuner, *candidate, stop);
             if (stop && stop()) { halted = TunerError::busy; break; }
             if (!locked) {
+                if (locked.error() == TunerError::cancelled) { halted = TunerError::cancelled; break; }
                 issue = ScanIssue{reader.read(*candidate), locked.error()};
                 if (locked.error() == TunerError::gone) { halted = TunerError::gone; break; }
                 continue;
@@ -66,10 +67,13 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
                     checkpoint.found.push_back(std::move(service));
                 }
             } else {
-                issue = ScanIssue{key, services.error()};
-                if (services.error() == TunerError::gone) { halted = TunerError::gone; }
+                if (services.error() == TunerError::cancelled) { halted = TunerError::cancelled; }
+                else {
+                    issue = ScanIssue{key, services.error()};
+                    if (services.error() == TunerError::gone) { halted = TunerError::gone; }
+                }
             }
-            if (discovery && halted != TunerError::gone) { discovered = discovery->discovered_carriers(); }
+            if (discovery && !halted) { discovered = discovery->discovered_carriers(); }
             break;
         }
         if (halted) {
@@ -99,7 +103,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
 
     report.interrupted = halted.has_value();
     report.skipped = checkpoint.reported_issues();
-    if (halted) {
+    if (halted && *halted != TunerError::cancelled) {
         for (std::size_t at = checkpoint.next_group + (checkpoint.pending_issue ? 1 : 0); at < groups.size(); ++at) {
             report.skipped.push_back({reader.read(*groups[at].candidates().front()), *halted});
         }

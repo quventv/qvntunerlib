@@ -110,7 +110,7 @@ public:
     void failed(application::TunerError reason) noexcept override
     {
         create_error.set(application::code_of(reason));
-        publish(QVN_TD_NOTICE_STREAM_FAILED);
+        publish(reason == application::TunerError::cancelled ? QVN_TD_NOTICE_STREAM_CANCELLED : QVN_TD_NOTICE_STREAM_FAILED);
     }
 
 private:
@@ -280,6 +280,7 @@ int32_t QVN_TD_CALL qvn_td_set_notice_cb(void* context, qvn_td_notice_cb callbac
 qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uint32_t wait_ms, int32_t source_kind)
 {
     return create<qvn_td_tuner>([&] {
+        if (wait_ms == 0 || wait_ms > application::maximum_lock_wait_ms) { return static_cast<qvn_td_tuner*>(nullptr); }
         auto named = text(source);
         std::unique_ptr<application::Tuner> tuner;
         application::CarrierDiscovery* discovery = nullptr;
@@ -390,6 +391,7 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
     qvn_td_packets_cb packets, qvn_td_event_cb events, qvn_td_signal_cb signal, qvn_td_end_cb end)
 {
     return create<qvn_td_stream>([&] {
+        if (wait_ms == 0 || wait_ms > application::maximum_lock_wait_ms) { return static_cast<qvn_td_stream*>(nullptr); }
         if (!packets || !events || !signal || !end) { return static_cast<qvn_td_stream*>(nullptr); }
         adapters::StreamOutput output{
             [=](std::span<const uint8_t> read) { packets(context, read.data(), read.size()); },

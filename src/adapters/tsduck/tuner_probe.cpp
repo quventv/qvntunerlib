@@ -31,7 +31,11 @@ public:
     /// @inheritdoc
     void ended() noexcept override { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream ended."); }
     /// @inheritdoc
-    void failed(application::TunerError reason) noexcept override { SPDLOG_LOGGER_WARN(logger_, "Probe stream failed: {}.", application::code_of(reason)); }
+    void failed(application::TunerError reason) noexcept override
+    {
+        if (reason == application::TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream cancelled."); return; }
+        SPDLOG_LOGGER_WARN(logger_, "Probe stream failed: {}.", application::code_of(reason));
+    }
 private:
     std::shared_ptr<spdlog::logger> logger_;
 };

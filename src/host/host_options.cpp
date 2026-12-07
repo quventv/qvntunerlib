@@ -10,6 +10,7 @@
 
 #include "application/carrier_grammar.hpp"
 #include "application/european_band_plan.hpp"
+#include "application/tuner.hpp"
 
 namespace qvn::host {
 
@@ -159,7 +160,7 @@ constexpr std::array<std::string_view, 6> switches{"--discovery", "--no-discover
             options.guide_listen = std::chrono::seconds(*seconds);
         } else if (option == "--lock-wait-ms") {
             const auto milliseconds = whole<std::uint32_t>(value);
-            if (!milliseconds || *milliseconds == 0 || *milliseconds > 60000) {
+            if (!milliseconds || *milliseconds == 0 || *milliseconds > application::maximum_lock_wait_ms) {
                 return std::unexpected(refused);
             }
             options.lock_wait = std::chrono::milliseconds(*milliseconds);

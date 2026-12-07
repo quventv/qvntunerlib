@@ -31,6 +31,8 @@ enum class ChannelOpenError {
     plp_required,
     /// @brief The device cannot select the requested pipe.
     plp_unsupported,
+    /// @brief The opening operation was cancelled.
+    cancelled,
 };
 
 /// @brief Gets the stable code of a channel refusal.
@@ -55,6 +57,8 @@ enum class ChannelOpenError {
         return "tuner.plp_required";
     case ChannelOpenError::plp_unsupported:
         return "tuner.plp_unsupported";
+    case ChannelOpenError::cancelled:
+        return "tuner.cancelled";
     case ChannelOpenError::failed:
         return "tuner.failed";
     }

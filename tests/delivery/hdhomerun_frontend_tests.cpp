@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -312,10 +314,16 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
     Rig rig;
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
+    constexpr std::array known{
+        std::pair{"tuner.plp_required", qvn::application::ChannelOpenError::plp_required},
+        std::pair{"tuner.plp_unsupported", qvn::application::ChannelOpenError::plp_unsupported},
+        std::pair{"tuner.cancelled", qvn::application::ChannelOpenError::cancelled},
+    };
     for (const auto& entry : contract.at("streamRefusals")) {
         const auto code = entry.at("code").get<std::string>();
-        rig.streams.refusal = code == "tuner.plp_required" ? qvn::application::ChannelOpenError::plp_required
-            : qvn::application::ChannelOpenError::plp_unsupported;
+        const auto found = std::ranges::find(known, code, &decltype(known)::value_type::first);
+        REQUIRE(found != known.end());
+        rig.streams.refusal = found->second;
         const auto answer = client.Get("/auto/v1");
         REQUIRE(answer);
         CHECK(answer->status == entry.at("status").get<int>());
