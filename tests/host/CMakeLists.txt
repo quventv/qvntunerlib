@@ -4,7 +4,7 @@ qvn_add_tests(qvn_host_tests
 qvn_stage_satip_runtime(qvn_host_tests)
 if(QVN_SENTRY)
     target_sources(qvn_host_tests PRIVATE sentry_telemetry_tests.cpp)
-    target_compile_definitions(qvn_host_tests PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
+    target_compile_definitions(qvn_host_tests PRIVATE QVN_VERSION="${PROJECT_VERSION}" QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
     target_link_libraries(qvn_host_tests PRIVATE qvn::host_sentry)
     qvn_stage_sentry_runtime(qvn_host_tests)
 endif()
