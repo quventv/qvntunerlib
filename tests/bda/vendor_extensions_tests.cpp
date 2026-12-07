@@ -98,3 +98,26 @@ TEST_CASE("Out-of-range or differently labelled quality is absent, never clamped
         CHECK_FALSE(result->quality);
     }
 }
+
+TEST_CASE("SoloHD and the generic fallback preserve only valid quality endpoints", "[bda]")
+{
+    std::vector<adapters::BdaNotice> notices;
+    adapters::BdaVendorExtensions registry([&](auto notice) { notices.push_back(notice); });
+    for (const auto path : {"usb#vid_2040&pid_8268", "usb#vid_2040&pid_8269"}) {
+        for (const int quality : {0, 100}) {
+            const auto extension = registry.open(path, [quality] {
+                return std::optional(application::SignalReading{true,
+                    application::SignalMeasure{56, application::SignalUnit::percent},
+                    application::SignalMeasure{22, application::SignalUnit::millidecibel},
+                    application::SignalMeasure{quality, application::SignalUnit::percent}});
+            });
+            const auto reading = extension->measure();
+            REQUIRE(reading);
+            CHECK_FALSE(reading->strength);
+            CHECK_FALSE(reading->noise_ratio);
+            REQUIRE(reading->quality);
+            CHECK(reading->quality->value == quality);
+        }
+    }
+    CHECK(notices == std::vector{adapters::BdaNotice::uncalibrated_measure, adapters::BdaNotice::unknown_device});
+}

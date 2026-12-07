@@ -51,7 +51,7 @@ struct NoticeLog {
     std::string (*detail)();
 };
 constexpr std::array notice_logs{
-    NoticeLog{NoticeMeaning::unknown_device, spdlog::level::warn, "BDA model not registered; using generic lock-only signal", &no_notice_detail},
+    NoticeLog{NoticeMeaning::unknown_device, spdlog::level::warn, "BDA model not registered; using available quality without calibrated power or SNR", &no_notice_detail},
     NoticeLog{NoticeMeaning::uncalibrated, spdlog::level::debug, "BDA model has no supported calibrated power or SNR interface", &no_notice_detail},
     NoticeLog{NoticeMeaning::malformed, spdlog::level::debug, "BDA device path contains malformed USB model identifiers", &no_notice_detail},
     NoticeLog{NoticeMeaning::quality_available, spdlog::level::info, "TSDuck SDK supports a separate signal quality measure", &no_notice_detail},

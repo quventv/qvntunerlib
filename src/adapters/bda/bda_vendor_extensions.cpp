@@ -33,6 +33,12 @@ private:
     BdaVendorExtensions::SignalReader signal_;
 };
 
+// The SoloHD can report BDA quality; no calibrated strength or SNR interface is supported.
+std::unique_ptr<application::VendorExtension> solo_hd(BdaVendorExtensions::SignalReader signal)
+{
+    return std::make_unique<BdaUncalibratedExtension>(std::move(signal));
+}
+
 bool delimiter(char value)
 {
     return value == '#' || value == '\\' || value == '/' || value == '&';
@@ -98,9 +104,9 @@ std::unique_ptr<application::VendorExtension> BdaVendorExtensions::open(std::str
     struct Registered {
         BdaDeviceId id;
         BdaNotice notice;
+        std::unique_ptr<application::VendorExtension> (*open)(SignalReader);
     };
-    // SoloHD has no exposed calibrated Windows property interface.
-    constexpr std::array known{Registered{{0x2040, 0x8268}, BdaNotice::uncalibrated_measure}};
+    constexpr std::array known{Registered{{0x2040, 0x8268}, BdaNotice::uncalibrated_measure, solo_hd}};
     const auto id = identify(device_path);
     const auto entry = std::ranges::find_if(known, [&id](const Registered& each) { return id == each.id; });
     const auto kind = entry == known.end() ? BdaNotice::unknown_device : entry->notice;
@@ -110,6 +116,7 @@ std::unique_ptr<application::VendorExtension> BdaVendorExtensions::open(std::str
         if (reported_.insert(id).second) { send = notice_; }
     }
     if (send) { send(kind); }
+    if (entry != known.end()) { return entry->open(std::move(signal)); }
     return std::make_unique<BdaUncalibratedExtension>(std::move(signal));
 }
 
