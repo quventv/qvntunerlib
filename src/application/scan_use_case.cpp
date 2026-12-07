@@ -17,7 +17,7 @@ ScanUseCase::ScanUseCase(const ChannelNumbering& numbering, std::function<void()
     : numbering_(numbering), wait_while_busy_(std::move(wait_while_busy)) {}
 
 ScanReport ScanUseCase::scan(Tuner& tuner, std::span<const domain::Multiplex* const> carriers,
-    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop) const
+    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {
     std::vector<CarrierAlternatives> groups;
     groups.reserve(carriers.size());
@@ -25,11 +25,11 @@ ScanReport ScanUseCase::scan(Tuner& tuner, std::span<const domain::Multiplex* co
         groups.emplace_back(std::shared_ptr<const domain::Multiplex>(std::shared_ptr<void>{}, carrier));
     }
     ScanCheckpoint checkpoint;
-    return scan_groups(tuner, groups, checkpoint, on_progress, stop);
+    return scan_groups(tuner, groups, checkpoint, on_progress, stop, observer);
 }
 
 ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint,
-    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop) const
+    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {
     ScanReport report;
     MultiplexKeyReader reader;
@@ -45,7 +45,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
         std::vector<std::shared_ptr<const domain::Multiplex>> discovered;
         for (const auto& candidate : groups[checkpoint.next_group].candidates()) {
             if (stop && stop()) { halted = TunerError::busy; break; }
-            const auto locked = tune(tuner, *candidate, stop);
+            const auto locked = tune(tuner, *candidate, stop, observer);
             if (stop && stop()) { halted = TunerError::busy; break; }
             if (!locked) {
                 if (locked.error() == TunerError::cancelled) { halted = TunerError::cancelled; break; }
@@ -117,11 +117,33 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
 }
 
 std::expected<void, TunerError> ScanUseCase::tune(Tuner& tuner, const domain::Multiplex& carrier,
-    const std::function<bool()>& stop) const
+    const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {
+    class AttemptObserver final : public ScanSignalObserver {
+    public:
+        explicit AttemptObserver(ScanSignalObserver& target) : target_(target) {}
+        void observed(const domain::Multiplex& multiplex, const SignalReading& reading) noexcept override
+        {
+            seen_ = true;
+            target_.observed(multiplex, reading);
+        }
+        bool seen() const noexcept { return seen_; }
+    private:
+        ScanSignalObserver& target_;
+        bool seen_ = false;
+    };
+
     for (int attempt = 0;; ++attempt) {
         if (stop && stop()) { return std::unexpected(TunerError::busy); }
-        auto locked = tuner.tune(carrier);
+        std::optional<AttemptObserver> attempt_signal;
+        if (observer) {
+            observer->observed(carrier, SignalReading{});
+            attempt_signal.emplace(*observer);
+        }
+        auto locked = tuner.tune(carrier, attempt_signal ? &*attempt_signal : nullptr);
+        if (locked && attempt_signal && !attempt_signal->seen()) {
+            observer->observed(carrier, SignalReading{true, std::nullopt, std::nullopt, std::nullopt});
+        }
         if (locked || locked.error() != TunerError::busy || attempt == busy_retries) { return locked; }
         wait_while_busy_();
     }

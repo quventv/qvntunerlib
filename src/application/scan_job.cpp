@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "application/lineup_assembler.hpp"
+#include "application/scan_signal_observer.hpp"
 
 namespace qvn::application {
 namespace {
@@ -18,15 +19,34 @@ std::vector<CarrierAlternatives> singleton_groups(std::vector<std::shared_ptr<co
     return groups;
 }
 
+/// @brief Fences scan observations by the active generation and tuner lease.
+class GenerationSignalObserver final : public ScanSignalObserver {
+public:
+    GenerationSignalObserver(SignalBoard::ScanPublication& publication, const Lease<ScanClaim>& lease, std::stop_token stop)
+        : publication_(publication), lease_(lease), stop_(std::move(stop)) {}
+
+    void observed(const domain::Multiplex&, const SignalReading& reading) noexcept override
+    {
+        if (!stop_.stop_requested() && !lease_.revoked()) {
+            publication_.publish(reading);
+        }
+    }
+
+private:
+    SignalBoard::ScanPublication& publication_;
+    const Lease<ScanClaim>& lease_;
+    std::stop_token stop_;
+};
+
 } // namespace
 
-ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, LineupPersistence& persistence,
+ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, SignalBoard& signals, LineupPersistence& persistence,
     Telemetry& telemetry, std::vector<std::shared_ptr<const domain::Multiplex>> carriers, TunerFactory tuners, Clock clock, std::optional<ScanStartError> initial_refusal)
-    : ScanJob(scan, sharing, lineup, persistence, telemetry, singleton_groups(std::move(carriers)), std::move(tuners), std::move(clock), initial_refusal) {}
+    : ScanJob(scan, sharing, lineup, signals, persistence, telemetry, singleton_groups(std::move(carriers)), std::move(tuners), std::move(clock), initial_refusal) {}
 
-ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, LineupPersistence& persistence,
+ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, SignalBoard& signals, LineupPersistence& persistence,
     Telemetry& telemetry, std::vector<CarrierAlternatives> groups, TunerFactory tuners, Clock clock, std::optional<ScanStartError> initial_refusal)
-    : scan_(scan), sharing_(sharing), lineup_(lineup), persistence_(persistence), telemetry_(telemetry),
+    : scan_(scan), sharing_(sharing), lineup_(lineup), signals_(signals), persistence_(persistence), telemetry_(telemetry),
       configured_groups_(std::move(groups)), tuners_(std::move(tuners)), clock_(std::move(clock))
 {
     status_.band = make_band(configured_groups_);
@@ -70,8 +90,10 @@ std::expected<void, ScanStartError> ScanJob::start()
         continuing ? std::optional(checkpoint_.next_group) : std::nullopt, checkpoint_.reported_issues(), std::move(band), std::move(preview), *generation};
     committing_ = false;
     try {
-        scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held) { run(std::move(stop), std::move(held)); },
-            std::move(*lease));
+        auto publication = signals_.begin_scan(lease->tuner(), *generation);
+        scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
+            run(std::move(stop), std::move(held), std::move(signal));
+        }, std::move(*lease), std::move(publication));
     } catch (const std::exception&) {
         status_.running = false;
         status_.outcome = ScanOutcome::interrupted;
@@ -126,19 +148,21 @@ ScanStatus ScanJob::status() const
     return status_;
 }
 
-void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease)
+void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
 {
     ScanReport report;
+    GenerationSignalObserver observer(publication, lease, stop);
     try {
         const std::unique_ptr<Tuner> tuner = tuners_(lease.tuner());
         if (!tuner) { throw std::runtime_error("Missing tuner"); }
         report = scan_.scan_groups(*tuner, groups_, checkpoint_, [this](const ScanProgress& step) { publish_progress(step); },
-            [&stop, &lease] { return stop.stop_requested() || lease.revoked(); });
+            [&stop, &lease] { return stop.stop_requested() || lease.revoked(); }, &observer);
         report.interrupted = report.interrupted || stop.stop_requested() || lease.revoked();
     } catch (const std::exception& error) {
         report.interrupted = true;
         telemetry_.report(TelemetryLevel::error, "scan.receive", std::string("Scan reception failed: ") + typeid(error).name());
     }
+    publication.close();
     // Close the tuner before releasing its reservation.
     { const Lease<ScanClaim> done = std::move(lease); }
     if (report.discarded != 0) {

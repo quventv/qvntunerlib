@@ -12,6 +12,7 @@
 #include "application/multiplex_sharing.hpp"
 #include "application/scan_control.hpp"
 #include "application/scan_use_case.hpp"
+#include "application/signal_board.hpp"
 #include "application/telemetry.hpp"
 
 namespace qvn::application {
@@ -46,26 +47,28 @@ public:
     /// @param scan The scan use case.
     /// @param sharing The tuner reservation.
     /// @param lineup The last complete line-up.
+    /// @param signals The tuner signal board shared with reception.
     /// @param persistence The snapshot and generation store.
     /// @param telemetry The receiver of refusals and scan faults.
     /// @param carriers The explicit carriers.
     /// @param tuners The tuner factory.
     /// @param clock The monotonic checkpoint clock.
     /// @param initial_refusal The refused initial scan, if any.
-    ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, LineupPersistence& persistence,
+    ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, SignalBoard& signals, LineupPersistence& persistence,
         Telemetry& telemetry, std::vector<std::shared_ptr<const domain::Multiplex>> carriers, TunerFactory tuners, Clock clock = std::chrono::steady_clock::now, std::optional<ScanStartError> initial_refusal = std::nullopt);
 
     /// @brief Initializes the grouped scan job; the application roles outlive the job.
     /// @param scan The scan use case.
     /// @param sharing The tuner reservation.
     /// @param lineup The last complete lineup.
+    /// @param signals The tuner signal board shared with reception.
     /// @param persistence The storage of complete scan snapshots.
     /// @param telemetry The receiver of storage refusals and scan faults.
     /// @param groups The ordered carrier alternatives.
     /// @param tuners The tuner factory.
     /// @param clock The monotonic clock used to expire stale checkpoints.
     /// @param initial_refusal A refused standalone initial scan, if any.
-    ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, LineupPersistence& persistence,
+    ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, SignalBoard& signals, LineupPersistence& persistence,
         Telemetry& telemetry, std::vector<CarrierAlternatives> groups, TunerFactory tuners, Clock clock = std::chrono::steady_clock::now, std::optional<ScanStartError> initial_refusal = std::nullopt);
 
     /// @brief Stops a running scan and joins its thread.
@@ -81,13 +84,14 @@ public:
     [[nodiscard]] ScanStatus status() const override;
 
 private:
-    void run(std::stop_token stop, Lease<ScanClaim> lease);
+    void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
 
     const ScanUseCase& scan_;
     MultiplexSharing& sharing_;
     Lineup& lineup_;
+    SignalBoard& signals_;
     LineupPersistence& persistence_;
     Telemetry& telemetry_;
     const std::vector<CarrierAlternatives> configured_groups_;

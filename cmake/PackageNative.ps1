@@ -12,7 +12,8 @@ param(
     [string] $Live555Copyright,
     [string] $BridgeBuild,
     [version] $MinimumGlibc = [version]'2.35',
-    [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
+    [ValidatePattern('^[0-9a-f]{40}$')] [string] $TsduckRevision
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'NativePackageContracts.psm1') -Force
@@ -249,6 +250,7 @@ try {
     $tools = [ordered]@{ compiler=$metadata.Compiler; cmake=$metadata.CMake; vcpkgBaseline=$baseline;
         containerDigest= $(if ($ContainerDigest) {$ContainerDigest} else {$null}) }
     if ($bridgeMetadata) { $tools.bridgeCompiler = $bridgeMetadata.Compiler }
+    if ($TsduckRevision) { $tools.tsduckRevision = $TsduckRevision }
     $manifest = [ordered]@{schema=1;repository='https://github.com/nickayl/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
         version=$productVersion;apiVersion=1;tools=$tools;files=@();closure=@()}
     if ($IsLinux) {

@@ -106,6 +106,80 @@ private:
     }
 };
 
+/// @brief Forwards the scanner's complete tuner role and observes live reception.
+class ObservedScannerTuner final : public ts::Tuner {
+public:
+    ObservedScannerTuner(ts::DuckContext& duck, ts::Tuner& tuner, TsduckSession& session,
+        const domain::Multiplex& carrier, application::ScanSignalObserver* observer)
+        : ts::Tuner(duck), tuner_(tuner), session_(session), carrier_(carrier), observer_(observer) {}
+
+    bool open(const ts::UString& name, bool info_only) override { return tuner_.open(name, info_only); }
+    bool close(bool silent) override { return tuner_.close(silent); }
+    bool isOpen() const override { return tuner_.isOpen(); }
+    bool infoOnly() const override { return tuner_.infoOnly(); }
+    const ts::DeliverySystemSet& deliverySystems() const override { return tuner_.deliverySystems(); }
+    ts::UString deviceName() const override { return tuner_.deviceName(); }
+    ts::UString deviceInfo() const override { return tuner_.deviceInfo(); }
+    ts::UString devicePath() const override { return tuner_.devicePath(); }
+    bool getSignalState(ts::SignalState& state) override { return tuner_.getSignalState(state); }
+    bool tune(ts::ModulationArgs& parameters) override { return tuner_.tune(parameters); }
+
+    bool start() override
+    {
+        if (!tuner_.start()) { return false; }
+        first_packet_ = true;
+        sample();
+        return true;
+    }
+
+    bool stop(bool silent) override { return tuner_.stop(silent); }
+    void abort(bool silent) override { tuner_.abort(silent); }
+
+    std::size_t receive(ts::TSPacket* packets, std::size_t maximum, const ts::AbortInterface* abort) override
+    {
+        const auto received = tuner_.receive(packets, maximum, abort);
+        if (observer_ && received != 0 &&
+            (first_packet_ || std::chrono::steady_clock::now() - sampled_at_ >= std::chrono::milliseconds(250))) {
+            first_packet_ = false;
+            sample();
+        }
+        return received;
+    }
+
+    bool getCurrentTuning(ts::ModulationArgs& parameters, bool reset_unknown) override
+    {
+        return tuner_.getCurrentTuning(parameters, reset_unknown);
+    }
+    void setSignalTimeout(std::chrono::milliseconds timeout) override { tuner_.setSignalTimeout(timeout); }
+    void setSignalTimeoutSilent(bool silent) override { tuner_.setSignalTimeoutSilent(silent); }
+    bool setReceiveTimeout(std::chrono::milliseconds timeout) override { return tuner_.setReceiveTimeout(timeout); }
+    std::chrono::milliseconds receiveTimeout() const override { return tuner_.receiveTimeout(); }
+    void setSignalPoll(std::chrono::milliseconds interval) override { tuner_.setSignalPoll(interval); }
+    void setDemuxBufferSize(std::size_t size) override { tuner_.setDemuxBufferSize(size); }
+    void setSinkQueueSize(std::size_t size) override { tuner_.setSinkQueueSize(size); }
+    void setReceiverFilterName(const ts::UString& name) override { tuner_.setReceiverFilterName(name); }
+    std::ostream& displayStatus(std::ostream& stream, const ts::UString& margin, bool extended) override
+    {
+        return tuner_.displayStatus(stream, margin, extended);
+    }
+
+private:
+    void sample()
+    {
+        if (observer_) {
+            if (const auto reading = session_.read_signal()) { observer_->observed(carrier_, *reading); }
+            sampled_at_ = std::chrono::steady_clock::now();
+        }
+    }
+
+    ts::Tuner& tuner_;
+    TsduckSession& session_;
+    const domain::Multiplex& carrier_;
+    application::ScanSignalObserver* observer_;
+    std::chrono::steady_clock::time_point sampled_at_{};
+    bool first_packet_ = true;
+};
+
 } // namespace
 
 class TsduckSession::State final {
@@ -187,7 +261,7 @@ std::expected<void, TunerError> TsduckSession::tune(const domain::Multiplex& mul
     return {};
 }
 
-std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(const domain::Multiplex& multiplex)
+std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer)
 {
     if (const auto tuned = tune_carrier(multiplex); !tuned) { return std::unexpected(tuned.error()); }
     auto& state = *state_;
@@ -195,7 +269,8 @@ std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(co
         state.tuner.close(true);
         return std::unexpected(TunerError::failed);
     }
-    auto scanner = std::make_unique<ts::TSScanner>(state.duck, state.tuner, state.lock_wait);
+    ObservedScannerTuner observed(state.duck, state.tuner, *this, multiplex, observer);
+    auto scanner = std::make_unique<ts::TSScanner>(state.duck, observed, state.lock_wait);
     std::shared_ptr<ts::PAT> pat;
     scanner->getPAT(pat);
     if (!pat) {

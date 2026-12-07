@@ -28,7 +28,7 @@ public:
     TsduckTuner& operator=(const TsduckTuner&) = delete;
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex) override;
+    [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override;
 
     /// @inheritdoc
     [[nodiscard]] std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override;

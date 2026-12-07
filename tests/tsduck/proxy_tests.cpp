@@ -20,7 +20,7 @@ TEST_CASE("Windows proxy receives the file backend and reports the absent file t
     const adapters::TsFileBackend backend({"qvn-no-such-proxy.ts", 100ms});
     auto tuner = backend.tuner(0);
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);
-    const auto locked = tuner->tune(carrier);
+    const auto locked = tuner->tune(carrier, nullptr);
     REQUIRE_FALSE(locked.has_value());
     CHECK(locked.error() == application::TunerError::gone);
     const auto devices = backend.inventory()->list();

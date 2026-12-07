@@ -1,5 +1,7 @@
 #pragma once
 
+#include "application/scan_signal_observer.hpp"
+
 #include <expected>
 #include <cstdint>
 #include <memory>
@@ -63,8 +65,9 @@ public:
 
     /// @brief Locks the tuner to a multiplex.
     /// @param multiplex The multiplex to lock to.
+    /// @param observer The optional live scan observer; null for unobserved tuning.
     /// @return Nothing once locked, or why the tuner did not lock.
-    [[nodiscard]] virtual std::expected<void, TunerError> tune(const domain::Multiplex& multiplex) = 0;
+    [[nodiscard]] virtual std::expected<void, TunerError> tune(const domain::Multiplex& multiplex, ScanSignalObserver* observer) = 0;
 
     /// @brief Reads the services of the multiplex the tuner is locked to.
     /// @return The services its tables name, or why they could not be read.

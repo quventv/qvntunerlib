@@ -57,7 +57,7 @@ struct Script {
 class ClockTuner final : public application::Tuner {
 public:
     ClockTuner(const std::filesystem::path& path, Script& script) : file_(path), script_(script) {}
-    std::expected<void, application::TunerError> tune(const domain::Multiplex& carrier) override
+    std::expected<void, application::TunerError> tune(const domain::Multiplex& carrier, application::ScanSignalObserver* observer) override
     {
         if (carrier.frequency().hertz() == 498000000) { ++script_.first; }
         else {
@@ -67,7 +67,7 @@ public:
                 return std::unexpected(application::TunerError::gone);
             }
         }
-        return file_.tune(carrier);
+        return file_.tune(carrier, observer);
     }
     std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override
     { return file_.read_services(); }
@@ -92,17 +92,18 @@ TEST_CASE("Scan checkpoints reject backward and expired clocks after reading a t
     const Recording recording;
     const auto first = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(498000000).value(), 8000000, std::nullopt);
     const auto second = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
-    for (const auto [jump, after, resumes] : {std::tuple{5000LL, 4999LL, false}, std::tuple{20000LL, 20901LL, false}, std::tuple{20000LL, 20900LL, true}}) {
+    for (const auto& [jump, after, resumes] : {std::tuple{5000LL, 4999LL, false}, std::tuple{20000LL, 20901LL, false}, std::tuple{20000LL, 20900LL, true}}) {
         Script script;
         script.jump_to = jump;
         application::ChannelNumbering numbering;
         application::ScanUseCase scan(numbering, [] {});
         application::MultiplexSharing sharing(1, 100ms);
         application::Lineup lineup;
+        application::SignalBoard signals(1);
         application::DisabledLineupPersistence persistence;
         testing::RecordingTelemetry telemetry;
         const std::vector<std::shared_ptr<const domain::Multiplex>> carriers{first, second};
-        application::ScanJob job(scan, sharing, lineup, persistence, telemetry, carriers,
+        application::ScanJob job(scan, sharing, lineup, signals, persistence, telemetry, carriers,
             [&](std::size_t) { return std::make_unique<ClockTuner>(recording.path(), script); },
             [&] { return std::chrono::steady_clock::time_point(std::chrono::seconds(script.seconds.load())); });
         REQUIRE(job.start());

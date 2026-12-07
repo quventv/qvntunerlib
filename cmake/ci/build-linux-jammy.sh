@@ -29,4 +29,4 @@ cmake --preset gcc -B /work/build -DCMAKE_BUILD_TYPE=Release \
 cmake --build /work/build --parallel 2
 ctest --test-dir /work/build --output-on-failure --timeout 90 -j 2
 pwsh -NoProfile -File /src/cmake/ci/package-linux.ps1 -Rid linux-x64 -Build /work/build \
-    -Output "/work/payloads/$revision" -SourceCommit "$revision" -ContainerDigest "$QVN_CONTAINER_DIGEST"
+    -Output "/work/payloads/$revision" -SourceCommit "$revision" -ContainerDigest "$QVN_CONTAINER_DIGEST" -TsduckRevision "$TSDUCK_REVISION"

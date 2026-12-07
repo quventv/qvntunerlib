@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <utility>
 #include <optional>
 #include <string_view>
 #include <mutex>
@@ -72,6 +74,48 @@ protected:
 /// @brief Keeps the last reading of each tuner that is open, for any number of threads.
 class SignalBoard final : public SignalReadings {
 public:
+    /// @brief Owns a scan's generation-scoped publication until closed.
+    /// @details The board outlives its publication.
+    class ScanPublication final {
+    public:
+        ScanPublication(const ScanPublication&) = delete;
+        ScanPublication& operator=(const ScanPublication&) = delete;
+        ScanPublication(ScanPublication&& other) noexcept
+            : owner_(std::exchange(other.owner_, nullptr)), tuner_(other.tuner_), generation_(other.generation_) {}
+        ScanPublication& operator=(ScanPublication&& other) noexcept
+        {
+            if (this != &other) {
+                close();
+                owner_ = std::exchange(other.owner_, nullptr);
+                tuner_ = other.tuner_;
+                generation_ = other.generation_;
+            }
+            return *this;
+        }
+        ~ScanPublication() { close(); }
+
+        /// @brief Publishes a measurement only while this generation still owns the slot.
+        /// @param reading The current tuner measurement.
+        void publish(const SignalReading& reading) noexcept
+        {
+            if (owner_) { owner_->publish_scan(tuner_, generation_, reading); }
+        }
+
+        /// @brief Releases the slot if this generation still owns it.
+        void close() noexcept
+        {
+            if (auto* owner = std::exchange(owner_, nullptr)) { owner->clear_scan(tuner_, generation_); }
+        }
+
+    private:
+        friend class SignalBoard;
+        ScanPublication(SignalBoard* owner, std::size_t tuner, std::uint64_t generation) noexcept
+            : owner_(owner), tuner_(tuner), generation_(generation) {}
+        SignalBoard* owner_;
+        std::size_t tuner_;
+        std::uint64_t generation_;
+    };
+
     /// @brief Initializes a board of tuners with no reading.
     /// @param tuners The number of tuners.
     explicit SignalBoard(std::size_t tuners) : readings_(tuners) {}
@@ -80,14 +124,15 @@ public:
     /// @return The number of tuners.
     [[nodiscard]] std::size_t tuners() const noexcept override { return readings_.size(); }
 
-    /// @brief Keeps a reading.
+    /// @brief Keeps a reception reading and supersedes any scan publication.
     /// @param tuner The zero-based index of the tuner; an index past the last is ignored.
     /// @param reading The reading.
     void publish(std::size_t tuner, const SignalReading& reading)
     {
         const std::scoped_lock lock(mutex_);
         if (tuner < readings_.size()) {
-            readings_[tuner] = reading;
+            readings_[tuner].scan_generation.reset();
+            readings_[tuner].reading = reading;
         }
     }
 
@@ -97,7 +142,8 @@ public:
     {
         const std::scoped_lock lock(mutex_);
         if (tuner < readings_.size()) {
-            readings_[tuner].reset();
+            readings_[tuner].scan_generation.reset();
+            readings_[tuner].reading.reset();
         }
     }
 
@@ -107,12 +153,52 @@ public:
     [[nodiscard]] std::optional<SignalReading> read(std::size_t tuner) const override
     {
         const std::scoped_lock lock(mutex_);
-        return tuner < readings_.size() ? readings_[tuner] : std::nullopt;
+        return tuner < readings_.size() ? readings_[tuner].reading : std::nullopt;
+    }
+
+    /// @brief Opens the signal slot for a newly accepted scan generation.
+    /// @param tuner The zero-based tuner index.
+    /// @param generation The nonzero accepted scan generation.
+    /// @return A publication that cannot overwrite a newer scan or reception.
+    [[nodiscard]] ScanPublication begin_scan(std::size_t tuner, std::uint64_t generation)
+    {
+        const std::scoped_lock lock(mutex_);
+        if (tuner >= readings_.size() || generation == 0 || generation <= readings_[tuner].last_scan_generation) {
+            return ScanPublication(nullptr, tuner, generation);
+        }
+        auto& slot = readings_[tuner];
+        slot.last_scan_generation = generation;
+        slot.scan_generation = generation;
+        slot.reading = SignalReading{};
+        return ScanPublication(this, tuner, generation);
     }
 
 private:
+    struct Slot {
+        std::optional<SignalReading> reading;
+        std::optional<std::uint64_t> scan_generation;
+        std::uint64_t last_scan_generation = 0;
+    };
+
+    void publish_scan(std::size_t tuner, std::uint64_t generation, const SignalReading& reading) noexcept
+    {
+        const std::scoped_lock lock(mutex_);
+        if (tuner < readings_.size() && readings_[tuner].scan_generation == generation) {
+            readings_[tuner].reading = reading;
+        }
+    }
+
+    void clear_scan(std::size_t tuner, std::uint64_t generation) noexcept
+    {
+        const std::scoped_lock lock(mutex_);
+        if (tuner < readings_.size() && readings_[tuner].scan_generation == generation) {
+            readings_[tuner].scan_generation.reset();
+            readings_[tuner].reading.reset();
+        }
+    }
+
     mutable std::mutex mutex_;
-    std::vector<std::optional<SignalReading>> readings_;
+    std::vector<Slot> readings_;
 };
 
 } // namespace qvn::application

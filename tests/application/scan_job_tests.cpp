@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/scan_job.hpp"
+#include "application/signal_board.hpp"
 #include "refusal.hpp"
 
 using namespace qvn::application;
@@ -39,6 +40,7 @@ struct Script {
     std::counting_semaphore<8> may_tune{8};
     std::counting_semaphore<8> tuning{0};
     std::optional<TunerError> refusal;
+    std::optional<SignalReading> measured;
     std::optional<std::uint64_t> gone_at;
     bool silent = false;
     std::vector<std::string> names;
@@ -53,7 +55,7 @@ public:
 
     ~ScriptedTuner() override { --script_.alive; }
 
-    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex) override
+    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver* observer) override
     {
         script_.tuning.release();
         script_.may_tune.acquire();
@@ -63,6 +65,7 @@ public:
         if (script_.refusal) {
             return std::unexpected(*script_.refusal);
         }
+        if (observer && script_.measured) { observer->observed(multiplex, *script_.measured); }
         return {};
     }
 
@@ -141,12 +144,13 @@ struct Fixture {
     ScanUseCase use_case{numbering, [] {}};
     MultiplexSharing sharing{1, std::chrono::milliseconds(200)};
     Lineup lineup;
+    SignalBoard signals{1};
     RecordingPersistence persistence;
     RecordingTelemetry telemetry;
     ScanJob job;
     explicit Fixture(std::vector<std::shared_ptr<const qvn::domain::Multiplex>> carriers = two_carriers(),
         ScanJob::Clock clock = std::chrono::steady_clock::now, std::uint64_t initial_generation = 0)
-        : persistence(initial_generation), job(use_case, sharing, lineup, persistence, telemetry, std::move(carriers),
+        : persistence(initial_generation), job(use_case, sharing, lineup, signals, persistence, telemetry, std::move(carriers),
             [this](std::size_t) { return std::make_unique<ScriptedTuner>(script); }, std::move(clock)) {}
 
     /// @brief Waits for the scan to finish.
@@ -270,7 +274,7 @@ TEST_CASE("Destroying the job during a scan stops it after its carrier", "[appli
     Fixture fixture;
     Script& script = fixture.script;
     fixture.hold();
-    auto job = std::make_unique<ScanJob>(fixture.use_case, fixture.sharing, fixture.lineup, fixture.persistence, fixture.telemetry, two_carriers(),
+    auto job = std::make_unique<ScanJob>(fixture.use_case, fixture.sharing, fixture.lineup, fixture.signals, fixture.persistence, fixture.telemetry, two_carriers(),
         [&script](std::size_t) { return std::make_unique<ScriptedTuner>(script); });
     REQUIRE(job->start().has_value());
     script.tuning.acquire();
@@ -480,7 +484,7 @@ TEST_CASE("The preview keeps the first twelve distinct nonempty bounded UTF-8 na
 namespace {
 class DiscoveringBandTuner final : public Tuner, public CarrierDiscovery {
 public:
-    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& carrier) override { frequency_ = carrier.frequency().hertz(); return {}; }
+    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& carrier, qvn::application::ScanSignalObserver*) override { frequency_ = carrier.frequency().hertz(); return {}; }
     std::expected<std::vector<ScannedService>, TunerError> read_services() override { return std::vector<ScannedService>{}; }
     std::shared_ptr<const qvn::domain::Multiplex> actual_carrier() const override { return nullptr; }
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discovered_carriers() const override
@@ -504,9 +508,10 @@ TEST_CASE("Discovered band entries append in order and stop at plan plus sixty-f
     ScanUseCase scan(numbering, [] {});
     MultiplexSharing sharing(1, 200ms);
     Lineup lineup;
+    SignalBoard signals{1};
     RecordingPersistence persistence;
     RecordingTelemetry telemetry;
-    ScanJob job(scan, sharing, lineup, persistence, telemetry, two_carriers(), [](std::size_t) { return std::make_unique<DiscoveringBandTuner>(); });
+    ScanJob job(scan, sharing, lineup, signals, persistence, telemetry, two_carriers(), [](std::size_t) { return std::make_unique<DiscoveringBandTuner>(); });
     REQUIRE(job.start().has_value());
     const auto deadline = std::chrono::steady_clock::now() + 2s;
     while (job.status().running && std::chrono::steady_clock::now() < deadline) { std::this_thread::sleep_for(1ms); }
@@ -554,4 +559,83 @@ TEST_CASE("An exhausted scan generation never starts a tuner or wraps", "[applic
     CHECK(fixture.job.status().generation == maximum);
     CHECK(fixture.script.tunes == 0);
     CHECK(fixture.sharing.lease<ViewerClaim>(key(498'000'000)).has_value());
+}
+
+TEST_CASE("A scan signal publication cannot overwrite a newer generation or a reception", "[application][scan][signal]")
+{
+    SignalBoard board(1);
+    auto first = board.begin_scan(0, 1);
+    REQUIRE(board.read(0));
+    CHECK_FALSE(board.read(0)->locked);
+    first.publish({true, SignalMeasure{20, SignalUnit::percent}, std::nullopt, std::nullopt});
+    auto second = board.begin_scan(0, 2);
+    auto current = std::move(second);
+    second.close();
+    current.publish({true, SignalMeasure{70, SignalUnit::percent}, std::nullopt, std::nullopt});
+    first.publish({false, SignalMeasure{0, SignalUnit::percent}, std::nullopt, std::nullopt});
+    first.close();
+    REQUIRE(board.read(0));
+    REQUIRE(board.read(0)->strength);
+    CHECK(board.read(0)->strength->value == 70);
+    auto stale = board.begin_scan(0, 1);
+    stale.publish({false, SignalMeasure{3, SignalUnit::percent}, std::nullopt, std::nullopt});
+    REQUIRE(board.read(0));
+    REQUIRE(board.read(0)->strength);
+    CHECK(board.read(0)->strength->value == 70);
+    board.publish(0, {true, SignalMeasure{90, SignalUnit::percent}, std::nullopt, std::nullopt});
+    current.publish({false, SignalMeasure{1, SignalUnit::percent}, std::nullopt, std::nullopt});
+    current.close();
+    REQUIRE(board.read(0));
+    REQUIRE(board.read(0)->strength);
+    CHECK(board.read(0)->strength->value == 90);
+    board.clear(0);
+    CHECK_FALSE(board.read(0));
+    auto invalid = board.begin_scan(1, 3);
+    invalid.publish({true, std::nullopt, std::nullopt, std::nullopt});
+    CHECK_FALSE(board.read(1));
+    {
+        auto accepted = board.begin_scan(0, 4);
+        accepted.publish({true, std::nullopt, std::nullopt, std::nullopt});
+        REQUIRE(board.read(0));
+        CHECK(board.read(0)->locked);
+    }
+    CHECK_FALSE(board.read(0));
+}
+
+TEST_CASE("A live scan publishes its measured signal and cancellation clears the generation slot", "[application][scan][signal]")
+{
+    Fixture fixture;
+    fixture.script.measured = SignalReading{true, SignalMeasure{200, SignalUnit::counter}, std::nullopt,
+        SignalMeasure{80, SignalUnit::percent}};
+    fixture.script.hold_final_read = true;
+    REQUIRE(fixture.job.start());
+    const bool entered = fixture.script.final_reading.try_acquire_for(2s);
+    const auto observed = fixture.signals.read(0);
+    fixture.job.request_stop();
+    fixture.script.may_read.release();
+    const auto ended = fixture.ended();
+    REQUIRE(entered);
+    REQUIRE(observed);
+    CHECK(observed->locked);
+    REQUIRE(observed->quality);
+    CHECK(observed->quality->value == 80);
+    CHECK(ended.outcome == ScanOutcome::interrupted);
+    CHECK_FALSE(fixture.signals.read(0));
+}
+
+TEST_CASE("An emulated tune without measurements reports lock while its services are read", "[application][scan][signal]")
+{
+    Fixture fixture;
+    fixture.script.hold_final_read = true;
+    REQUIRE(fixture.job.start());
+    const bool entered = fixture.script.final_reading.try_acquire_for(2s);
+    const auto observed = fixture.signals.read(0);
+    fixture.script.may_read.release();
+    const auto ended = fixture.ended();
+    REQUIRE(entered);
+    REQUIRE(observed);
+    CHECK(observed->locked);
+    CHECK_FALSE(observed->quality);
+    CHECK(ended.outcome == ScanOutcome::completed);
+    CHECK_FALSE(fixture.signals.read(0));
 }

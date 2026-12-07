@@ -23,7 +23,7 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 2 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 3 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
 static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
@@ -89,6 +89,8 @@ QVN_TD_API qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uin
 QVN_TD_API void QVN_TD_CALL qvn_td_tuner_destroy(qvn_td_tuner*);
 /** @brief Tunes the carrier; returns a status code. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_tune(qvn_td_tuner*, const qvn_td_carrier*);
+/** @brief Tunes with borrowed synchronous signal observations; callback may be null. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner*, const qvn_td_carrier*, void*, qvn_td_signal_cb);
 /** @brief Lists the services of the tuned carrier, synchronously. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_services(qvn_td_tuner*, void*, qvn_td_services_cb);
 /** @brief Emits the current actual carrier, if known; no callback when absent. */

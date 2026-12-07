@@ -16,7 +16,7 @@
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 2);
+    CHECK(qvn_td_minor_version() >= 3);
     CHECK(qvn_td_tune(nullptr, nullptr) == QVN_TD_FAILED);
     CHECK(qvn_td_tuner_create({nullptr, 1}, 100, 1) == nullptr);
     const char path[] = "qvn-absent-abi-recording.ts";
@@ -26,6 +26,13 @@ TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck]
     CHECK(qvn_td_tune(tuner, &invalid) == QVN_TD_INVALID_REQUEST);
     const qvn_td_carrier valid{474000000, 8000000, 0, QVN_TD_TERRESTRIAL, -1, 0, 0};
     CHECK(qvn_td_tune(tuner, &valid) == QVN_TD_GONE);
+    unsigned observations = 0;
+    const auto observe = [](void* context, const qvn_td_signal*) noexcept {
+        ++*static_cast<unsigned*>(context);
+    };
+    CHECK(qvn_td_tune_observed(tuner, &invalid, &observations, observe) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_tune_observed(tuner, &valid, &observations, observe) == QVN_TD_GONE);
+    CHECK(observations == 0);
     qvn_td_tuner_destroy(tuner);
 }
 

@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)] [string] $MsvcBuild,
     [Parameter(Mandatory)] [string] $RuntimeBin,
     [Parameter(Mandatory)] [string] $Output,
-    [Parameter(Mandatory)] [string] $SourceCommit
+    [Parameter(Mandatory)] [string] $SourceCommit,
+    [string] $TsduckRevision
 )
 $ErrorActionPreference = 'Stop'
 $RuntimeBin = (Resolve-Path -LiteralPath $RuntimeBin).Path
@@ -37,4 +38,5 @@ $package = @{
     BridgeBuild = $MsvcBuild
     Live555Copyright = (Join-Path $vcShare 'live555/copyright')
 }
+if ($TsduckRevision) { $package.TsduckRevision = $TsduckRevision }
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

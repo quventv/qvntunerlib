@@ -53,11 +53,17 @@ public:
     /// @return The wait.
     [[nodiscard]] std::chrono::milliseconds lock_wait() const noexcept;
 
-    /// @brief Confirms a selected DVB-T2 pipe before reception and restarts on success.
+    /// @brief Confirms a selected DVB-T2 pipe during reception.
+    /// @param multiplex The requested multiplex.
+    /// @param abort Optional reception cancellation.
+    /// @return Success, or the named refusal.
     [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex, const ts::AbortInterface* abort = nullptr);
 
-    /// @brief Tunes and reads the tables with one scanner-owned start and stop.
-    [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex);
+    /// @brief Tunes and reads tables with one scanner-owned start and stop.
+    /// @param multiplex The carrier.
+    /// @param observer Optional live measurements from the scanner-owned reception.
+    /// @return The completed scanner, or the tune refusal.
+    [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
 
     /// @brief Reads calibrated platform signal information, if available.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();

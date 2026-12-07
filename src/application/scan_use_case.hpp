@@ -94,7 +94,7 @@ public:
     /// @brief Scans an explicit flat list, each carrier as its own group.
     /// @param carriers Carriers that outlive this call, none null.
     [[nodiscard]] ScanReport scan(Tuner& tuner, std::span<const domain::Multiplex* const> carriers,
-        const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}) const;
+        const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}, ScanSignalObserver* observer = nullptr) const;
 
     /// @brief Continues a grouped scan at the checkpoint.
     /// @param tuner The tuner to ask.
@@ -102,14 +102,15 @@ public:
     /// @param checkpoint The progress and occurrences retained across attempts.
     /// @param on_progress Called after each consumed group.
     /// @param stop Asked before every tune and after reading a group.
+    /// @param observer The optional scan-time signal receiver.
     /// @return What was found. A disappeared device or cancellation leaves the interrupted group pending.
     /// @details An auto-detecting device is recorded with the generation it reports, else the requested one.
     [[nodiscard]] ScanReport scan_groups(Tuner& tuner, std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint,
-        const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}) const;
+        const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}, ScanSignalObserver* observer = nullptr) const;
 
 private:
     [[nodiscard]] std::expected<void, TunerError> tune(Tuner& tuner, const domain::Multiplex& carrier,
-        const std::function<bool()>& stop) const;
+        const std::function<bool()>& stop, ScanSignalObserver* observer) const;
 
     const ChannelNumbering& numbering_;
     std::function<void()> wait_while_busy_;

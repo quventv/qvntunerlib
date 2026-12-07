@@ -27,7 +27,7 @@ TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
     CHECK(devices->empty());
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
-    CHECK(tuner->tune(carrier).error() == application::TunerError::failed);
+    CHECK(tuner->tune(carrier, nullptr).error() == application::TunerError::failed);
 }
 
 TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency")
@@ -62,8 +62,8 @@ TEST_CASE("A missing decoder warning goes once to the host-installed default log
     adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
-    REQUIRE_FALSE(tuner->tune(carrier));
-    REQUIRE_FALSE(tuner->tune(carrier));
+    REQUIRE_FALSE(tuner->tune(carrier, nullptr));
+    REQUIRE_FALSE(tuner->tune(carrier, nullptr));
     const auto text = output.str();
     const auto first = text.find("The build has no multiplex decoder for HDHomeRun reception.");
     REQUIRE(first != std::string::npos);

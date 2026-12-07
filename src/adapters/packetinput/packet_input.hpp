@@ -54,7 +54,7 @@ public:
         : session_(request.source, index, request.lock_wait), decoder_(request.decoding), timing_(timing) {}
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex) override
+    [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override
     {
         if (!decoder_) {
             return std::unexpected(application::TunerError::failed);
@@ -62,6 +62,9 @@ public:
         tuned_ = false;
         const auto result = session_.start(multiplex);
         tuned_ = result.has_value();
+        if (tuned_ && observer) {
+            if (const auto reading = session_.signal()) { observer->observed(multiplex, *reading); }
+        }
         return result;
     }
 

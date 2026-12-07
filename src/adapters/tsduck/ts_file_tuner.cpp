@@ -111,7 +111,7 @@ private:
 
 TsFileTuner::TsFileTuner(std::filesystem::path recording) : recording_(std::move(recording)) {}
 
-std::expected<void, application::TunerError> TsFileTuner::tune(const domain::Multiplex&)
+std::expected<void, application::TunerError> TsFileTuner::tune(const domain::Multiplex&, application::ScanSignalObserver*)
 {
     std::ifstream file(recording_, std::ios::binary);
     if (!file) {

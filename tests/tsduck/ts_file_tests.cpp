@@ -118,7 +118,7 @@ TEST_CASE("A recording lists the services it describes, numbered as its network 
     const Recording recording(described_multiplex(numbers), "numbered");
     TsFileTuner tuner(recording.path());
 
-    REQUIRE(tuner.tune(any_carrier).has_value());
+    REQUIRE(tuner.tune(any_carrier, nullptr).has_value());
     const auto services = tuner.read_services();
 
     REQUIRE(services.has_value());
@@ -150,11 +150,11 @@ TEST_CASE("A file that is missing, too short, no transport stream or without tab
     fill(bare, 3);
     const Recording silent(bare, "silent");
 
-    CHECK(TsFileTuner("qvn-no-such.ts").tune(any_carrier).error() == TunerError::gone);
+    CHECK(TsFileTuner("qvn-no-such.ts").tune(any_carrier, nullptr).error() == TunerError::gone);
     CHECK(TsFileTuner("qvn-no-such.ts").read_services().error() == TunerError::gone);
-    CHECK(TsFileTuner(words.path()).tune(any_carrier).error() == TunerError::no_signal);
-    CHECK(TsFileTuner(brief.path()).tune(any_carrier).error() == TunerError::no_signal);
-    CHECK(TsFileTuner(silent.path()).tune(any_carrier).has_value());
+    CHECK(TsFileTuner(words.path()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
+    CHECK(TsFileTuner(brief.path()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
+    CHECK(TsFileTuner(silent.path()).tune(any_carrier, nullptr).has_value());
     CHECK(TsFileTuner(silent.path()).read_services().error() == TunerError::no_signal);
 }
 
@@ -246,7 +246,7 @@ TEST_CASE("Duplicate broadcast channel numbers resolve identically for both serv
     constexpr std::array<std::uint8_t, 10> duplicate{0x83, 0x08, 0x06, 0x0F, 0xFC, 0x01, 0x06, 0x10, 0xFC, 0x01};
     const Recording recording(described_multiplex(duplicate), "duplicate-lcn");
     TsFileTuner tuner(recording.path());
-    REQUIRE(tuner.tune(any_carrier));
+    REQUIRE(tuner.tune(any_carrier, nullptr));
     auto services = tuner.read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 2);

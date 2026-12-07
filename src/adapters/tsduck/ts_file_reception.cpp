@@ -61,7 +61,7 @@ std::uint64_t TsFileMultiplexStream::pace_of(std::span<const std::uint8_t> packe
 std::expected<void, application::TunerError> TsFileMultiplexStream::start(const domain::Multiplex& multiplex)
 {
     stop();
-    if (const auto locked = TsFileTuner(recording_).tune(multiplex); !locked) {
+    if (const auto locked = TsFileTuner(recording_).tune(multiplex, nullptr); !locked) {
         return locked;
     }
 

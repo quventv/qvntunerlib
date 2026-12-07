@@ -22,12 +22,12 @@ TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait
 
 TsduckTuner::~TsduckTuner() = default;
 
-std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multiplex)
+std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer)
 {
     actual_.reset();
     discoveries_.clear();
     scanned_.reset();
-    auto scanned = session_->scan(multiplex);
+    auto scanned = session_->scan(multiplex, observer);
     if (!scanned) { return std::unexpected(scanned.error()); }
     scanned_ = std::move(*scanned);
     CarrierWireWriter writer;

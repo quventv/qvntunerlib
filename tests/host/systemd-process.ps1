@@ -63,11 +63,37 @@ try {
     if ($writer -lt 0) { throw 'Initial scan never opened its tuner' }
     $running = Invoke-RestMethod "http://127.0.0.1:$apiPort/api/v1/scan" -TimeoutSec 3
     if (-not $running.running -or $running.generation -ne 1) { throw 'Initial generation was not committed before tuning' }
-    # The existing reader owns the FIFO; the second open sees a regular recording.
+    # Separate the tune and service-read FIFO gates.
     [IO.File]::Move($gate, (Join-Path $Work 'opened-gate.ts'))
-    [IO.File]::Copy($recording, $gate)
-    $packetPair = [IO.File]::ReadAllBytes($recording)[0..375]
+    & mkfifo $gate
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot create service-read FIFO' }
+    $packets = [IO.File]::ReadAllBytes($recording)
+    $packetPair = [byte[]]$packets[0..375]
     if ([FixtureFifo]::write($writer, $packetPair, 376) -ne 376) { throw 'Cannot release tuner gate' }
+    $null = [FixtureFifo]::close($writer); $writer = -1
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($writer -lt 0 -and [DateTime]::UtcNow -lt $deadline) {
+        $writer = [FixtureFifo]::open($gate, 1 -bor 2048)
+        if ($writer -lt 0) { Start-Sleep -Milliseconds 50 }
+    }
+    if ($writer -lt 0) { throw 'Scan never started reading the services' }
+    $reading = [object[]](Invoke-RestMethod "http://127.0.0.1:$apiPort/api/v1/signal" -TimeoutSec 3)
+    if (-not $reading[0].open -or -not $reading[0].locked) { throw 'Emulated scan did not publish its active lock' }
+    [IO.File]::Move($gate, (Join-Path $Work 'opened-read-gate.ts'))
+    [IO.File]::Copy($recording, $gate)
+    $offset = 0
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($offset -lt $packets.Length -and [DateTime]::UtcNow -lt $deadline) {
+        $length = [Math]::Min(4096, $packets.Length - $offset)
+        $chunk = [byte[]]::new($length)
+        [Array]::Copy($packets, $offset, $chunk, 0, $length)
+        $written = [FixtureFifo]::write($writer, $chunk, [UIntPtr]::new([uint32]$length))
+        if ($written -gt 0) { $offset += [int]$written; continue }
+        $errno = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        if ($errno -eq 32) { break }
+        if ($errno -ne 11) { throw "Cannot write recording to service gate: $errno" }
+        Start-Sleep -Milliseconds 10
+    }
     $null = [FixtureFifo]::close($writer); $writer = -1
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     $completed = $false
@@ -77,6 +103,8 @@ try {
         Start-Sleep -Milliseconds 50
     }
     if (-not $completed -or $scan.generation -ne 1) { throw 'Startup scan did not complete at generation one' }
+    $idle = [object[]](Invoke-RestMethod "http://127.0.0.1:$apiPort/api/v1/signal" -TimeoutSec 3)
+    if ($idle[0].open) { throw 'Completed scan did not clear its signal slot' }
     $lineup = Invoke-RestMethod "http://127.0.0.1:$apiPort/api/v1/lineup" -TimeoutSec 3
     if (@($lineup).Count -eq 0) { throw 'Startup scan did not replace lineup' }
     if ([FixtureFifo]::kill($process.Id, 15) -ne 0 -or -not $process.WaitForExit(5000) -or $process.ExitCode -ne 0) { throw 'Service failed graceful SIGTERM' }

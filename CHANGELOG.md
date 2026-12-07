@@ -7,6 +7,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Added
 - Release packaging with embedded revision, binary architecture, runtime licence closure and atomic publication checks.
 - Windows runtime smoke probes and versioned payload manifests.
+- Generation-scoped live scan signal observations, with TSDuck ABI 2.3.
 - Pinned Jammy builder for linux-x64 with a glibc 2.35 floor. The linux-x64 payload awaits execution of that builder.
 
 ### Fixed

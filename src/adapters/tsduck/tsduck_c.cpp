@@ -303,9 +303,28 @@ void QVN_TD_CALL qvn_td_tuner_destroy(qvn_td_tuner* handle) { delete handle; }
 
 int32_t QVN_TD_CALL qvn_td_tune(qvn_td_tuner* handle, const qvn_td_carrier* value)
 {
+    return qvn_td_tune_observed(handle, value, nullptr, nullptr);
+}
+
+int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner* handle, const qvn_td_carrier* value, void* context, qvn_td_signal_cb callback)
+{
     return call_tuner(handle, [&]() -> int32_t {
         if (!value) { throw std::invalid_argument("carrier"); }
-        const auto result = handle->value->tune(*adapters::carrier_from_wire(*value));
+        class CallbackObserver final : public application::ScanSignalObserver {
+        public:
+            CallbackObserver(void* context, qvn_td_signal_cb callback) : context_(context), callback_(callback) {}
+            void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
+            {
+                const auto wire = adapters::SignalWire().write(reading);
+                callback_(context_, &wire);
+            }
+        private:
+            void* context_;
+            qvn_td_signal_cb callback_;
+        };
+        std::optional<CallbackObserver> observer;
+        if (callback) { observer.emplace(context, callback); }
+        const auto result = handle->value->tune(*adapters::carrier_from_wire(*value), observer ? &*observer : nullptr);
         return result ? QVN_TD_OK : status(result.error());
     });
 }

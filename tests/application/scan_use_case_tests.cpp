@@ -55,7 +55,7 @@ public:
 
     void on(std::uint64_t hertz, std::deque<Answer> answers) { script_[hertz] = std::move(answers); }
 
-    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex) override
+    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver*) override
     {
         tunes.push_back(multiplex.frequency().hertz());
         auto& answers = script_.at(multiplex.frequency().hertz());
@@ -230,7 +230,7 @@ class GenerationTuner final : public Tuner {
 public:
     explicit GenerationTuner(qvn::domain::TerrestrialGeneration accepted) : accepted_(accepted) {}
 
-    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux) override
+    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux, qvn::application::ScanSignalObserver*) override
     {
         const auto identity = MultiplexKeyReader().read(mux);
         asked.push_back(identity);
@@ -258,7 +258,7 @@ private:
 
 class DiscoveringTuner final : public Tuner, public CarrierDiscovery {
 public:
-    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux) override
+    std::expected<void, TunerError> tune(const qvn::domain::Multiplex& mux, qvn::application::ScanSignalObserver*) override
     {
         asked.push_back(MultiplexKeyReader().read(mux));
         current = terrestrial(mux.frequency().hertz(), qvn::domain::TerrestrialGeneration::second);
@@ -424,7 +424,7 @@ TEST_CASE("A cancelled tune or service read interrupts without creating a scan f
 
     class CancelledRead final : public Tuner {
     public:
-        std::expected<void, TunerError> tune(const qvn::domain::Multiplex&) override { return {}; }
+        std::expected<void, TunerError> tune(const qvn::domain::Multiplex&, qvn::application::ScanSignalObserver*) override { return {}; }
         std::expected<std::vector<ScannedService>, TunerError> read_services() override
         { return std::unexpected(TunerError::cancelled); }
     } reader;

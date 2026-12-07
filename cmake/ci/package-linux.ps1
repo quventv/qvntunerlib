@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)] [string] $Output,
     [Parameter(Mandatory)] [string] $SourceCommit,
     [string] $ContainerDigest,
-    [version] $MinimumGlibc = [version]'2.35'
+    [version] $MinimumGlibc = [version]'2.35',
+    [string] $TsduckRevision
 )
 $ErrorActionPreference = 'Stop'
 $Build = (Resolve-Path -LiteralPath $Build).Path
@@ -30,4 +31,5 @@ $package = @{
     MinimumGlibc = $MinimumGlibc
 }
 if ($ContainerDigest) { $package.ContainerDigest = $ContainerDigest }
+if ($TsduckRevision) { $package.TsduckRevision = $TsduckRevision }
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

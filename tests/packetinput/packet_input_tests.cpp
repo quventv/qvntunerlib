@@ -90,7 +90,7 @@ TEST_CASE("A packet input without decoding refuses before it starts the session"
 {
     application::BackendRequest request{"unused", 10ms};
     adapters::PacketInputTuner<Session> tuner(request, 0);
-    CHECK(tuner.tune(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000))).error() == application::TunerError::failed);
+    CHECK(tuner.tune(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000)), nullptr).error() == application::TunerError::failed);
     CHECK(tuner.read_services().error() == application::TunerError::failed);
 }
 
@@ -167,7 +167,7 @@ TEST_CASE("A scan never spins on incomplete batches and never asks its decoder t
     auto decoder = std::make_shared<ScanDecoder>(false);
     ScriptedSession::reads = 0;
     adapters::PacketInputTuner<ScriptedSession> tuner({"misaligned", 10ms, decoder}, 0, {40ms, 5ms, 5ms, 5ms});
-    REQUIRE(tuner.tune(carrier));
+    REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
     CHECK(result.error() == application::TunerError::no_signal);
@@ -179,13 +179,13 @@ TEST_CASE("A scan returns early when services appear, and caps the captured pack
 {
     auto decoder = std::make_shared<ScanDecoder>(true);
     adapters::PacketInputTuner<ScriptedSession> early({"fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
-    REQUIRE(early.tune(carrier));
+    REQUIRE(early.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     REQUIRE(early.read_services());
     CHECK(std::chrono::steady_clock::now() - began < 500ms);
     auto absent = std::make_shared<ScanDecoder>(false);
     adapters::PacketInputTuner<ScriptedSession> cap({"fast", 10ms, absent}, 0, {1s, 5ms, 5ms, 1ms});
-    REQUIRE(cap.tune(carrier));
+    REQUIRE(cap.tune(carrier, nullptr));
     REQUIRE_FALSE(cap.read_services());
     CHECK(absent->greatest == 188 * 100'000);
 }

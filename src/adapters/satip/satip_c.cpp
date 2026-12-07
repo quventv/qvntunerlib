@@ -167,7 +167,7 @@ qvn_si_client* QVN_SI_CALL qvn_si_client_create(qvn_native_text source, uint64_t
     qvn_si_client* client = nullptr;
     create_error.call([&] {
         auto address = text(source, 2048);
-        if (!address || index >= SatIpSession::tuner_count || wait_ms == 0 || wait_ms > 60'000) {
+        if (!address || index >= SatIpSession::tuner_count || wait_ms == 0 || wait_ms > qvn::application::maximum_lock_wait_ms) {
             return create_error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request");
         }
         client = new qvn_si_client(std::move(*address), static_cast<std::size_t>(index),

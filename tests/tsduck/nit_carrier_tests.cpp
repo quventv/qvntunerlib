@@ -205,7 +205,7 @@ TEST_CASE("A single T2 pipe locks without selection on the tuner emulator; multi
         const EmulatedTuner emulation(multiple);
         TestPlatform platform;
         adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
-        const auto lock = tuner.tune(requested);
+        const auto lock = tuner.tune(requested, nullptr);
         INFO(tuner.last_failure());
         REQUIRE(lock);
         const auto services = tuner.read_services();
@@ -267,9 +267,9 @@ TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wro
     const auto frequency = requested.frequency();
     const domain::TerrestrialMultiplex honoured(frequency, 8000000, domain::Plp::from(0).value());
     const domain::TerrestrialMultiplex ignored(frequency, 8000000, domain::Plp::from(1).value());
-    REQUIRE(tuner.tune(honoured));
+    REQUIRE(tuner.tune(honoured, nullptr));
     REQUIRE(tuner.read_services());
-    REQUIRE(tuner.tune(ignored));
+    REQUIRE(tuner.tune(ignored, nullptr));
     const auto read = tuner.read_services();
     REQUIRE_FALSE(read);
     CHECK(read.error() == application::TunerError::plp_unsupported);
@@ -288,7 +288,7 @@ TEST_CASE("The strict emulator starts once per scan and repeated service reads u
     const EmulatedTuner emulation(false);
     TestPlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
-    REQUIRE(tuner.tune(requested));
+    REQUIRE(tuner.tune(requested, nullptr));
     const auto first = tuner.read_services();
     const auto second = tuner.read_services();
     REQUIRE(first);
