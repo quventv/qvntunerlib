@@ -4,6 +4,7 @@
 #include <chrono>
 #include <concepts>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <thread>
@@ -80,8 +81,18 @@ public:
         auto next_decode = Clock::now() + timing_.decode_interval;
         std::vector<std::uint8_t> bytes;
         std::size_t dropped = 0;
-        std::expected<std::vector<application::ScannedService>, application::TunerError> result =
-            std::unexpected(application::TunerError::no_signal);
+        std::vector<application::ScannedService> services;
+        std::optional<application::TunerError> error = application::TunerError::no_signal;
+        const auto decode = [&] {
+            auto decoded = decoder_->services(bytes);
+            if (decoded) {
+                services = std::move(*decoded);
+                error.reset();
+            } else {
+                services.clear();
+                error = decoded.error();
+            }
+        };
         while (Clock::now() < until && bytes.size() < max_bytes) {
             const auto batch = session_.packets();
             if (!PacketBatch().aligned(batch)) {
@@ -94,15 +105,15 @@ public:
                 bytes.insert(bytes.end(), batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(count));
             }
             if (!bytes.empty() && (Clock::now() >= next_decode || bytes.size() == max_bytes)) {
-                result = decoder_->services(bytes);
-                if (result && !result->empty()) {
+                decode();
+                if (!error && !services.empty()) {
                     break;
                 }
                 next_decode = Clock::now() + timing_.decode_interval;
             }
         }
-        if (!bytes.empty() && (!result || result->empty())) {
-            result = decoder_->services(bytes);
+        if (!bytes.empty() && (error || services.empty())) {
+            decode();
         }
         const auto signal = session_.signal();
         session_.stop();
@@ -113,7 +124,8 @@ public:
         if (!signal) {
             return std::unexpected(signal.error());
         }
-        return result;
+        if (error) { return std::unexpected(*error); }
+        return services;
     }
 
 private:

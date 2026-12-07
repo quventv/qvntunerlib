@@ -111,7 +111,8 @@ public:
     std::expected<application::SignalReading, application::TunerError> signal()
     {
         ++signals_;
-        if ((script_ == "recover" && signals_ == 1) || (script_ == "lost" && signals_ > 1)) {
+        if ((script_ == "recover" && signals_ == 1) || (script_ == "lost" && signals_ > 1) ||
+            (script_ == "lost-after-decode" && delivered_)) {
             return std::unexpected(application::TunerError::gone);
         }
         return application::SignalReading{true, {}, {}};
@@ -142,20 +143,27 @@ private:
 
 class ScanDecoder final : public application::MultiplexDecoding {
 public:
-    explicit ScanDecoder(bool succeeds) : succeeds_(succeeds) {}
+    enum class Mode { absent, found, empty, empty_then_failed };
+    explicit ScanDecoder(Mode mode) : mode_(mode) {}
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
     std::unique_ptr<application::EventReading> events(application::GuideStore&) const override { return {}; }
     std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t> bytes) const override
     {
         greatest = std::max(greatest, bytes.size());
-        if (succeeds_ && !bytes.empty()) {
+        ++calls;
+        if (mode_ == Mode::empty || (mode_ == Mode::empty_then_failed && calls == 1)) {
+            return std::vector<application::ScannedService>{};
+        }
+        if (mode_ == Mode::empty_then_failed) { return std::unexpected(application::TunerError::failed); }
+        if (mode_ == Mode::found && !bytes.empty()) {
             return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(3), {}, "Found"}};
         }
         return std::unexpected(application::TunerError::no_signal);
     }
     mutable std::size_t greatest = 0;
+    mutable unsigned calls = 0;
 private:
-    bool succeeds_;
+    Mode mode_;
 };
 
 const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000));
@@ -164,7 +172,7 @@ const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000))
 
 TEST_CASE("A scan never spins on incomplete batches and never asks its decoder to read them")
 {
-    auto decoder = std::make_shared<ScanDecoder>(false);
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
     ScriptedSession::reads = 0;
     adapters::PacketInputTuner<ScriptedSession> tuner({"misaligned", 10ms, decoder}, 0, {40ms, 5ms, 5ms, 5ms});
     REQUIRE(tuner.tune(carrier, nullptr));
@@ -177,17 +185,48 @@ TEST_CASE("A scan never spins on incomplete batches and never asks its decoder t
 
 TEST_CASE("A scan returns early when services appear, and caps the captured packet count")
 {
-    auto decoder = std::make_shared<ScanDecoder>(true);
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
     adapters::PacketInputTuner<ScriptedSession> early({"fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
     REQUIRE(early.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     REQUIRE(early.read_services());
     CHECK(std::chrono::steady_clock::now() - began < 500ms);
-    auto absent = std::make_shared<ScanDecoder>(false);
+    auto absent = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
     adapters::PacketInputTuner<ScriptedSession> cap({"fast", 10ms, absent}, 0, {1s, 5ms, 5ms, 1ms});
     REQUIRE(cap.tune(carrier, nullptr));
     REQUIRE_FALSE(cap.read_services());
     CHECK(absent->greatest == 188 * 100'000);
+}
+
+TEST_CASE("A scan distinguishes empty decoded services from a later decoder failure")
+{
+    auto empty = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty);
+    adapters::PacketInputTuner<ScriptedSession> empty_tuner({"fast", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
+    REQUIRE(empty_tuner.tune(carrier, nullptr));
+    const auto result = empty_tuner.read_services();
+    REQUIRE(result);
+    CHECK(result->empty());
+    CHECK(empty->calls >= 2);
+
+    auto failing = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty_then_failed);
+    adapters::PacketInputTuner<ScriptedSession> failing_tuner({"fast", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
+    REQUIRE(failing_tuner.tune(carrier, nullptr));
+    const auto failed = failing_tuner.read_services();
+    REQUIRE_FALSE(failed);
+    CHECK(failed.error() == application::TunerError::failed);
+    CHECK(failing->calls >= 2);
+}
+
+TEST_CASE("A scan reports loss of the tuner even after successful decoding")
+{
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    adapters::PacketInputTuner<ScriptedSession> tuner({"lost-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    const auto result = tuner.read_services();
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::gone);
+    CHECK(decoder->calls > 0);
+    CHECK(tuner.read_services().error() == application::TunerError::failed);
 }
 
 TEST_CASE("A packet input stream survives one status failure but closes after consecutive failures")
