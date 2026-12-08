@@ -87,6 +87,7 @@ private:
     void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
+    void report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;
 
     const ScanUseCase& scan_;
     MultiplexSharing& sharing_;

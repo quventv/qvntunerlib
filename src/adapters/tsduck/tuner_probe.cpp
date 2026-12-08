@@ -29,12 +29,14 @@ public:
     /// @param logger The probe logger with an error handler.
     explicit ProbeStreamDiagnostic(std::shared_ptr<spdlog::logger> logger) : logger_(std::move(logger)) {}
     /// @inheritdoc
-    void ended() noexcept override { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream ended."); }
+    void ended() noexcept override { try { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream ended."); } catch (...) {} }
     /// @inheritdoc
     void failed(application::TunerError reason) noexcept override
     {
-        if (reason == application::TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream cancelled."); return; }
-        SPDLOG_LOGGER_WARN(logger_, "Probe stream failed: {}.", application::code_of(reason));
+        try {
+            if (reason == application::TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream cancelled."); return; }
+            SPDLOG_LOGGER_ERROR(logger_, "Probe stream failed: {}.", application::code_of(reason));
+        } catch (...) {}
     }
 private:
     std::shared_ptr<spdlog::logger> logger_;
@@ -87,11 +89,14 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
 
     std::uint64_t total = 0;
     std::uint64_t lost_sync = 0;
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    bool ended_early = false;
+    const auto began = std::chrono::steady_clock::now();
+    const auto until = began + std::chrono::seconds(seconds);
     while (std::chrono::steady_clock::now() < until) {
         const auto got = reader->read(std::chrono::milliseconds(500));
         if (!got) {
             if (got.error() != application::StreamEnd::idle) {
+                ended_early = std::chrono::steady_clock::now() < until;
                 std::cout << "ended: " << application::code_of(got.error()) << '\n';
                 break;
             }
@@ -102,10 +107,11 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
         }
         total += got->size();
     }
+    const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     source.stop();
-    std::cout << total << " bytes in " << seconds << " s, " << (total * 8 / static_cast<std::uint64_t>(seconds)) << " bit/s, "
+    std::cout << total << " bytes in " << elapsed << " s, " << (elapsed > 0 ? static_cast<double>(total) * 8 / elapsed : 0) << " bit/s, "
               << lost_sync << " packets without sync, " << (total % 188) << " bytes past a whole packet\n";
-    return total > 0 && lost_sync == 0 ? 0 : 1;
+    return !ended_early && total > 0 && lost_sync == 0 && total % 188 == 0 ? 0 : 1;
 }
 
 } // namespace
@@ -129,10 +135,12 @@ int main(int argc, char* argv[])
         int seconds = 0;
         const std::string_view first(argv[3]);
         const std::string_view second(argv[4]);
-        std::from_chars(first.data(), first.data() + first.size(), hertz);
-        std::from_chars(second.data(), second.data() + second.size(), seconds);
+        const auto parsed_frequency = std::from_chars(first.data(), first.data() + first.size(), hertz);
+        const auto parsed_duration = std::from_chars(second.data(), second.data() + second.size(), seconds);
         const auto frequency = domain::Frequency::from_hertz(hertz);
-        if (!frequency || seconds < 1 || seconds > 600) {
+        if (parsed_frequency.ec != std::errc() || parsed_frequency.ptr != first.data() + first.size() ||
+            parsed_duration.ec != std::errc() || parsed_duration.ptr != second.data() + second.size() ||
+            !frequency || seconds < 1 || seconds > 600) {
             std::cerr << "usage: qvn_tuner_probe --stream <device> <hertz> <seconds 1-600>\n";
             return 2;
         }

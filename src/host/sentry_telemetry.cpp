@@ -12,6 +12,8 @@
 namespace qvn::host {
 namespace {
 
+std::mutex session_mutex;
+
 constexpr std::string_view marker = "qvntuner condition ";
 constexpr std::string_view release = "qvntuner@" QVN_VERSION "+" QVN_SOURCE_COMMIT;
 constexpr std::string_view environment = std::string_view(QVN_SOURCE_COMMIT) == "dev" ? "development" : "production";
@@ -103,10 +105,12 @@ std::expected<std::unique_ptr<SentryTelemetry>, std::string> SentryTelemetry::op
     std::filesystem::path database, bool temporary, sentry_transport_t* transport)
 {
     if (dsn.empty()) { return std::unexpected("Sentry DSN is empty"); }
+    const std::scoped_lock lock(session_mutex);
     if (sentry_is_enabled()) { return std::unexpected("Sentry session is already initialized"); }
+    const auto utf8 = database.u8string();
+    auto owner = std::unique_ptr<SentryTelemetry>(new SentryTelemetry(std::move(database), temporary));
     auto* options = sentry_options_new();
     if (!options) { return std::unexpected("Sentry options unavailable"); }
-    const auto utf8 = database.u8string();
     sentry_options_set_dsn_n(options, dsn.data(), dsn.size());
     sentry_options_set_database_path_n(options, reinterpret_cast<const char*>(utf8.data()), utf8.size());
     sentry_options_set_backend(options, nullptr);
@@ -123,12 +127,17 @@ std::expected<std::unique_ptr<SentryTelemetry>, std::string> SentryTelemetry::op
     sentry_options_set_before_send_log(options, &before_log, nullptr);
     if (transport) { sentry_options_set_transport(options, transport); }
     if (sentry_init(options) != 0) { return std::unexpected("Sentry initialization failed"); }
-    return std::unique_ptr<SentryTelemetry>(new SentryTelemetry(std::move(database), temporary));
+    owner->initialized_ = true;
+    return owner;
 }
 
 SentryTelemetry::~SentryTelemetry()
 {
-    sentry_close();
+    std::unique_lock lock(session_mutex, std::defer_lock);
+    if (initialized_) {
+        lock.lock();
+        sentry_close();
+    }
     if (temporary_) {
         std::error_code ignored;
         std::filesystem::remove_all(database_, ignored);
@@ -150,6 +159,7 @@ void SentryTelemetry::report(application::TelemetryLevel level, std::string_view
 
 SentryLogSink::SentryLogSink(std::unique_ptr<application::Telemetry> telemetry) : telemetry_(std::move(telemetry))
 {
+    if (!telemetry_) { throw std::invalid_argument("telemetry"); }
     set_level(spdlog::level::warn);
 }
 

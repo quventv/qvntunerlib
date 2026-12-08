@@ -25,13 +25,14 @@ public:
 
     qvn_native_carrier visit(const domain::SatelliteMultiplex& mux) override
     {
-        int32_t polarisation{};
+        int32_t polarisation = -1;
         switch (mux.polarisation()) {
         case domain::Polarisation::horizontal: polarisation = QVN_NATIVE_HORIZONTAL; break;
         case domain::Polarisation::vertical: polarisation = QVN_NATIVE_VERTICAL; break;
         case domain::Polarisation::left: polarisation = QVN_NATIVE_LEFT; break;
         case domain::Polarisation::right: polarisation = QVN_NATIVE_RIGHT; break;
         }
+        if (polarisation < QVN_NATIVE_HORIZONTAL || polarisation > QVN_NATIVE_RIGHT) { throw std::invalid_argument("polarisation"); }
         return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, -1,
             polarisation, mux.second_generation() ? 1 : 0};
     }
@@ -56,7 +57,8 @@ public:
             if (!selected) { throw std::invalid_argument("pipe"); }
             pipe = *selected;
         }
-        if (value.bandwidth == 0 || (value.second_generation != 0 && value.second_generation != 1)) {
+        if (value.bandwidth == 0 || value.symbol_rate != 0 || value.polarisation != 0 ||
+            (value.second_generation != 0 && value.second_generation != 1) || (pipe && value.second_generation != 1)) {
             throw std::invalid_argument("terrestrial parameters");
         }
         return std::make_shared<domain::TerrestrialMultiplex>(*frequency, value.bandwidth, pipe,
@@ -64,9 +66,13 @@ public:
     }
     case QVN_NATIVE_CABLE:
         if (value.symbol_rate == 0) { throw std::invalid_argument("symbol rate"); }
+        if (value.bandwidth != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
+            throw std::invalid_argument("cable parameters");
+        }
         return std::make_shared<domain::CableMultiplex>(*frequency, value.symbol_rate);
     case QVN_NATIVE_SATELLITE: {
-        if (value.symbol_rate == 0 || (value.second_generation != 0 && value.second_generation != 1)) {
+        if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != -1 ||
+            (value.second_generation != 0 && value.second_generation != 1)) {
             throw std::invalid_argument("satellite parameters");
         }
         domain::Polarisation polarisation;
@@ -79,7 +85,11 @@ public:
         }
         return std::make_shared<domain::SatelliteMultiplex>(*frequency, polarisation, value.symbol_rate, value.second_generation == 1);
     }
-    case QVN_NATIVE_ATSC: return std::make_shared<domain::AtscMultiplex>(*frequency);
+    case QVN_NATIVE_ATSC:
+        if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
+            throw std::invalid_argument("ATSC parameters");
+        }
+        return std::make_shared<domain::AtscMultiplex>(*frequency);
     default: throw std::invalid_argument("delivery");
     }
 }

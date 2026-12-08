@@ -9,8 +9,8 @@ namespace qvn::delivery {
 class JsonText final {
 public:
     /// @brief Quotes text.
-    /// @param text The text, in UTF-8.
-    /// @return The text between quotes, with quotes, backslashes and control characters escaped.
+    /// @param text The text, potentially containing invalid UTF-8.
+    /// @return The quoted and escaped text, replacing invalid UTF-8 with U+FFFD.
     [[nodiscard]] std::string quoted(std::string_view text) const;
 };
 

@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "refusal.hpp"
+#include "rejecting_log_sink.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 
@@ -29,9 +30,10 @@ namespace {
 
 class FixedLineup final : public qvn::application::LineupSource {
 public:
-    std::vector<NumberedService> services() const override { return listed; }
-    qvn::application::LineupOrigin origin() const override { return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
+    std::vector<NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
+    qvn::application::LineupOrigin origin() const override { const std::scoped_lock lock(mutex); return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
 
+    mutable std::mutex mutex;
     std::vector<NumberedService> listed;
 };
 
@@ -66,6 +68,7 @@ class FakeStreams final : public qvn::application::ChannelStreams {
 public:
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> open(std::uint32_t number) override
     {
+        const std::scoped_lock lock(mutex);
         asked.push_back(number);
         if (refusal) {
             return std::unexpected(*refusal);
@@ -73,6 +76,7 @@ public:
         return std::make_unique<QueuedStream>(chunks, end, open_streams);
     }
 
+    mutable std::mutex mutex;
     std::vector<std::uint32_t> asked;
     std::optional<qvn::application::ChannelOpenError> refusal;
     std::deque<std::vector<std::uint8_t>> chunks;
@@ -125,7 +129,7 @@ TEST_CASE("The line-up served is the one of the moment of the request", "[delive
     Rig rig;
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
-    rig.lineup.listed.clear();
+    { const std::scoped_lock lock(rig.lineup.mutex); rig.lineup.listed.clear(); }
 
     const auto lineup = client.Get("/lineup.json");
 
@@ -214,7 +218,7 @@ TEST_CASE("A channel is streamed as a transport stream until its source ends, an
     CHECK(answer->status == 200);
     CHECK(answer->get_header_value("Content-Type") == "video/mp2t");
     CHECK(answer->body == std::string(188, '\x47') + std::string(376, '\x11'));
-    CHECK(rig.streams.asked == std::vector<std::uint32_t>{7});
+    { const std::scoped_lock lock(rig.streams.mutex); CHECK(rig.streams.asked == std::vector<std::uint32_t>{7}); }
     // The stream is released after the client has its answer.
     rig.frontend.stop();
     CHECK(rig.streams.open_streams == 0);
@@ -223,7 +227,7 @@ TEST_CASE("A channel is streamed as a transport stream until its source ends, an
 TEST_CASE("A channel whose tuners are all held is refused as an HDHomeRun refuses it", "[delivery][frontend][stream]")
 {
     Rig rig;
-    rig.streams.refusal = qvn::application::ChannelOpenError::tuner_busy;
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::tuner_busy; }
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
 
@@ -243,9 +247,9 @@ TEST_CASE("A channel the line-up does not hold is not found, and one without sig
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
 
-    rig.streams.refusal = qvn::application::ChannelOpenError::unknown_channel;
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::unknown_channel; }
     const auto unknown = client.Get("/auto/v999");
-    rig.streams.refusal = qvn::application::ChannelOpenError::no_signal;
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::no_signal; }
     const auto silent = client.Get("/auto/v1");
 
     REQUIRE(unknown);
@@ -261,13 +265,13 @@ TEST_CASE("An address that names no channel number never reaches the tuner", "[d
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
 
-    for (const char* path : {"/auto/v", "/auto/v-1", "/auto/v1x", "/auto/v123456", "/auto/v1/..", "/auto/1"}) {
+    for (const char* path : {"/auto/v", "/auto/v-1", "/auto/v1x", "/auto/v4294967296", "/auto/v0", "/auto/v1/..", "/auto/1"}) {
         const auto answer = client.Get(path);
         REQUIRE(answer);
         CHECK(answer->status == 404);
     }
 
-    CHECK(rig.streams.asked.empty());
+    { const std::scoped_lock lock(rig.streams.mutex); CHECK(rig.streams.asked.empty()); }
 }
 
 TEST_CASE("A viewer who leaves an idle channel gives the tuner back", "[delivery][frontend][stream]")
@@ -323,10 +327,48 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
         const auto code = entry.at("code").get<std::string>();
         const auto found = std::ranges::find(known, code, &decltype(known)::value_type::first);
         REQUIRE(found != known.end());
-        rig.streams.refusal = found->second;
+        { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = found->second; }
         const auto answer = client.Get("/auto/v1");
         REQUIRE(answer);
         CHECK(answer->status == entry.at("status").get<int>());
         CHECK(answer->body == entry.at("body").get<std::string>());
     }
+}
+
+TEST_CASE("A published full-range channel number can be opened by a viewer", "[delivery][frontend][stream]")
+{
+    Rig rig;
+    rig.lineup.listed = {{ScannedService{1, 2, ServiceId(3), std::nullopt, "High"}, 4294967295u}};
+    rig.streams.chunks = {std::vector<std::uint8_t>(188, 0x47)};
+    const auto port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    httplib::Client client("127.0.0.1", *port);
+    const auto listing = client.Get("/lineup.json");
+    REQUIRE(listing);
+    const auto document = nlohmann::json::parse(listing->body);
+    REQUIRE(document.size() == 1);
+    CHECK(document[0]["GuideNumber"] == "4294967295");
+    CHECK(document[0]["URL"] == "http://127.0.0.1:" + std::to_string(*port) + "/auto/v4294967295");
+    const auto stream = client.Get("/auto/v4294967295");
+    REQUIRE(stream);
+    CHECK(stream->status == 200);
+    CHECK(stream->body.size() == 188);
+    rig.frontend.stop();
+    CHECK(rig.streams.asked == std::vector<std::uint32_t>{4294967295u});
+}
+
+TEST_CASE("An unavailable request logger cannot prevent the HTTP listener from serving or stopping", "[delivery][frontend]")
+{
+    Rig rig;
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    rig.logger->sinks() = {sink};
+    rig.logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    const auto port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    httplib::Client client("127.0.0.1", *port);
+    const auto result = client.Get("/discover.json");
+    REQUIRE(result);
+    CHECK(result->status == 200);
+    CHECK_NOTHROW(rig.frontend.stop());
+    CHECK(sink->attempts() >= 3);
 }

@@ -42,9 +42,9 @@ public:
     /// @brief Reports whether the initial datagram was sent.
     [[nodiscard]] bool started() const noexcept { return started_; }
 private:
-    SatIpDeviceDescription device_;
     UdpSocket socket_;
-    std::string location_;
+    std::string alive_;
+    std::string byebye_;
     sockaddr_in peer_{};
     bool started_ = false;
     std::jthread worker_;

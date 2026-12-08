@@ -120,9 +120,9 @@ void WINAPI service_main(DWORD, LPWSTR*)
         const int outcome = dispatch.run(lifecycle);
         lifecycle.finish(outcome);
         dispatch.outcome = outcome;
-    } catch (const std::exception& error) {
+    } catch (...) {
         lifecycle.finish(1);
-        dispatch.outcome = std::unexpected(std::string("SCM host failed: ") + error.what());
+        dispatch.outcome = std::unexpected("SCM host failed");
     }
 }
 

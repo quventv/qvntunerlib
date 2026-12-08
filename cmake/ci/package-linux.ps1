@@ -7,7 +7,7 @@ param(
     [string] $ContainerDigest,
     [string] $ContainerImageId,
     [version] $MinimumGlibc = [version]'2.35',
-    [string] $TsduckRevisionFile
+    [Parameter(Mandatory)] [string] $TsduckRevisionFile
 )
 $ErrorActionPreference = 'Stop'
 $Build = (Resolve-Path -LiteralPath $Build).Path
@@ -33,5 +33,5 @@ $package = @{
 }
 if ($ContainerDigest) { $package.ContainerDigest = $ContainerDigest }
 if ($ContainerImageId) { $package.ContainerImageId = $ContainerImageId }
-if ($TsduckRevisionFile) { $package.TsduckRevisionFile = $TsduckRevisionFile }
+$package.TsduckRevisionFile = $TsduckRevisionFile
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

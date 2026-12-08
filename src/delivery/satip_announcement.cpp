@@ -65,7 +65,6 @@ std::string SatIpDeviceDescription::notification(std::string_view location, bool
 }
 
 SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port)
-    : device_(std::move(device))
 {
     const auto peer = UdpSocket::address(multicast, 1900);
     if (!peer || !socket_.valid() || host.starts_with("127.")) {
@@ -76,22 +75,27 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     if (!local || !socket_.bind(*local, 0)) {
         return;
     }
-    location_ = std::format("http://{}:{}/satip.xml", *local, http_port);
-    const auto datagram = device_.notification(location_, true);
-    started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(datagram.data()), datagram.size()), peer_);
+    const auto location = std::format("http://{}:{}/satip.xml", *local, http_port);
+    alive_ = device.notification(location, true);
+    byebye_ = device.notification(location, false);
+    started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
     if (started_) {
-        worker_ = std::jthread([this](std::stop_token stop) {
-            using namespace std::chrono_literals;
-            auto next = std::chrono::steady_clock::now() + 30s;
-            while (!stop.stop_requested()) {
-                std::this_thread::sleep_for(100ms);
-                if (std::chrono::steady_clock::now() >= next) {
-                    const auto message = device_.notification(location_, true);
-                    socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(message.data()), message.size()), peer_);
-                    next = std::chrono::steady_clock::now() + 30s;
+        try {
+            worker_ = std::jthread([this](std::stop_token stop) {
+                using namespace std::chrono_literals;
+                auto next = std::chrono::steady_clock::now() + 30s;
+                while (!stop.stop_requested()) {
+                    std::this_thread::sleep_for(100ms);
+                    if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
+                        socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
+                        next = std::chrono::steady_clock::now() + 30s;
+                    }
                 }
-            }
-        });
+            });
+        } catch (...) {
+            socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
+            started_ = false;
+        }
     }
 }
 
@@ -102,8 +106,7 @@ SatIpAnnouncement::~SatIpAnnouncement()
         worker_.join();
     }
     if (started_) {
-        const auto message = device_.notification(location_, false);
-        socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(message.data()), message.size()), peer_);
+        socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
     }
 }
 

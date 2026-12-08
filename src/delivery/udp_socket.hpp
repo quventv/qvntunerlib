@@ -45,7 +45,7 @@ public:
     /// @param wait_milliseconds The longest wait.
     /// @param sender Receives the address the datagram came from.
     /// @return The bytes, at most 2048, or nothing when none came in time.
-    [[nodiscard]] std::optional<std::vector<std::uint8_t>> receive(int wait_milliseconds, sockaddr_in& sender) noexcept;
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>> receive(int wait_milliseconds, sockaddr_in& sender);
 
     /// @brief Sends one datagram.
     /// @param bytes The bytes to send.
@@ -56,7 +56,7 @@ public:
     /// @brief Finds the local address datagrams to a peer leave from.
     /// @param peer The peer.
     /// @return The address in dotted form, or nothing when no route reaches the peer.
-    [[nodiscard]] static std::optional<std::string> local_address_towards(const sockaddr_in& peer) noexcept;
+    [[nodiscard]] static std::optional<std::string> local_address_towards(const sockaddr_in& peer);
 
     /// @brief Writes an IPv4 address and a port as a socket address.
     /// @param host The address in dotted form.

@@ -59,11 +59,15 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
     auto answer = tuned.get_future();
     reading_ = std::jthread([this, &multiplex, tuned = std::move(tuned)](std::stop_token stop) mutable {
         bool announced = false;
+        auto failure = TunerError::failed;
         bool failed = false;
         try {
             TsduckSession session(device_, lock_wait_, *platform_);
             auto locked = session.tune(multiplex);
             if (locked) { locked = session.verify_reception(multiplex); }
+            if (locked && !session.tuner().setReceiveTimeout(signal_interval)) {
+                locked = std::unexpected(TunerError::failed);
+            }
             tuned.set_value(locked);
             announced = true;
             if (!locked) {
@@ -81,6 +85,7 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
             while (!stop.stop_requested()) {
                 const std::size_t received = session.tuner().receive(buffer.data(), buffer.size(), &stop_requested);
                 if (received == 0) {
+                    failure = session.failure_reason();
                     break;
                 }
                 const std::span<const std::uint8_t> read(buffer.front().b, received * ts::PKT_SIZE);
@@ -90,6 +95,11 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
                     next_signal = std::chrono::steady_clock::now() + signal_interval;
                     if (const auto reading = session.read_signal()) {
                         output_.signal(*reading);
+                        if (!reading->locked) {
+                            failure = TunerError::no_signal;
+                            failed = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -103,7 +113,7 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
         }
         try { output_.end(); } catch (...) { failed = true; }
         if (output_.diagnostic) {
-            if (failed || !stop.stop_requested()) { output_.diagnostic->failed(TunerError::failed); }
+            if (failed || !stop.stop_requested()) { output_.diagnostic->failed(failure); }
             else { output_.diagnostic->ended(); }
         }
     });

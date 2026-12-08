@@ -85,6 +85,14 @@ try {
     $cache[1] += 'extra'; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Refuses {Read-NativeBuildMetadata $build} 'cache revision prefix'
 
+    $tsduckRevision = '9c599d7672e22e89954a37295a604e49efea3b52'
+    $revisionFile = Join-Path $fixture 'tsduck-revision'
+    Refuses {Read-TsduckProducerRevision '' $tsduckRevision} 'no producer revision' 'revision file is required'
+    Refuses {Read-TsduckProducerRevision $revisionFile $tsduckRevision} 'absent producer revision file' 'revision file is required'
+    Set-Content -LiteralPath $revisionFile '9c599d7'
+    Refuses {Read-TsduckProducerRevision $revisionFile $tsduckRevision} 'abbreviated TSDuck revision' 'Unexpected TSDuck producer revision'
+    Set-Content -LiteralPath $revisionFile $tsduckRevision
+    Require ((Read-TsduckProducerRevision $revisionFile $tsduckRevision) -ceq $tsduckRevision) 'Pinned producer revision not preserved'; $cases++
     Require (Test-WindowsOsLibrary 'KERNEL32.dll') 'Missing known OS library'; $cases++
     Require (Test-WindowsOsLibrary 'api-ms-win-crt-runtime-l1-1-0.dll') 'Missing known API contract'; $cases++
     Require (-not (Test-WindowsOsLibrary 'api-ms-win-fake-l1-1-0.dll')) 'Unknown API set accepted'; $cases++
@@ -111,6 +119,26 @@ try {
     Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'} 'stale compatible producer bytes' 'Conflicting dependency'
     Set-Content -LiteralPath $stagedBridge 'producer'
     Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'; $cases++
+
+    $sdkFork = Join-Path $fixture 'sdk-fork'
+    $sdkStage = Join-Path $fixture 'sdk-stage'
+    New-Item -ItemType Directory -Path (Join-Path $sdkFork 'bin/include'), (Join-Path $sdkFork 'bin/Release-x64') | Out-Null
+    foreach ($component in 'tscore','tsduck') {
+        $headerRoot = Join-Path $sdkFork "src/lib$component"
+        New-Item -ItemType Directory -Path $headerRoot | Out-Null
+        Set-Content -LiteralPath (Join-Path $headerRoot "${component}Fixture.h") 'header'
+        Set-Content -LiteralPath (Join-Path $sdkFork "bin/include/$component.h") 'umbrella header'
+        Set-Content -LiteralPath (Join-Path $sdkFork "bin/Release-x64/$component.lib") 'import library'
+        Set-Content -LiteralPath (Join-Path $sdkFork "bin/Release-x64/$component.dll") "$component fixture"
+    }
+    Set-Content -LiteralPath (Join-Path $sdkFork 'bin/Release-x64/tsduck.fixture.names') 'configuration'
+    foreach ($name in 'LICENSE.txt','OTHERS.txt') { Set-Content -LiteralPath (Join-Path $sdkFork $name) 'notice' }
+    & (Join-Path (Split-Path $Module -Parent) 'ci/stage-tsduck-sdk.ps1') -ForkRoot $sdkFork -Output $sdkStage
+    foreach ($component in 'tscore','tsduck') {
+        Assert-SameNativeFile (Join-Path $sdkStage "lib/Release-Win64/$component.dll") (Join-Path $sdkFork "bin/Release-x64/$component.dll") "$component runtime beside import library"
+        Assert-SameNativeFile (Join-Path $sdkStage "bin/$component.dll") (Join-Path $sdkFork "bin/Release-x64/$component.dll") "$component runtime in bin"
+    }
+    $cases++
 
     $versions = @('Version definition section', 'Name: GLIBC_2.99', 'Version needs section', 'Name: GLIBC_2.34', 'Name: GLIBC_2.35')
     Require ((Get-GlibcRequirement $versions) -eq [version]'2.35') 'glibc definitions mistaken for needs'; $cases++

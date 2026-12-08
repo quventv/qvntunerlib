@@ -36,6 +36,7 @@ std::string RecordingLeaseDocuments::render(const application::RecordingLease& l
 void RecordingLeaseDocuments::refuse(application::ChannelOpenError error, httplib::Response& response) const
 {
     using application::ChannelOpenError;
+    response.status = httplib::StatusCode::ServiceUnavailable_503;
     switch (error) {
     case ChannelOpenError::unknown_channel:
     case ChannelOpenError::lease_unknown:
@@ -53,7 +54,6 @@ void RecordingLeaseDocuments::refuse(application::ChannelOpenError error, httpli
     case ChannelOpenError::plp_unsupported:
     case ChannelOpenError::no_signal:
     case ChannelOpenError::failed:
-        response.status = httplib::StatusCode::ServiceUnavailable_503;
         break;
     }
     response.set_content(std::format(R"({{"code":"{}"}})", application::code_of(error)), "application/json");

@@ -40,9 +40,8 @@ if ($IsWindows) {
     Assert-NativeCheckout $TsduckForkRoot $expectedTsduckRevision
     $tsduckRevision = (& git -C $TsduckForkRoot rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0 -or $tsduckRevision -cne $expectedTsduckRevision) { throw 'TSDuck producer revision mismatch' }
-} elseif ($TsduckRevisionFile) {
-    $tsduckRevision = (Get-Content -LiteralPath $TsduckRevisionFile -Raw).Trim()
-    if ($tsduckRevision -cne $expectedTsduckRevision) { throw 'Unexpected TSDuck producer revision' }
+} else {
+    $tsduckRevision = Read-TsduckProducerRevision $TsduckRevisionFile $expectedTsduckRevision
 }
 if ($IsWindows) {
     if (-not $BridgeBuild) { throw 'MSVC bridge build provenance is required' }
@@ -290,7 +289,7 @@ try {
         $tools.installedPackages = @(Get-DpkgInventory $inventory)
     }
     if ($bridgeMetadata) { $tools.bridgeCompiler = $bridgeMetadata.Compiler }
-    if ($TsduckRevision) { $tools.tsduckRevision = $TsduckRevision }
+    $tools.tsduckRevision = $tsduckRevision
     $manifest = [ordered]@{schema=1;repository='https://github.com/nickayl/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
         version=$productVersion;apiVersion=1;tools=$tools;files=@();closure=@()}
     if ($IsLinux) {

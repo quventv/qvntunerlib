@@ -16,7 +16,7 @@ namespace qvn::application {
 class CarrierAlternatives final {
 public:
     /// @brief Initializes a group with a first candidate and any fallback candidates.
-    /// @exception std::invalid_argument Any candidate is null.
+    /// @exception std::invalid_argument Any candidate is null or names a different frequency.
     explicit CarrierAlternatives(std::shared_ptr<const domain::Multiplex> first,
         std::vector<std::shared_ptr<const domain::Multiplex>> rest = {})
         : candidates_{std::move(first)}
@@ -24,6 +24,10 @@ public:
         candidates_.insert(candidates_.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
         if (std::ranges::any_of(candidates_, [](const auto& each) { return !each; })) {
             throw std::invalid_argument("Carrier candidate is null");
+        }
+        const auto frequency = candidates_.front()->frequency();
+        if (std::ranges::any_of(candidates_, [frequency](const auto& each) { return each->frequency() != frequency; })) {
+            throw std::invalid_argument("Carrier alternatives have different frequencies");
         }
     }
 

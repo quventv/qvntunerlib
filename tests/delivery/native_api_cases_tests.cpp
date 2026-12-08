@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -32,10 +33,11 @@ public:
 
 class ListedLineup final : public LineupSource {
 public:
-    std::vector<NumberedService> services() const override { return listed; }
+    std::vector<NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
     LineupOrigin origin() const override { return state.load(); }
     std::atomic<LineupOrigin> state{LineupOrigin::empty};
 
+    mutable std::mutex mutex;
     std::vector<NumberedService> listed;
 };
 
@@ -43,18 +45,23 @@ class ListedDevices final : public DeviceInventory {
 public:
     std::expected<std::vector<TunerDevice>, qvn::application::TunerError> list() const override
     {
+        const std::scoped_lock lock(mutex);
+        if (throws) { throw std::runtime_error("fixture inventory failure"); }
         if (failure) { return std::unexpected(*failure); }
         return present;
     }
 
+    mutable std::mutex mutex;
     std::vector<TunerDevice> present;
     std::optional<TunerError> failure;
+    bool throws = false;
 };
 
 class ScriptedScans final : public ScanControl {
 public:
     std::expected<void, ScanStartError> start() override
     {
+        const std::scoped_lock lock(mutex);
         if (refusal) {
             return std::unexpected(*refusal);
         }
@@ -62,9 +69,10 @@ public:
     }
 
     void request_stop() noexcept override { ++stopped; }
-    ScanStatus status() const override { return current; }
+    ScanStatus status() const override { const std::scoped_lock lock(mutex); return current; }
     std::atomic<unsigned> stopped = 0;
 
+    mutable std::mutex mutex;
     std::optional<ScanStartError> refusal;
     ScanStatus current;
 };
@@ -143,9 +151,9 @@ TEST_CASE("The shared cases state this build's version of the interface and its 
     }
     const auto& refusal = shared.at("healthRefusal");
     served.lineup.state = LineupOrigin::restored;
-    served.scans.current.start_refusal = ScanStartError::persistence_refused;
+    { const std::scoped_lock lock(served.scans.mutex); served.scans.current.start_refusal = ScanStartError::persistence_refused; }
     CHECK(nlohmann::json::parse(served.get(refusal.at("path"))) == expected_health(refusal));
-    served.scans.current.start_refusal.reset();
+    { const std::scoped_lock lock(served.scans.mutex); served.scans.current.start_refusal.reset(); }
     CHECK(nlohmann::json::parse(served.get(refusal.at("path"))) == expected_health(health[1]));
     const auto& logging = shared.at("healthLogFailures");
     served.lineup.state = LineupOrigin::empty;
@@ -159,7 +167,7 @@ TEST_CASE("A failed inventory is not reported as an empty device list", "[delive
 {
     Served served("", 1);
     CHECK(served.get("/api/v1/devices") == "[]");
-    served.devices.failure = TunerError::failed;
+    { const std::scoped_lock lock(served.devices.mutex); served.devices.failure = TunerError::failed; }
     const auto answer = httplib::Client("127.0.0.1", served.port).Get("/api/v1/devices");
     REQUIRE(answer);
     CHECK(answer->status == 503);
@@ -173,11 +181,11 @@ TEST_CASE("Every scan status of the shared cases is written byte for byte", "[de
     Served served("", 1);
     for (const auto& entry : shared.at("scan")) {
         INFO(entry.at("name").get<std::string>());
-        served.scans.current = ScanStatus{entry.at("running"), entry.at("asked"), entry.at("total"), entry.at("services"),
+        ScanStatus current{entry.at("running"), entry.at("asked"), entry.at("total"), entry.at("services"),
             outcome_of(entry.at("outcome"))};
-        served.scans.current.generation = entry.at("generation").get<std::uint64_t>();
+        current.generation = entry.at("generation").get<std::uint64_t>();
         if (entry.contains("resumedFrom") && !entry.at("resumedFrom").is_null()) {
-            served.scans.current.resumed_from = entry.at("resumedFrom").get<std::size_t>();
+            current.resumed_from = entry.at("resumedFrom").get<std::size_t>();
         }
         if (entry.contains("issues")) {
             for (const auto& issue : entry.at("issues")) {
@@ -201,17 +209,18 @@ TEST_CASE("Every scan status of the shared cases is written byte for byte", "[de
                 }
                 REQUIRE(delivery);
                 REQUIRE(reason);
-                served.scans.current.issues.push_back({MultiplexKey{
+                current.issues.push_back({MultiplexKey{
                     *qvn::domain::Frequency::from_hertz(issue.at("frequency").get<std::uint64_t>()), pipe, {}, *delivery, 8'000'000, 0}, *reason});
             }
         }
         for (const auto& group : entry.at("band")) {
             std::optional<std::size_t> channels;
             if (!group.at("channels").is_null()) { channels = group.at("channels").get<std::size_t>(); }
-            served.scans.current.band.push_back({*qvn::domain::Frequency::from_hertz(group.at("frequency").get<std::uint64_t>()), channels});
+            current.band.push_back({*qvn::domain::Frequency::from_hertz(group.at("frequency").get<std::uint64_t>()), channels});
         }
-        served.scans.current.preview = entry.at("preview").get<std::vector<std::string>>();
-        REQUIRE(served.scans.current.band.size() == served.scans.current.total);
+        current.preview = entry.at("preview").get<std::vector<std::string>>();
+        REQUIRE(current.band.size() == current.total);
+        { const std::scoped_lock lock(served.scans.mutex); served.scans.current = std::move(current); }
         CHECK(served.get("/api/v1/scan") == entry.at("body").get<std::string>());
     }
 }
@@ -244,7 +253,7 @@ TEST_CASE("Every refusal to scan of the shared cases carries its status and its 
                 ScanStartError::generation_exhausted, ScanStartError::persistence_refused, ScanStartError::worker_unavailable};
             const auto found = std::ranges::find_if(refusals, [&](ScanStartError refusal) { return code_of(refusal) == code; });
             REQUIRE(found != refusals.end());
-            served.scans.refusal = *found;
+            { const std::scoped_lock lock(served.scans.mutex); served.scans.refusal = *found; }
         }
 
         const auto answer = httplib::Client("127.0.0.1", served.port)
@@ -280,7 +289,7 @@ TEST_CASE("Every device list and line-up of the shared cases is written byte for
     Served served("", 1);
     for (const auto& entry : shared.at("devices")) {
         INFO(entry.at("name").get<std::string>());
-        served.devices.present.clear();
+        std::vector<TunerDevice> present;
         for (const auto& device : entry.at("devices")) {
             const auto usb_id = [&device](std::string_view name) -> std::optional<std::uint16_t> {
                 if (!device.contains(name) || device.at(name).is_null()) {
@@ -288,18 +297,36 @@ TEST_CASE("Every device list and line-up of the shared cases is written byte for
                 }
                 return static_cast<std::uint16_t>(std::stoul(device.at(name).get<std::string>(), nullptr, 16));
             };
-            served.devices.present.push_back(TunerDevice{device.at("name"), device.at("detail"), device.at("systems").get<std::vector<std::string>>(),
+            present.push_back(TunerDevice{device.at("name"), device.at("detail"), device.at("systems").get<std::vector<std::string>>(),
                 usb_id("vendorId"), usb_id("productId")});
         }
+        { const std::scoped_lock lock(served.devices.mutex); served.devices.present = std::move(present); }
         CHECK(served.get("/api/v1/devices") == entry.at("body").get<std::string>());
     }
     for (const auto& entry : shared.at("lineup")) {
         INFO(entry.at("name").get<std::string>());
-        served.lineup.listed.clear();
+        std::vector<NumberedService> listed;
         for (const auto& channel : entry.at("channels")) {
-            served.lineup.listed.push_back(NumberedService{ScannedService{channel.at("originalNetwork"), channel.at("transportStream"),
+            listed.push_back(NumberedService{ScannedService{channel.at("originalNetwork"), channel.at("transportStream"),
                 qvn::domain::ServiceId(channel.at("service").get<std::uint16_t>()), std::nullopt, channel.at("name")}, channel.at("number")});
         }
+        { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = std::move(listed); }
         CHECK(served.get("/api/v1/lineup") == entry.at("body").get<std::string>());
     }
+}
+
+TEST_CASE("A throwing inventory is unavailable and an unknown origin never reports healthy", "[delivery][api][inventory]")
+{
+    Served served("", 1);
+    { const std::scoped_lock lock(served.devices.mutex); served.devices.throws = true; }
+    httplib::Client client("127.0.0.1", served.port);
+    const auto devices = client.Get("/api/v1/devices");
+    REQUIRE(devices);
+    CHECK(devices->status == 503);
+    CHECK(devices->body == R"({"code":"tuner.failed"})");
+    served.lineup.state = static_cast<LineupOrigin>(-1);
+    const auto health = client.Get("/api/v1/health");
+    REQUIRE(health);
+    CHECK(health->status == 503);
+    CHECK(health->body == R"({"code":"lineup.unknown"})");
 }

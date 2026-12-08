@@ -33,6 +33,7 @@ private:
     SentryTelemetry(std::filesystem::path database, bool temporary);
     std::filesystem::path database_;
     bool temporary_;
+    bool initialized_ = false;
 };
 
 /// @brief Converts admitted warning/error log records into the external Telemetry role.

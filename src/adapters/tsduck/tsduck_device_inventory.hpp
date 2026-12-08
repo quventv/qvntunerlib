@@ -11,8 +11,16 @@ namespace qvn::adapters {
 /// @brief Lists tuners with the injected platform's USB identification.
 class TsduckDeviceInventory final : public application::DeviceInventory {
 public:
+    /// @brief A discovered tuner and its independently selectable device path.
+    struct Candidate {
+        /// @brief The reported device metadata.
+        application::TunerDevice device;
+        /// @brief The stable platform selector, when supplied.
+        std::string path;
+    };
+
     /// @brief Reads devices from the platform on the inventory thread.
-    using Reader = std::function<std::expected<std::vector<application::TunerDevice>, application::TunerError>(const TsduckPlatform&)>;
+    using Reader = std::function<std::expected<std::vector<Candidate>, application::TunerError>(const TsduckPlatform&)>;
 
     /// @brief Initializes the inventory with a shared platform.
     /// @param platform The platform; null is refused.

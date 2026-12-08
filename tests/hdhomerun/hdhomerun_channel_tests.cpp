@@ -23,8 +23,8 @@ TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 {
     adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
     const auto devices = backend.inventory()->list();
-    REQUIRE(devices);
-    CHECK(devices->empty());
+    REQUIRE_FALSE(devices);
+    CHECK(devices.error() == application::TunerError::failed);
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     CHECK(tuner->tune(carrier, nullptr).error() == application::TunerError::failed);

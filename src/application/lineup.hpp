@@ -23,14 +23,14 @@ struct Channel {
 class Lineup final : public LineupSource {
 public:
     /// @brief Replaces every channel from a successful nonempty scan; an empty scan preserves the current snapshot.
-    /// @param channels The channels; one without a carrier is left out, and of two with one number the first stays.
+    /// @param channels The channels; invalid carrier mappings or zero numbers are omitted; the first duplicate number wins.
     void replace(std::vector<Channel> channels);
 
     /// @brief Restores channels into an empty line-up; an available line-up remains unchanged.
     /// @param channels The saved channels and carrier mappings.
     void replace_restored(std::vector<Channel> channels);
 
-    /// @brief Gets the services of the line-up, in the order they were given.
+    /// @brief Gets the services of the line-up, ordered by channel number.
     /// @return The numbered services.
     [[nodiscard]] std::vector<NumberedService> services() const override;
 

@@ -7,6 +7,7 @@
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "adapters/satip/satip_status.hpp"
 
+#include <stdexcept>
 #include <spdlog/spdlog.h>
 
 namespace qvn::adapters {
@@ -18,11 +19,13 @@ public:
         : handle_(bridge_, bridge_.client_create({source.data(), source.size()}, index, static_cast<std::uint64_t>(wait.count()))), logger_(logger) {}
     ~Connection() { bridge_.client_stop(handle_.get()); }
 
-    [[nodiscard]] bool present() const
+    [[nodiscard]] std::expected<void, TunerError> present() const
     {
-        if (handle_ && bridge_.client_present(handle_.get()) == QVN_SI_OK) { return true; }
+        if (!handle_) { return std::unexpected(TunerError::failed); }
+        const auto status = bridge_.client_present(handle_.get());
+        if (status == QVN_SI_OK) { return {}; }
         SPDLOG_LOGGER_DEBUG(&logger_, "SAT>IP probe refused: {}.", bridge_.diagnostic(handle_.get(), nullptr));
-        return false;
+        return std::unexpected(SatIpStatus().tuner(status, &logger_));
     }
 
     [[nodiscard]] std::expected<void, TunerError> start(const domain::Multiplex& multiplex)
@@ -81,7 +84,10 @@ SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::m
     : SatIpSession(std::move(source), index, wait, spdlog::default_logger()) {}
 
 SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, std::shared_ptr<spdlog::logger> logger)
-    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger)) {}
+    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger))
+{
+    if (!logger_) { throw std::invalid_argument("SAT>IP logger"); }
+}
 
 SatIpSession::~SatIpSession() { stop(); }
 
@@ -96,8 +102,8 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
         }
         connection_ = std::move(connection);
         return {};
-    } catch (const std::exception& error) {
-        SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be opened: {}.", error.what());
+    } catch (...) {
+        try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be opened."); } catch (...) {}
         return std::unexpected(TunerError::failed);
     }
 }
@@ -110,14 +116,14 @@ std::expected<application::SignalReading, TunerError> SatIpSession::signal()
     return connection_ ? connection_->signal() : std::expected<application::SignalReading, TunerError>(std::unexpected(TunerError::gone));
 }
 
-bool SatIpSession::present() const
+std::expected<void, TunerError> SatIpSession::present() const
 {
     try {
         const Connection connection(source_, index_, wait_, *logger_);
         return connection.present();
-    } catch (const std::exception& error) {
-        SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be probed: {}.", error.what());
-        return false;
+    } catch (...) {
+        try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be probed."); } catch (...) {}
+        return std::unexpected(TunerError::failed);
     }
 }
 

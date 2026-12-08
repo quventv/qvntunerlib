@@ -219,7 +219,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
     application::Lineup lineup;
     lineup.replace_restored(persistence->load());
-    host::LoggerTelemetry telemetry(log);
+    host::LoggerTelemetry telemetry(log, log_failures);
     std::optional<application::ScanStartError> initial_refusal;
     if (!service && !child) {
         const auto generation = persistence->begin_scan(lineup.snapshot());
@@ -342,7 +342,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
 
 } // namespace
 
-int main(int argc, char* argv[])
+int main(int argc, char* argv[]) try
 {
     const std::vector<std::string_view> arguments(argv + (argc > 0 ? 1 : 0), argv + argc);
     if (arguments.size() == 1 && arguments.front() == "--version") {
@@ -445,4 +445,7 @@ int main(int argc, char* argv[])
     const host::StopDeadline watchdog([&child] { return (**child).parent_gone(); }, [] { std::_Exit(3); });
     const int outcome = serve(*options, **child);
     return (**child).parent_gone() ? 3 : outcome;
+} catch (...) {
+    std::cerr << "The tuner host failed.\n";
+    return 1;
 }

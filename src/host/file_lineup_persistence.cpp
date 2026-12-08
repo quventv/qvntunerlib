@@ -173,103 +173,127 @@ struct Snapshot {
 
 } // namespace
 
-FileLineupPersistence::FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger)
-    : path_(std::move(directory) / "lineup.json"), logger_(std::move(logger)) {}
-
-void FileLineupPersistence::warn_once(std::string_view reason)
+FileLineupPersistence::FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
+    : path_(std::move(directory) / "lineup.json"), logger_(std::move(logger)), writer_(std::move(writer))
 {
-    if (warned_.insert(std::string(reason)).second) {
-        SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot {}.", reason);
-    }
+    if (!logger_) { throw std::invalid_argument("lineup snapshot logger"); }
 }
 
-bool FileLineupPersistence::reject_file()
+void FileLineupPersistence::warn_once(std::string_view reason) noexcept
 {
-    std::error_code error;
-    for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        auto rejected = path_;
-        rejected += attempt == 0 ? ".rejected" : ".rejected." + std::to_string(attempt);
-        if (!std::filesystem::exists(std::filesystem::symlink_status(rejected, error))
-            && (error == std::errc::no_such_file_or_directory || !error)) {
-            error.clear();
-            std::filesystem::rename(path_, rejected, error);
-            return !error;
+    try {
+        if (warned_.insert(std::string(reason)).second) {
+            SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot {}.", reason);
         }
-        if (error) { return false; }
-    }
+    } catch (...) {}
+}
+
+bool FileLineupPersistence::reject_file() noexcept
+{
+    try {
+        std::error_code error;
+        for (unsigned attempt = 0; attempt < 100; ++attempt) {
+            auto rejected = path_;
+            rejected += attempt == 0 ? ".rejected" : ".rejected." + std::to_string(attempt);
+            if (!std::filesystem::exists(std::filesystem::symlink_status(rejected, error))
+                && (error == std::errc::no_such_file_or_directory || !error)) {
+                error.clear();
+                std::filesystem::rename(path_, rejected, error);
+                return !error;
+            }
+            if (error) { return false; }
+        }
+    } catch (...) {}
     return false;
 }
 
 std::vector<Channel> FileLineupPersistence::load() noexcept
 {
-    const std::scoped_lock lock(mutex_);
-    std::error_code error;
-    if (!std::filesystem::exists(path_, error)) {
-        if (error) { warn_once("cannot be inspected"); }
-        return {};
-    }
-    if (!std::filesystem::is_regular_file(path_, error) || error) {
-        warn_once("is not a readable regular file");
-        return {};
-    }
-    std::ifstream input(path_, std::ios::binary);
-    if (!input) { warn_once("cannot be opened"); return {}; }
     try {
+        const std::scoped_lock lock(mutex_);
+        std::error_code error;
+        if (!std::filesystem::exists(path_, error)) {
+            if (error) { warn_once("cannot be inspected"); }
+            return {};
+        }
+        if (!std::filesystem::is_regular_file(path_, error) || error) {
+            warn_once("is not a readable regular file");
+            return {};
+        }
+        std::ifstream input(path_, std::ios::binary);
+        if (!input) { warn_once("cannot be opened"); return {}; }
         std::string contents(maximum_bytes + 1, '\0');
         input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
         contents.resize(static_cast<std::size_t>(input.gcount()));
         const bool read_failed = input.bad() || (!input.eof() && input.fail());
         input.close();
         if (read_failed) { warn_once("cannot be read"); return {}; }
-        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-        std::map<int, std::set<std::string>> object_keys;
-        auto bounded = [&object_keys](int depth, Json::parse_event_t event, Json& parsed) {
-            if (depth > 8) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
-            if (event == Json::parse_event_t::object_start) { object_keys[depth + 1].clear(); }
-            if (event == Json::parse_event_t::key && !object_keys[depth].insert(parsed.get<std::string>()).second) {
-                throw std::invalid_argument("duplicate snapshot key");
-            }
-            if (event == Json::parse_event_t::object_end) { object_keys.erase(depth + 1); }
-            return true;
-        };
-        auto snapshot = read_snapshot(Json::parse(contents, bounded));
-        generation_ = (std::max)(generation_, snapshot.generation);
-        return std::move(snapshot.channels);
-    } catch (const std::exception&) {
+        try {
+            if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+            std::map<int, std::set<std::string>> object_keys;
+            auto bounded = [&object_keys](int depth, Json::parse_event_t event, Json& parsed) {
+                if (depth > 8) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
+                if (event == Json::parse_event_t::object_start) { object_keys[depth + 1].clear(); }
+                if (event == Json::parse_event_t::key && !object_keys[depth].insert(parsed.get<std::string>()).second) {
+                    throw std::invalid_argument("duplicate snapshot key");
+                }
+                if (event == Json::parse_event_t::object_end) { object_keys.erase(depth + 1); }
+                return true;
+            };
+            auto snapshot = read_snapshot(Json::parse(contents, bounded));
+            generation_.store((std::max)(generation_.load(), snapshot.generation));
+            return std::move(snapshot.channels);
+        } catch (const Json::exception&) {
+        } catch (const std::invalid_argument&) {
+        }
         warn_once(reject_file() ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
-        return {};
+    } catch (...) {
+        // An operational failure does not make the stored contents malformed.
+        try { SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot could not be read; kept in place."); } catch (...) {}
     }
+    return {};
 }
 
 std::uint64_t FileLineupPersistence::generation() const noexcept
 {
-    const std::scoped_lock lock(mutex_);
-    return generation_;
+    return generation_.load();
 }
 
 std::expected<std::uint64_t, application::ScanGenerationError> FileLineupPersistence::begin_scan(std::span<const Channel> channels) noexcept
 {
-    const std::scoped_lock lock(mutex_);
-    if (generation_ == (std::numeric_limits<std::uint64_t>::max)()) {
-        return std::unexpected(application::ScanGenerationError::exhausted);
-    }
-    const auto next = generation_ + 1;
-    if (const auto stored = persist(channels, next); !stored) {
-        warn_once("could not persist the next scan generation");
+    try {
+        const std::scoped_lock lock(mutex_);
+        const auto previous = generation_.load();
+        if (previous == (std::numeric_limits<std::uint64_t>::max)()) {
+            return std::unexpected(application::ScanGenerationError::exhausted);
+        }
+        const auto next = previous + 1;
+        if (const auto stored = persist(channels, next); !stored) {
+            if (stored.error().replaced) { generation_.store(next); }
+            warn_once(stored.error().replaced ? "replaced, but the next scan generation could not be flushed" : "could not persist the next scan generation");
+            return std::unexpected(application::ScanGenerationError::storage_refused);
+        }
+        generation_.store(next);
+        return next;
+    } catch (...) {
         return std::unexpected(application::ScanGenerationError::storage_refused);
     }
-    generation_ = next;
-    return next;
 }
 
-std::expected<void, std::string> FileLineupPersistence::save(std::span<const Channel> channels) noexcept
+std::expected<void, std::string_view> FileLineupPersistence::save(std::span<const Channel> channels) noexcept
 {
     if (channels.empty()) { return {}; }
-    const std::scoped_lock lock(mutex_);
-    return persist(channels, generation_);
+    try {
+        const std::scoped_lock lock(mutex_);
+        const auto stored = persist(channels, generation_.load());
+        if (!stored) { return std::unexpected(stored.error().reason); }
+        return {};
+    } catch (...) {
+        return std::unexpected("lineup snapshot could not be saved");
+    }
 }
 
-std::expected<void, std::string> FileLineupPersistence::persist(std::span<const Channel> channels, std::uint64_t generation) noexcept
+std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::span<const Channel> channels, std::uint64_t generation) noexcept
 {
     try {
         auto document = write_channels(channels, generation);
@@ -277,9 +301,9 @@ std::expected<void, std::string> FileLineupPersistence::persist(std::span<const 
         static_cast<void>(read_snapshot(document));
         const auto contents = document.dump();
         if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-        return AtomicSnapshotFile(path_).replace(contents);
-    } catch (const std::exception&) {
-        return std::unexpected("lineup snapshot could not be serialized");
+        return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
+    } catch (...) {
+        return std::unexpected(SnapshotWriteFailure{"lineup snapshot could not be prepared or written", false});
     }
 }
 

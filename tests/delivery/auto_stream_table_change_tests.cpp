@@ -225,6 +225,7 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
         CHECK((packet[3] & 0x0f) == expected_cc[at]);
         if (expected_pids[at] == 0 || expected_pids[at] == 0x100 || expected_pids[at] == 0x101) {
             const auto start = static_cast<std::size_t>(5 + packet[4]);
+            REQUIRE(start <= packet.size() - 3);
             const auto length = static_cast<std::size_t>(3 + ((packet[start + 1] & 0x0fu) << 8) + packet[start + 2]);
             REQUIRE(start + length <= packet.size());
             const auto actual = packet.subspan(start, length);

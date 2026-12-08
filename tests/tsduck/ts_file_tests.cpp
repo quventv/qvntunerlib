@@ -76,7 +76,7 @@ void fill(Bytes& bytes, std::size_t packets)
     }
 }
 
-Bytes described_multiplex(std::span<const std::uint8_t> numbers)
+Bytes described_multiplex(std::span<const std::uint8_t> numbers, std::span<const std::uint8_t> other_network = {})
 {
     ts::DuckContext duck;
     ts::SDT description(true, 1, true, 203, 8572);
@@ -85,6 +85,8 @@ Bytes described_multiplex(std::span<const std::uint8_t> numbers)
     }
     ts::NIT network(true, 1, true, 12289);
     if (!numbers.empty()) { network.transports[ts::TransportStreamId(203, 8572)].descs.add(numbers.data(), numbers.size()); }
+
+    if (!other_network.empty()) { network.transports[ts::TransportStreamId(203, 8573)].descs.add(other_network.data(), other_network.size()); }
 
     Bytes bytes;
     append(bytes, description, 0x11);
@@ -131,6 +133,19 @@ TEST_CASE("A recording lists the services it describes, numbered as its network 
     CHECK_FALSE((*services)[1].lcn.has_value());
 }
 
+TEST_CASE("Channel numbers belong to the original network as well as the transport and service", "[tsduck][file]")
+{
+    constexpr std::array<std::uint8_t, 6> own{0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
+    constexpr std::array<std::uint8_t, 10> other{0x83, 0x08, 0x06, 0x0F, 0xFC, 0x07, 0x06, 0x10, 0xFC, 0x08};
+    const Recording recording(described_multiplex(own, other), "other-network-lcn");
+    const auto services = TsFileTuner(recording.path()).read_services();
+    REQUIRE(services);
+    REQUIRE(services->size() == 2);
+    REQUIRE((*services)[0].lcn);
+    CHECK((*services)[0].lcn->value() == 1);
+    CHECK_FALSE((*services)[1].lcn);
+}
+
 TEST_CASE("A recording with no network table still lists its services, unnumbered", "[tsduck][file]")
 {
     const Recording recording(described_multiplex({}), "unnumbered");
@@ -162,8 +177,20 @@ TEST_CASE("The pace comes from two clock references of one stream, else the fall
 {
     // 100 packets in 2,700,000 ticks, a tenth of a second.
     CHECK(TsFileMultiplexStream::pace_of(clocked(2'700'000, 100)) == 100u * 188 * 8 * 10);
+    CHECK(TsFileMultiplexStream::pace_of(clocked(1, 100)) == TsFileMultiplexStream::fallback_bits_per_second);
     CHECK(TsFileMultiplexStream::pace_of(clocked(0, 100)) == TsFileMultiplexStream::fallback_bits_per_second);
     CHECK(TsFileMultiplexStream::pace_of({}) == TsFileMultiplexStream::fallback_bits_per_second);
+}
+
+TEST_CASE("A single recording backend refuses an out-of-range reception index", "[tsduck][file]")
+{
+    qvn::application::PacketFanOut packets(1024);
+    qvn::testing::RecordingTelemetry telemetry;
+    qvn::application::GuideStore events(8, telemetry);
+    qvn::application::SignalBoard signal(1);
+    qvn::adapters::TsFileReception reception("unused", events, signal);
+    CHECK_THROWS_AS(reception.stream(1, packets), std::out_of_range);
+    CHECK(reception.stream(0, packets));
 }
 
 TEST_CASE("A replay publishes the recording again and again until it is stopped, at its pace", "[tsduck][file]")
@@ -194,6 +221,28 @@ TEST_CASE("A replay publishes the recording again and again until it is stopped,
     // The fallback rate requires at least 75 ms.
     CHECK(took >= 60ms);
     CHECK_FALSE(signal.read(0).has_value());
+}
+
+TEST_CASE("Stopping a slow recorded replay does not wait for its next packet deadline", "[tsduck][file]")
+{
+    const Recording recording(clocked(108'000'000, 100), "slow-stop");
+    qvn::application::PacketFanOut packets(1024 * 1024);
+    qvn::testing::RecordingTelemetry telemetry;
+    qvn::application::GuideStore events(8, telemetry);
+    qvn::application::SignalBoard signal(1);
+    TsFileMultiplexStream stream(recording.path(), packets, events, signal, 0);
+    const auto reader = packets.subscribe();
+
+    REQUIRE(stream.start(any_carrier));
+    REQUIRE(reader->read(1s));
+    const auto began = std::chrono::steady_clock::now();
+    stream.stop();
+
+    CHECK(std::chrono::steady_clock::now() - began < 1s);
+    CHECK_FALSE(signal.read(0).has_value());
+    const auto ended = reader->read(0ms);
+    REQUIRE_FALSE(ended);
+    CHECK(ended.error() == qvn::application::StreamEnd::source_ended);
 }
 
 namespace {
@@ -267,4 +316,30 @@ TEST_CASE("Duplicate broadcast channel numbers resolve identically for both serv
     CHECK(second[0].number == first[0].number);
     CHECK(second[1].service.service == first[1].service.service);
     CHECK(second[1].number == first[1].number);
+}
+
+TEST_CASE("A replay whose recording shrinks below one packet ends instead of spinning", "[tsduck][file][diagnostic]")
+{
+    Bytes bytes;
+    fill(bytes, 50);
+    const Recording recording(bytes, "shortened");
+    std::promise<void> ended;
+    auto done = ended.get_future();
+    std::error_code resized;
+    auto diagnostic = std::make_shared<CountStreamDiagnostic>();
+    qvn::adapters::StreamOutput output{
+        [](std::span<const std::uint8_t>) {},
+        [](qvn::application::GuideEvent) {},
+        [&](const qvn::application::SignalReading&) { std::filesystem::resize_file(recording.path(), 1, resized); },
+        [&] { ended.set_value(); },
+        diagnostic,
+    };
+    TsFileMultiplexStream stream(recording.path(), std::move(output));
+    REQUIRE(stream.start(any_carrier));
+    const auto completed = done.wait_for(2s);
+    stream.stop();
+    REQUIRE_FALSE(resized);
+    CHECK(completed == std::future_status::ready);
+    CHECK(diagnostic->failures == 1);
+    CHECK(diagnostic->normal == 0);
 }

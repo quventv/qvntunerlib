@@ -13,7 +13,7 @@
 
 namespace qvn::host {
 
-std::expected<void, std::string> AtomicSnapshotFile::replace(std::string_view contents) const
+std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::string_view contents) const
 {
     static std::atomic_uint64_t sequence{0};
     std::filesystem::path temporary;
@@ -24,7 +24,7 @@ std::expected<void, std::string> AtomicSnapshotFile::replace(std::string_view co
         handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS) { break; }
     }
-    if (handle == INVALID_HANDLE_VALUE) { return std::unexpected("snapshot temporary file could not be created"); }
+    if (handle == INVALID_HANDLE_VALUE) { return std::unexpected(SnapshotWriteFailure{"snapshot temporary file could not be created", false}); }
     bool complete = true;
     while (!contents.empty()) {
         DWORD written{};
@@ -36,7 +36,7 @@ std::expected<void, std::string> AtomicSnapshotFile::replace(std::string_view co
     if (!CloseHandle(handle)) { complete = false; }
     if (!complete || !MoveFileExW(temporary.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         static_cast<void>(DeleteFileW(temporary.c_str()));
-        return std::unexpected("snapshot write or atomic replacement failed");
+        return std::unexpected(SnapshotWriteFailure{"snapshot write or atomic replacement failed", false});
     }
     return {};
 }

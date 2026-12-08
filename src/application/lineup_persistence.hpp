@@ -5,7 +5,7 @@
 #include <limits>
 #include <span>
 #include <expected>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "application/lineup.hpp"
@@ -34,15 +34,15 @@ public:
     /// @brief Saves a complete successful scan; storage refusal does not invalidate the scan.
     /// @param channels The numbered channels and their carriers.
     /// @return Success or a named storage refusal.
-    [[nodiscard]] virtual std::expected<void, std::string> save(std::span<const Channel> channels) noexcept = 0;
+    [[nodiscard]] virtual std::expected<void, std::string_view> save(std::span<const Channel> channels) noexcept = 0;
 
-    /// @brief Gets the last accepted scan generation.
-    /// @return The generation, zero before the first accepted start.
+    /// @brief Gets the last reserved scan generation.
+    /// @return The generation, zero before the first reservation.
     [[nodiscard]] virtual std::uint64_t generation() const noexcept = 0;
 
     /// @brief Reserves the next generation with the current complete mapping.
     /// @param channels The current complete line-up; it may be empty.
-    /// @return The committed generation, or a named refusal without advancing it.
+    /// @return The committed generation, or a named refusal. A published but unflushed reservation is not reused.
     [[nodiscard]] virtual std::expected<std::uint64_t, ScanGenerationError> begin_scan(std::span<const Channel> channels) noexcept = 0;
 
 protected:
@@ -55,7 +55,7 @@ public:
     /// @inheritdoc
     [[nodiscard]] std::vector<Channel> load() noexcept override { return {}; }
     /// @inheritdoc
-    [[nodiscard]] std::expected<void, std::string> save(std::span<const Channel>) noexcept override { return {}; }
+    [[nodiscard]] std::expected<void, std::string_view> save(std::span<const Channel>) noexcept override { return {}; }
     /// @inheritdoc
     [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_.load(); }
     /// @inheritdoc

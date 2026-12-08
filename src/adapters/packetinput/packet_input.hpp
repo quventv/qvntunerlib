@@ -124,6 +124,7 @@ public:
         if (!signal) {
             return std::unexpected(signal.error());
         }
+        if (!signal->locked) { return std::unexpected(application::TunerError::no_signal); }
         if (error) { return std::unexpected(*error); }
         return services;
     }
@@ -150,7 +151,7 @@ public:
     PacketInputStream(const application::BackendRequest& request, std::size_t index, application::PacketFanOut& packets,
         application::GuideStore& events, application::SignalBoard& signal, PacketInputTiming timing = {})
         : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(signal),
-          reader_(request.decoding ? request.decoding->events(events) : nullptr), timing_(timing) {}
+          reader_(request.decoding ? request.decoding->events(events) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing) {}
 
     ~PacketInputStream() override { stop(); }
 
@@ -164,7 +165,12 @@ public:
             return started;
         }
         ended_ = true;
-        worker_ = std::jthread([this](std::stop_token stop) { receive(stop); });
+        try {
+            worker_ = std::jthread([this](std::stop_token stop) { receive(stop); });
+        } catch (...) {
+            try { session_.stop(); } catch (...) {}
+            return std::unexpected(application::TunerError::failed);
+        }
         return {};
     }
 
@@ -183,35 +189,46 @@ private:
         auto next_signal = std::chrono::steady_clock::now();
         unsigned failed_readings = 0;
         std::size_t dropped = 0;
-        while (!stop.stop_requested()) {
-            if (std::chrono::steady_clock::now() >= next_signal) {
-                const auto reading = session_.signal();
-                if (!reading || !reading->locked) {
-                    if (++failed_readings == 3) {
-                        SPDLOG_LOGGER_WARN(spdlog::default_logger(), "The packet source lost lock or stopped answering.");
-                        break;
+        std::optional<application::TunerError> failure;
+        try {
+            while (!stop.stop_requested()) {
+                if (std::chrono::steady_clock::now() >= next_signal) {
+                    const auto reading = session_.signal();
+                    if (reading) { signal_.publish(index_, *reading); }
+                    if (!reading || !reading->locked) {
+                        if (++failed_readings == 3) {
+                            failure = reading ? application::TunerError::no_signal : reading.error();
+                            break;
+                        }
+                    } else {
+                        failed_readings = 0;
                     }
-                } else {
-                    failed_readings = 0;
-                    signal_.publish(index_, *reading);
+                    next_signal = std::chrono::steady_clock::now() + timing_.signal_interval;
                 }
-                next_signal = std::chrono::steady_clock::now() + timing_.signal_interval;
+                const auto batch = session_.packets();
+                if (!batch.empty() && PacketBatch().aligned(batch)) {
+                    reader_->read(batch);
+                    packets_.publish(batch);
+                } else {
+                    dropped += !batch.empty() ? 1 : 0;
+                    std::this_thread::sleep_for(timing_.idle_pause);
+                }
             }
-            const auto batch = session_.packets();
-            if (!batch.empty() && PacketBatch().aligned(batch)) {
-                reader_->read(batch);
-                packets_.publish(batch);
-            } else {
-                dropped += !batch.empty() ? 1 : 0;
-                std::this_thread::sleep_for(timing_.idle_pause);
+            if (dropped != 0) {
+                SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped);
             }
+        } catch (...) { failure = application::TunerError::failed; }
+        try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
+        try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
+        try { packets_.close(); } catch (...) { failure = application::TunerError::failed; }
+        if (diagnostic_) {
+            if (failure) { diagnostic_->failed(*failure); }
+            else { diagnostic_->ended(); }
+        } else if (failure) {
+            try {
+                SPDLOG_LOGGER_ERROR(spdlog::default_logger(), "Packet input reception failed: {}.", application::code_of(*failure));
+            } catch (...) { /* No diagnostic receiver was supplied. */ }
         }
-        if (dropped != 0) {
-            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped);
-        }
-        session_.stop();
-        signal_.clear(index_);
-        packets_.close();
     }
 
     Session session_;
@@ -219,6 +236,7 @@ private:
     application::PacketFanOut& packets_;
     application::SignalBoard& signal_;
     std::unique_ptr<application::EventReading> reader_;
+    std::shared_ptr<application::StreamDiagnostic> diagnostic_;
     PacketInputTiming timing_;
     std::jthread worker_;
     bool ended_ = false;

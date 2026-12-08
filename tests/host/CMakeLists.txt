@@ -1,7 +1,12 @@
 qvn_add_tests(qvn_host_tests
     SOURCES backend_catalogue_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp file_lineup_persistence_tests.cpp repeat_log_sink_tests.cpp
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging)
+qvn_stage_tsduck_runtime(qvn_host_tests)
 qvn_stage_satip_runtime(qvn_host_tests)
+if(WIN32 AND TARGET qvn_libhdhomerun)
+    add_custom_command(TARGET qvn_host_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvn_libhdhomerun> $<TARGET_FILE_DIR:qvn_host_tests>)
+endif()
 if(QVN_SENTRY)
     target_sources(qvn_host_tests PRIVATE sentry_telemetry_tests.cpp)
     target_compile_definitions(qvn_host_tests PRIVATE QVN_VERSION="${PROJECT_VERSION}" QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
@@ -39,7 +44,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP A
     add_test(NAME qvn_host_systemd_process
         COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File ${CMAKE_CURRENT_SOURCE_DIR}/systemd-process.ps1
             -Executable $<TARGET_FILE:qvntuner> -Tsp ${QVN_HOST_TSP}
-            -Table ${PROJECT_SOURCE_DIR}/proofs/macos-tsduck/tests/tables/sdt.xml -Work ${CMAKE_CURRENT_BINARY_DIR})
+            -Table ${PROJECT_SOURCE_DIR}/proofs/macos-tsduck/tests/tables/sdt.xml)
     set_tests_properties(qvn_host_systemd_process PROPERTIES TIMEOUT 90)
 endif()
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT TEST qvntuner_runtime_closure)

@@ -38,8 +38,8 @@ public:
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
 
     /// @brief Lists the device when the bridge is present.
-    /// @return A device, or none when the bridge cannot be reached.
-    [[nodiscard]] std::optional<application::TunerDevice> device();
+    /// @return A device, no device when absent, or a protocol or communication refusal.
+    [[nodiscard]] std::expected<std::optional<application::TunerDevice>, application::TunerError> device();
 
 private:
     struct Connection;

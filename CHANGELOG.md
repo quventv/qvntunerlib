@@ -6,6 +6,37 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
+- Reject inactive or foreign recording leases when checking whether they are the last tuner holder.
+- Refuse new recording claims and retire inactive claims when the lease clock cannot be read, preserving active readers.
+- Preserve readable JSON documents when a broadcast or device name contains invalid UTF-8.
+- Refuse partially parsed frequency and duration arguments before the tuner probe opens a device.
+- Interrupt recorded-stream pacing immediately on stop rather than waiting for the next packet deadline; stop when a shortened recording contains no complete packet.
+- Refuse missing backend makers and null factory results instead of accepting an unusable backend.
+- Contain packet-input reception failures and close readers and signal state before reporting the outcome.
+- Preserve the previous lineup when a recording revokes a scan during tuner teardown.
+- Keep complete Unicode characters at the log byte limit and replace invalid encoding.
+- Contain exceptions escaping application telemetry and count failed log delivery without interrupting primary work.
+- Do not reuse scan generations when replacement succeeds but the directory flush fails.
+- Contain scan worker and diagnostic exceptions, returning named refusal and releasing the tuner.
+- Distinguish network and USB inventory failures from successful empty device lists.
+- Keep reception ownership consistent when viewers or released recording readers outlive a failed stream.
+- Reject incomplete multiplex dispatch and inconsistent carrier groups; normalize published lineup order and mappings.
+- Preserve actual terminal reception failures and report an unlocked scan instead of publishing stale decoded services.
+- Refuse duplicate built-in backend registrations and synchronize HTTP contract fixture state.
+- Return fixed HTTP error responses on provider failures, preserve release refusals and serve the complete advertised channel-number range.
+- Keep HTTP and discovery lifecycle and request handling independent of a failed diagnostic receiver.
+- Require the pinned TSDuck producer revision in every payload and keep unproved arm64/macOS jobs verification-only.
+- Contain UDP and SAT>IP reception failures and preserve explicit unlocked or invalid measurements across native adapters.
+- Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
+- Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.
+- Validate bridge output shapes and report terminal stream errors; a shortened probe cannot pass as a full capture.
+- Serialize Sentry SDK session ownership and allocate the owner before initialization.
+- Stage TSDuck DLLs in the SDK library directory expected by the native build, alongside their import libraries.
+- Avoid echoing supplied configuration names and paths, and keep the watched parent handle owned during allocation.
+
+- Continue delivery to independent log outputs after one fails and keep repeat allowances safe across extreme clock readings.
+
+- Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the GCC host's current dependencies.
 
 ## [0.5.0] - 2026-12-07
 

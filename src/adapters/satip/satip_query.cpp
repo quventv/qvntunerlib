@@ -69,6 +69,7 @@ std::expected<std::string, TunerError> SatIpQuery::visit(const domain::Satellite
     case domain::Polarisation::left: polarisation = 'l'; break;
     case domain::Polarisation::right: polarisation = 'r'; break;
     }
+    if (polarisation == '\0') { return std::unexpected(TunerError::failed); }
     std::string query = std::format("src=1&freq={}&pol={}&msys={}&sr={}", frequency(multiplex.frequency()), polarisation,
         multiplex.second_generation() ? "dvbs2" : "dvbs", symbols(multiplex.symbol_rate()));
     if (!multiplex.second_generation()) {

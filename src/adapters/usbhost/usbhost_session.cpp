@@ -390,20 +390,24 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     return std::unexpected(TunerError::failed);
 }
 
-std::optional<application::TunerDevice> UsbHostSession::device()
+std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
     Connection probe;
     if (auto opened = greet(probe.control, source_, "control"); !opened) {
         if (opened.error() == TunerError::busy) {
-            return application::TunerDevice{"USB tuner", "", {"DVB-T", "DVB-T2"}};
+            return std::optional<application::TunerDevice>{application::TunerDevice{"USB tuner", "", {"DVB-T", "DVB-T2"}}};
         }
-        return std::nullopt;
+        if (opened.error() == TunerError::gone) { return std::optional<application::TunerDevice>{}; }
+        return std::unexpected(opened.error());
     }
     const auto info = probe.request(Json{{"command", "info"}});
-    if (!info || !info->contains("name") || !(*info)["name"].is_string() || !info->contains("state") || (*info)["state"] == "removed") {
-        return std::nullopt;
+    if (!info) { return std::unexpected(info.error()); }
+    if (!info->contains("name") || !(*info)["name"].is_string() || !info->contains("state")) {
+        return std::unexpected(TunerError::failed);
     }
-    return application::TunerDevice{(*info)["name"].get<std::string>(), "", {"DVB-T", "DVB-T2"}};
+    if ((*info)["state"] == "removed") { return std::optional<application::TunerDevice>{}; }
+    if (!(*info)["state"].is_string()) { return std::unexpected(TunerError::failed); }
+    return std::optional<application::TunerDevice>{application::TunerDevice{(*info)["name"].get<std::string>(), "", {"DVB-T", "DVB-T2"}}};
 }
 
 } // namespace qvn::adapters

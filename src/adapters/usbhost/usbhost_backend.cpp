@@ -14,8 +14,10 @@ public:
     std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         UsbHostSession session(request_.source, 0, request_.lock_wait);
-        if (auto device = session.device()) {
-            return std::vector<application::TunerDevice>{*device};
+        auto device = session.device();
+        if (!device) { return std::unexpected(device.error()); }
+        if (*device) {
+            return std::vector<application::TunerDevice>{std::move(**device)};
         }
         return {};
     }

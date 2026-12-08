@@ -3,6 +3,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include "delivery/hdhomerun_documents.hpp"
 
@@ -45,6 +46,15 @@ TEST_CASE("A name with quotes, a backslash or a control character stays one JSON
     CHECK(HdHomeRunDocuments().lineup(device, services)
         == std::string(R"([{"GuideNumber":"7","GuideName":"La \"7\" \\ d\u000a\u0001)") + "\xC3\xA8"
             + R"(","URL":"http://127.0.0.1:5004/auto/v7"}])");
+}
+
+TEST_CASE("A channel name with legacy encoding remains readable as JSON", "[delivery][hdhomerun]")
+{
+    const std::vector services{numbered(7, "Caff\xE8 " "Sport \xF0\x9F\x8E\xAC")};
+    const auto lineup = nlohmann::json::parse(HdHomeRunDocuments().lineup(device, services));
+    REQUIRE(lineup.is_array());
+    REQUIRE(lineup.size() == 1);
+    CHECK(lineup[0]["GuideName"] == "Caff\xEF\xBF\xBD " "Sport \xF0\x9F\x8E\xAC");
 }
 
 TEST_CASE("A service that announces no name is listed by its identifiers", "[delivery][hdhomerun]")

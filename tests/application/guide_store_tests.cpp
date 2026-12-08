@@ -292,3 +292,17 @@ TEST_CASE("Invalid and full guide events warn once each under concurrent arrival
     CHECK(reports.unexpected == 0);
     CHECK(wrong_outcomes == 0);
 }
+
+TEST_CASE("Unavailable telemetry cannot change guide refusal outcomes or valid data", "[application][guide][store]")
+{
+    class RefusedReport final : public Telemetry {
+    public:
+        void report(TelemetryLevel, std::string_view, std::string_view) override { throw 7; }
+    } reports;
+    GuideStore store(1, reports);
+    CHECK(store.put(event(1, 1, noon, 1h, "Kept"), noon) == GuidePutResult::stored);
+    CHECK(store.put(event(1, 2, noon, 0s), noon) == GuidePutResult::invalid);
+    CHECK(store.put(event(1, 2, noon, 1h), noon) == GuidePutResult::capacity_full);
+    REQUIRE(store.events().size() == 1);
+    CHECK(store.events().front().title == "Kept");
+}

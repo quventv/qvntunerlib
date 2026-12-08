@@ -50,6 +50,10 @@ TEST_CASE("Actual SDK log and event envelopes contain only sanitized condition I
     {
         auto telemetry = qvn::host::SentryTelemetry::open("https://public@example.invalid/1", folder, true, transport);
         REQUIRE(telemetry.has_value());
+        const auto second = qvn::host::SentryTelemetry::open("https://public@example.invalid/1", folder, false);
+        REQUIRE_FALSE(second);
+        CHECK(second.error() == "Sentry session is already initialized");
+        CHECK(sentry_is_enabled());
         (*telemetry)->report(qvn::application::TelemetryLevel::warning, "path/PRIVATE_SITE_FIXTURE", "private payload");
         (*telemetry)->report(qvn::application::TelemetryLevel::error, "PRIVATE SITE FIXTURE", "private payload");
         (*telemetry)->report(qvn::application::TelemetryLevel::warning, std::string(300, 'q'), "private payload");

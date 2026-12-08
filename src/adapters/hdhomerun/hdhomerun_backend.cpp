@@ -16,8 +16,9 @@ public:
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
         const auto count = HdHomeRunSession::count(source_);
+        if (!count) { return std::unexpected(count.error()); }
         std::vector<application::TunerDevice> devices;
-        for (std::size_t index = 0; index < count; ++index) {
+        for (std::size_t index = 0; index < *count; ++index) {
             devices.push_back({"HDHomeRun " + std::to_string(index), source_, {}});
         }
         return devices;
@@ -30,7 +31,7 @@ private:
 } // namespace
 
 HdHomeRunBackend::HdHomeRunBackend(application::BackendRequest request)
-    : request_(std::move(request)), count_(std::max(std::size_t{1}, HdHomeRunSession::count(request_.source)))
+    : request_(std::move(request)), count_(std::max(std::size_t{1}, HdHomeRunSession::count(request_.source).value_or(0)))
 {
     if (!request_.decoding) {
         SPDLOG_WARN("The build has no multiplex decoder for HDHomeRun reception.");

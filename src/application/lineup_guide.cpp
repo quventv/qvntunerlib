@@ -17,14 +17,10 @@ std::string LineupGuide::document() const
     auto events = events_.events();
     const GuideAssembler assembler;
     const auto invalid = [](const GuideEvent& event) { return !event.has_xmltv_time(); };
-    auto document = assembler.assemble(events, channels);
-    if (document) {
-        if (std::ranges::any_of(events, invalid)) { events_.report_invalid(); }
-        return std::move(*document);
+    if (std::erase_if(events, invalid) != 0) {
+        try { events_.report_invalid(); } catch (...) {}
     }
-    events_.report_invalid();
-    std::erase_if(events, invalid);
-    document = assembler.assemble(events, channels);
+    auto document = assembler.assemble(events, channels);
     if (document) { return std::move(*document); }
     auto channels_only = assembler.assemble({}, channels);
     return channels_only ? std::move(*channels_only) :

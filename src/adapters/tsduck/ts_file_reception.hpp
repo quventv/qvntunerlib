@@ -43,7 +43,7 @@ public:
 
     /// @brief Derives packet rate from the first two clock references of one PID.
     /// @param packets Whole 188-byte packets from the start of a recording.
-    /// @return Bits per second, or fallback_bits_per_second when insufficient clocks exist.
+    /// @return Bits per second, or fallback_bits_per_second when clocks are insufficient or imply over 1 Gbit/s.
     [[nodiscard]] static std::uint64_t pace_of(std::span<const std::uint8_t> packets);
 
 private:

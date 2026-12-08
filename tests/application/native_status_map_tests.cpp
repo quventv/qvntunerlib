@@ -1,4 +1,6 @@
 #include "adapters/native_status_map.hpp"
+#include "adapters/native_carrier_wire.hpp"
+#include "adapters/native_signal_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 
 #include <array>
@@ -60,4 +62,50 @@ TEST_CASE("TSDuck status and notice tables preserve every defined value and refu
     CHECK(mapper.notice(qvn::adapters::BdaNotice::malformed_id, [&](qvn::adapters::BdaNotice) { ++unknown; }) == QVN_TD_NOTICE_BDA_MALFORMED);
     CHECK(mapper.notice(static_cast<qvn::adapters::BdaNotice>(-1), [&](qvn::adapters::BdaNotice) { ++unknown; }) == -1);
     CHECK(unknown == 4);
+}
+
+TEST_CASE("The shared native carrier wire refuses incompatible delivery fields", "[adapters][status]")
+{
+    using namespace qvn;
+    const qvn_native_carrier terrestrial{546000000, 8000000, 0, QVN_NATIVE_TERRESTRIAL, 7, 0, 1};
+    CHECK(adapters::carrier_from_wire(terrestrial)->frequency().hertz() == 546000000);
+    auto invalid = terrestrial;
+    invalid.second_generation = 0;
+    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    invalid = terrestrial;
+    invalid.symbol_rate = 6900000;
+    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    const qvn_native_carrier cable{546000000, 0, 6900000, QVN_NATIVE_CABLE, -1, 0, 0};
+    CHECK(adapters::carrier_from_wire(cable));
+    invalid = cable;
+    invalid.plp = 0;
+    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    const qvn_native_carrier satellite{11700000000, 0, 27500000, QVN_NATIVE_SATELLITE, -1, QVN_NATIVE_VERTICAL, 1};
+    CHECK(adapters::carrier_from_wire(satellite));
+    invalid = satellite;
+    invalid.bandwidth = 8000000;
+    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    const qvn_native_carrier atsc{546000000, 0, 0, QVN_NATIVE_ATSC, -1, 0, 0};
+    CHECK(adapters::carrier_from_wire(atsc));
+    invalid = atsc;
+    invalid.second_generation = 1;
+    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+}
+
+TEST_CASE("Native signal conversion never substitutes lock or an invented percentage for invalid readings", "[adapters][status]")
+{
+    using namespace qvn;
+    const adapters::SignalWire converter;
+    qvn_native_signal wire{2, {101, QVN_NATIVE_PERCENT, 0}, {-1, QVN_NATIVE_PERCENT, 0}, {100, QVN_NATIVE_PERCENT, 0}};
+    const auto result = converter.read(wire);
+    CHECK_FALSE(result.locked);
+    CHECK_FALSE(result.strength);
+    CHECK_FALSE(result.noise_ratio);
+    REQUIRE(result.quality);
+    CHECK(result.quality->value == 100);
+    const auto invalid = converter.write({true, application::SignalMeasure{-1, application::SignalUnit::percent},
+        std::nullopt, application::SignalMeasure{101, application::SignalUnit::percent}});
+    CHECK(invalid.locked == 1);
+    CHECK(invalid.strength.unit == QVN_NATIVE_ABSENT);
+    CHECK(invalid.quality.unit == QVN_NATIVE_ABSENT);
 }

@@ -1,13 +1,17 @@
 #include "delivery/delivery_frontend.hpp"
 
 #include <chrono>
+#include <stdexcept>
 #include <utility>
 
 #include <spdlog/spdlog.h>
 
 namespace qvn::delivery {
 
-DeliveryFrontend::DeliveryFrontend(std::shared_ptr<spdlog::logger> logger) : logger_(std::move(logger)) {}
+DeliveryFrontend::DeliveryFrontend(std::shared_ptr<spdlog::logger> logger) : logger_(std::move(logger))
+{
+    if (!logger_) { throw std::invalid_argument("frontend logger"); }
+}
 
 HttpDeliveryFrontend::~HttpDeliveryFrontend() { shutdown(); }
 
@@ -28,8 +32,14 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
         ::setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 #endif
     });
+    server.set_exception_handler([this](const httplib::Request&, httplib::Response& response, std::exception_ptr) {
+        try { SPDLOG_LOGGER_ERROR(&log(), "The {} request failed.", name()); }
+        catch (...) { /* The failure must still return a refusal. */ }
+        response.status = httplib::StatusCode::InternalServerError_500;
+        response.set_content(R"({"code":"frontend.failed"})", "application/json");
+    });
     server.set_logger([this](const httplib::Request& request, const httplib::Response& response) {
-        SPDLOG_LOGGER_DEBUG(&log(), "{} {} {} -> {}", name(), request.method, log_route(request), response.status);
+        try { SPDLOG_LOGGER_DEBUG(&log(), "{} {} {} -> {}", name(), request.method, log_route(request), response.status); } catch (...) { /* Logging is a side channel. */ }
     });
     mount(server);
 }
@@ -37,16 +47,16 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
 std::expected<std::uint16_t, FrontendError> DeliveryFrontend::start(const std::string& host, std::uint16_t port)
 {
     if (started_) {
-        SPDLOG_LOGGER_WARN(logger_, "The {} frontend was asked to start while serving.", name());
+        try { SPDLOG_LOGGER_WARN(logger_, "The {} frontend was asked to start while serving.", name()); } catch (...) { /* Logging is a side channel. */ }
         return std::unexpected(FrontendError::already_started);
     }
     auto bound = bind(host, port);
     if (!bound) {
-        SPDLOG_LOGGER_ERROR(logger_, "The {} frontend could not bind its requested port {}.", name(), port);
+        try { SPDLOG_LOGGER_ERROR(logger_, "The {} frontend could not bind its requested port {}.", name(), port); } catch (...) { /* Logging is a side channel. */ }
         return bound;
     }
     started_ = true;
-    SPDLOG_LOGGER_INFO(logger_, "The {} frontend serves on port {}.", name(), *bound);
+    try { SPDLOG_LOGGER_INFO(logger_, "The {} frontend serves on port {}.", name(), *bound); } catch (...) { /* Logging is a side channel. */ }
     return bound;
 }
 
@@ -57,7 +67,7 @@ void DeliveryFrontend::stop()
     }
     shutdown();
     started_ = false;
-    SPDLOG_LOGGER_INFO(logger_, "The {} frontend stopped.", name());
+    try { SPDLOG_LOGGER_INFO(logger_, "The {} frontend stopped.", name()); } catch (...) { /* Logging is a side channel. */ }
 }
 
 std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std::string& host, std::uint16_t port)
@@ -69,7 +79,20 @@ std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std
         return std::unexpected(FrontendError::bind_failed);
     }
     server_ = std::move(server);
-    serving_ = std::jthread([this] { server_->listen_after_bind(); });
+    try {
+        serving_ = std::jthread([this] {
+            try { server_->listen_after_bind(); }
+            catch (...) {
+                server_->stop();
+                server_->decommission();
+                try { SPDLOG_LOGGER_ERROR(&log(), "The HTTP serving worker failed."); }
+                catch (...) { /* The worker must not terminate the host. */ }
+            }
+        });
+    } catch (...) {
+        shutdown();
+        return std::unexpected(FrontendError::bind_failed);
+    }
     server_->wait_until_ready();
     if (!server_->is_running()) {
         shutdown();

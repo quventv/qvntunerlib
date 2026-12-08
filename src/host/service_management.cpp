@@ -89,7 +89,7 @@ std::expected<ServiceCommand, std::string> ServiceCommandReader::read(std::span<
             continue;
         }
         if (result.action != ServiceAction::install || (option != "--config" && option != "--data")) {
-            return std::unexpected("unsupported service registration argument: " + std::string(option));
+            return std::unexpected("unsupported service registration argument");
         }
         auto& path = option == "--config" ? result.configuration : result.data;
         if (!path.empty() || at + 1 == result.host_arguments.size()) {

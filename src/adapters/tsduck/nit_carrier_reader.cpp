@@ -68,7 +68,7 @@ public:
     }
 
     void feed(const ts::TSPacket& packet) { demux_.feedPacket(packet); }
-    [[nodiscard]] bool complete() const noexcept { return pat_seen_ && nit && sdt; }
+    [[nodiscard]] bool complete() const noexcept { return pat_transport_ && nit && sdt && sdt->ts_id == *pat_transport_; }
     std::unique_ptr<ts::NIT> nit;
     std::unique_ptr<ts::SDT> sdt;
 
@@ -78,11 +78,11 @@ private:
         if (table.tableId() == ts::TID_PAT) {
             const ts::PAT pat(duck_, table);
             if (pat.isValid()) {
-                pat_seen_ = true;
-                if (pat.nit_pid != ts::PID_NULL && pat.nit_pid != nit_pid_) {
-                    demux_.removePID(nit_pid_);
+                pat_transport_ = pat.ts_id;
+                if (pat.nit_pid != nit_pid_) {
+                    if (nit_pid_ != ts::PID_NULL) { demux_.removePID(nit_pid_); }
                     nit_pid_ = pat.nit_pid;
-                    demux_.addPID(nit_pid_);
+                    if (nit_pid_ != ts::PID_NULL) { demux_.addPID(nit_pid_); }
                     nit.reset();
                 }
             }
@@ -98,20 +98,20 @@ private:
     ts::DuckContext& duck_;
     ts::SectionDemux demux_;
     ts::PID nit_pid_ = ts::PID_NIT;
-    bool pat_seen_ = false;
+    std::optional<std::uint16_t> pat_transport_;
 };
 
 class ReceiveTimeoutScope final {
 public:
     ReceiveTimeoutScope(ts::Tuner& tuner, std::chrono::milliseconds wait)
         : tuner_(tuner), previous_(tuner.receiveTimeout()), installed_(tuner.setReceiveTimeout(wait)) {}
-    ~ReceiveTimeoutScope() { if (installed_) { static_cast<void>(tuner_.setReceiveTimeout(previous_)); } }
+    ~ReceiveTimeoutScope() { static_cast<void>(restore()); }
     [[nodiscard]] bool installed() const noexcept { return installed_; }
-    [[nodiscard]] bool restore()
+    [[nodiscard]] bool restore() noexcept
     {
         if (!installed_) { return true; }
         installed_ = false;
-        return tuner_.setReceiveTimeout(previous_);
+        try { return tuner_.setReceiveTimeout(previous_); } catch (...) { return false; }
     }
 private:
     ts::Tuner& tuner_;
@@ -215,6 +215,7 @@ NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::TSScanner& s
 std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(ts::DuckContext& duck, ts::Tuner& tuner, const domain::Multiplex& current,
     std::chrono::milliseconds timeout, const ts::AbortInterface* abort) const
 {
+    if (timeout <= std::chrono::milliseconds::zero()) { return std::unexpected(application::TunerError::failed); }
     const auto slice = std::min(timeout, std::chrono::milliseconds(500));
     ReceiveTimeoutScope receiving(tuner, slice);
     if (!receiving.installed()) { return std::unexpected(application::TunerError::failed); }

@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -24,7 +25,7 @@ namespace qvn::application {
 /// @details It outlives every stream it opened.
 class TunedChannelStreams final : public ChannelStreams, public RecordingLeases, public MultiplexStreams {
 public:
-    /// @brief The monotonic clock used for expiry of unstarted leases.
+    /// @brief The monotonic clock used for expiry of inactive leases.
     using Clock = std::chrono::steady_clock;
     /// @brief Reads the monotonic clock.
     using Now = std::function<Clock::time_point()>;
@@ -35,7 +36,7 @@ public:
     /// @param factory What makes the stream of a tuner and the filter of a service.
     /// @param ids The cryptographic source of lease capabilities.
     /// @param viewer_backlog The bytes a reader may leave unread before it is cut off.
-    /// @param now The clock that decides whether an unused claim expired.
+    /// @param now The clock that decides whether a claim without a reader expired. An unavailable clock refuses new claims and retires inactive ones.
     TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory, RecordingLeaseIds& ids, std::size_t viewer_backlog,
         Now now = Clock::now);
 
@@ -65,9 +66,11 @@ private:
 
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
+    void stop_reception(std::size_t tuner);
     [[nodiscard]] Recordings::iterator find_recording(std::string_view id);
     void release_recording(Recordings::iterator recording);
-    void expire();
+    [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
+    void expire(std::optional<Clock::time_point> now);
     void wake();
     void reap(std::stop_token stop);
 

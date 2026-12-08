@@ -269,8 +269,8 @@ std::expected<int, std::string> PlatformService::run([[maybe_unused]] const std:
     const StopDeadline deadline([&lifecycle] { return lifecycle.stop_requested(); }, [] { std::_Exit(0); });
     try {
         return run_host(lifecycle);
-    } catch (const std::exception& error) {
-        return std::unexpected(std::string("systemd host failed: ") + error.what());
+    } catch (...) {
+        return std::unexpected("systemd host failed");
     }
 #else
     return std::unexpected("service mode is unsupported on macOS; use console or child mode");

@@ -6,7 +6,7 @@ namespace qvn::host {
 
 bool BackendCatalogue::add(std::string name, Maker maker)
 {
-    return makers_.try_emplace(std::move(name), std::move(maker)).second;
+    return !name.empty() && maker && makers_.try_emplace(std::move(name), std::move(maker)).second;
 }
 
 std::expected<std::unique_ptr<application::TunerBackend>, std::string> BackendCatalogue::make(std::string_view name,
@@ -20,7 +20,11 @@ std::expected<std::unique_ptr<application::TunerBackend>, std::string> BackendCa
         }
         return std::unexpected("unknown backend: " + std::string(name) + " (this build holds: " + held + ")");
     }
-    return maker->second(std::move(request));
+    auto backend = maker->second(std::move(request));
+    if (!backend) {
+        return std::unexpected("backend factory returned no backend: " + std::string(name));
+    }
+    return backend;
 }
 
 std::vector<std::string> BackendCatalogue::names() const

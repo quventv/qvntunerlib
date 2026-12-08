@@ -60,7 +60,7 @@ constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::quality_available, spdlog::level::info, "TSDuck SDK supports a separate signal quality measure", &no_notice_detail},
     NoticeLog{NoticeMeaning::quality_unavailable, spdlog::level::info, "TSDuck SDK does not expose a separate signal quality measure", &no_notice_detail},
     NoticeLog{NoticeMeaning::stream_ended, spdlog::level::debug, "TSDuck stream ended.", &no_notice_detail},
-    NoticeLog{NoticeMeaning::stream_failed, spdlog::level::warn, "TSDuck stream failed: ", &stream_failure_detail},
+    NoticeLog{NoticeMeaning::stream_failed, spdlog::level::err, "TSDuck stream failed: ", &stream_failure_detail},
     NoticeLog{NoticeMeaning::stream_cancelled, spdlog::level::debug, "TSDuck stream cancelled.", &no_notice_detail},
 };
 
@@ -160,6 +160,7 @@ qvn_td_text as_text(const std::string& value) { return {value.data(), value.size
 std::string as_string(qvn_td_text value)
 {
     if (value.size == 0) { return {}; }
+    if (!value.data || value.size > 1024u * 1024u) { throw std::invalid_argument("TSDuck text callback"); }
     return {value.data, static_cast<std::size_t>(value.size)};
 }
 
@@ -197,6 +198,7 @@ void QVN_TD_CALL on_service(void* context, const qvn_td_service* each) noexcept
 {
     auto& output = *static_cast<Services*>(context);
     if (output.failed) { return; }
+    if (!each) { output.failed = true; return; }
     try {
         const auto number = domain::Lcn::from(each->lcn);
         output.value.push_back({each->network, each->transport, domain::ServiceId(each->service),
@@ -223,6 +225,7 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
 {
     auto& output = *static_cast<CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>>*>(context);
     if (output.failed) { return; }
+    if (!carrier) { output.failed = true; return; }
     try { output.value.push_back(carrier_from_wire(*carrier)); }
     catch (...) { output.failed = true; }
 }
@@ -291,6 +294,7 @@ public:
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
                 try {
+                    if ((count != 0 && !systems) || count > 1024) { throw std::invalid_argument("TSDuck system callback"); }
                     TunerDevice device{as_string(name), as_string(detail), {}};
                     if (vendor >= 0 && vendor <= UINT16_MAX && product >= 0 && product <= UINT16_MAX) {
                         device.vendor_id = static_cast<uint16_t>(vendor);
@@ -324,6 +328,8 @@ public:
         const auto status = bridge().filter_read(handle_.get(), packets.data(), packets.size(), &output,
             [](void* context, const uint8_t* data, uint64_t size) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<uint8_t>*>*>(context);
+                if (out.failed || size == 0) { return; }
+                if (!data || size > 128u * 1024u * 1024u || size % 188u != 0) { out.failed = true; return; }
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
@@ -338,6 +344,8 @@ public:
     explicit EventProxy(GuideStore& events) : events_(events),
         handle_(bridge(), bridge().event_reader_create(this, [](void* context, const qvn_td_event* event) noexcept {
             auto& self = *static_cast<EventProxy*>(context);
+            if (self.failed_) { return; }
+            if (!event) { self.failed_ = true; return; }
             try { store_event(self.events_, *event); } catch (...) { self.failed_ = true; }
         }))
     {
@@ -397,19 +405,29 @@ private:
     static void QVN_TD_CALL on_packets(void* context, const uint8_t* data, uint64_t size) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        self.deliver([&] { self.packets_.publish({data, static_cast<std::size_t>(size)}); });
+        self.deliver([&] {
+            if (size == 0) { return; }
+            if (!data || size > 128u * 1024u * 1024u || size % 188u != 0) { throw std::invalid_argument("TSDuck packet callback"); }
+            self.packets_.publish({data, static_cast<std::size_t>(size)});
+        });
     }
 
     static void QVN_TD_CALL on_event(void* context, const qvn_td_event* event) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        self.deliver([&] { store_event(self.events_, *event); });
+        self.deliver([&] {
+            if (!event) { throw std::invalid_argument("TSDuck event callback"); }
+            store_event(self.events_, *event);
+        });
     }
 
     static void QVN_TD_CALL on_signal(void* context, const qvn_td_signal* signal) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        self.deliver([&] { self.signal_.publish(self.tuner_, SignalWire().read(*signal)); });
+        self.deliver([&] {
+            if (!signal) { throw std::invalid_argument("TSDuck signal callback"); }
+            self.signal_.publish(self.tuner_, SignalWire().read(*signal));
+        });
     }
 
     static void QVN_TD_CALL on_end(void* context) noexcept

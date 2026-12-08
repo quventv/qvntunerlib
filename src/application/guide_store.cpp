@@ -28,7 +28,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     if (events_.size() >= capacity_) {
         lock.unlock();
         if (!capacity_reported_.test_and_set()) {
-            telemetry_.report(TelemetryLevel::warning, "guide.capacity", "Guide event capacity reached.");
+            try { telemetry_.report(TelemetryLevel::warning, "guide.capacity", "Guide event capacity reached."); } catch (...) {}
         }
         return GuidePutResult::capacity_full;
     }
@@ -39,7 +39,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
 void GuideStore::report_invalid() const
 {
     if (!invalid_reported_.test_and_set()) {
-        telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused.");
+        try { telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused."); } catch (...) {}
     }
 }
 

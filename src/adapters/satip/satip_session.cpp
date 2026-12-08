@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -77,10 +78,9 @@ protected:
         }
         const std::string_view method(request->commandName());
         if (method == "SETUP" || method == "OPTIONS") {
-            if (allocated) {
-                delete[] url;
-            }
-            url = strDup(method == "SETUP" ? setup_.c_str() : origin_.c_str());
+            auto* replacement = strDup(method == "SETUP" ? setup_.c_str() : origin_.c_str());
+            if (allocated) { delete[] url; }
+            url = replacement;
             allocated = True;
         }
         return True;
@@ -121,22 +121,21 @@ public:
 
     ~Connection()
     {
-        if (source_) {
-            source_->stopGettingFrames();
-        }
-        if (setup_ && session_) {
-            client_->reset_response();
-            client_->sendTeardownCommand(*session_, SatIpClient::answered);
-            static_cast<void>(wait_response(Clock::now() + 500ms));
-        }
-        // Medium owners are destroyed before the environment.
+        try {
+            if (source_) { source_->stopGettingFrames(); }
+            if (setup_ && session_) {
+                client_->reset_response();
+                client_->sendTeardownCommand(*session_, SatIpClient::answered);
+                static_cast<void>(wait_response(Clock::now() + 500ms));
+            }
+        } catch (...) { /* Medium owners still close the underlying session. */ }
     }
 
-    [[nodiscard]] bool probe()
+    [[nodiscard]] std::expected<void, TunerError> probe()
     {
         client_->reset_response();
         client_->sendOptionsCommand(SatIpClient::answered);
-        return wait_response(Clock::now() + 1s).has_value();
+        return wait_response(Clock::now() + 1s);
     }
 
     [[nodiscard]] std::expected<void, TunerError> start(Clock::time_point deadline)
@@ -249,8 +248,9 @@ private:
     void pump(std::chrono::milliseconds duration)
     {
         EventLoopWatchVariable watch{0};
-        runtime_.scheduler().scheduleDelayedTask(std::chrono::duration_cast<std::chrono::microseconds>(duration).count(), wake, &watch);
-        runtime_.scheduler().doEventLoop(&watch);
+        auto timer = runtime_.scheduler().scheduleDelayedTask(std::chrono::duration_cast<std::chrono::microseconds>(duration).count(), wake, &watch);
+        try { runtime_.scheduler().doEventLoop(&watch); }
+        catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
     }
 
     void request_frame()
@@ -304,11 +304,14 @@ SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::m
     : SatIpSession(std::move(source), index, wait, spdlog::default_logger()) {}
 
 SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, std::shared_ptr<spdlog::logger> logger)
-    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger)) {}
+    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger))
+{
+    if (!logger_) { throw std::invalid_argument("SAT>IP logger"); }
+}
 
 SatIpSession::~SatIpSession() { stop(); }
 
-std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& multiplex)
+std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& multiplex) try
 {
     stop();
     const auto endpoint = SatIpEndpoint::from(source_);
@@ -328,6 +331,9 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     }
     connection_ = std::move(connection);
     return {};
+} catch (...) {
+    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception could not be opened."); } catch (...) {}
+    return std::unexpected(TunerError::failed);
 }
 
 void SatIpSession::stop() noexcept { connection_.reset(); }
@@ -339,14 +345,17 @@ std::expected<application::SignalReading, TunerError> SatIpSession::signal()
     return connection_ ? connection_->signal() : std::expected<application::SignalReading, TunerError>(std::unexpected(TunerError::gone));
 }
 
-bool SatIpSession::present() const
+std::expected<void, TunerError> SatIpSession::present() const try
 {
     const auto endpoint = SatIpEndpoint::from(source_);
     if (index_ >= tuner_count || !endpoint) {
-        return false;
+        return std::unexpected(TunerError::failed);
     }
     Connection probe(*endpoint, endpoint->root());
     return probe.probe();
+} catch (...) {
+    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP server could not be probed."); } catch (...) {}
+    return std::unexpected(TunerError::failed);
 }
 
 } // namespace qvn::adapters

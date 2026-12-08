@@ -168,19 +168,19 @@ std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()
         SignalMeasure{std::min(status.signal_to_noise_quality, 100u), SignalUnit::percent}};
 }
 
-std::size_t HdHomeRunSession::count(const std::string& source)
+std::expected<std::size_t, TunerError> HdHomeRunSession::count(const std::string& source)
 {
     const SocketRuntime runtime;
     if (!runtime.ready()) {
-        return 0;
+        return std::unexpected(TunerError::failed);
     }
     const auto device = make_device(source);
     if (!device) {
-        return 0;
+        return std::unexpected(TunerError::failed);
     }
     const DiscoveryHandle discovery(hdhomerun_discover_create(nullptr), hdhomerun_discover_destroy);
     if (!discovery) {
-        return 0;
+        return std::unexpected(TunerError::failed);
     }
     sockaddr_storage address{};
     const auto id = hdhomerun_device_get_device_id_requested(device.get());
@@ -192,11 +192,13 @@ std::size_t HdHomeRunSession::count(const std::string& source)
         found = hdhomerun_discover2_find_device_id_broadcast(discovery.get(), HDHOMERUN_DISCOVER_FLAGS_IPV4_GENERAL |
             HDHOMERUN_DISCOVER_FLAGS_IPV4_LOCALHOST | HDHOMERUN_DISCOVER_FLAGS_IPV6_GENERAL, id);
     }
-    if (found <= 0) {
-        return 0;
+    if (found == 0) { return std::size_t{0}; }
+    if (found < 0) {
+        return std::unexpected(TunerError::failed);
     }
     const auto first = hdhomerun_discover2_iter_device_first(discovery.get());
-    return first ? hdhomerun_discover2_device_get_tuner_count(first) : 0;
+    if (!first) { return std::unexpected(TunerError::failed); }
+    return hdhomerun_discover2_device_get_tuner_count(first);
 }
 
 } // namespace qvn::adapters

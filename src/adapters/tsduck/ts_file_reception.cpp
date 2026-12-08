@@ -1,8 +1,12 @@
 #include "adapters/tsduck/ts_file_reception.hpp"
 
+#include <algorithm>
+#include <condition_variable>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <utility>
+#include <stdexcept>
 #include <vector>
 
 #include "adapters/tsduck/ts_file_tuner.hpp"
@@ -18,6 +22,7 @@ constexpr std::size_t packets_per_read = 512;
 // A program clock counts 27 million ticks a second.
 constexpr std::uint64_t clock_rate = 27'000'000;
 constexpr std::size_t pace_sample = 20'000;
+constexpr std::uint64_t maximum_replay_rate = 1'000'000'000;
 
 } // namespace
 
@@ -41,7 +46,9 @@ TsFileMultiplexStream::~TsFileMultiplexStream()
 std::uint64_t TsFileMultiplexStream::pace_of(std::span<const std::uint8_t> packets)
 {
     std::map<ts::PID, std::pair<std::uint64_t, std::size_t>> first;
-    for (std::size_t at = 0; at + ts::PKT_SIZE <= packets.size(); at += ts::PKT_SIZE) {
+    const auto complete = std::min(packets.size() / ts::PKT_SIZE, pace_sample);
+    for (std::size_t index = 0; index < complete; ++index) {
+        const auto at = index * ts::PKT_SIZE;
         ts::TSPacket packet;
         std::copy_n(packets.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
         if (!packet.hasValidSync() || !packet.hasPCR()) {
@@ -52,7 +59,7 @@ std::uint64_t TsFileMultiplexStream::pace_of(std::span<const std::uint8_t> packe
         if (!added && clock > seen->second.first) {
             const std::uint64_t bits = (at - seen->second.second) * 8;
             const std::uint64_t pace = bits * clock_rate / (clock - seen->second.first);
-            return pace == 0 ? fallback_bits_per_second : pace;
+            return pace == 0 || pace > maximum_replay_rate ? fallback_bits_per_second : pace;
         }
     }
     return fallback_bits_per_second;
@@ -79,23 +86,31 @@ std::expected<void, application::TunerError> TsFileMultiplexStream::start(const 
             TsduckEventReader guide(output_.event);
             output_.signal(application::SignalReading{true, std::nullopt, std::nullopt});
             auto due = std::chrono::steady_clock::now();
+            std::mutex delay_mutex;
+            std::condition_variable_any delay;
+            std::unique_lock wait(delay_mutex);
+            bool rewound_without_packets = false;
             while (!stop.stop_requested()) {
                 file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
                 const std::size_t whole = static_cast<std::size_t>(file.gcount()) / ts::PKT_SIZE * ts::PKT_SIZE;
                 if (whole == 0) {
-                    // The end of the recording: it begins again.
+                    // Rewind once; a recording with no complete packet cannot make progress.
+                    if (rewound_without_packets || file.bad()) { break; }
+                    rewound_without_packets = true;
                     file.clear();
-                    if (!file.seekg(0) || file.peek() == std::ifstream::traits_type::eof()) {
+                    if (!file.seekg(0)) {
                         break;
                     }
                     continue;
                 }
 
+                rewound_without_packets = false;
                 const std::span<const std::uint8_t> read(buffer.data(), whole);
                 guide.read(read);
                 output_.packets(read);
+                due = std::max(due, std::chrono::steady_clock::now());
                 due += std::chrono::microseconds(whole * 8 * 1'000'000 / pace);
-                std::this_thread::sleep_until(due);
+                delay.wait_until(wait, stop, due, [] { return false; });
             }
         } catch (...) { failed = true; }
         try { output_.end(); } catch (...) { failed = true; }
@@ -123,6 +138,7 @@ TsFileReception::TsFileReception(std::filesystem::path recording, application::G
 
 std::unique_ptr<application::MultiplexStream> TsFileReception::stream(std::size_t tuner, application::PacketFanOut& packets)
 {
+    if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
     return std::make_unique<TsFileMultiplexStream>(recording_, packets, events_, signal_, tuner, diagnostic_);
 }
 

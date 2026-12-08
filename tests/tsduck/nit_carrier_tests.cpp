@@ -15,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -57,6 +58,8 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
     }
     REQUIRE_FALSE(observer.expired());
     CHECK(backend->tuner(0));
+    CHECK_THROWS_AS(backend->tuner(1), std::out_of_range);
+    CHECK_THROWS_AS(adapters::TsFileBackend({"unused", 500ms}).tuner(1), std::out_of_range);
     CHECK(backend->inventory());
     backend.reset();
     CHECK(observer.expired());
@@ -74,6 +77,32 @@ struct TestPlatform {
 #endif
 };
 
+
+class MeasuredExtension final : public application::VendorExtension {
+public:
+    explicit MeasuredExtension(application::SignalReading reading) : reading_(reading) {}
+    std::optional<application::SignalReading> measure() override { return reading_; }
+    bool select(domain::Plp) override { return false; }
+private:
+    application::SignalReading reading_;
+};
+
+class MeasuredPlatform final : public adapters::TsduckPlatform {
+public:
+    MeasuredPlatform(std::shared_ptr<const adapters::TsduckPlatform> underlying, application::SignalReading reading)
+        : underlying_(std::move(underlying)), reading_(reading) {}
+    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view path) const override
+    { return underlying_->identify(path); }
+    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report& report) const override
+    { return underlying_->enter_thread(report); }
+    bool requires_pipe_confirmation() const noexcept override { return underlying_->requires_pipe_confirmation(); }
+    bool supports_quality() const noexcept override { return true; }
+    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override
+    { return std::make_unique<MeasuredExtension>(reading_); }
+private:
+    std::shared_ptr<const adapters::TsduckPlatform> underlying_;
+    application::SignalReading reading_;
+};
 
 const domain::TerrestrialMultiplex requested(domain::Frequency::from_hertz(546000000).value(),
     8000000, std::nullopt, domain::TerrestrialGeneration::second);
@@ -102,7 +131,7 @@ void announce(ts::DuckContext& duck, ts::NIT& nit, uint16_t stream, uint8_t pipe
 
 class EmulatedTuner final {
 public:
-    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false)
+    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true)
         : base_(std::filesystem::temp_directory_path() /
             ("qvn-t2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
           xml_(base_), recording_(base_)
@@ -110,7 +139,7 @@ public:
         xml_ += ".xml";
         recording_ += ".ts";
         ts::DuckContext duck;
-        ts::PAT pat(1, true, 10, nonstandard_nit ? 0x20 : 0x10);
+        ts::PAT pat(1, true, 10, announces_nit ? (nonstandard_nit ? 0x20 : 0x10) : ts::PID_NULL);
         pat.pmts[1] = 0x100;
         ts::SDT sdt(true, 1, true, 10, 1);
         sdt.services[1].descs.add(duck, ts::ServiceDescriptor(1, u"QVN", u"Test service"));
@@ -280,6 +309,7 @@ TEST_CASE("A locator rejecting the requested pipe is distinct from a busy or mis
 {
     CHECK(adapters::tuner_error_from_report("IDVBTLocator2::put_PhysicalLayerPipeId failed") == application::TunerError::plp_unsupported);
     CHECK(adapters::tuner_error_from_report("cannot start DirectShow graph") == application::TunerError::busy);
+    CHECK(adapters::tuner_error_from_report("receive timeout on device") == application::TunerError::no_signal);
     CHECK(adapters::tuner_error_from_report("no such device") == application::TunerError::gone);
     CHECK(adapters::tuner_error_from_report("unclassified") == application::TunerError::failed);
 }
@@ -303,32 +333,10 @@ TEST_CASE("The strict emulator starts once per scan and repeated service reads u
 TEST_CASE("Scanner observations preserve injected measured values through the native callback wire", "[tsduck][nit][lifecycle]")
 {
     using namespace application;
-    class MeasuredExtension final : public VendorExtension {
-    public:
-        std::optional<SignalReading> measure() override
-        {
-            return SignalReading{true, SignalMeasure{74, SignalUnit::percent},
-                SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}};
-        }
-        bool select(domain::Plp) override { return false; }
-    };
-    class MeasuredPlatform final : public adapters::TsduckPlatform {
-    public:
-        explicit MeasuredPlatform(std::shared_ptr<const adapters::TsduckPlatform> underlying) : underlying_(std::move(underlying)) {}
-        std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view path) const override
-        { return underlying_->identify(path); }
-        std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report& report) const override
-        { return underlying_->enter_thread(report); }
-        bool requires_pipe_confirmation() const noexcept override { return underlying_->requires_pipe_confirmation(); }
-        bool supports_quality() const noexcept override { return true; }
-        std::unique_ptr<VendorExtension> signal_extension(ts::Tuner&) const override
-        { return std::make_unique<MeasuredExtension>(); }
-    private:
-        std::shared_ptr<const adapters::TsduckPlatform> underlying_;
-    };
     const EmulatedTuner emulation(false);
     TestPlatform platform;
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, std::make_shared<MeasuredPlatform>(platform.value));
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, std::make_shared<MeasuredPlatform>(platform.value, SignalReading{true, SignalMeasure{74, SignalUnit::percent},
+        SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}}));
     SignalBoard board(1);
     auto publication = board.begin_scan(0, 42);
     struct Observation { SignalBoard::ScanPublication& publication; unsigned count = 0; } observation{publication};
@@ -385,4 +393,52 @@ TEST_CASE("Live verification uses the NIT PID named by the PAT, not a misleading
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
     REQUIRE(stream.start(honoured));
     stream.stop();
+}
+
+TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][nit][lifecycle]")
+{
+    using namespace application;
+    class Diagnostic final : public StreamDiagnostic {
+    public:
+        void ended() noexcept override { ++normal; }
+        void failed(TunerError reason) noexcept override { failure = reason; }
+        unsigned normal = 0;
+        std::optional<TunerError> failure;
+    };
+    const EmulatedTuner emulation(false);
+    TestPlatform platform;
+    auto measurement = std::make_shared<MeasuredPlatform>(platform.value, SignalReading{false, {}, {}, {}});
+    auto diagnostic = std::make_shared<Diagnostic>();
+    std::promise<void> ended;
+    auto answer = ended.get_future();
+    std::optional<SignalReading> last;
+    adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](GuideEvent) {},
+        [&last](const SignalReading& reading) { last = reading; }, [&ended] { ended.set_value(); }, diagnostic};
+    adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), measurement);
+    REQUIRE(stream.start(requested));
+    const auto status = answer.wait_for(2s);
+    stream.stop();
+    CHECK(status == std::future_status::ready);
+    REQUIRE(last);
+    CHECK_FALSE(last->locked);
+    CHECK(diagnostic->failure == TunerError::no_signal);
+    CHECK(diagnostic->normal == 0);
+}
+
+TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "[tsduck][nit][lifecycle]")
+{
+    const EmulatedTuner emulation(false, false, false);
+    TestPlatform platform;
+    adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](application::GuideEvent) {},
+        [](const application::SignalReading&) {}, [] {}};
+    adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
+    const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
+    const auto result = stream.start(honoured);
+    if (platform.value->requires_pipe_confirmation()) {
+        REQUIRE_FALSE(result);
+        CHECK(result.error() == application::TunerError::plp_unsupported);
+    } else {
+        CHECK(result);
+        stream.stop();
+    }
 }

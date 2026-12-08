@@ -116,7 +116,8 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
         const std::string digits = request.matches[1];
         std::uint32_t number = 0;
         const bool recording = request.has_param("lease");
-        if ((!recording && digits.size() > 5) || std::from_chars(digits.data(), digits.data() + digits.size(), number).ec != std::errc{}) {
+        const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+        if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || number == 0) {
             response.status = httplib::StatusCode::NotFound_404;
             return;
         }
@@ -129,6 +130,7 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
         if (recording) {
             response.set_header("Cache-Control", "no-store");
         }
+        if (opened && !*opened) { opened = std::unexpected(application::ChannelOpenError::failed); }
         if (!opened) {
             if (recording || opened.error() == application::ChannelOpenError::plp_required
                 || opened.error() == application::ChannelOpenError::plp_unsupported

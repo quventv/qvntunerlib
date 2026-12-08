@@ -146,6 +146,24 @@ TEST_CASE("Refused timeout restoration cannot publish successful pipe evidence",
     CHECK(restores > 0);
 }
 
+TEST_CASE("A throw while restoring the receive timeout is a named refusal", "[tsduck][nit][gap]")
+{
+    ts::DuckContext duck;
+    const auto packets = tables(duck);
+    ScriptedTuner tuner(duck, [&](ts::TSPacket* out, std::size_t capacity, const ts::AbortInterface*) {
+        REQUIRE(capacity >= packets.size());
+        std::copy(packets.begin(), packets.end(), out);
+        return packets.size();
+    }, [](std::chrono::milliseconds wait) {
+        if (wait == 0ms) { throw 7; }
+        return true;
+    });
+    const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, domain::Plp::from(7).value());
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 300ms);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::failed);
+}
+
 TEST_CASE("A later slice timeout refusal restores the original timeout", "[tsduck][nit][gap]")
 {
     ts::DuckContext duck;
@@ -184,7 +202,9 @@ TEST_CASE("Repeated receive timeouts stop at the live confirmation deadline", "[
     const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 80ms);
     REQUIRE(result);
     CHECK(reads >= 1);
-    CHECK(std::chrono::steady_clock::now() - started >= 75ms);
+    const auto took = std::chrono::steady_clock::now() - started;
+    CHECK(took >= 75ms);
+    CHECK(took < 1s);
     CHECK(result->carriers.empty());
 }
 

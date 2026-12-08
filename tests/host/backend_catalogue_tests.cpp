@@ -72,3 +72,32 @@ TEST_CASE("A name already held keeps its first backend", "[host][backends]")
     CHECK(catalogue.make("one", {}).value() != nullptr);
     CHECK(catalogue.names().size() == 1);
 }
+
+TEST_CASE("A backend catalogue refuses absent makers and null factory results", "[host][backends]")
+{
+    BackendCatalogue catalogue;
+    CHECK_FALSE(catalogue.add("", told()));
+    CHECK_FALSE(catalogue.add("missing", {}));
+    CHECK(catalogue.names().empty());
+    REQUIRE(catalogue.add("null", [](BackendRequest) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
+    const auto made = catalogue.make("null", {});
+    REQUIRE_FALSE(made);
+    CHECK(made.error() == "backend factory returned no backend: null");
+}
+
+TEST_CASE("Built-in composition refuses a duplicate rather than silently accepting a foreign backend", "[host][backends]")
+{
+    const qvn::host::BuiltInBackends built;
+    BackendCatalogue clean;
+    REQUIRE(built.add_to(clean));
+    const auto names = clean.names();
+    REQUIRE_FALSE(names.empty());
+    BackendCatalogue occupied;
+    REQUIRE(occupied.add(names.front(), told()));
+    const auto duplicate = built.add_to(occupied);
+    REQUIRE_FALSE(duplicate);
+    CHECK(duplicate.error() == "Duplicate backend registration: " + names.front());
+    const auto retained = occupied.make(names.front(), BackendRequest{"original"});
+    REQUIRE(retained);
+    CHECK(dynamic_cast<const ToldBackend&>(**retained).told.source == "original");
+}

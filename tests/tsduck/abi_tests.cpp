@@ -181,6 +181,7 @@ TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[
             std::shared_future<void> release;
             std::atomic<int> ended{0};
             std::atomic<bool> first{true};
+            std::atomic<bool> timed_out{false};
         };
         std::promise<void> release;
         Gate gate{std::promise<void>{}, release.get_future().share()};
@@ -190,7 +191,7 @@ TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[
                 auto& held = *static_cast<Gate*>(context);
                 if (held.first.exchange(false)) {
                     held.entered.set_value();
-                    held.release.wait();
+                    held.timed_out = held.release.wait_for(3s) != std::future_status::ready;
                 }
             }, [](void*, const qvn_td_event*) noexcept {}, [](void*, const qvn_td_signal*) noexcept {},
             [](void* context) noexcept { ++static_cast<Gate*>(context)->ended; });
@@ -207,6 +208,7 @@ TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[
         CHECK(entered_status == std::future_status::ready);
         CHECK(before_release == std::future_status::timeout);
         CHECK(gate.ended.load() == 1);
+        CHECK_FALSE(gate.timed_out);
         if (!destroy) { qvn_td_stream_destroy(stream); }
     }
 }
@@ -544,7 +546,7 @@ TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", 
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         REQUIRE(file.good());
     }
-    struct Gate { std::promise<void> received; std::promise<void> entered; std::shared_future<void> release; std::atomic_flag sent{}; };
+    struct Gate { std::promise<void> received; std::promise<void> entered; std::shared_future<void> release; std::atomic_flag sent{}; std::atomic_bool timed_out{false}; };
     std::promise<void> release;
     Gate gate{std::promise<void>{}, std::promise<void>{}, release.get_future().share()};
     auto received = gate.received.get_future();
@@ -553,7 +555,7 @@ TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", 
         if (notice != QVN_TD_NOTICE_STREAM_ENDED) { return; }
         auto& gate = *static_cast<Gate*>(context);
         gate.entered.set_value();
-        gate.release.wait();
+        gate.timed_out = gate.release.wait_for(3s) != std::future_status::ready;
     }) == QVN_TD_OK);
     const auto utf8 = path.u8string();
     const std::string source(utf8.begin(), utf8.end());
@@ -575,6 +577,7 @@ TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", 
     const auto stopped_status = stopped.wait_for(2s);
     CHECK(got == std::future_status::ready);
     CHECK(callback_entered == std::future_status::ready);
+    CHECK_FALSE(gate.timed_out);
     CHECK(before_release == std::future_status::timeout);
     REQUIRE(cleared_status == std::future_status::ready);
     CHECK(cleared.get() == QVN_TD_OK);

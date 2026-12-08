@@ -2,9 +2,11 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <optional>
 #include <string>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,16 +19,24 @@ namespace {
 
 class FixedGuide final : public qvn::application::GuideSource {
 public:
-    std::string document() const override { return written; }
+    std::string document() const override
+    {
+        const std::scoped_lock lock(mutex);
+        if (fail) { throw std::runtime_error("fixture private diagnostic"); }
+        return written;
+    }
 
+    mutable std::mutex mutex;
     std::string written = "<tv/>";
+    bool fail = false;
 };
 
 class FixedLineup final : public qvn::application::LineupSource {
 public:
-    std::vector<qvn::application::NumberedService> services() const override { return listed; }
-    qvn::application::LineupOrigin origin() const override { return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
+    std::vector<qvn::application::NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
+    qvn::application::LineupOrigin origin() const override { const std::scoped_lock lock(mutex); return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
 
+    mutable std::mutex mutex;
     std::vector<qvn::application::NumberedService> listed;
 };
 
@@ -35,6 +45,7 @@ public:
     std::expected<void, qvn::application::ScanStartError> start() override
     {
         ++started;
+        const std::scoped_lock lock(mutex);
         if (refusal) {
             return std::unexpected(*refusal);
         }
@@ -42,9 +53,10 @@ public:
     }
 
     void request_stop() noexcept override { ++stopped; }
-    qvn::application::ScanStatus status() const override { return current; }
+    qvn::application::ScanStatus status() const override { const std::scoped_lock lock(mutex); return current; }
 
-    int started = 0;
+    std::atomic<int> started = 0;
+    mutable std::mutex mutex;
     std::atomic<int> stopped = 0;
     std::optional<qvn::application::ScanStartError> refusal;
     qvn::application::ScanStatus current;
@@ -52,8 +64,9 @@ public:
 
 class FixedDevices final : public qvn::application::DeviceInventory {
 public:
-    std::expected<std::vector<qvn::application::TunerDevice>, qvn::application::TunerError> list() const override { return present; }
+    std::expected<std::vector<qvn::application::TunerDevice>, qvn::application::TunerError> list() const override { const std::scoped_lock lock(mutex); return present; }
 
+    mutable std::mutex mutex;
     std::vector<qvn::application::TunerDevice> present;
 };
 
@@ -85,7 +98,7 @@ TEST_CASE("The native interface serves the guide as it stands at each request", 
     httplib::Client client("127.0.0.1", served.port);
 
     const auto first = client.Get("/api/v1/guide.xml");
-    guide.written = "<tv>caff\xC3\xA8</tv>";
+    { const std::scoped_lock lock(guide.mutex); guide.written = "<tv>caff\xC3\xA8</tv>"; }
     const auto second = client.Get("/api/v1/guide.xml");
 
     REQUIRE(first);
@@ -116,11 +129,11 @@ TEST_CASE("The native interface answers its health and nothing outside its versi
 TEST_CASE("The line-up is listed with each channel's identity, and its names escaped", "[delivery][api]")
 {
     Served served;
-    served.lineup.listed = {{{8572, 203, qvn::domain::ServiceId(1551), std::nullopt, "Rai \"1\"\n"}, 1}};
+    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = {{{8572, 203, qvn::domain::ServiceId(1551), std::nullopt, "Rai \"1\"\n"}, 1}}; }
     httplib::Client client("127.0.0.1", served.port);
 
     const auto listed = client.Get("/api/v1/lineup");
-    served.lineup.listed.clear();
+    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed.clear(); }
     const auto empty = client.Get("/api/v1/lineup");
 
     REQUIRE(listed);
@@ -154,10 +167,11 @@ TEST_CASE("A scan starts only for a request carrying the whole token", "[deliver
 TEST_CASE("Without a token configured no request starts a scan, though its status is read", "[delivery][api]")
 {
     Served served("");
-    served.scans.current = {true, 1, 2, 38, qvn::application::ScanOutcome::completed};
-    served.scans.current.band = {{*qvn::domain::Frequency::from_hertz(546000000), 38}, {*qvn::domain::Frequency::from_hertz(554000000), std::nullopt}};
-    served.scans.current.preview = {"One"};
-    served.scans.current.generation = 7;
+    qvn::application::ScanStatus current{true, 1, 2, 38, qvn::application::ScanOutcome::completed};
+    current.band = {{*qvn::domain::Frequency::from_hertz(546000000), 38}, {*qvn::domain::Frequency::from_hertz(554000000), std::nullopt}};
+    current.preview = {"One"};
+    current.generation = 7;
+    { const std::scoped_lock lock(served.scans.mutex); served.scans.current = std::move(current); }
     httplib::Client client("127.0.0.1", served.port);
 
     const auto asked = client.Post("/api/v1/scan", httplib::Headers{{"Authorization", "Bearer x"}}, "", "application/json");
@@ -174,7 +188,7 @@ TEST_CASE("Without a token configured no request starts a scan, though its statu
 TEST_CASE("A scan the device cannot start is a conflict naming why", "[delivery][api]")
 {
     Served served;
-    served.scans.refusal = qvn::application::ScanStartError::tuner_busy;
+    { const std::scoped_lock lock(served.scans.mutex); served.scans.refusal = qvn::application::ScanStartError::tuner_busy; }
     httplib::Client client("127.0.0.1", served.port);
 
     const auto answer = client.Post("/api/v1/scan", httplib::Headers{{"Authorization", std::string("Bearer ") + secret}}, "", "application/json");
@@ -257,11 +271,27 @@ TEST_CASE("The devices are listed with what they receive, as the machine has the
     httplib::Client client("127.0.0.1", served.port);
 
     const auto none = client.Get("/api/v1/devices");
-    served.devices.present = {{"Tuner \"A\"", "usb\\1", {"DVB-T", "DVB-T2"}}, {"B", "", {}}};
+    { const std::scoped_lock lock(served.devices.mutex); served.devices.present = {{"Tuner \"A\"", "usb\\1", {"DVB-T", "DVB-T2"}}, {"B", "", {}}}; }
     const auto two = client.Get("/api/v1/devices");
 
     REQUIRE(none);
     CHECK(none->body == "[]");
     REQUIRE(two);
     CHECK(two->body == R"([{"name":"Tuner \"A\"","detail":"usb\\1","systems":["DVB-T","DVB-T2"],"vendorId":null,"productId":null},{"name":"B","detail":"","systems":[],"vendorId":null,"productId":null}])");
+}
+
+TEST_CASE("The HTTP frontend reports an internal provider failure without exposing its diagnostic text", "[delivery][api]")
+{
+    Served served;
+    { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = true; }
+    httplib::Client client("127.0.0.1", served.port);
+    const auto failure = client.Get("/api/v1/guide.xml");
+    REQUIRE(failure);
+    CHECK(failure->status == 500);
+    CHECK(failure->body == R"({"code":"frontend.failed"})");
+    { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = false; }
+    const auto healthy = client.Get("/api/v1/guide.xml");
+    REQUIRE(healthy);
+    CHECK(healthy->status == 200);
+    CHECK(healthy->body == "<tv/>");
 }

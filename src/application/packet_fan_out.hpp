@@ -76,13 +76,16 @@ public:
     /// @brief Tells every reader the source ended; later publications are dropped.
     void close();
 
+    /// @brief Determines whether the source ended.
+    [[nodiscard]] bool closed() const;
+
     /// @brief Gets the readers still attached and not cut off.
     /// @return Their number.
     [[nodiscard]] std::size_t readers();
 
 private:
     std::size_t reader_capacity_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::vector<std::weak_ptr<Reader>> readers_;
     bool closed_ = false;
 };

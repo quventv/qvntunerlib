@@ -564,3 +564,67 @@ TEST_CASE("SES1 reports only counters with an explicit scale and bounded percent
     CHECK(invalid->strength->value == 0);
     CHECK(invalid->quality->value == 0);
 }
+
+TEST_CASE("A failing transport reader closes its session while a subsequent local viewer can receive", "[satip][server]")
+{
+    Rig rig;
+    class ThrowingStream final : public application::ChannelStream {
+    public:
+        explicit ThrowingStream(std::atomic<unsigned>& closed) : closed_(closed) {}
+        ~ThrowingStream() override { ++closed_; }
+        std::expected<std::vector<std::uint8_t>, application::StreamEnd> read(std::chrono::milliseconds) override
+        { throw std::runtime_error("fixture transport diagnostic"); }
+    private:
+        std::atomic<unsigned>& closed_;
+    };
+    class FirstFails final : public application::MultiplexStreams {
+    public:
+        explicit FirstFails(application::MultiplexStreams& healthy) : healthy_(healthy) {}
+        std::expected<application::MultiplexView, application::ChannelOpenError> open_multiplex(const domain::Multiplex& carrier) override
+        {
+            if (first_) {
+                first_ = false;
+                return application::MultiplexView{std::make_unique<ThrowingStream>(closed), 0};
+            }
+            return healthy_.open_multiplex(carrier);
+        }
+        std::atomic<unsigned> closed{0};
+    private:
+        application::MultiplexStreams& healthy_;
+        bool first_ = true;
+    } streams(rig.streams);
+    rig.signal.publish(0, {true, std::nullopt, std::nullopt});
+    std::ostringstream messages;
+    const auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
+    delivery::SatIpFrontend frontend(streams, rig.signal, logger);
+    const auto port = frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    const auto origin = std::format("rtsp://127.0.0.1:{}", *port);
+    adapters::SatIpSession failing(origin, 0, 1s);
+    static_cast<void>(failing.start(*rig.first));
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (streams.closed == 0 && std::chrono::steady_clock::now() < deadline) { std::this_thread::sleep_for(5ms); }
+    CHECK(streams.closed == 1);
+    failing.stop();
+    adapters::SatIpSession healthy(origin, 0, 3s);
+    REQUIRE(healthy.start(*rig.first));
+    healthy.stop();
+    frontend.stop();
+#if defined(_WIN32) && !defined(_MSC_VER)
+    CHECK(messages.str().find("bridge.transport_read_failed") != std::string::npos);
+#else
+    CHECK(messages.str().find("SAT>IP transport reading failed.") != std::string::npos);
+#endif
+    CHECK(messages.str().find("fixture transport diagnostic") == std::string::npos);
+}
+
+TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[satip][server]")
+{
+    const auto tuning = delivery::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
+    REQUIRE(tuning);
+    const delivery::SatIpReceptionReport report;
+    CHECK_THROWS_AS(report.packet(65535, std::nullopt, 0, tuning->report), std::invalid_argument);
+    auto invalid = tuning->report;
+    invalid.fields = std::string(1025, '0');
+    CHECK_THROWS_AS(report.packet(0, std::nullopt, 0, invalid), std::invalid_argument);
+}

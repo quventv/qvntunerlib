@@ -25,7 +25,10 @@ std::shared_ptr<PacketFanOut::Reader> PacketFanOut::subscribe()
     auto reader = std::make_shared<Reader>();
     const std::scoped_lock lock(mutex_);
     reader->ended_ = closed_;
-    readers_.push_back(reader);
+    if (!closed_) {
+        std::erase_if(readers_, [](const auto& held) { return held.expired(); });
+        readers_.push_back(reader);
+    }
     return reader;
 }
 
@@ -44,7 +47,7 @@ void PacketFanOut::publish(std::span<const std::uint8_t> bytes)
         if (reader->cut_off_) {
             return true;
         }
-        if (reader->pending_.size() + bytes.size() > reader_capacity_) {
+        if (bytes.size() > reader_capacity_ - reader->pending_.size()) {
             reader->cut_off_ = true;
             reader->pending_.clear();
         } else {
@@ -66,6 +69,12 @@ void PacketFanOut::close()
             reader->arrived_.notify_all();
         }
     }
+}
+
+bool PacketFanOut::closed() const
+{
+    const std::scoped_lock lock(mutex_);
+    return closed_;
 }
 
 std::size_t PacketFanOut::readers()

@@ -56,8 +56,8 @@ public:
 #else
         const auto size = static_cast<socklen_t>(sizeof(address));
 #endif
-        listening_ = listener_ != invalid && ::bind(listener_, reinterpret_cast<const sockaddr*>(&address), size) == 0;
-        if (listening_) {
+        bound_ = listener_ != invalid && ::bind(listener_, reinterpret_cast<const sockaddr*>(&address), size) == 0;
+        if (bound_) {
             listening_ = ::listen(listener_, 2) == 0;
         }
     }
@@ -68,7 +68,7 @@ public:
             worker_.join();
         }
         close(listener_);
-        if (listening_) {
+        if (bound_) {
             std::error_code error;
             std::filesystem::remove(path_, error);
         }
@@ -98,7 +98,10 @@ public:
     [[nodiscard]] std::string line(Socket socket)
     {
         std::string text;
-        while (text.size() < 4096 && readable(socket)) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (text.size() < 4096) {
+            const auto left = std::chrono::duration_cast<std::chrono::microseconds>(deadline - std::chrono::steady_clock::now());
+            if (left <= std::chrono::microseconds::zero() || !readable(socket, left)) { break; }
             char byte{};
             if (::recv(socket, &byte, 1, 0) != 1) {
                 break;
@@ -145,15 +148,19 @@ public:
     }
 
 private:
-    [[nodiscard]] bool readable(Socket socket) const
+    [[nodiscard]] bool readable(Socket socket, std::chrono::microseconds wait = std::chrono::seconds(2)) const
     {
         if (socket == invalid) {
             return false;
         }
+#if !defined(_WIN32)
+        if (socket >= FD_SETSIZE) { return false; }
+#endif
         fd_set set;
         FD_ZERO(&set);
         FD_SET(socket, &set);
-        timeval timeout{2, 0};
+        const auto micros = wait.count();
+        timeval timeout{static_cast<long>(micros / 1000000), static_cast<long>(micros % 1000000)};
 #if defined(_WIN32)
         constexpr int count = 0;
 #else
@@ -164,6 +171,7 @@ private:
 
     std::filesystem::path path_;
     Socket listener_ = invalid;
+    bool bound_ = false;
     bool listening_ = false;
 #if defined(_WIN32)
     bool initialized_ = false;

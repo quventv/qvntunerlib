@@ -21,10 +21,13 @@ void Lineup::replace_with_origin(std::vector<Channel> channels, LineupOrigin ori
     std::vector<Channel> kept;
     std::set<std::uint32_t> numbers;
     for (Channel& channel : channels) {
-        if (channel.carrier && numbers.insert(channel.numbered.number).second) {
+        if (channel.carrier && channel.numbered.number != 0 &&
+            (!channel.numbered.service.carrier || *channel.numbered.service.carrier == MultiplexKeyReader().read(*channel.carrier)) &&
+            numbers.insert(channel.numbered.number).second) {
             kept.push_back(std::move(channel));
         }
     }
+    std::ranges::sort(kept, {}, [](const Channel& channel) { return channel.numbered.number; });
     const std::scoped_lock lock(mutex_);
     if (kept.empty() || (origin == LineupOrigin::restored && origin_ != LineupOrigin::empty)) {
         return;

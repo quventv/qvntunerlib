@@ -1,6 +1,8 @@
 #pragma once
 
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 #include "domain/frequency.hpp"
 #include "domain/plp.hpp"
@@ -65,11 +67,13 @@ public:
     /// @tparam Result The type of the answer.
     /// @param visitor The visitor.
     /// @return The visitor's answer.
+    /// @exception std::logic_error A multiplex implementation did not dispatch.
     template <typename Result>
     Result accept(MultiplexVisitor<Result>& visitor) const
     {
         const Dispatch<Result> dispatch{visitor};
         dispatch_to(dispatch);
+        if (!dispatch.result) { throw std::logic_error("Multiplex visitor was not dispatched"); }
         return std::move(*dispatch.result);
     }
 

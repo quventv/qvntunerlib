@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
 jobs:
+  # Verification only until the arm64 producer and licence closure are pinned.
   linux-arm64:
     runs-on: ubuntu-24.04-arm
     container: gcc:16-trixie@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde
@@ -29,15 +30,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 4
           ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 -j 2
-      - name: Package Linux arm64 RID
-        shell: pwsh
-        run: |
-          ./cmake/ci/package-linux.ps1 -Rid linux-arm64 -Build build/ci-gcc -Output artifacts/qvntuner -SourceCommit $env:GITHUB_SHA -MinimumGlibc 2.41 -ContainerDigest sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: qvntuner-linux-arm64
-          path: artifacts/qvntuner/linux-arm64
-          if-no-files-found: error
+  # Verification only until loader relocation and licence closure are proved.
   macos:
     strategy:
       fail-fast: false
@@ -77,19 +70,6 @@ jobs:
             -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 3
           ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 -j 2
-      - name: Package macOS RID
-        shell: pwsh
-        env:
-          QVN_RID: ${{ matrix.rid }}
-          QVN_TRIPLET: ${{ matrix.triplet }}
-        run: |
-          $share = "build/ci-gcc/vcpkg_installed/$env:QVN_TRIPLET/share"
-          ./cmake/PackageNative.ps1 -Rid $env:QVN_RID -Executable build/ci-gcc/src/host/qvntuner -Output artifacts/qvntuner -SourceCommit $env:GITHUB_SHA -RuntimeDirectory @('build/ci-gcc/src/adapters/hdhomerun',"$env:TSDUCK/lib") -LicenseDirectory @("$share/sentry-native","$share/spdlog","$share/fmt","$share/nlohmann-json")
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: qvntuner-${{ matrix.rid }}
-          path: artifacts/qvntuner/${{ matrix.rid }}
-          if-no-files-found: error
   sanitizer:
     strategy:
       fail-fast: false

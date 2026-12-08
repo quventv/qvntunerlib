@@ -18,8 +18,9 @@ TsduckBackend::TsduckBackend(application::BackendRequest request, std::shared_pt
     if (!platform_) { throw std::invalid_argument("platform"); }
 }
 
-std::unique_ptr<application::Tuner> TsduckBackend::tuner(std::size_t) const
+std::unique_ptr<application::Tuner> TsduckBackend::tuner(std::size_t index) const
 {
+    if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
     return std::make_unique<TsduckTuner>(request_.source, request_.lock_wait, platform_);
 }
 
@@ -36,8 +37,9 @@ std::unique_ptr<application::DeviceInventory> TsduckBackend::inventory() const
 
 TsFileBackend::TsFileBackend(application::BackendRequest request) : request_(std::move(request)) {}
 
-std::unique_ptr<application::Tuner> TsFileBackend::tuner(std::size_t) const
+std::unique_ptr<application::Tuner> TsFileBackend::tuner(std::size_t index) const
 {
+    if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
     return std::make_unique<TsFileTuner>(request_.source);
 }
 

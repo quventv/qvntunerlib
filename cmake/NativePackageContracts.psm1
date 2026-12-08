@@ -268,6 +268,15 @@ function Assert-NativeCheckout([string] $Root, [string] $SourceCommit) {
     if ($status.Count -ne 0) { throw 'Source changes or untracked inputs prevent a provenance claim' }
 }
 
+function Read-TsduckProducerRevision([string] $RevisionFile, [string] $ExpectedRevision) {
+    if ([string]::IsNullOrWhiteSpace($RevisionFile) -or -not (Test-Path -LiteralPath $RevisionFile -PathType Leaf)) {
+        throw 'TSDuck producer revision file is required'
+    }
+    $revision = ([string](Get-Content -LiteralPath $RevisionFile -Raw)).Trim()
+    if ($revision -cne $ExpectedRevision) { throw 'Unexpected TSDuck producer revision' }
+    return $revision
+}
+
 function Get-DpkgInventory([string[]] $Lines) {
     $packages = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     foreach ($line in $Lines) {
@@ -366,4 +375,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-GlibcFloor,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-GlibcFloor,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile

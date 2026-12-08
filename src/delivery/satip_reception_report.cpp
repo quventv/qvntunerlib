@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <stdexcept>
 
 namespace qvn::delivery {
 namespace {
@@ -24,6 +25,9 @@ unsigned scaled(const std::optional<application::SignalMeasure>& measure, unsign
 std::vector<std::uint8_t> SatIpReceptionReport::packet(std::size_t tuner,
     const std::optional<application::SignalReading>& reading, std::uint32_t ssrc, const SatIpReceptionParameters& parameters) const
 {
+    if (tuner >= 65535 || parameters.version.size() > 16 || parameters.fields.size() > 1024 || parameters.pids.size() > 1024) {
+        throw std::invalid_argument("SES1 report parameters");
+    }
     const auto strength = reading ? scaled(reading->strength, 255, application::SignalScale::ses1_level) : 0u;
     const auto quality = reading ? scaled(reading->quality, 15, application::SignalScale::ses1_quality) : 0u;
     const auto text = std::format("ver={};tuner={},{},{},{},{};pids={}", parameters.version, tuner + 1, strength, reading && reading->locked ? 1 : 0, quality, parameters.fields, parameters.pids);

@@ -1,7 +1,9 @@
 #include "host/repeat_log_sink.hpp"
+#include "application/utf8_scalar.hpp"
 
 #include <algorithm>
 #include <format>
+#include <exception>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -13,7 +15,7 @@ namespace qvn::host {
 std::optional<std::uint64_t> RepeatGate::consume(Window& state, Clock::time_point now) const
 {
     std::uint64_t suppressed = 0;
-    if (state.admitted == 0 || (now >= state.start && now - state.start >= window)) {
+    if (state.admitted == 0 || (state.start <= Clock::time_point::max() - window && now >= state.start + window)) {
         suppressed = state.suppressed;
         state.start = now;
         state.admitted = 0;
@@ -41,8 +43,8 @@ std::optional<std::uint64_t> RepeatGate::allow(const spdlog::details::log_msg& m
 
 RepeatLogSink::RepeatLogSink(std::vector<spdlog::sink_ptr> outputs, Now now) : outputs_(std::move(outputs)), now_(std::move(now))
 {
-    if (outputs_.empty() || std::ranges::any_of(outputs_, [](const auto& output) { return !output; })) {
-        throw std::invalid_argument("The repeat cap requires output sinks");
+    if (!now_ || outputs_.empty() || std::ranges::any_of(outputs_, [](const auto& output) { return !output; })) {
+        throw std::invalid_argument("The repeat cap requires output sinks and a clock");
     }
 }
 
@@ -51,28 +53,43 @@ void RepeatLogSink::sink_it_(const spdlog::details::log_msg& message)
     const auto admitted = gate_.allow(message, now_());
     if (!admitted) { return; }
     const std::string suffix = *admitted == 0 ? std::string() : std::format(" ({} similar suppressed)", *admitted);
-    const auto count = std::min(message.payload.size(), maximum_payload_bytes - suffix.size());
-    std::string bounded(message.payload.data(), count);
-    for (char& c : bounded) {
-        const auto byte = static_cast<unsigned char>(c);
-        if (byte < 0x20 || byte == 0x7f) { c = ' '; }
-    }
-    // Avoid keeping a partial UTF-8 codepoint at the byte limit.
-    if (count < message.payload.size()) {
-        while (!bounded.empty() && (static_cast<unsigned char>(bounded.back()) & 0xc0) == 0x80) { bounded.pop_back(); }
-        if (!bounded.empty() && static_cast<unsigned char>(bounded.back()) >= 0xc0) { bounded.pop_back(); }
+    const auto budget = maximum_payload_bytes - suffix.size();
+    const std::string_view payload(message.payload.data(), message.payload.size());
+    std::string bounded;
+    bounded.reserve(std::min(payload.size(), budget));
+    for (std::size_t at = 0; at < payload.size() && bounded.size() < budget;) {
+        const auto byte = static_cast<unsigned char>(payload[at]);
+        if (byte < 0x80) {
+            bounded += byte < 0x20 || byte == 0x7f ? ' ' : payload[at];
+            ++at;
+            continue;
+        }
+        const application::Utf8Scalar scalar(payload.substr(at));
+        const auto size = scalar.length == 0 ? std::size_t{3} : scalar.length;
+        if (size > budget - bounded.size()) { break; }
+        if (scalar.length == 0) { bounded += "\xEF\xBF\xBD"; ++at; }
+        else { bounded.append(payload.substr(at, scalar.length)); at += scalar.length; }
     }
     bounded += suffix;
     auto forwarded = message;
     forwarded.payload = spdlog::string_view_t(bounded.data(), bounded.size());
+    std::exception_ptr failure;
     for (const auto& output : outputs_) {
-        if (output->should_log(forwarded.level)) { output->log(forwarded); }
+        try {
+            if (output->should_log(forwarded.level)) { output->log(forwarded); }
+        } catch (...) { if (!failure) { failure = std::current_exception(); } }
     }
+    if (failure) { std::rethrow_exception(failure); }
 }
 
 void RepeatLogSink::flush_()
 {
-    for (const auto& output : outputs_) { output->flush(); }
+    std::exception_ptr failure;
+    for (const auto& output : outputs_) {
+        try { output->flush(); }
+        catch (...) { if (!failure) { failure = std::current_exception(); } }
+    }
+    if (failure) { std::rethrow_exception(failure); }
 }
 
 void RepeatLogSink::set_pattern_(const std::string& pattern)

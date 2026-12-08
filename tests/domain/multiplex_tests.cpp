@@ -69,3 +69,15 @@ TEST_CASE("A second-generation terrestrial carrier need not select a pipe", "[do
     CHECK(selected.generation() == TerrestrialGeneration::second);
     CHECK(selected.plp()->value() == 0);
 }
+
+TEST_CASE("An incomplete multiplex implementation refuses a missing visitor dispatch", "[domain][multiplex]")
+{
+    class IncompleteMultiplex final : public Multiplex {
+    public:
+        explicit IncompleteMultiplex(Frequency frequency) : Multiplex(frequency) {}
+    private:
+        void dispatch_to(const DispatchBase&) const override {}
+    } invalid(Frequency::from_hertz(546000000).value());
+    Describe visitor;
+    CHECK_THROWS_AS(invalid.accept(visitor), std::logic_error);
+}

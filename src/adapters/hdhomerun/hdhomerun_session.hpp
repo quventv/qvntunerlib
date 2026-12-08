@@ -39,8 +39,8 @@ public:
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
     /// @brief Counts tuners of the configured device presently found.
     /// @param source The address or identifier.
-    /// @return Zero when not found.
-    [[nodiscard]] static std::size_t count(const std::string& source);
+    /// @return Zero when not found, or a named discovery failure.
+    [[nodiscard]] static std::expected<std::size_t, application::TunerError> count(const std::string& source);
 
 private:
     struct Device;

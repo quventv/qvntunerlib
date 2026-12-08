@@ -28,3 +28,11 @@ TEST_CASE("The European plan groups two delivery alternatives at each of 36 freq
     CHECK(application::EuropeanBandPlan().carriers().size() == 72);
     CHECK_THROWS_AS(application::CarrierAlternatives(nullptr), std::invalid_argument);
 }
+
+TEST_CASE("A carrier group cannot hide a different frequency behind its band entry", "[carrier][band]")
+{
+    const auto one = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
+    const auto other = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(554000000).value(), 8000000, std::nullopt);
+    CHECK_THROWS_AS(application::CarrierAlternatives(one, {other}), std::invalid_argument);
+    CHECK_NOTHROW(application::CarrierAlternatives(one, {one}));
+}

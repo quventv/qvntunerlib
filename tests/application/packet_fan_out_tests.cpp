@@ -143,3 +143,16 @@ TEST_CASE("Every stream end carries a stable code", "[application][fanout]")
     CHECK(code_of(StreamEnd::too_slow) == "stream.too_slow");
     CHECK(code_of(StreamEnd::idle) == "stream.idle");
 }
+TEST_CASE("An already closed source does not attach new readers", "[application][fanout]")
+{
+    PacketFanOut fan_out(8);
+    CHECK_FALSE(fan_out.closed());
+    fan_out.close();
+    CHECK(fan_out.closed());
+    std::vector<std::shared_ptr<PacketFanOut::Reader>> rejected;
+    for (int index = 0; index < 20; ++index) {
+        rejected.push_back(fan_out.subscribe());
+        CHECK(refusal_of(rejected.back()->read(0ms)) == StreamEnd::source_ended);
+    }
+    CHECK(fan_out.readers() == 0);
+}

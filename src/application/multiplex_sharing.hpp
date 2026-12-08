@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <condition_variable>
 #include <cstddef>
 #include <expected>
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
+#include <stdexcept>
 #include <vector>
 
 #include "domain/frequency.hpp"
@@ -61,7 +63,7 @@ struct ScanClaim {
 
 class MultiplexSharing;
 
-/// @brief Holds one share of a tuner until it is destroyed.
+/// @brief Holds one share of a tuner; the sharing instance must outlive its leases.
 /// @tparam Claim The purpose the share was taken for.
 template <typename Claim>
 class Lease final {
@@ -82,11 +84,16 @@ public:
 
     /// @brief Gets the tuner the share is on.
     /// @return The zero-based index of the tuner.
-    [[nodiscard]] std::size_t tuner() const noexcept { return share_->tuner; }
+    /// @exception std::logic_error The lease was moved or released.
+    [[nodiscard]] std::size_t tuner() const
+    {
+        if (!share_) { throw std::logic_error("Lease has no tuner"); }
+        return share_->tuner;
+    }
 
     /// @brief Determines whether the tuner was taken for a recording.
-    /// @return `true` if the holder must stop reading; otherwise, `false`.
-    [[nodiscard]] bool revoked() const noexcept { return share_->revoked.load(); }
+    /// @return True if revoked, moved or released; otherwise false.
+    [[nodiscard]] bool revoked() const noexcept { return !share_ || share_->revoked.load(); }
 
 private:
     friend class MultiplexSharing;
@@ -112,6 +119,7 @@ public:
     /// @param multiplex The multiplex to read.
     /// @return The lease, or `LeaseError::tuner_busy` when no tuner is free or may be taken.
     template <typename Claim>
+        requires (std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>)
     [[nodiscard]] std::expected<Lease<Claim>, LeaseError> lease(const MultiplexKey& multiplex)
     {
         auto share = take(multiplex, Claim::outranks_viewers);
@@ -121,10 +129,21 @@ public:
         return Lease<Claim>(*this, std::move(*share));
     }
 
-    /// @brief Determines whether a recording is the last holder of its tuner.
-    /// @param lease The recording lease.
-    /// @return True when releasing it would free the tuner.
-    [[nodiscard]] bool last(const Lease<RecordingClaim>& lease) const;
+    /// @brief Determines whether a viewer or recording is the last holder of its tuner.
+    /// @tparam Claim The viewer or recording claim.
+    /// @param lease The active lease.
+    /// @return True when an active lease of this sharing would free its tuner.
+    template<typename Claim>
+        requires (std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>)
+    [[nodiscard]] bool last(const Lease<Claim>& lease) const
+    {
+        return lease.owner_ == this && lease.share_ && last_holder(lease.share_);
+    }
+
+    /// @brief Releases a scan lease and observes any revocation before release.
+    /// @param lease The scan reservation of this sharing.
+    /// @return True when the scan was revoked; otherwise false.
+    [[nodiscard]] bool release_scan(Lease<ScanClaim>& lease) noexcept;
 
     /// @brief Gets the multiplex a tuner is locked to.
     /// @param tuner The zero-based index of the tuner.
@@ -161,6 +180,7 @@ private:
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, bool recording);
 
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole();
+    [[nodiscard]] bool last_holder(const std::shared_ptr<TunerShare>& share) const;
     void release(const TunerShare& share) noexcept;
 
     mutable std::mutex mutex_;

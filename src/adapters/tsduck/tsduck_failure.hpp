@@ -16,6 +16,7 @@ namespace qvn::adapters {
         Known{"cannot start DirectShow graph", TunerError::busy},
         Known{"Device or resource busy", TunerError::busy},
         Known{"no input DVB signal", TunerError::no_signal},
+        Known{"receive timeout on", TunerError::no_signal},
         Known{"PhysicalLayerPipeId", TunerError::plp_unsupported},
         Known{"physical layer pipe", TunerError::plp_unsupported},
         Known{"no such device", TunerError::gone},

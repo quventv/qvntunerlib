@@ -55,8 +55,18 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
             }
             auto services = tuner.read_services();
             if (stop && stop()) { halted = TunerError::cancelled; break; }
-            auto actual = discovery ? discovery->actual_carrier() : nullptr;
-            const auto selected = actual && actual->frequency() == candidate->frequency() ? actual : candidate;
+            if (!services && (services.error() == TunerError::cancelled || services.error() == TunerError::gone)) {
+                halted = services.error();
+                if (*halted == TunerError::gone) { issue = ScanIssue{reader.read(*candidate), *halted}; }
+                break;
+            }
+            const bool has_evidence = services || services.error() == TunerError::plp_required || services.error() == TunerError::plp_unsupported;
+            auto actual = discovery && has_evidence ? discovery->actual_carrier() : nullptr;
+            if (actual && actual->frequency() != candidate->frequency()) {
+                issue = ScanIssue{reader.read(*candidate), TunerError::failed};
+                break;
+            }
+            const auto selected = actual ? actual : candidate;
             const auto key = reader.read(*selected);
             known.insert(key);
             if (services) {
@@ -67,13 +77,11 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
                     checkpoint.found.push_back(std::move(service));
                 }
             } else {
-                if (services.error() == TunerError::cancelled) { halted = TunerError::cancelled; }
-                else {
-                    issue = ScanIssue{key, services.error()};
-                    if (services.error() == TunerError::gone) { halted = TunerError::gone; }
-                }
+                issue = ScanIssue{key, services.error()};
             }
-            if (discovery && !halted) { discovered = discovery->discovered_carriers(); }
+            if (discovery && has_evidence) {
+                discovered = discovery->discovered_carriers();
+            }
             break;
         }
         if (halted) {

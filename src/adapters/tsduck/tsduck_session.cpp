@@ -127,16 +127,31 @@ public:
     bool start() override
     {
         if (!tuner_.start()) { return false; }
+        deadline_ = std::chrono::steady_clock::now() + session_.lock_wait();
         first_packet_ = true;
         sample();
         return true;
     }
 
-    bool stop(bool silent) override { return tuner_.stop(silent); }
+    bool stop(bool silent) override
+    {
+        const bool stopped = tuner_.stop(silent);
+        const bool restored = tuner_.setReceiveTimeout(session_.lock_wait());
+        failed_ = failed_ || !stopped || !restored;
+        return stopped && restored;
+    }
+
+    [[nodiscard]] bool failed() const noexcept { return failed_; }
     void abort(bool silent) override { tuner_.abort(silent); }
 
     std::size_t receive(ts::TSPacket* packets, std::size_t maximum, const ts::AbortInterface* abort) override
     {
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline_ - std::chrono::steady_clock::now());
+        if (remaining <= std::chrono::milliseconds::zero()) { return 0; }
+        if (remaining != tuner_.receiveTimeout() && !tuner_.setReceiveTimeout(remaining)) {
+            failed_ = true;
+            return 0;
+        }
         const auto received = tuner_.receive(packets, maximum, abort);
         if (observer_ && received != 0 &&
             (first_packet_ || std::chrono::steady_clock::now() - sampled_at_ >= std::chrono::milliseconds(250))) {
@@ -177,7 +192,9 @@ private:
     const domain::Multiplex& carrier_;
     application::ScanSignalObserver* observer_;
     std::chrono::steady_clock::time_point sampled_at_{};
+    std::chrono::steady_clock::time_point deadline_{};
     bool first_packet_ = true;
+    bool failed_ = false;
 };
 
 } // namespace
@@ -271,6 +288,10 @@ std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(co
     }
     ObservedScannerTuner observed(state.duck, state.tuner, *this, multiplex, observer);
     auto scanner = std::make_unique<ts::TSScanner>(state.duck, observed, state.lock_wait);
+    if (observed.failed()) {
+        state.tuner.close(true);
+        return std::unexpected(TunerError::failed);
+    }
     std::shared_ptr<ts::PAT> pat;
     scanner->getPAT(pat);
     if (!pat) {

@@ -31,6 +31,8 @@ TEST_CASE("Service registration has one exclusive action and an absolute configu
     CHECK_THAT(ServiceCommandReader().read(missing).error(), ContainsSubstring("requires --config"));
     const std::vector<std::string_view> conflicting{"--remove-service", "--install-service"};
     CHECK_FALSE(ServiceCommandReader().read(conflicting).has_value());
+    const std::vector<std::string_view> unknown{"--remove-service", "PRIVATE_ARGUMENT_FIXTURE"};
+    CHECK(ServiceCommandReader().read(unknown).error() == "unsupported service registration argument");
     const std::vector<std::string_view> duplicate{"--install-service", "--config", config, "--config", config};
     CHECK_FALSE(ServiceCommandReader().read(duplicate).has_value());
     const std::vector<std::string_view> unrelated{"--carrier", "546000000", "--name", "--service"};

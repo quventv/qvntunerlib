@@ -29,7 +29,7 @@ The Windows GCC build stages its imported runtime DLLs beside the executable. Th
 
 The pinned LIVE555 source archive is in `third-party/live555`. CMake verifies its checksum and seeds the build-local vcpkg download cache.
 
-The packaging helpers in `cmake/ci` produce a RID directory, verify its packaged executable version and write a versioned SHA-256 manifest. These are build artifacts; no release is published by the workflows. Workflow runs are manual until hosted verification succeeds. Linux x64 delivery requires the pinned Jammy builder and a glibc 2.35 symbol floor; Ubuntu 26.04 development runs do not establish that compatibility. macOS RID publication remains unclaimed until its loader relocation and licence closure are proved.
+The packaging helpers in `cmake/ci` produce a RID directory, verify its packaged executable version and write a versioned SHA-256 manifest. These are build artifacts; no release is published by the workflows. Workflow runs are manual until hosted verification succeeds. Linux x64 delivery requires the pinned Jammy builder and a glibc 2.35 symbol floor; Ubuntu 26.04 development runs do not establish that compatibility. The manual Linux arm64 and macOS jobs build and test only; RID publication remains unclaimed until their producers and runtime licence closure are proved, including loader relocation on macOS.
 
 ## Verification
 

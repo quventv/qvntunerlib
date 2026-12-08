@@ -24,6 +24,7 @@ $bin = New-Item -ItemType Directory -Path (Join-Path $Output 'bin')
 $lib = New-Item -ItemType Directory -Path (Join-Path $Output 'lib/Release-Win64')
 foreach ($component in @('tscore','tsduck')) {
     Copy-Item -LiteralPath (Join-Path $release "$component.dll") -Destination $bin.FullName
+    Copy-Item -LiteralPath (Join-Path $release "$component.dll") -Destination $lib.FullName
     Copy-Item -LiteralPath (Join-Path $release "$component.lib") -Destination $lib.FullName
 }
 Get-ChildItem -LiteralPath $release -File | Where-Object Name -match '^ts(?:core|duck)\..+\.(xml|names)$' | Copy-Item -Destination $bin.FullName

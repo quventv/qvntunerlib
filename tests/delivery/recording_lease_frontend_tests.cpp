@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <fstream>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -87,6 +88,7 @@ public:
     bool available() const noexcept override { return true; }
     std::expected<RecordingLease, ChannelOpenError> take(std::uint32_t channel) override
     {
+        const std::scoped_lock lock(mutex_);
         if (channel != 1 && channel != 2) {
             return std::unexpected(ChannelOpenError::unknown_channel);
         }
@@ -98,15 +100,18 @@ public:
     }
     std::expected<void, ChannelOpenError> release(std::string_view id) override
     {
+        const std::scoped_lock lock(mutex_);
+        if (fail_release) { return std::unexpected(ChannelOpenError::failed); }
         if (!held || held->id != id) {
             return std::unexpected(ChannelOpenError::lease_unknown);
         }
         held.reset();
         return {};
     }
-    std::vector<RecordingLease> list() override { return held ? std::vector<RecordingLease>{*held} : std::vector<RecordingLease>{}; }
+    std::vector<RecordingLease> list() override { const std::scoped_lock lock(mutex_); return held ? std::vector<RecordingLease>{*held} : std::vector<RecordingLease>{}; }
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t channel, std::string_view id) override
     {
+        const std::scoped_lock lock(mutex_);
         if (!held || held->id != id) {
             return std::unexpected(ChannelOpenError::lease_unknown);
         }
@@ -116,8 +121,11 @@ public:
         ++opened;
         return std::make_unique<Packet>();
     }
-    std::optional<RecordingLease> held;
     std::atomic<unsigned> opened{0};
+    std::atomic<bool> fail_release{false};
+private:
+    std::mutex mutex_;
+    std::optional<RecordingLease> held;
 };
 
 struct Rig {
@@ -193,7 +201,7 @@ TEST_CASE("Recording lease HTTP documents follow the shared contract and never l
     rig.api.stop();
     rig.hdhr.stop();
     CHECK(rig.output.str().find(fixed_id) == std::string::npos);
-    CHECK(rig.recordings.held == std::nullopt);
+    CHECK(rig.recordings.list().empty());
     CHECK(rig.viewers.opened == 0);
 }
 
@@ -204,7 +212,7 @@ TEST_CASE("Recording lease routes are disabled without a configured token")
     for (const auto& test : cases["disabled"]) {
         check_case(rig, test);
     }
-    CHECK_FALSE(rig.recordings.held);
+    CHECK(rig.recordings.list().empty());
 }
 
 TEST_CASE("Recording claim parsing refuses duplicate fields, fractions, overflows and extra values")
@@ -278,7 +286,7 @@ TEST_CASE("Both local HTTP frontends reject a request outside their size and syn
         std::string(HttpDeliveryFrontend::largest_body + 1, 'x'), "application/json");
     REQUIRE(oversized);
     CHECK(oversized->status == 413);
-    CHECK_FALSE(rig.recordings.held);
+    CHECK(rig.recordings.list().empty());
 }
 
 TEST_CASE("An incomplete local HTTP request cannot keep a worker for longer than its read bound", "[delivery][hostile]")
@@ -291,7 +299,7 @@ TEST_CASE("An incomplete local HTTP request cannot keep a worker for longer than
     const auto answer = partial.read(3s);
     CHECK(partial.closed());
     CHECK(answer.find("201 Created") == std::string::npos);
-    CHECK_FALSE(rig.recordings.held);
+    CHECK(rig.recordings.list().empty());
 
     qvn::testing::LoopbackHttpPeer header(rig.hdhr_port);
     REQUIRE(header.connected());
@@ -390,4 +398,18 @@ TEST_CASE("A local stream reader that never resumes releases its handler within 
         std::this_thread::sleep_for(20ms);
     }
     CHECK(rig.viewers.active == 0);
+}
+
+TEST_CASE("A failed recording release is not reported as a completed or already-absent lease", "[delivery][recordings]")
+{
+    Rig rig{std::string(token)};
+    const auto taken = rig.recordings.take(1);
+    REQUIRE(taken);
+    rig.recordings.fail_release = true;
+    const auto answer = httplib::Client("127.0.0.1", rig.api_port).Delete("/api/v1/recordings/leases/" + taken->id,
+        httplib::Headers{{"Authorization", "Bearer " + std::string(token)}});
+    REQUIRE(answer);
+    CHECK(answer->status == 503);
+    CHECK(answer->body == R"({"code":"tuner.failed"})");
+    CHECK(rig.recordings.list().size() == 1);
 }

@@ -49,8 +49,8 @@ public:
     /// @return Its reading or the refusal when the session or announcement is lost.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
     /// @brief Probes the configured server without creating a tuner session.
-    /// @return True when the server answers RTSP.
-    [[nodiscard]] bool present() const;
+    /// @return Success when the server answers RTSP, or the named refusal.
+    [[nodiscard]] std::expected<void, application::TunerError> present() const;
 
 private:
     class Connection;

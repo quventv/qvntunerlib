@@ -25,13 +25,13 @@ public:
     /// @brief Adds a backend under its name.
     /// @param name The name a command line asks it by.
     /// @param maker Makes it.
-    /// @return `true` if the name was free; `false` if a backend already holds it, which is left as it was.
+    /// @return True for a new nonempty name and callable maker; otherwise false.
     bool add(std::string name, Maker maker);
 
     /// @brief Makes the backend of a name.
     /// @param name The name.
     /// @param request What the backend is told.
-    /// @return The backend, or a sentence naming the unknown name and the names held.
+    /// @return The nonnull backend, or a named refusal.
     [[nodiscard]] std::expected<std::unique_ptr<application::TunerBackend>, std::string> make(std::string_view name,
         application::BackendRequest request) const;
 

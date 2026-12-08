@@ -43,23 +43,35 @@ struct Script {
     std::optional<SignalReading> measured;
     std::optional<std::uint64_t> gone_at;
     bool silent = false;
+    std::optional<std::uint64_t> throw_at;
     std::vector<std::string> names;
     bool hold_final_read = false;
     std::binary_semaphore final_reading{0};
     std::binary_semaphore may_read{0};
+    bool hold_close = false;
+    std::binary_semaphore closing{0};
+    std::binary_semaphore may_close{0};
 };
 
 class ScriptedTuner final : public Tuner {
 public:
     explicit ScriptedTuner(Script& script) : script_(script) { ++script_.alive; }
 
-    ~ScriptedTuner() override { --script_.alive; }
+    ~ScriptedTuner() override
+    {
+        if (script_.hold_close) {
+            script_.closing.release();
+            static_cast<void>(script_.may_close.try_acquire_for(2s));
+        }
+        --script_.alive;
+    }
 
     std::expected<void, TunerError> tune(const qvn::domain::Multiplex& multiplex, qvn::application::ScanSignalObserver* observer) override
     {
         script_.tuning.release();
-        script_.may_tune.acquire();
+        if (!script_.may_tune.try_acquire_for(2s)) { return std::unexpected(TunerError::failed); }
         ++script_.tunes;
+        if (script_.throw_at == multiplex.frequency().hertz()) { throw 1; }
         hertz_ = multiplex.frequency().hertz();
         if (script_.gone_at == hertz_) { return std::unexpected(TunerError::gone); }
         if (script_.refusal) {
@@ -73,7 +85,7 @@ public:
     {
         if (script_.hold_final_read && hertz_ == 546000000) {
             script_.final_reading.release();
-            script_.may_read.acquire();
+            if (!script_.may_read.try_acquire_for(2s)) { return std::unexpected(TunerError::failed); }
         }
         if (script_.silent) {
             return std::vector<ScannedService>{};
@@ -106,11 +118,13 @@ public:
             return std::unexpected(ScanGenerationError::exhausted);
         }
         initial_mapping.assign(channels.begin(), channels.end());
-        return ++generation_;
+        ++generation_;
+        if (fail_after_replace) { return std::unexpected(ScanGenerationError::storage_refused); }
+        return generation_;
     }
-    std::expected<void, std::string> save(std::span<const Channel> channels) noexcept override
+    std::expected<void, std::string_view> save(std::span<const Channel> channels) noexcept override
     {
-        if (hold_save) { saving.release(); may_save.acquire(); }
+        if (hold_save) { saving.release(); if (!may_save.try_acquire_for(2s)) { return std::unexpected("fixture deadline"); } }
         ++saves;
         if (fail) { return std::unexpected("storage refused"); }
         kept.assign(channels.begin(), channels.end());
@@ -119,6 +133,7 @@ public:
 
     std::uint64_t generation_ = 0;
     bool fail_begin = false;
+    bool fail_after_replace = false;
     std::vector<Channel> initial_mapping;
     int saves = 0;
     bool fail = false;
@@ -132,10 +147,12 @@ class RecordingTelemetry final : public Telemetry {
 public:
     void report(TelemetryLevel level, std::string_view site, std::string_view message) override
     {
+        if (throw_on_report) { throw 2; }
         notices.push_back({level, std::string(site), std::string(message)});
     }
     struct Notice { TelemetryLevel level; std::string site; std::string message; };
     std::vector<Notice> notices;
+    bool throw_on_report = false;
 };
 
 struct Fixture {
@@ -157,10 +174,11 @@ struct Fixture {
     /// @return The final scan status.
     ScanStatus ended()
     {
-        while (job.status().running) {
-            std::this_thread::sleep_for(1ms);
-        }
-        return job.status();
+        const auto deadline = std::chrono::steady_clock::now() + 3s;
+        while (job.status().running && std::chrono::steady_clock::now() < deadline) { std::this_thread::yield(); }
+        const auto status = job.status();
+        REQUIRE_FALSE(status.running);
+        return status;
     }
 
     /// @brief Holds the first tune until released.
@@ -197,7 +215,7 @@ TEST_CASE("A running scan refuses a second one and holds the tuner against viewe
     Fixture fixture;
     fixture.hold();
     REQUIRE(fixture.job.start().has_value());
-    fixture.script.tuning.acquire();
+    REQUIRE(fixture.script.tuning.try_acquire_for(2s));
 
     CHECK(refusal_of(fixture.job.start()) == ScanStartError::already_running);
     CHECK_FALSE(fixture.sharing.lease<ViewerClaim>(key(498'000'000)).has_value());
@@ -228,12 +246,9 @@ TEST_CASE("A recording takes the tuner from a scan, which stops and keeps the li
     fixture.ended();
     const std::size_t kept = fixture.lineup.services().size();
     fixture.hold();
+    while (fixture.script.tuning.try_acquire()) {}
     REQUIRE(fixture.job.start().has_value());
-    while (fixture.script.tuning.try_acquire()) {
-    }
-    while (fixture.script.alive == 0) {
-        std::this_thread::sleep_for(1ms);
-    }
+    REQUIRE(fixture.script.tuning.try_acquire_for(2s));
 
     auto requested = std::async(std::launch::async, [&fixture] {
         return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
@@ -277,7 +292,7 @@ TEST_CASE("Destroying the job during a scan stops it after its carrier", "[appli
     auto job = std::make_unique<ScanJob>(fixture.use_case, fixture.sharing, fixture.lineup, fixture.signals, fixture.persistence, fixture.telemetry, two_carriers(),
         [&script](std::size_t) { return std::make_unique<ScriptedTuner>(script); });
     REQUIRE(job->start().has_value());
-    script.tuning.acquire();
+    REQUIRE(script.tuning.try_acquire_for(2s));
 
     std::jthread release([&script] {
         std::this_thread::sleep_for(50ms);
@@ -290,6 +305,31 @@ TEST_CASE("Destroying the job during a scan stops it after its carrier", "[appli
     CHECK(fixture.lineup.services().empty());
 }
 
+TEST_CASE("A recording taking a scan during tuner teardown preserves the complete lineup", "[application][scan][job]")
+{
+    Fixture fixture;
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.ended().outcome == ScanOutcome::completed);
+    fixture.script.names = {"Replacement"};
+    fixture.script.hold_close = true;
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.script.closing.try_acquire_for(1s));
+
+    auto requested = std::async(std::launch::async, [&fixture] {
+        return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
+    });
+    const auto waiting = requested.wait_for(30ms);
+    fixture.script.may_close.release();
+    const auto recording = requested.get();
+    CHECK(waiting == std::future_status::timeout);
+    REQUIRE(recording);
+    CHECK(fixture.ended().outcome == ScanOutcome::interrupted);
+    CHECK(fixture.persistence.saves == 1);
+    const auto kept = fixture.lineup.services();
+    REQUIRE(kept.size() == 2);
+    CHECK(kept[0].service.name == "s");
+}
+
 TEST_CASE("A recording revoking the final service read interrupts rather than publishing a partial scan", "[application][scan][job]")
 {
     Fixture fixture;
@@ -298,7 +338,7 @@ TEST_CASE("A recording revoking the final service read interrupts rather than pu
     const auto old_count = fixture.lineup.services().size();
     fixture.script.hold_final_read = true;
     REQUIRE(fixture.job.start().has_value());
-    fixture.script.final_reading.acquire();
+    REQUIRE(fixture.script.final_reading.try_acquire_for(2s));
     auto requested = std::async(std::launch::async, [&fixture] {
         return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
     });
@@ -396,6 +436,22 @@ TEST_CASE("An interrupted scan resumes within 15 minutes and forgets older occur
     }
 }
 
+TEST_CASE("Checkpoint expiry does not wrap across extreme clock values", "[application][scan][job]")
+{
+    auto now = std::chrono::steady_clock::time_point::min();
+    Fixture fixture(two_carriers(), [&now] { return now; });
+    fixture.script.gone_at = 546000000;
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.ended().outcome == ScanOutcome::interrupted);
+    now = std::chrono::steady_clock::time_point::max();
+    fixture.script.gone_at.reset();
+    REQUIRE(fixture.job.start());
+    const auto completed = fixture.ended();
+    CHECK(completed.outcome == ScanOutcome::completed);
+    CHECK_FALSE(completed.resumed_from);
+    CHECK(fixture.script.tunes == 4);
+}
+
 TEST_CASE("Band and preview expose progress by carrier group and preserve it on a cancelled resume", "[application][scan][job][band]")
 {
     Fixture fixture;
@@ -411,7 +467,7 @@ TEST_CASE("Band and preview expose progress by carrier group and preserve it on 
     fixture.script.names = {"New", "Another"};
     fixture.script.hold_final_read = true;
     REQUIRE(fixture.job.start().has_value());
-    fixture.script.final_reading.acquire();
+    REQUIRE(fixture.script.final_reading.try_acquire_for(2s));
     const auto partial = fixture.job.status();
     fixture.job.request_stop();
     fixture.job.request_stop();
@@ -638,4 +694,66 @@ TEST_CASE("An emulated tune without measurements reports lock while its services
     CHECK_FALSE(observed->quality);
     CHECK(ended.outcome == ScanOutcome::completed);
     CHECK_FALSE(fixture.signals.read(0));
+}
+
+TEST_CASE("A refused but published generation remains visible and the tuner is not started", "[application][scan][job][generation]")
+{
+    Fixture fixture(two_carriers(), std::chrono::steady_clock::now, 41);
+    fixture.persistence.fail_after_replace = true;
+    CHECK(refusal_of(fixture.job.start()) == ScanStartError::persistence_refused);
+    CHECK(fixture.job.status().generation == 42);
+    CHECK_FALSE(fixture.job.status().running);
+    CHECK(fixture.script.tunes == 0);
+    fixture.persistence.fail_after_replace = false;
+    REQUIRE(fixture.job.start());
+    CHECK(fixture.ended().generation == 43);
+}
+
+TEST_CASE("Unexpected reception and diagnostic exceptions leave an interrupted scan and release the tuner", "[application][scan][job]")
+{
+    Fixture fixture;
+    fixture.script.throw_at = 546000000;
+    fixture.telemetry.throw_on_report = true;
+    REQUIRE(fixture.job.start());
+    const auto interrupted = fixture.ended();
+    CHECK(interrupted.outcome == ScanOutcome::interrupted);
+    CHECK(interrupted.asked == 1);
+    CHECK(fixture.script.alive == 0);
+    CHECK(fixture.persistence.saves == 0);
+    CHECK(fixture.sharing.lease<ViewerClaim>(key(498'000'000)));
+    fixture.script.throw_at.reset();
+    fixture.telemetry.throw_on_report = false;
+    REQUIRE(fixture.job.start());
+    const auto completed = fixture.ended();
+    CHECK(completed.outcome == ScanOutcome::completed);
+    CHECK_FALSE(completed.resumed_from);
+    CHECK(fixture.script.tunes == 4);
+}
+
+TEST_CASE("A failed diagnostic receiver does not invalidate a completed scan with a refused save", "[application][scan][job]")
+{
+    Fixture fixture;
+    fixture.persistence.fail = true;
+    fixture.telemetry.throw_on_report = true;
+    REQUIRE(fixture.job.start());
+    CHECK(fixture.ended().outcome == ScanOutcome::completed);
+    CHECK(fixture.lineup.services().size() == 2);
+    CHECK(fixture.persistence.saves == 1);
+}
+
+TEST_CASE("An unavailable checkpoint clock refuses the start without reserving the tuner indefinitely", "[application][scan][job]")
+{
+    bool fail = true;
+    Fixture fixture(two_carriers(), [&] {
+        if (fail) { throw 3; }
+        return std::chrono::steady_clock::now();
+    });
+    CHECK(refusal_of(fixture.job.start()) == ScanStartError::worker_unavailable);
+    CHECK_FALSE(fixture.job.status().running);
+    CHECK(fixture.job.status().generation == 1);
+    CHECK(fixture.script.tunes == 0);
+    CHECK(fixture.sharing.lease<ViewerClaim>(key(498'000'000)));
+    fail = false;
+    REQUIRE(fixture.job.start());
+    CHECK(fixture.ended().generation == 2);
 }

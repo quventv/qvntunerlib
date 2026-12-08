@@ -80,3 +80,26 @@ TEST_CASE("Concurrent readers see legal origin states while scans replace the li
     CHECK(lineup.origin() == application::LineupOrigin::scanned);
     CHECK(lineup.channel(999).has_value());
 }
+
+TEST_CASE("Restored and scanned lineups publish valid channel mappings in numeric order", "[application][lineup]")
+{
+    application::Lineup lineup;
+    auto wrong = channel(3);
+    const domain::TerrestrialMultiplex other(domain::Frequency::from_hertz(554000000).value(), 8000000, std::nullopt);
+    wrong.numbered.service.carrier = application::MultiplexKeyReader().read(other);
+    auto duplicate = channel(2);
+    duplicate.numbered.service.name = "Later duplicate";
+    const std::vector channels{channel(9), channel(0), wrong, channel(2), duplicate, channel(1)};
+    for (bool restore : {true, false}) {
+        if (restore) { lineup.replace_restored(channels); }
+        else { lineup.replace(channels); }
+        const auto services = lineup.services();
+        REQUIRE(services.size() == 3);
+        CHECK(services[0].number == 1);
+        CHECK(services[1].number == 2);
+        CHECK(services[1].service.name == "Fixture");
+        CHECK(services[2].number == 9);
+        CHECK_FALSE(lineup.channel(0));
+        CHECK_FALSE(lineup.channel(3));
+    }
+}

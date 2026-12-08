@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@ struct Tuners {
     std::vector<std::uint64_t> stopped;
     std::optional<TunerError> refusal;
     PacketFanOut* publishing = nullptr;
+    bool no_stream = false;
 };
 
 class FakeStream final : public MultiplexStream {
@@ -81,6 +83,7 @@ public:
 
     std::unique_ptr<MultiplexStream> stream(std::size_t, PacketFanOut& packets) override
     {
+        if (tuners_.no_stream) { return {}; }
         return std::make_unique<FakeStream>(tuners_, packets);
     }
 
@@ -341,6 +344,52 @@ TEST_CASE("An unstarted recording claim expires at sixty seconds but an opened r
     CHECK(refusal_of(rig.streams.take(1)) == ChannelOpenError::tuner_busy);
 }
 
+TEST_CASE("An abandoned opened recording expires after its last reader closes", "[application][recordings]")
+{
+    std::atomic<int> seconds{0};
+    Rig rig(1, 1024, [&] { return TunedChannelStreams::Clock::time_point(std::chrono::seconds(seconds.load())); });
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease);
+    auto first = rig.streams.open(1, lease->id);
+    auto second = rig.streams.open(1, lease->id);
+    REQUIRE(first);
+    REQUIRE(second);
+    first->reset();
+    seconds = 120;
+    REQUIRE(rig.streams.list().size() == 1);
+    second->reset();
+    seconds = 179;
+    REQUIRE(rig.streams.list().size() == 1);
+    CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::tuner_busy);
+    seconds = 180;
+    CHECK(rig.streams.list().empty());
+    CHECK(refusal_of(rig.streams.open(1, lease->id)) == ChannelOpenError::lease_unknown);
+    CHECK(rig.sharing.reserve());
+}
+
+TEST_CASE("An unavailable lease clock refuses new claims and releases inactive ones without ending active readers", "[application][recordings]")
+{
+    std::atomic<bool> failed{false};
+    Rig rig(1, 1024, [&] {
+        if (failed.load()) { throw std::runtime_error("Clock unavailable"); }
+        return TunedChannelStreams::Clock::time_point{};
+    });
+    const auto active = rig.streams.take(1);
+    const auto inactive = rig.streams.take(2);
+    REQUIRE(active);
+    REQUIRE(inactive);
+    auto reader = rig.streams.open(1, active->id);
+    REQUIRE(reader);
+    failed = true;
+    CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::failed);
+    REQUIRE(rig.streams.list().size() == 1);
+    CHECK(rig.streams.list().front().id == active->id);
+    rig.publish({1});
+    CHECK((*reader)->read(0ms).value() == std::vector<std::uint8_t>{1});
+    reader->reset();
+    CHECK(rig.streams.list().empty());
+    CHECK(rig.sharing.reserve().has_value());
+}
 TEST_CASE("Concurrent expiry and open at the deadline cannot reclaim an expired recording", "[application][recordings]")
 {
     std::atomic<int> seconds{0};
@@ -419,4 +468,54 @@ TEST_CASE("A scan can reserve the only tuner when an unused recording expires", 
     seconds = 60;
     CHECK(rig.streams.list().empty());
     CHECK(rig.sharing.reserve());
+}
+
+TEST_CASE("A failed reception is replaced even while an old same-multiplex reader still exists", "[application][channels]")
+{
+    Rig rig;
+    auto old = rig.streams.open(1);
+    REQUIRE(old);
+    rig.tuners.publishing->close();
+    CHECK(refusal_of((*old)->read(0ms)) == StreamEnd::source_ended);
+    const auto current = rig.streams.open(2);
+    REQUIRE(current);
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546000000, 546000000});
+    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546000000});
+    old->reset();
+    rig.publish({2, 2});
+    CHECK((*current)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
+}
+
+TEST_CASE("A reception factory with no stream returns a named refusal and releases the tuner", "[application][channels]")
+{
+    Rig rig;
+    rig.tuners.no_stream = true;
+    CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::failed);
+    CHECK_FALSE(rig.sharing.locked_to(0));
+    CHECK(refusal_of(rig.streams.open_multiplex(*rig.first)) == ChannelOpenError::failed);
+    CHECK_FALSE(rig.sharing.locked_to(0));
+    const auto taken = rig.streams.take(1);
+    REQUIRE(taken);
+    CHECK(refusal_of(rig.streams.open(1, taken->id)) == ChannelOpenError::failed);
+    REQUIRE(rig.streams.release(taken->id));
+    CHECK_FALSE(rig.sharing.locked_to(0));
+    rig.tuners.no_stream = false;
+    CHECK(rig.streams.open(3));
+}
+
+TEST_CASE("The last viewer stops reception even while a released recording retains its old reader", "[application][recordings]")
+{
+    Rig rig;
+    auto viewer = rig.streams.open(1);
+    REQUIRE(viewer);
+    const auto claim = rig.streams.take(2);
+    REQUIRE(claim);
+    const auto recording = rig.streams.open(2, claim->id);
+    REQUIRE(recording);
+    REQUIRE(rig.streams.release(claim->id));
+    CHECK(rig.tuners.stopped.empty());
+    viewer->reset();
+    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546000000});
+    CHECK(rig.sharing.reserve());
+    CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
 }

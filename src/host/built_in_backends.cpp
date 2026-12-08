@@ -6,6 +6,8 @@
 
 #include <utility>
 #include <exception>
+#include <stdexcept>
+#include <spdlog/spdlog.h>
 
 #if defined(QVN_HAS_TSDUCK)
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -16,7 +18,6 @@
 #include "adapters/tsduck/tsduck_c.h"
 #else
 #include "adapters/tsduck/tsduck_platform.hpp"
-#include <spdlog/spdlog.h>
 #endif
 #endif
 #if defined(QVN_HAS_HDHOMERUN)
@@ -36,38 +37,38 @@ namespace qvn::host {
 
 namespace {
 
-#if defined(QVN_HAS_TSDUCK) && !defined(_WIN32)
-/// @brief Reports native stream outcomes through the host logger.
-/// @details The host installs the spdlog error handler before composition.
+/// @brief Reports reception outcomes without allowing logger failures to cross a worker boundary.
 class NativeStreamDiagnostic final : public application::StreamDiagnostic {
 public:
-    /// @brief Initializes the diagnostic sink.
-    /// @param logger The host logger.
-    explicit NativeStreamDiagnostic(std::shared_ptr<spdlog::logger> logger) : logger_(std::move(logger)) {}
-    /// @inheritdoc
-    void ended() noexcept override
-    {
-        SPDLOG_LOGGER_DEBUG(logger_, "TSDuck stream ended.");
-    }
-    /// @inheritdoc
+    NativeStreamDiagnostic(std::string_view backend, std::shared_ptr<spdlog::logger> logger,
+        std::shared_ptr<application::LogFailureReporter> failures)
+        : backend_(backend), logger_(std::move(logger)), failures_(std::move(failures)) {}
+
+    void ended() noexcept override { report(spdlog::level::debug, "stream ended"); }
+
     void failed(application::TunerError reason) noexcept override
     {
-        if (reason == application::TunerError::cancelled) {
-            SPDLOG_LOGGER_DEBUG(logger_, "TSDuck stream cancelled.");
-            return;
-        }
-        SPDLOG_LOGGER_WARN(logger_, "TSDuck stream failed: {}.", application::code_of(reason));
+        if (reason == application::TunerError::cancelled) { report(spdlog::level::debug, application::code_of(reason)); return; }
+        report(spdlog::level::err, application::code_of(reason));
     }
 private:
+    void report(spdlog::level::level_enum level, std::string_view outcome) noexcept
+    {
+        try {
+            if (logger_) { logger_->log(spdlog::source_loc{"reception.stream", 1, "Reception"}, level, "{} reception: {}.", backend_, outcome); return; }
+        } catch (...) { /* A failed logger must not interrupt cleanup. */ }
+        if (failures_) { failures_->record(); }
+    }
+    std::string_view backend_;
     std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::LogFailureReporter> failures_;
 };
-#endif
 
 template <typename Backend>
-void add(BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
+bool add(BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
     std::shared_ptr<application::StreamDiagnostic> diagnostic = {})
 {
-    catalogue.add(name, [decoding = std::move(decoding), diagnostic = std::move(diagnostic)](application::BackendRequest request) {
+    return catalogue.add(name, [decoding = std::move(decoding), diagnostic = std::move(diagnostic)](application::BackendRequest request) {
         request.decoding = decoding;
         request.stream_diagnostic = diagnostic;
         return std::make_unique<Backend>(std::move(request));
@@ -81,36 +82,45 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] Backen
 {
     std::shared_ptr<const application::MultiplexDecoding> decoding;
 #if defined(QVN_HAS_TSDUCK)
-    const auto opened = adapters::TsduckDecoding::open(std::move(failures));
+    const auto opened = adapters::TsduckDecoding::open(failures);
     if (!opened) {
         return std::unexpected(opened.error());
     }
     decoding = *opened;
 #if defined(_WIN32)
-    add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding);
+    if (!add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding)) { return std::unexpected("Duplicate backend registration: tsduck"); }
 #else
     auto platform = std::shared_ptr<adapters::TsduckPlatform>(adapters::TsduckPlatform::create());
-    auto diagnostic = std::make_shared<NativeStreamDiagnostic>(spdlog::default_logger());
-    catalogue.add("tsduck", [decoding, platform, diagnostic](application::BackendRequest request) {
+    auto diagnostic = std::make_shared<NativeStreamDiagnostic>("TSDuck", spdlog::default_logger(), failures);
+    if (!catalogue.add("tsduck", [decoding, platform, diagnostic](application::BackendRequest request) {
         request.decoding = decoding;
         request.stream_diagnostic = diagnostic;
         return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
-    });
+    })) { return std::unexpected("Duplicate backend registration: tsduck"); }
 #endif
 #if defined(_WIN32)
-    add<adapters::TsFileBackend>(catalogue, "recording", decoding);
+    if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding)) { return std::unexpected("Duplicate backend registration: recording"); }
 #else
-    add<adapters::TsFileBackend>(catalogue, "recording", decoding, diagnostic);
+    if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding, diagnostic)) { return std::unexpected("Duplicate backend registration: recording"); }
 #endif
 #endif
 #if defined(QVN_HAS_HDHOMERUN)
-    add<adapters::HdHomeRunBackend>(catalogue, "hdhomerun", decoding);
+    if (!add<adapters::HdHomeRunBackend>(catalogue, "hdhomerun", decoding,
+        std::make_shared<NativeStreamDiagnostic>("HDHomeRun", spdlog::default_logger(), failures))) {
+        return std::unexpected("Duplicate backend registration: hdhomerun");
+    }
 #endif
 #if defined(QVN_HAS_SATIP)
-    add<adapters::SatIpBackend>(catalogue, "satip", decoding);
+    if (!add<adapters::SatIpBackend>(catalogue, "satip", decoding,
+        std::make_shared<NativeStreamDiagnostic>("SAT>IP", spdlog::default_logger(), failures))) {
+        return std::unexpected("Duplicate backend registration: satip");
+    }
 #endif
 #if defined(QVN_HAS_USBHOST)
-    add<adapters::UsbHostBackend>(catalogue, "usbhost", decoding);
+    if (!add<adapters::UsbHostBackend>(catalogue, "usbhost", decoding,
+        std::make_shared<NativeStreamDiagnostic>("USB", spdlog::default_logger(), failures))) {
+        return std::unexpected("Duplicate backend registration: usbhost");
+    }
 #endif
     return static_cast<bool>(decoding);
 }

@@ -3,10 +3,12 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/packetinput/packet_input.hpp"
+#include "refusal.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -15,10 +17,15 @@ namespace {
 
 class Events final : public application::EventReading {
 public:
-    explicit Events(std::atomic<unsigned>& batches) : batches_(batches) {}
-    void read(std::span<const std::uint8_t>) override { ++batches_; }
+    Events(std::atomic<unsigned>& batches, bool fail) : batches_(batches), fail_(fail) {}
+    void read(std::span<const std::uint8_t>) override
+    {
+        ++batches_;
+        if (fail_) { throw std::runtime_error("Guide reader failed"); }
+    }
 private:
     std::atomic<unsigned>& batches_;
+    const bool fail_;
 };
 
 class Decoder final : public application::MultiplexDecoding {
@@ -26,13 +33,14 @@ public:
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
     std::unique_ptr<application::EventReading> events(application::GuideStore&) const override
     {
-        return std::make_unique<Events>(batches);
+        return std::make_unique<Events>(batches, fail);
     }
     std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t>) const override
     {
         return std::unexpected(application::TunerError::no_signal);
     }
     mutable std::atomic<unsigned> batches{0};
+    bool fail = false;
 };
 
 class Session final {
@@ -86,6 +94,36 @@ TEST_CASE("A packet input does not send a corrupt batch to the decoder or a view
     CHECK(reader->read(10ms).error() == application::StreamEnd::source_ended);
 }
 
+TEST_CASE("A failed guide reader ends reception and releases its signal without ending the process")
+{
+    class Outcome final : public application::StreamDiagnostic {
+    public:
+        void ended() noexcept override { ++normal; }
+        void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
+        std::atomic<int> normal{0};
+        std::atomic<int> failures{0};
+        std::atomic<application::TunerError> last{application::TunerError::busy};
+    };
+    auto decoder = std::make_shared<Decoder>();
+    decoder->fail = true;
+    auto outcome = std::make_shared<Outcome>();
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    adapters::PacketInputStream<Session> stream({"fake", 10ms, decoder, outcome}, 0, packets, guide, board);
+    REQUIRE(stream.start(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000))));
+    const auto ended = reader->read(1s);
+    REQUIRE_FALSE(ended);
+    CHECK(ended.error() == application::StreamEnd::source_ended);
+    stream.stop();
+    CHECK_FALSE(board.read(0));
+    CHECK(outcome->failures == 1);
+    CHECK(outcome->normal == 0);
+    CHECK(outcome->last == application::TunerError::failed);
+}
+
 TEST_CASE("A packet input without decoding refuses before it starts the session")
 {
     application::BackendRequest request{"unused", 10ms};
@@ -115,7 +153,7 @@ public:
             (script_ == "lost-after-decode" && delivered_)) {
             return std::unexpected(application::TunerError::gone);
         }
-        return application::SignalReading{true, {}, {}};
+        return application::SignalReading{!(script_ == "unlocked-after-decode" && delivered_), {}, {}};
     }
     std::span<const std::uint8_t> packets()
     {
@@ -286,4 +324,40 @@ TEST_CASE("A packet input without decoding does not return an absent filter acro
     application::SignalBoard signal(1);
     adapters::PacketInputReception<Session> reception({"unused", 10ms}, guide, signal);
     CHECK_THROWS_AS(reception.filter(domain::ServiceId(1)), std::logic_error);
+}
+
+TEST_CASE("A scan cannot publish decoded services after a valid measurement reports no lock")
+{
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    adapters::PacketInputTuner<ScriptedSession> tuner({"unlocked-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    const auto result = tuner.read_services();
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::no_signal);
+    CHECK(decoder->calls > 0);
+}
+
+TEST_CASE("Packet reception reports the actual terminal tuner refusal")
+{
+    class Outcome final : public application::StreamDiagnostic {
+    public:
+        void ended() noexcept override { ++normal; }
+        void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
+        std::atomic<unsigned> normal{0}, failures{0};
+        std::atomic<application::TunerError> last{application::TunerError::failed};
+    };
+    auto decoder = std::make_shared<Decoder>();
+    auto outcome = std::make_shared<Outcome>();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    adapters::PacketInputStream<ScriptedSession> stream({"lost", 10ms, decoder, outcome}, 0, packets, guide, board, {20ms, 1ms, 5ms, 1ms});
+    REQUIRE(stream.start(carrier));
+    CHECK(refusal_of(reader->read(1s)) == application::StreamEnd::source_ended);
+    stream.stop();
+    CHECK(outcome->normal == 0);
+    CHECK(outcome->failures == 1);
+    CHECK(outcome->last == application::TunerError::gone);
 }

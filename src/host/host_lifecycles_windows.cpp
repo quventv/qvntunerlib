@@ -36,11 +36,14 @@ void install_stop_handlers(std::atomic_bool& stop)
 
 class ChildLifecycle::ParentWatch final {
 public:
-    explicit ParentWatch(HANDLE handle) noexcept : handle_(handle) {}
-    ~ParentWatch() { CloseHandle(handle_); }
-    [[nodiscard]] bool gone() const { return WaitForSingleObject(handle_, 0) != WAIT_TIMEOUT; }
+    struct Closer {
+        void operator()(void* handle) const noexcept { CloseHandle(handle); }
+    };
+    using Handle = std::unique_ptr<void, Closer>;
+    explicit ParentWatch(Handle handle) noexcept : handle_(std::move(handle)) {}
+    [[nodiscard]] bool gone() const { return WaitForSingleObject(handle_.get(), 0) != WAIT_TIMEOUT; }
 private:
-    HANDLE handle_;
+    Handle handle_;
 };
 
 ChildLifecycle::ChildLifecycle(std::unique_ptr<ParentWatch> parent, const std::atomic_bool& stop, std::ostream& output) noexcept
@@ -68,18 +71,17 @@ std::expected<std::unique_ptr<ChildLifecycle>, std::string> ChildLifecycle::watc
     if (parent == 0 || actual != parent) {
         return std::unexpected("--child does not name the parent process");
     }
-    const HANDLE handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent);
+    ParentWatch::Handle handle(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent));
     if (!handle) {
         return std::unexpected("--child cannot watch parent process");
     }
-    auto watched = std::make_unique<ParentWatch>(handle);
     FILETIME born{}, exited{}, kernel{}, user{}, self_born{};
-    if (!GetProcessTimes(handle, &born, &exited, &kernel, &user)
+    if (!GetProcessTimes(handle.get(), &born, &exited, &kernel, &user)
         || !GetProcessTimes(GetCurrentProcess(), &self_born, &exited, &kernel, &user)
-        || CompareFileTime(&born, &self_born) > 0 || watched->gone()) {
+        || CompareFileTime(&born, &self_born) > 0 || WaitForSingleObject(handle.get(), 0) != WAIT_TIMEOUT) {
         return std::unexpected("--child parent process is no longer running");
     }
-    return std::unique_ptr<ChildLifecycle>(new ChildLifecycle(std::move(watched), stop, output));
+    return std::unique_ptr<ChildLifecycle>(new ChildLifecycle(std::make_unique<ParentWatch>(std::move(handle)), stop, output));
 }
 
 bool ChildLifecycle::parent_gone() const { return parent_->gone(); }

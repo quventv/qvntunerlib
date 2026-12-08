@@ -35,7 +35,8 @@ void notice(qvn_si_callbacks callbacks, SatIpLastError& error, std::int32_t stat
 {
     error.fail(status, message);
     const auto count = (std::min)(message.size(), std::size_t{256});
-    callbacks.notice(callbacks.context, status, {message.data(), count});
+    try { callbacks.notice(callbacks.context, status, {message.data(), count}); }
+    catch (...) { error.fail(QVN_SI_FAILED, "bridge.notice_failed"); }
 }
 
 class CallbackErrorSink final : public spdlog::sinks::base_sink<std::mutex> {
@@ -68,10 +69,13 @@ public:
         SatIpPacketBatch result;
         const auto status = callbacks_.read(callbacks_.context, handle_.get(), SatIpPacketBatch::receive, &result);
         if (status != QVN_SI_OK) {
+            if (status == QVN_SI_INTERNAL_FAILURE) {
+                notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.transport_read_failed");
+            }
             return std::unexpected(SatIpStatus().stream(status));
         }
         if (!result.valid()) {
-            notice(callbacks_, error_, QVN_SI_FAILED, "bridge.invalid_batch");
+            notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.invalid_batch");
             return std::unexpected(application::StreamEnd::source_ended);
         }
         return std::move(result.bytes);
@@ -103,7 +107,7 @@ public:
             if (handle) {
                 callbacks_.close(callbacks_.context, handle);
             }
-            if (status == QVN_SI_OK) { notice(callbacks_, error_, QVN_SI_FAILED, "bridge.invalid_handle"); }
+            if (status == QVN_SI_OK) { notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.invalid_handle"); }
             return std::unexpected(SatIpStatus().channel(status));
         }
         try {
@@ -189,8 +193,9 @@ int32_t QVN_SI_CALL qvn_si_client_present(qvn_si_client* client)
 {
     if (!client) { return create_error.fail(QVN_SI_GONE, "bridge.invalid_handle"); }
     return client->error.call([&] {
-        return client->session.present() ? static_cast<std::int32_t>(QVN_SI_OK)
-            : client->error.fail(QVN_SI_GONE, "tuner.gone");
+        const auto present = client->session.present();
+        return present ? static_cast<std::int32_t>(QVN_SI_OK)
+            : client->error.fail(SatIpStatus().write(present.error()), qvn::application::code_of(present.error()));
     });
 }
 

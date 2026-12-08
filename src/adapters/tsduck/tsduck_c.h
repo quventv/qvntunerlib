@@ -80,7 +80,7 @@ QVN_TD_API qvn_native_text QVN_TD_CALL qvn_td_source_commit(void);
 /** @brief Registers future notices; null clears the receiver.
  * @details Register before opening handles, clear after joining all receivers. Notices before
  * registration are lost; registration reports the SDK quality capability. The callback may run
- * on any thread; it must not throw or reenter.
+ * on any thread; it must not throw or reenter operations other than copying its diagnostic.
  * Replacing or clearing drains in-flight notices before returning.
  * Calling from a notice callback returns QVN_TD_INVALID_REQUEST.
  */

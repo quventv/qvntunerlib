@@ -84,14 +84,14 @@ constexpr std::array<std::string_view, 6> switches{"--discovery", "--no-discover
             continue;
         }
         if (std::ranges::find(value_options, option) == value_options.end()) {
-            return std::unexpected("unknown option: " + std::string(option));
+            return std::unexpected("unknown option");
         }
         if (at + 1 == arguments.size() || (!literal_values && known_option(arguments[at + 1]))) {
             return std::unexpected("missing value of " + std::string(option));
         }
 
         const std::string_view value = arguments[++at];
-        const std::string refused = "not a value of " + std::string(option) + ": " + std::string(value);
+        const std::string refused = "not a value of " + std::string(option);
         if (option == "--child") {
             const auto parent = whole<std::uint32_t>(value);
             if (!parent || *parent == 0) {
@@ -328,17 +328,17 @@ std::expected<HostOptions, std::string> HostOptionsReader::read_with_file(std::s
     }
     std::error_code file_error;
     if (!std::filesystem::is_regular_file(*file, file_error)) {
-        return std::unexpected("--config is not a readable regular file: " + *file);
+        return std::unexpected("--config is not a readable regular file");
     }
     std::ifstream input(*file, std::ios::binary);
     if (!input) {
-        return std::unexpected("--config cannot open: " + *file);
+        return std::unexpected("--config cannot open");
     }
     std::string contents(maximum_configuration_bytes + 1, '\0');
     input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
     contents.resize(static_cast<std::size_t>(input.gcount()));
     if (input.bad() || (!input.eof() && input.fail())) {
-        return std::unexpected("--config cannot read: " + *file);
+        return std::unexpected("--config cannot read");
     }
     return read(command, contents);
 }

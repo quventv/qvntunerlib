@@ -10,6 +10,8 @@
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "refusal.hpp"
+#include "rejecting_log_sink.hpp"
+#include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 
 using namespace qvn::delivery;
 using Catch::Matchers::ContainsSubstring;
@@ -55,7 +57,11 @@ TEST_CASE("A client that asks for any tuner is told where the device is", "[deli
     const auto reply = rig.ask(*port, any_tuner);
 
     REQUIRE(reply.has_value());
-    CHECK(*reply == rig.codec.reply("http://127.0.0.1:5004").value());
+    const std::string address = "http://127.0.0.1:5004";
+    std::vector<std::uint8_t> payload{0x01, 4, 0, 0, 0, 1, 0x02, 4, 0x10, 0xAB, 0x12, 0xCD, 0x10, 1, 2, 0x2A, 21};
+    REQUIRE(address.size() == 21);
+    payload.insert(payload.end(), address.begin(), address.end());
+    CHECK(*reply == qvn::testing::HdHomeRunWireFixture().frame(3, payload));
 }
 
 TEST_CASE("A stranger's datagram gets no reply, and the next request is still answered", "[delivery][discovery][socket]")
@@ -84,6 +90,7 @@ TEST_CASE("A discovery port that is taken is reported, and a malformed address b
     CHECK(refusal_of(second.start("127.0.0.1", port)) == FrontendError::bind_failed);
     CHECK(refusal_of(third.start("not an address", 0)) == FrontendError::bind_failed);
     CHECK(refusal_of(rig.responder.start("127.0.0.1", 0)) == FrontendError::already_started);
+    rig.responder.stop();
     CHECK_THAT(rig.written.str(), ContainsSubstring("could not bind"));
 }
 
@@ -116,4 +123,30 @@ TEST_CASE("An oversized UDP discovery datagram is discarded whole and the next o
     const auto received = reader.receive(1000, sender);
     REQUIRE(received);
     CHECK(*received == any_tuner);
+}
+
+TEST_CASE("The UDP helper refuses invalid address strings and impossible wait or packet lengths", "[delivery][discovery][socket]")
+{
+    CHECK_FALSE(UdpSocket::address(std::string("127.0.0.1\0tail", 14), 1));
+    UdpSocket socket;
+    sockaddr_in sender{};
+    CHECK_FALSE(socket.receive(-1, sender));
+    const auto destination = UdpSocket::address("127.0.0.1", 1);
+    REQUIRE(destination);
+    CHECK_FALSE(socket.send(std::vector<std::uint8_t>(65508), *destination));
+}
+
+TEST_CASE("A failed discovery diagnostic does not stop the responder or escape its destruction", "[delivery][discovery][socket]")
+{
+    Rig rig;
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    rig.logger->sinks() = {sink};
+    rig.logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    REQUIRE(rig.client.bind("127.0.0.1", 0));
+    const auto port = rig.responder.start("127.0.0.1", 0);
+    REQUIRE(port);
+    CHECK(rig.ask(*port, any_tuner).has_value());
+    CHECK(rig.ask(*port, any_tuner).has_value());
+    CHECK_NOTHROW(rig.responder.stop());
+    CHECK(sink->attempts() >= 4);
 }

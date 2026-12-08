@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/satip/satip_query.hpp"
+#include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "fake_satip.hpp"
@@ -128,4 +129,12 @@ TEST_CASE("An invalid SAT>IP source and out-of-range local tuner index refuse be
     CHECK(refused.error() == application::TunerError::failed);
     CHECK_FALSE(extreme.start(carrier));
     CHECK(server.requests().empty());
+}
+
+TEST_CASE("SAT>IP inventory preserves a configuration refusal rather than reporting no devices", "[satip][inventory]")
+{
+    const adapters::SatIpBackend invalid(application::BackendRequest{"rtsp://invalid/?bad=1", 10ms});
+    const auto devices = invalid.inventory()->list();
+    REQUIRE_FALSE(devices);
+    CHECK(devices.error() == application::TunerError::failed);
 }

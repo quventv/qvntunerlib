@@ -11,10 +11,11 @@ constexpr std::size_t largest_datagram = 2048;
 struct Winsock final {
     Winsock() noexcept
     {
-        WSADATA data;
-        WSAStartup(MAKEWORD(2, 2), &data);
+        WSADATA data{};
+        ready = WSAStartup(MAKEWORD(2, 2), &data) == 0;
     }
-    ~Winsock() { WSACleanup(); }
+    ~Winsock() { if (ready) { WSACleanup(); } }
+    bool ready = false;
 };
 
 void close_handle(SOCKET handle) noexcept
@@ -36,6 +37,7 @@ UdpSocket::UdpSocket() noexcept
 {
 #if defined(_WIN32)
     static const Winsock winsock;
+    if (!winsock.ready) { return; }
 #endif
     handle_ = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 }
@@ -61,7 +63,9 @@ std::optional<std::uint16_t> UdpSocket::bind(const std::string& host, std::uint1
 #if defined(_WIN32)
     // Require exclusive UDP port ownership on Windows.
     const BOOL exclusive = TRUE;
-    setsockopt(handle_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
+    if (setsockopt(handle_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0) {
+        return std::nullopt;
+    }
 #endif
     if (::bind(handle_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) != 0) {
         return std::nullopt;
@@ -74,9 +78,9 @@ std::optional<std::uint16_t> UdpSocket::bind(const std::string& host, std::uint1
     return ntohs(bound.sin_port);
 }
 
-std::optional<std::vector<std::uint8_t>> UdpSocket::receive(int wait_milliseconds, sockaddr_in& sender) noexcept
+std::optional<std::vector<std::uint8_t>> UdpSocket::receive(int wait_milliseconds, sockaddr_in& sender)
 {
-    if (!valid()) {
+    if (!valid() || wait_milliseconds < 0) {
         return std::nullopt;
     }
     fd_set readable;
@@ -110,7 +114,7 @@ std::optional<std::vector<std::uint8_t>> UdpSocket::receive(int wait_millisecond
 
 bool UdpSocket::send(std::span<const std::uint8_t> bytes, const sockaddr_in& receiver) noexcept
 {
-    if (!valid()) {
+    if (!valid() || bytes.size() > 65507) {
         return false;
     }
     const auto sent = sendto(handle_, reinterpret_cast<const char*>(bytes.data()), static_cast<Length>(bytes.size()), 0,
@@ -118,7 +122,7 @@ bool UdpSocket::send(std::span<const std::uint8_t> bytes, const sockaddr_in& rec
     return sent >= 0 && static_cast<std::size_t>(sent) == bytes.size();
 }
 
-std::optional<std::string> UdpSocket::local_address_towards(const sockaddr_in& peer) noexcept
+std::optional<std::string> UdpSocket::local_address_towards(const sockaddr_in& peer)
 {
     // Select the route without sending a datagram.
     const UdpSocket probe;
@@ -140,7 +144,7 @@ std::optional<sockaddr_in> UdpSocket::address(const std::string& host, std::uint
     sockaddr_in made{};
     made.sin_family = AF_INET;
     made.sin_port = htons(port);
-    if (inet_pton(AF_INET, host.c_str(), &made.sin_addr) != 1) {
+    if (host.find('\0') != std::string::npos || inet_pton(AF_INET, host.c_str(), &made.sin_addr) != 1) {
         return std::nullopt;
     }
     return made;

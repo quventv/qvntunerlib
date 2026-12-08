@@ -93,8 +93,8 @@ TEST_CASE("A name longer than the device may carry is refused, and one at the li
 
 TEST_CASE("An unknown option and an option left without its value are refused", "[host][options]")
 {
-    CHECK(refusal_of(read({"--carrier", "546000000", "--record"})) == "unknown option: --record");
-    CHECK(refusal_of(read({"546000000"})) == "unknown option: 546000000");
+    CHECK(refusal_of(read({"--carrier", "546000000", "--record"})) == "unknown option");
+    CHECK(refusal_of(read({"546000000"})) == "unknown option");
     CHECK(refusal_of(read({"--carrier", "546000000", "--port"})) == "missing value of --port");
     CHECK(refusal_of(read({"--carrier"})) == "missing value of --carrier");
 }
@@ -171,6 +171,22 @@ TEST_CASE("The chosen command line source replaces the configured source", "[hos
     CHECK(real->emulate.empty());
     CHECK(real->backend == "tsduck");
     CHECK(real->carrier_plan->carriers().front()->frequency().hertz() == 546'000'000);
+}
+
+TEST_CASE("Configuration refusals identify the field without echoing its supplied data", "[host][options]")
+{
+    const auto name = read({"--name", "PRIVATE_NAME_FIXTURE\\secret"});
+    REQUIRE_FALSE(name);
+    CHECK_THAT(name.error(), ContainsSubstring("--name"));
+    CHECK(name.error().find("PRIVATE_NAME_FIXTURE") == std::string::npos);
+    const std::vector<std::string_view> missing{"--config", "PRIVATE_DIRECTORY_FIXTURE/missing.conf"};
+    const auto file = HostOptionsReader().read_with_file(missing);
+    REQUIRE_FALSE(file);
+    CHECK_THAT(file.error(), ContainsSubstring("regular file"));
+    CHECK(file.error().find("PRIVATE_DIRECTORY_FIXTURE") == std::string::npos);
+    const auto unknown = read({"PRIVATE_OPTION_FIXTURE"});
+    REQUIRE_FALSE(unknown);
+    CHECK(unknown.error() == "unknown option");
 }
 
 TEST_CASE("Malformed configuration is refused by line even if overridden", "[host][options]")

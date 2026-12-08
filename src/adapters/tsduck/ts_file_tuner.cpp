@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <utility>
+#include <tuple>
 
 #include "tsBinaryTable.h"
 #include "tsDescriptor.h"
@@ -46,7 +47,7 @@ public:
         }
         std::vector<application::ScannedService> listed = *described_;
         for (application::ScannedService& each : listed) {
-            const auto number = numbers_.find({each.transport_stream, each.service.value()});
+            const auto number = numbers_.find({each.original_network, each.transport_stream, each.service.value()});
             if (number != numbers_.end()) {
                 if (const auto lcn = domain::Lcn::from(number->second)) {
                     each.lcn = *lcn;
@@ -93,7 +94,7 @@ private:
                 const std::uint8_t* const body = descriptor.payload();
                 for (std::size_t entry = 0; entry + 4 <= descriptor.payloadSize(); entry += 4) {
                     const auto service = static_cast<std::uint16_t>((body[entry] << 8) | body[entry + 1]);
-                    numbers_[{stream.transport_stream_id, service}] = ((body[entry + 2] & 0x03) << 8) | body[entry + 3];
+                    numbers_[{stream.original_network_id, stream.transport_stream_id, service}] = ((body[entry + 2] & 0x03) << 8) | body[entry + 3];
                 }
             }
         }
@@ -103,7 +104,7 @@ private:
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     std::optional<std::vector<application::ScannedService>> described_;
-    std::map<std::pair<std::uint16_t, std::uint16_t>, int> numbers_;
+    std::map<std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>, int> numbers_;
     bool numbered_ = false;
 };
 

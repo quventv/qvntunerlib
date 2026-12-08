@@ -138,8 +138,8 @@ TEST_CASE("A tuner that stays busy costs its carrier alone, after a bounded numb
 
     const auto report = rig.use_case.scan(rig.tuner, carriers.span(), {});
 
-    CHECK(rig.tuner.tunes.size() == static_cast<std::size_t>(ScanUseCase::busy_retries) + 2);
-    CHECK(rig.waits == ScanUseCase::busy_retries);
+    CHECK(rig.tuner.tunes.size() == 5);
+    CHECK(rig.waits == 3);
     REQUIRE(report.skipped.size() == 1);
     CHECK(report.skipped[0].reason == TunerError::busy);
     CHECK(report.services.size() == 1);
@@ -267,9 +267,14 @@ public:
 
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
+        if (service_refusal) { return std::unexpected(*service_refusal); }
         return std::vector{service(static_cast<std::uint16_t>(current->frequency().hertz() / 1'000'000), 1, 1)};
     }
-    std::shared_ptr<const qvn::domain::Multiplex> actual_carrier() const override { return current; }
+    std::shared_ptr<const qvn::domain::Multiplex> actual_carrier() const override
+    {
+        if (refuse_discovery) { throw 7; }
+        return reported ? reported : current;
+    }
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discovered_carriers() const override
     {
         return asked.size() == 1 ? discoveries : std::vector<std::shared_ptr<const qvn::domain::Multiplex>>{};
@@ -277,6 +282,9 @@ public:
 
     std::vector<MultiplexKey> asked;
     std::vector<std::shared_ptr<const qvn::domain::Multiplex>> discoveries;
+    std::shared_ptr<const qvn::domain::Multiplex> reported;
+    bool refuse_discovery = false;
+    std::optional<TunerError> service_refusal;
 
 private:
     std::shared_ptr<const qvn::domain::Multiplex> current;
@@ -497,4 +505,30 @@ TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed ch
         REQUIRE(report.services.size() == 1);
         CHECK(tuner.asked == 2);
     }
+}
+
+TEST_CASE("A lost reception does not read stale discovery and an inconsistent actual carrier does not enter the lineup", "[application][scan][band]")
+{
+    using qvn::domain::TerrestrialGeneration;
+    ChannelNumbering numbering;
+    ScanUseCase scanner(numbering, [] {});
+    std::vector<CarrierAlternatives> groups{CarrierAlternatives(terrestrial(546000000, TerrestrialGeneration::first))};
+    DiscoveringTuner lost;
+    lost.service_refusal = TunerError::gone;
+    lost.refuse_discovery = true;
+    ScanCheckpoint checkpoint;
+    const auto interrupted = scanner.scan_groups(lost, groups, checkpoint, {});
+    CHECK(interrupted.interrupted);
+    CHECK(interrupted.services.empty());
+    CHECK(checkpoint.next_group == 0);
+    REQUIRE(checkpoint.pending_issue);
+    CHECK(checkpoint.pending_issue->reason == TunerError::gone);
+    DiscoveringTuner inconsistent;
+    inconsistent.reported = terrestrial(698000000, TerrestrialGeneration::second);
+    const auto report = scanner.scan_groups(inconsistent, groups, checkpoint, {});
+    CHECK_FALSE(report.interrupted);
+    CHECK(report.services.empty());
+    REQUIRE(report.skipped.size() == 1);
+    CHECK(report.skipped[0].reason == TunerError::failed);
+    CHECK(report.skipped[0].multiplex.frequency.hertz() == 546000000);
 }

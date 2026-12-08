@@ -81,15 +81,8 @@ private:
             if (bytes->empty() || bytes->size() % 188 != 0 || bytes->size() > SatIpPacketBatch::maximum) { return QVN_SI_FAILED; }
             output(context, bytes->data(), bytes->size());
             return QVN_SI_OK;
-        } catch (const std::invalid_argument& error) {
-            report_failure(value, QVN_SI_INVALID_REQUEST, error.what());
-            return QVN_SI_INVALID_REQUEST;
-        } catch (const std::exception& error) {
-            report_failure(value, QVN_SI_FAILED, error.what());
-            return QVN_SI_FAILED;
         } catch (...) {
-            report_failure(value, QVN_SI_FAILED, "bridge.unknown_failure");
-            return QVN_SI_FAILED;
+            return QVN_SI_INTERNAL_FAILURE;
         }
     }
 
@@ -120,8 +113,10 @@ private:
     static void report_failure(void* value, std::int32_t status, std::string_view message) noexcept
     {
         auto& self = *static_cast<Runtime*>(value);
-        static_cast<void>(SatIpStatus().tuner(status, &self.logger_));
-        SPDLOG_LOGGER_WARN(&self.logger_, "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
+        try {
+            static_cast<void>(SatIpStatus().tuner(status, &self.logger_));
+            SPDLOG_LOGGER_WARN(&self.logger_, "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
+        } catch (...) { /* Diagnostic delivery must not cross the C ABI. */ }
     }
 
     static void QVN_SI_CALL notice(void* value, std::int32_t status, qvn_native_text message) noexcept
@@ -130,7 +125,8 @@ private:
             const std::string_view diagnostic(message.data, static_cast<std::size_t>(message.size));
             if (status == QVN_SI_NOTICE_INTERNAL_FAILURE) {
                 auto& self = *static_cast<Runtime*>(value);
-                SPDLOG_LOGGER_ERROR(&self.logger_, "SAT>IP bridge internal failure: {}.", NativeDiagnosticText().safe(diagnostic));
+                try { SPDLOG_LOGGER_ERROR(&self.logger_, "SAT>IP bridge internal failure: {}.", NativeDiagnosticText().safe(diagnostic)); }
+                catch (...) { /* Diagnostic delivery must not cross the C ABI. */ }
                 return;
             }
             report_failure(value, status, diagnostic);

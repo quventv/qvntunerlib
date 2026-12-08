@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/usbhost/usbhost_session.hpp"
+#include "adapters/usbhost/usbhost_backend.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -24,7 +25,9 @@ TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket
 TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 {
     adapters::UsbHostSession bridge(std::string(4096, 'x'), 0, 10ms);
-    CHECK_FALSE(bridge.device());
+    const auto inventory = bridge.device();
+    REQUIRE(inventory);
+    CHECK_FALSE(*inventory);
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
     REQUIRE_FALSE(tuned);
     CHECK(tuned.error() == application::TunerError::gone);
@@ -171,4 +174,20 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[0].find("\"plp\":7") != std::string::npos);
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
+}
+TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
+        fake.close(control);
+    });
+    adapters::UsbHostBackend backend(application::BackendRequest{peer.path(), 10ms});
+    const auto inventory = backend.inventory()->list();
+    REQUIRE_FALSE(inventory);
+    CHECK(inventory.error() == application::TunerError::failed);
+    peer.join();
 }

@@ -93,7 +93,14 @@ void NativeApiFrontend::mount(httplib::Server& server)
         response.set_content(document, "application/xml; charset=utf-8");
     });
     server.Get("/api/v1/health", [this](const httplib::Request&, httplib::Response& response) {
-        auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", code_of(lineup_.origin()), product_version);
+        const auto origin = code_of(lineup_.origin());
+        if (origin == "unknown") {
+            SPDLOG_LOGGER_ERROR(&log(), "The lineup returned an unknown origin.");
+            response.status = httplib::StatusCode::ServiceUnavailable_503;
+            response.set_content(refused("lineup.unknown"), json);
+            return;
+        }
+        auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", origin, product_version);
         if (const auto refusal = scans_.status().start_refusal) {
             document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
         }
@@ -118,7 +125,9 @@ void NativeApiFrontend::mount(httplib::Server& server)
         response.set_content(document, json);
     });
     server.Get("/api/v1/devices", [this](const httplib::Request&, httplib::Response& response) {
-        const auto devices = devices_.list();
+        std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
+        try { devices = devices_.list(); }
+        catch (...) { SPDLOG_LOGGER_ERROR(&log(), "Tuner enumeration could not complete."); }
         if (!devices) {
             SPDLOG_LOGGER_WARN(&log(), "Tuner inventory failed: {}.", application::code_of(devices.error()));
             response.status = httplib::StatusCode::ServiceUnavailable_503;
@@ -193,7 +202,11 @@ void NativeApiFrontend::mount(httplib::Server& server)
         if (!permits_recordings(request, response)) {
             return;
         }
-        static_cast<void>(recordings_.release(request.matches[1].str()));
+        const auto released = recordings_.release(request.matches[1].str());
+        if (!released && released.error() != application::ChannelOpenError::lease_unknown) {
+            RecordingLeaseDocuments().refuse(released.error(), response);
+            return;
+        }
         response.status = httplib::StatusCode::NoContent_204;
     });
     server.Get("/api/v1/scan", [this](const httplib::Request&, httplib::Response& response) {
@@ -205,6 +218,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
         }
         if (const auto started = scans_.start(); !started) {
             SPDLOG_LOGGER_INFO(&log(), "A scan was not started: {}.", application::code_of(started.error()));
+            response.status = httplib::StatusCode::ServiceUnavailable_503;
             switch (started.error()) {
             case application::ScanStartError::already_running:
             case application::ScanStartError::tuner_busy:
@@ -213,7 +227,6 @@ void NativeApiFrontend::mount(httplib::Server& server)
                 break;
             case application::ScanStartError::persistence_refused:
             case application::ScanStartError::worker_unavailable:
-                response.status = httplib::StatusCode::ServiceUnavailable_503;
                 break;
             }
             response.set_content(refused(application::code_of(started.error())), json);

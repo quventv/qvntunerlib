@@ -16,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string_view>
 #include <spdlog/spdlog.h>
 
@@ -28,8 +29,8 @@ constexpr std::size_t frame_size = 7 * packet_size;
 
 class TransportSource final : public FramedSource {
 public:
-    TransportSource(UsageEnvironment& environment, std::unique_ptr<application::ChannelStream> stream, SatIpPids pids, std::function<void()> ended)
-        : FramedSource(environment), stream_(std::move(stream)), pids_(std::move(pids)), ended_(std::move(ended)) {}
+    TransportSource(UsageEnvironment& environment, std::unique_ptr<application::ChannelStream> stream, SatIpPids pids, std::function<void()> ended, spdlog::logger& logger)
+        : FramedSource(environment), stream_(std::move(stream)), pids_(std::move(pids)), ended_(std::move(ended)), logger_(logger) {}
     ~TransportSource() override { envir().taskScheduler().unscheduleDelayedTask(nextTask()); }
 
 private:
@@ -42,47 +43,57 @@ private:
         self.deliver();
     }
 
+    void finish()
+    {
+        stream_.reset();
+        if (ended_) { ended_(); }
+        handleClosure();
+    }
+
     void deliver()
     {
-        if (!stream_) {
-            handleClosure();
-            return;
-        }
-        if (offset_ == kept_.size()) {
-            kept_.clear();
-            offset_ = 0;
-            auto bytes = stream_->read(0ms);
-            if (!bytes && bytes.error() != application::StreamEnd::idle) {
-                stream_.reset();
-                if (ended_) { ended_(); }
-                handleClosure();
-                return;
-            }
-            if (bytes) {
-                for (std::size_t at = 0; at + packet_size <= bytes->size(); at += packet_size) {
-                    const auto packet = std::span<const std::uint8_t, packet_size>(bytes->data() + at, packet_size);
-                    if (pids_.keeps(packet)) {
-                        kept_.insert(kept_.end(), packet.begin(), packet.end());
+        if (!stream_) { handleClosure(); return; }
+        bool closing = false;
+        try {
+            if (offset_ == kept_.size()) {
+                kept_.clear();
+                offset_ = 0;
+                auto bytes = stream_->read(0ms);
+                closing = !bytes && bytes.error() != application::StreamEnd::idle;
+                if (bytes) {
+                    if (bytes->size() % packet_size != 0) { throw std::logic_error("Incomplete transport packets"); }
+                    for (std::size_t at = 0; at + packet_size <= bytes->size(); at += packet_size) {
+                        const auto packet = std::span<const std::uint8_t, packet_size>(bytes->data() + at, packet_size);
+                        if (pids_.keeps(packet)) { kept_.insert(kept_.end(), packet.begin(), packet.end()); }
                     }
                 }
             }
+            if (!closing) {
+                if (fMaxSize < packet_size) { throw std::logic_error("Insufficient RTP packet capacity"); }
+                const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / packet_size * packet_size;
+                if (length == 0) {
+                    nextTask() = envir().taskScheduler().scheduleDelayedTask(5000, scheduled, this);
+                    return;
+                }
+                std::memcpy(fTo, kept_.data() + offset_, length);
+                offset_ += length;
+                fFrameSize = static_cast<unsigned>(length);
+                fNumTruncatedBytes = 0;
+                gettimeofday(&fPresentationTime, nullptr);
+            }
+        } catch (...) {
+            closing = true;
+            try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP transport reading failed."); }
+            catch (...) { /* The failed stream still needs to close. */ }
         }
-        const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / packet_size * packet_size;
-        if (length == 0) {
-            nextTask() = envir().taskScheduler().scheduleDelayedTask(5000, scheduled, this);
-            return;
-        }
-        std::memcpy(fTo, kept_.data() + offset_, length);
-        offset_ += length;
-        fFrameSize = static_cast<unsigned>(length);
-        fNumTruncatedBytes = 0;
-        gettimeofday(&fPresentationTime, nullptr);
+        if (closing) { finish(); return; }
         afterGetting(this);
     }
 
     std::unique_ptr<application::ChannelStream> stream_;
     SatIpPids pids_;
     std::function<void()> ended_;
+    spdlog::logger& logger_;
     std::vector<std::uint8_t> kept_;
     std::size_t offset_ = 0;
 };
@@ -90,8 +101,8 @@ private:
 class TransportSubsession final : public OnDemandServerMediaSubsession {
 public:
     TransportSubsession(UsageEnvironment& environment, application::MultiplexView view, SatIpPids pids,
-        const application::SignalReadings& signal, SatIpReceptionParameters report, std::function<void()> ended)
-        : OnDemandServerMediaSubsession(environment, False), view_(std::move(view)), pids_(std::move(pids)), signal_(signal), report_(std::move(report)), ended_(std::move(ended)) {}
+        const application::SignalReadings& signal, SatIpReceptionParameters report, std::function<void()> ended, spdlog::logger& logger)
+        : OnDemandServerMediaSubsession(environment, False), view_(std::move(view)), pids_(std::move(pids)), signal_(signal), report_(std::move(report)), ended_(std::move(ended)), logger_(logger) {}
     ~TransportSubsession() override { cancel_announcement(); }
     void release_pending() noexcept { view_.stream.reset(); }
 
@@ -99,7 +110,7 @@ private:
     FramedSource* createNewStreamSource(unsigned session_id, unsigned& bitrate) override
     {
         bitrate = 30'000;
-        return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_);
+        return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_, logger_);
     }
 
     RTPSink* createNewRTPSink(Groupsock* groupsock, unsigned char, FramedSource*) override
@@ -148,9 +159,16 @@ private:
         }
         // LIVE555 truncates APP names; SES1 needs all four bytes.
         if (!sink || !rtcp->RTCPgs()) { return; }
-        auto packet = SatIpReceptionReport().packet(view_.tuner, signal_.read(view_.tuner), sink->SSRC(), report_);
-        static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
-        announcement_ = envir().taskScheduler().scheduleDelayedTask(500'000, scheduled, this);
+        try {
+            auto packet = SatIpReceptionReport().packet(view_.tuner, signal_.read(view_.tuner), sink->SSRC(), report_);
+            static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
+            announcement_ = envir().taskScheduler().scheduleDelayedTask(500'000, scheduled, this);
+        } catch (...) {
+            try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP signal reporting failed."); }
+            catch (...) { /* The failed session still needs to close. */ }
+            cancel_announcement();
+            if (ended_) { ended_(); }
+        }
     }
 
     application::MultiplexView view_;
@@ -158,6 +176,7 @@ private:
     const application::SignalReadings& signal_;
     SatIpReceptionParameters report_;
     std::function<void()> ended_;
+    spdlog::logger& logger_;
     TaskToken announcement_ = nullptr;
     void* token_ = nullptr;
 };
@@ -261,6 +280,9 @@ private:
             } catch (...) {
                 SPDLOG_LOGGER_ERROR(&state_->logger, "SAT>IP viewer creation failed.");
             }
+            if (view && (!view->stream || view->tuner >= state_->signal.tuners())) {
+                view = std::unexpected(application::ChannelOpenError::failed);
+            }
             if (!view) {
                 SPDLOG_LOGGER_DEBUG(&state_->logger, "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 setRTSPResponse(connection, view.error() == application::ChannelOpenError::tuner_busy
@@ -271,7 +293,7 @@ private:
             const auto name = std::format("stream={}", fOurSessionId);
             adapters::MediumOwner<ServerMediaSession> media(ServerMediaSession::createNew(envir(), name.c_str(), "SAT>IP", "Quven tuner"));
             adapters::MediumOwner<TransportSubsession> subsession(new TransportSubsession(envir(), std::move(*view),
-                std::move(tuning->pids), state_->signal, std::move(tuning->report), [this] { schedule_end(); }));
+                std::move(tuning->pids), state_->signal, std::move(tuning->report), [this] { schedule_end(); }, state_->logger));
             if (!media || !media->addSubsession(subsession.get())) {
                 setRTSPResponse(connection, "500 Internal Server Error");
                 schedule_end();
@@ -359,7 +381,10 @@ private:
         return -1;
     }
     const BOOL exclusive = TRUE;
-    setsockopt(handle, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
+    if (setsockopt(handle, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0) {
+        closesocket(handle);
+        return -1;
+    }
 #else
     if (handle < 0) {
         return -1;
@@ -399,10 +424,17 @@ public:
         }
         server_.reset(new SatIpServer(runtime_.environment(), socket, port, streams_, signal_, logger_, static_cast<unsigned>(options_.reclamation.count())));
         worker_ = std::jthread([this](std::stop_token stop) {
-            while (!stop.stop_requested()) {
-                EventLoopWatchVariable watch{0};
-                runtime_.scheduler().scheduleDelayedTask(10'000, [](void* data) { *static_cast<EventLoopWatchVariable*>(data) = 1; }, &watch);
-                runtime_.scheduler().doEventLoop(&watch);
+            try {
+                while (!stop.stop_requested()) {
+                    EventLoopWatchVariable watch{0};
+                    auto timer = runtime_.scheduler().scheduleDelayedTask(10'000, [](void* data) { *static_cast<EventLoopWatchVariable*>(data) = 1; }, &watch);
+                    try { runtime_.scheduler().doEventLoop(&watch); }
+                    catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
+                }
+            } catch (...) {
+                try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP serving worker failed."); }
+                catch (...) { /* Closing the server releases all viewer claims. */ }
+                server_.reset();
             }
         });
         return ntohs(port.num());
@@ -429,13 +461,17 @@ std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::strin
     if (options_.reclamation.count() <= 0 || static_cast<std::uint64_t>(options_.reclamation.count()) > (std::numeric_limits<unsigned>::max)()) {
         return std::unexpected(FrontendError::bind_failed);
     }
-    auto runtime = std::make_unique<Runtime>(streams_, signal_, log(), options_);
-    const auto bound = runtime->start(host, port);
-    if (!bound) {
+    try {
+        auto runtime = std::make_unique<Runtime>(streams_, signal_, log(), options_);
+        const auto bound = runtime->start(host, port);
+        if (!bound) { return std::unexpected(FrontendError::bind_failed); }
+        runtime_ = std::move(runtime);
+        return *bound;
+    } catch (...) {
+        try { SPDLOG_LOGGER_ERROR(&log(), "SAT>IP runtime could not start."); }
+        catch (...) { /* Preserve the named startup refusal. */ }
         return std::unexpected(FrontendError::bind_failed);
     }
-    runtime_ = std::move(runtime);
-    return *bound;
 }
 
 void SatIpFrontend::shutdown() { runtime_.reset(); }

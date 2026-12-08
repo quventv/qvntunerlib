@@ -17,9 +17,12 @@ public:
     {
         SatIpSession session(request_.source, 0, request_.lock_wait);
         std::vector<application::TunerDevice> devices;
-        if (session.present()) {
+        const auto present = session.present();
+        if (present) {
             devices.emplace_back();
             devices.back().name = "SAT>IP";
+        } else if (present.error() != application::TunerError::gone) {
+            return std::unexpected(present.error());
         }
         return devices;
     }

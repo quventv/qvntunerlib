@@ -2,7 +2,6 @@
 
 #include <stdexcept>
 #include <algorithm>
-#include <typeinfo>
 #include <utility>
 
 #include "application/lineup_assembler.hpp"
@@ -75,30 +74,36 @@ std::expected<void, ScanStartError> ScanJob::start()
     if (!lease) { return refuse(ScanStartError::tuner_busy); }
     const auto complete = lineup_.snapshot();
     const auto generation = persistence_.begin_scan(complete);
-    if (!generation) { return refuse(scan_start_error(generation.error())); }
-    status_.generation = *generation;
-    const auto now = clock_();
-    const bool fresh_checkpoint = interrupted_at_ && now >= *interrupted_at_ && now - *interrupted_at_ <= checkpoint_lifetime;
-    const bool continuing = fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
-    if (!continuing) {
-        groups_ = configured_groups_;
-        checkpoint_ = {};
+    if (!generation) {
+        status_.generation = persistence_.generation();
+        return refuse(scan_start_error(generation.error()));
     }
-    auto band = continuing ? std::move(status_.band) : make_band(groups_);
-    auto preview = continuing ? std::move(status_.preview) : std::vector<std::string>{};
-    status_ = ScanStatus{true, checkpoint_.next_group, groups_.size(), checkpoint_.found.size(), status_.outcome,
-        continuing ? std::optional(checkpoint_.next_group) : std::nullopt, checkpoint_.reported_issues(), std::move(band), std::move(preview), *generation};
-    committing_ = false;
+    status_.generation = *generation;
     try {
+        const auto now = clock_();
+        const bool fresh_checkpoint = interrupted_at_ && now >= *interrupted_at_ &&
+            (*interrupted_at_ > std::chrono::steady_clock::time_point::max() - checkpoint_lifetime ||
+                now <= *interrupted_at_ + checkpoint_lifetime);
+        const bool continuing = fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
+        if (!continuing) {
+            groups_ = configured_groups_;
+            checkpoint_ = {};
+        }
+        auto band = continuing ? status_.band : make_band(groups_);
+        auto preview = continuing ? status_.preview : std::vector<std::string>{};
+        auto next = ScanStatus{true, checkpoint_.next_group, groups_.size(), checkpoint_.found.size(), status_.outcome,
+            continuing ? std::optional(checkpoint_.next_group) : std::nullopt, checkpoint_.reported_issues(), std::move(band), std::move(preview), *generation};
         auto publication = signals_.begin_scan(lease->tuner(), *generation);
+        status_ = std::move(next);
+        committing_ = false;
         scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
             run(std::move(stop), std::move(held), std::move(signal));
         }, std::move(*lease), std::move(publication));
-    } catch (const std::exception&) {
+    } catch (...) {
         status_.running = false;
         status_.outcome = ScanOutcome::interrupted;
-        interrupted_at_ = now;
-        telemetry_.report(TelemetryLevel::error, "scan.worker", "scan worker could not be created");
+        interrupted_at_.reset();
+        report_condition(TelemetryLevel::error, "scan.worker", "scan worker could not be created");
         return refuse(ScanStartError::worker_unavailable);
     }
     return {};
@@ -148,9 +153,16 @@ ScanStatus ScanJob::status() const
     return status_;
 }
 
+void ScanJob::report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept
+{
+    try { telemetry_.report(level, site, message); }
+    catch (...) { /* A failed diagnostic receiver cannot stop scan cleanup. */ }
+}
+
 void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
 {
     ScanReport report;
+    bool checkpoint_valid = true;
     GenerationSignalObserver observer(publication, lease, stop);
     try {
         const std::unique_ptr<Tuner> tuner = tuners_(lease.tuner());
@@ -158,18 +170,20 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
         report = scan_.scan_groups(*tuner, groups_, checkpoint_, [this](const ScanProgress& step) { publish_progress(step); },
             [&stop, &lease] { return stop.stop_requested() || lease.revoked(); }, &observer);
         report.interrupted = report.interrupted || stop.stop_requested() || lease.revoked();
-    } catch (const std::exception& error) {
+    } catch (...) {
+        checkpoint_valid = false;
         report.interrupted = true;
-        telemetry_.report(TelemetryLevel::error, "scan.receive", std::string("Scan reception failed: ") + typeid(error).name());
+        report_condition(TelemetryLevel::error, "scan.receive", "Scan reception failed");
     }
     publication.close();
     // Close the tuner before releasing its reservation.
-    { const Lease<ScanClaim> done = std::move(lease); }
+    const bool revoked = sharing_.release_scan(lease);
+    report.interrupted = report.interrupted || revoked;
     if (report.discarded != 0) {
-        telemetry_.report(TelemetryLevel::error, "scan.carrier", "Numbered service had no carrier");
+        report_condition(TelemetryLevel::error, "scan.carrier", "Numbered service had no carrier");
     }
     if (report.discovery_truncated) {
-        telemetry_.report(TelemetryLevel::warning, "scan.discovery", "Discovered carrier limit reached");
+        report_condition(TelemetryLevel::warning, "scan.discovery", "Discovered carrier limit reached");
     }
 
     ScanOutcome outcome = ScanOutcome::interrupted;
@@ -178,18 +192,28 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
         report.interrupted = report.interrupted || stop.stop_requested();
         committing_ = !report.interrupted;
     }
-    if (!report.interrupted) {
-        auto channels = LineupAssembler().assemble(report, checkpoint_.locked_carriers);
-        outcome = channels.empty() ? ScanOutcome::nothing_found : ScanOutcome::completed;
-        if (!channels.empty()) {
-            if (const auto saved = persistence_.save(channels); !saved) {
-                telemetry_.report(TelemetryLevel::warning, "scan.persistence", saved.error());
+    try {
+        if (!report.interrupted) {
+            auto channels = LineupAssembler().assemble(report, checkpoint_.locked_carriers);
+            if (!channels.empty()) {
+                if (const auto saved = persistence_.save(channels); !saved) {
+                    report_condition(TelemetryLevel::warning, "scan.persistence", saved.error());
+                }
+                lineup_.replace(std::move(channels));
+                outcome = ScanOutcome::completed;
+            } else {
+                outcome = ScanOutcome::nothing_found;
             }
-            lineup_.replace(std::move(channels));
         }
+    } catch (...) {
+        report_condition(TelemetryLevel::error, "scan.complete", "Scan completion failed");
     }
     const std::scoped_lock lock(mutex_);
-    interrupted_at_ = outcome == ScanOutcome::interrupted ? std::optional(clock_()) : std::nullopt;
+    interrupted_at_.reset();
+    if (outcome == ScanOutcome::interrupted && checkpoint_valid) {
+        try { interrupted_at_ = clock_(); }
+        catch (...) { report_condition(TelemetryLevel::error, "scan.clock", "Scan checkpoint clock failed"); }
+    }
     status_.running = false;
     status_.outcome = outcome;
     committing_ = false;

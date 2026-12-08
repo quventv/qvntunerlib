@@ -15,6 +15,13 @@ using qvn::domain::Plp;
 
 namespace {
 
+template<typename Claim>
+concept CanLeaseMultiplex = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.lease<Claim>(key); };
+struct UnknownClaim { static constexpr bool outranks_viewers = true; };
+static_assert(CanLeaseMultiplex<ViewerClaim> && CanLeaseMultiplex<RecordingClaim>);
+static_assert(!CanLeaseMultiplex<ScanClaim> && !CanLeaseMultiplex<UnknownClaim>);
+
+
 MultiplexKey mux(std::uint64_t hertz, std::optional<Plp> plp = std::nullopt)
 {
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, plp));
@@ -121,12 +128,36 @@ TEST_CASE("A moved lease releases once", "[application][sharing]")
     {
         auto lease = sharing.lease<ViewerClaim>(mux(546'000'000)).value();
         auto moved = std::move(lease);
+        CHECK(lease.revoked());
+        CHECK_THROWS_AS(lease.tuner(), std::logic_error);
         auto other = sharing.lease<ViewerClaim>(mux(546'000'000)).value();
         other = std::move(moved);
+        CHECK(moved.revoked());
+        CHECK_THROWS_AS(moved.tuner(), std::logic_error);
         CHECK(sharing.locked_to(0).has_value());
     }
 
     CHECK_FALSE(sharing.locked_to(0).has_value());
+}
+
+TEST_CASE("Only a live lease from the owning sharing can be its last recording", "[application][sharing]")
+{
+    using namespace std::chrono_literals;
+    MultiplexSharing first(2, 200ms);
+    MultiplexSharing other(1, 200ms);
+    MultiplexSharing empty(0, 200ms);
+    const auto viewer = first.lease<ViewerClaim>(mux(498'000'000));
+    REQUIRE(viewer);
+    auto held = first.lease<RecordingClaim>(mux(546'000'000));
+    REQUIRE(held);
+    REQUIRE(held->tuner() == 1);
+    CHECK(first.last(*held));
+    CHECK_FALSE(other.last(*held));
+    CHECK_FALSE(empty.last(*held));
+
+    const auto moved = std::move(*held);
+    CHECK_FALSE(first.last(*held));
+    CHECK(first.last(moved));
 }
 
 TEST_CASE("No tuner leases nothing", "[application][sharing]")
@@ -222,4 +253,28 @@ TEST_CASE("A scan that closes too late is never retuned underneath", "[applicati
     CHECK(recording.error() == LeaseError::tuner_busy);
     CHECK(scan->revoked());
     CHECK_FALSE(sharing.locked_to(0));
+}
+
+TEST_CASE("Releasing a scan reports its revocation even while a recording waits", "[application][sharing]")
+{
+    using namespace std::chrono_literals;
+    MultiplexSharing sharing(1, 1s);
+    auto scan = sharing.reserve();
+    REQUIRE(scan);
+    std::atomic<bool> acquired{false};
+    std::jthread recording([&] {
+        const auto held = sharing.lease<RecordingClaim>(mux(546'000'000));
+        acquired = held.has_value();
+    });
+    const auto until = std::chrono::steady_clock::now() + 500ms;
+    while (!scan->revoked() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    CHECK(scan->revoked());
+    CHECK(sharing.release_scan(*scan));
+    recording.join();
+    CHECK(acquired);
+    auto next = sharing.reserve();
+    REQUIRE(next);
+    CHECK_FALSE(sharing.release_scan(*next));
 }

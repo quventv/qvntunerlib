@@ -5,6 +5,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -168,7 +169,7 @@ TEST_CASE("A filesystem refusal returns a named error for the caller without thr
     REQUIRE(fs::create_directory(fixture.file()));
     const auto refused = fixture.store.save(channels);
     REQUIRE_FALSE(refused.has_value());
-    CHECK_THAT(refused.error(), Catch::Matchers::ContainsSubstring("snapshot"));
+    CHECK(refused.error().find("snapshot") != std::string_view::npos);
     CHECK_FALSE(fixture.store.save(channels).has_value());
     CHECK(fixture.messages.str().empty());
     CHECK(fs::is_directory(fixture.file()));
@@ -290,4 +291,50 @@ TEST_CASE("Version two snapshots refuse absent, fractional or out of range gener
         CHECK(fixture.store.generation() == 0);
         CHECK_FALSE(fs::exists(fixture.file()));
     }
+}
+
+TEST_CASE("A published but unflushed generation is refused and never reused", "[host][lineup][generation]")
+{
+    SnapshotFixture fixture;
+    bool flush_failed = true;
+    host::FileLineupPersistence store(fixture.directory, fixture.logger,
+        [&](const std::filesystem::path& path, std::string_view bytes) -> std::expected<void, host::SnapshotWriteFailure> {
+            const auto result = host::AtomicSnapshotFile(path).replace(bytes);
+            if (result && flush_failed) {
+                return std::unexpected(host::SnapshotWriteFailure{"snapshot directory flush failed after replacement", true});
+            }
+            return result;
+        });
+    const auto previous = std::vector{channel(1, 1, terrestrial())};
+    const auto refused = store.begin_scan(previous);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::ScanGenerationError::storage_refused);
+    CHECK(store.generation() == 1);
+    host::FileLineupPersistence reopened(fixture.directory, fixture.logger);
+    REQUIRE(reopened.load().size() == 1);
+    CHECK(reopened.generation() == 1);
+    flush_failed = false;
+    REQUIRE(store.begin_scan(previous) == 2);
+    CHECK_THAT(fixture.messages.str(), Catch::Matchers::ContainsSubstring("could not be flushed"));
+    CHECK(reopened.load().size() == 1);
+    CHECK(reopened.generation() == 2);
+}
+
+TEST_CASE("A failed writer callback does not terminate a save or reserve an unpublished generation", "[host][lineup][generation]")
+{
+    SnapshotFixture fixture;
+    const auto channels = std::vector{channel(1, 1, terrestrial())};
+    REQUIRE(fixture.store.begin_scan(channels) == 1);
+    host::FileLineupPersistence broken(fixture.directory, fixture.logger,
+        [](const std::filesystem::path&, std::string_view) -> std::expected<void, host::SnapshotWriteFailure> {
+            throw 7;
+        });
+    REQUIRE(broken.load().size() == 1);
+    CHECK_FALSE(broken.save(channels));
+    const auto reservation = broken.begin_scan(channels);
+    REQUIRE_FALSE(reservation);
+    CHECK(reservation.error() == application::ScanGenerationError::storage_refused);
+    CHECK(broken.generation() == 1);
+    REQUIRE(fixture.store.load().size() == 1);
+    CHECK(fixture.store.generation() == 1);
 }

@@ -17,6 +17,7 @@
 #include <spdlog/sinks/rotating_file_sink.h>
 
 #include "host/repeat_log_sink.hpp"
+#include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
 
 using qvn::host::RepeatGate;
@@ -37,6 +38,10 @@ TEST_CASE("Repeat allowances are independent by source and severity and monotoni
     CHECK(gate.allow(log_msg({"site.cpp", 12, "first"}, "host", spdlog::level::err, "error"), start));
     CHECK(gate.allow(other_text, start + 60s));
     CHECK(gate.allow(other_text, start + 24h));
+    RepeatGate extremes;
+    for (unsigned i = 0; i < RepeatGate::limit; ++i) { CHECK(extremes.allow(first, RepeatGate::Clock::time_point::min())); }
+    CHECK_FALSE(extremes.allow(first, RepeatGate::Clock::time_point::min()));
+    CHECK(extremes.allow(first, RepeatGate::Clock::time_point::max()));
 }
 
 TEST_CASE("Unlocated logs cannot bypass the cap by changing text or creating unlimited sites", "[host][logging]")
@@ -81,6 +86,31 @@ TEST_CASE("The concurrent sink forwards only five messages at one site and remov
     REQUIRE(last != std::string::npos);
     const auto terminator = bounded.size() >= 2 && bounded[bounded.size() - 2] == '\r' ? 2u : 1u;
     CHECK(bounded.size() - last - 1 - terminator == RepeatLogSink::maximum_payload_bytes);
+}
+
+TEST_CASE("Log truncation preserves complete Unicode characters at the exact byte boundary", "[host][logging]")
+{
+    constexpr auto limit = RepeatLogSink::maximum_payload_bytes;
+    std::ostringstream output;
+    auto sink = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{std::make_shared<spdlog::sinks::ostream_sink_mt>(output)});
+    spdlog::logger logger("fixture", sink);
+    logger.set_pattern("%v");
+    const std::string complete = std::string(limit - 2, 'x') + "\xC3\xA8";
+    const std::string incomplete = std::string(limit - 1, 'y');
+    logger.log(spdlog::source_loc("fixture.cpp", 30, "write"), spdlog::level::info, "{}", complete + "Z");
+    logger.log(spdlog::source_loc("fixture.cpp", 31, "write"), spdlog::level::info, "{}", incomplete + "\xC3\xA8");
+    logger.log(spdlog::source_loc("fixture.cpp", 32, "write"), spdlog::level::info, "{}", "Caff\xE8");
+    std::istringstream lines(output.str());
+    std::string first, second, third;
+    REQUIRE(std::getline(lines, first));
+    REQUIRE(std::getline(lines, second));
+    REQUIRE(std::getline(lines, third));
+    if (first.ends_with('\r')) { first.pop_back(); }
+    if (second.ends_with('\r')) { second.pop_back(); }
+    if (third.ends_with('\r')) { third.pop_back(); }
+    CHECK(first == complete);
+    CHECK(second == incomplete);
+    CHECK(third == "Caff\xEF\xBF\xBD");
 }
 
 TEST_CASE("Rotating file output is bounded even if producers supply oversized log messages", "[host][logging]")
@@ -156,4 +186,42 @@ TEST_CASE("Logger failures increment the counter without propagating and it satu
     CHECK(saturated.value() == (std::numeric_limits<std::uint8_t>::max)());
     saturated.record();
     CHECK(saturated.value() == (std::numeric_limits<std::uint8_t>::max)());
+}
+
+TEST_CASE("Application telemetry contains an exception escaping the logger", "[host][logging]")
+{
+    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+        void sink_it_(const log_msg&) override { throw 7; }
+        void flush_() override {}
+    };
+    auto counter = std::make_shared<qvn::host::LogFailureCounter<>>();
+    auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<ThrowingSink>());
+    logger->set_error_handler([](const std::string&) noexcept {});
+    CHECK_THROWS_AS(qvn::host::LoggerTelemetry(nullptr, counter), std::invalid_argument);
+    CHECK_THROWS_AS(qvn::host::LoggerTelemetry(logger, nullptr), std::invalid_argument);
+    qvn::host::LoggerTelemetry telemetry(logger, counter);
+    CHECK_NOTHROW(telemetry.report(qvn::application::TelemetryLevel::warning, "scan.persistence", "fixture"));
+    CHECK(counter->value() == 1);
+}
+
+TEST_CASE("A failed log output does not suppress other configured outputs", "[host][logging]")
+{
+    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+        void sink_it_(const log_msg&) override { throw std::runtime_error("fixture"); }
+        void flush_() override { throw std::runtime_error("fixture flush"); }
+    };
+    std::ostringstream output;
+    auto surviving = std::make_shared<spdlog::sinks::ostream_sink_mt>(output);
+    auto failed = std::make_shared<ThrowingSink>();
+    auto capped = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{failed, surviving});
+    spdlog::logger logger("fixture", capped);
+    qvn::host::LogFailureCounter<> failures;
+    logger.set_error_handler([&](const std::string&) noexcept { failures.record(); });
+    logger.set_pattern("%v");
+    logger.warn("condition remains visible");
+    CHECK(output.str().find("condition remains visible") != std::string::npos);
+    CHECK(failures.value() == 1);
+    logger.flush();
+    CHECK(failures.value() == 2);
+    CHECK_THROWS_AS(RepeatLogSink({surviving}, {}), std::invalid_argument);
 }

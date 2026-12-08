@@ -110,7 +110,7 @@ struct ScanStatus {
     std::vector<ScanBandEntry> band{};
     /// @brief The first distinct nonempty service names observed, in reception order.
     std::vector<std::string> preview{};
-    /// @brief The generation reserved for the running or most recent accepted scan.
+    /// @brief The latest reserved generation, including a published but unflushed reservation.
     std::uint64_t generation = 0;
     /// @brief The refusal of the last attempted start, if it was not accepted.
     std::optional<ScanStartError> start_refusal{};
