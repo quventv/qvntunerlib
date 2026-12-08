@@ -40,8 +40,8 @@ public:
 /// @brief Returns queued test packets and the configured stream end.
 class QueuedStream final : public qvn::application::ChannelStream {
 public:
-    QueuedStream(std::deque<std::vector<std::uint8_t>> chunks, qvn::application::StreamEnd end, std::atomic<int>& open)
-        : chunks_(std::move(chunks)), end_(end), open_(open)
+    QueuedStream(std::deque<std::vector<std::uint8_t>> chunks, qvn::application::StreamEnd end, std::atomic<int>& open, bool fail)
+        : chunks_(std::move(chunks)), end_(end), open_(open), fail_(fail)
     {
         ++open_;
     }
@@ -51,6 +51,7 @@ public:
     std::expected<std::vector<std::uint8_t>, qvn::application::StreamEnd> read(std::chrono::milliseconds) override
     {
         if (chunks_.empty()) {
+            if (fail_) { throw std::runtime_error("Fixture stream failed"); }
             return std::unexpected(end_);
         }
         auto next = std::move(chunks_.front());
@@ -62,6 +63,7 @@ private:
     std::deque<std::vector<std::uint8_t>> chunks_;
     qvn::application::StreamEnd end_;
     std::atomic<int>& open_;
+    bool fail_;
 };
 
 class FakeStreams final : public qvn::application::ChannelStreams {
@@ -73,7 +75,7 @@ public:
         if (refusal) {
             return std::unexpected(*refusal);
         }
-        return std::make_unique<QueuedStream>(chunks, end, open_streams);
+        return std::make_unique<QueuedStream>(chunks, end, open_streams, fail);
     }
 
     mutable std::mutex mutex;
@@ -82,6 +84,7 @@ public:
     std::deque<std::vector<std::uint8_t>> chunks;
     qvn::application::StreamEnd end = qvn::application::StreamEnd::source_ended;
     std::atomic<int> open_streams{0};
+    bool fail = false;
 };
 
 struct Rig {
@@ -369,6 +372,26 @@ TEST_CASE("An unavailable request logger cannot prevent the HTTP listener from s
     const auto result = client.Get("/discover.json");
     REQUIRE(result);
     CHECK(result->status == 200);
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.chunks = {std::vector<std::uint8_t>(188, 0x47)}; }
+    const auto stream = client.Get("/auto/v1");
+    REQUIRE(stream);
+    CHECK(stream->body.size() == 188);
     CHECK_NOTHROW(rig.frontend.stop());
+    CHECK(rig.streams.open_streams == 0);
     CHECK(sink->attempts() >= 3);
+}
+
+TEST_CASE("An unexpected stream reader failure closes that response and leaves the listener usable", "[delivery][frontend][stream]")
+{
+    Rig rig;
+    rig.streams.fail = true;
+    const auto port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    httplib::Client client("127.0.0.1", *port);
+    CHECK_FALSE(client.Get("/auto/v1"));
+    const auto healthy = client.Get("/discover.json");
+    REQUIRE(healthy);
+    CHECK(healthy->status == 200);
+    rig.frontend.stop();
+    CHECK(rig.streams.open_streams == 0);
 }

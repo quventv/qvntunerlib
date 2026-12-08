@@ -143,30 +143,35 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
             if (opened.error() == application::ChannelOpenError::tuner_busy) {
                 response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
             }
-            SPDLOG_LOGGER_WARN(&log(), "Channel {} was not opened: {}.", number, application::code_of(opened.error()));
+            diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "Channel {} was not opened: {}.", number, application::code_of(opened.error())); });
             return;
         }
 
-        SPDLOG_LOGGER_INFO(&log(), "Channel {} opened for a {}.", number, recording ? "recording" : "viewer");
+        diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} opened for a {}.", number, recording ? "recording" : "viewer"); });
         const auto stream = std::make_shared<std::unique_ptr<application::ChannelStream>>(std::move(*opened));
         response.set_chunked_content_provider(
             transport_stream,
             [this, stream, number, recording](std::size_t, httplib::DataSink& sink) {
-                auto bytes = (*stream)->read(longest_read);
-                if (bytes) {
-                    return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+                try {
+                    auto bytes = (*stream)->read(longest_read);
+                    if (bytes) {
+                        return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+                    }
+                    if (bytes.error() == application::StreamEnd::idle) {
+                        return sink.is_writable();
+                    }
+                    diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} ended for a {}: {}.", number, recording ? "recording" : "viewer", application::code_of(bytes.error())); });
+                    sink.done();
+                    return true;
+                } catch (...) {
+                    diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "Channel stream could not continue."); });
+                    return false;
                 }
-                if (bytes.error() == application::StreamEnd::idle) {
-                    return sink.is_writable();
-                }
-                SPDLOG_LOGGER_INFO(&log(), "Channel {} ended for a {}: {}.", number, recording ? "recording" : "viewer", application::code_of(bytes.error()));
-                sink.done();
-                return true;
             },
             [this, stream, number, recording](bool) {
                 // Release the tuner when the response ends.
                 stream->reset();
-                SPDLOG_LOGGER_DEBUG(&log(), "Channel {} stream closed for a {}.", number, recording ? "recording" : "viewer");
+                diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "Channel {} stream closed for a {}.", number, recording ? "recording" : "viewer"); });
             });
     });
 }
@@ -175,7 +180,7 @@ std::optional<DeviceIdentity> HdHomeRunFrontend::device_reached_by(const httplib
 {
     const std::string host = request.get_header_value("Host");
     if (request.get_header_value_count("Host") != 1 || !valid_authority(host)) {
-        SPDLOG_LOGGER_WARN(&log(), "An HDHomeRun request named a host that is no address and was refused.");
+        diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "An HDHomeRun request named a host that is no address and was refused."); });
         return std::nullopt;
     }
 

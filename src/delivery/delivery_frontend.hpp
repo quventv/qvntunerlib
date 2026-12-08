@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include <httplib.h>
 #include <spdlog/logger.h>
@@ -64,6 +65,14 @@ protected:
     /// @brief Gets the logger of the host.
     /// @return The logger.
     [[nodiscard]] spdlog::logger& log() const noexcept { return *logger_; }
+
+    /// @brief Contains diagnostic delivery failures without changing the protocol outcome.
+    /// @param action The synchronous logging operation.
+    template<typename Action>
+    void diagnostic(Action&& action) const noexcept
+    {
+        try { std::forward<Action>(action)(); } catch (...) { /* Logging is a side channel. */ }
+    }
 
     /// @brief Binds and starts the protocol transport.
     [[nodiscard]] virtual std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) = 0;

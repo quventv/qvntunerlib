@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "delivery/native_api_frontend.hpp"
+#include "rejecting_log_sink.hpp"
 
 using qvn::delivery::NativeApiFrontend;
 
@@ -73,8 +74,8 @@ public:
 constexpr const char* secret = "0123456789abcdef";
 
 struct Served {
-    explicit Served(std::string token = secret)
-        : api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"), std::chrono::milliseconds(5))
+    explicit Served(std::string token = secret, std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("test"))
+        : api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::move(logger), std::chrono::milliseconds(5))
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -309,4 +310,50 @@ TEST_CASE("The HTTP frontend reports an internal provider failure without exposi
     REQUIRE(healthy);
     CHECK(healthy->status == 200);
     CHECK(healthy->body == "<tv/>");
+}
+
+TEST_CASE("A native scan response preserves its outcome when the diagnostic receiver fails", "[delivery][api]")
+{
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
+    logger->set_level(spdlog::level::trace);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    Served served(secret, logger);
+    httplib::Client client("127.0.0.1", served.port);
+    const auto guide = client.Get("/api/v1/guide.xml");
+    REQUIRE(guide);
+    CHECK(guide->status == 200);
+    const auto refused = client.Post("/api/v1/scan", "", "application/json");
+    REQUIRE(refused);
+    CHECK(refused->status == 401);
+    const auto accepted = client.Post("/api/v1/scan", httplib::Headers{{"Authorization", std::string("Bearer ") + secret}}, "", "application/json");
+    REQUIRE(accepted);
+    CHECK(accepted->status == 202);
+    CHECK(served.scans.started == 1);
+    CHECK(sink->attempts() > 3);
+}
+
+TEST_CASE("An unavailable signal event provider ends only the affected HTTP response", "[delivery][api]")
+{
+    class FailedSignal final : public qvn::application::SignalReadings {
+    public:
+        std::size_t tuners() const noexcept override { return 1; }
+        std::optional<qvn::application::SignalReading> read(std::size_t) const override
+        {
+            throw std::runtime_error("Fixture signal unavailable");
+        }
+    } signal;
+    FixedGuide guide;
+    FixedLineup lineup;
+    FakeScans scans;
+    FixedDevices devices;
+    qvn::application::DisabledRecordingLeases recordings;
+    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<spdlog::logger>("fixture"));
+    const auto port = api.start("127.0.0.1", 0);
+    REQUIRE(port);
+    httplib::Client client("127.0.0.1", *port);
+    CHECK_FALSE(client.Get("/api/v1/signal", httplib::Headers{{"Accept", "text/event-stream"}}));
+    const auto healthy = client.Get("/api/v1/health");
+    REQUIRE(healthy);
+    CHECK(healthy->status == 200);
 }
