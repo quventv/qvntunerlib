@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "application/tuner_backend.hpp"
+#include "application/log_failure_reporter.hpp"
 
 namespace qvn::host {
 
@@ -47,8 +48,9 @@ class BuiltInBackends final {
 public:
     /// @brief Adds the backends.
     /// @param catalogue The catalogue to fill.
+    /// @param failures The optional receiver for escaped native notice failures.
     /// @return Whether a decoder is available, or why composition failed.
-    [[nodiscard]] std::expected<bool, std::string> add_to(BackendCatalogue& catalogue) const;
+    [[nodiscard]] std::expected<bool, std::string> add_to(BackendCatalogue& catalogue, std::shared_ptr<application::LogFailureReporter> failures = {}) const;
 
     /// @brief Opens runtime roles and verifies the loaded bridge revisions.
     /// @param revision The host's compiled source revision.

@@ -1,3 +1,10 @@
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
@@ -8,13 +15,8 @@
 #include "adapters/native_handle.hpp"
 #include "adapters/native_diagnostic_text.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
+#include "adapters/tsduck/notice_delivery.hpp"
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
 #include <windows.h>
 
 #include <algorithm>
@@ -42,13 +44,14 @@ constexpr std::array notice_table{
     std::pair{QVN_TD_NOTICE_STREAM_FAILED, NoticeMeaning::stream_failed},
     std::pair{QVN_TD_NOTICE_STREAM_CANCELLED, NoticeMeaning::stream_cancelled},
 };
-std::string stream_failure_detail();
-std::string no_notice_detail() { return {}; }
+class Bridge;
+std::string stream_failure_detail(const Bridge& api);
+std::string no_notice_detail(const Bridge&) { return {}; }
 struct NoticeLog {
     NoticeMeaning meaning;
     spdlog::level::level_enum level;
     const char* text;
-    std::string (*detail)();
+    std::string (*detail)(const Bridge&);
 };
 constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::unknown_device, spdlog::level::warn, "BDA model not registered; using available quality without calibrated power or SNR", &no_notice_detail},
@@ -61,23 +64,10 @@ constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::stream_cancelled, spdlog::level::debug, "TSDuck stream cancelled.", &no_notice_detail},
 };
 
-void QVN_TD_CALL on_notice(void*, int32_t notice) noexcept
-{
-    const auto logger = spdlog::default_logger();
-    const auto unknown = [&] {
-        static std::atomic_flag reported{};
-        if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown TSDuck ABI notice"); }
-    };
-    if (notice < QVN_TD_NOTICE_BDA_UNKNOWN || notice > QVN_TD_NOTICE_STREAM_CANCELLED) { unknown(); return; }
-    const auto meaning = map_status(notice_table, static_cast<WireNotice>(notice), NoticeMeaning::unknown,
-        [&](WireNotice) { unknown(); });
-    const auto found = std::ranges::find(notice_logs, meaning, &NoticeLog::meaning);
-    if (found == notice_logs.end()) { unknown(); return; }
-    logger->log(found->level, "{}{}", found->text, found->detail());
-}
+void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
 public:
-    Bridge()
+    explicit Bridge(std::shared_ptr<LogFailureReporter> failures) : failures_(std::move(failures))
     {
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
@@ -88,7 +78,7 @@ public:
             QVN_RESOLVE(filter_read); QVN_RESOLVE(event_reader_create); QVN_RESOLVE(event_reader_read);
             QVN_RESOLVE(event_reader_destroy); QVN_RESOLVE(services_read);
 #undef QVN_RESOLVE
-            if (set_notice_cb(nullptr, on_notice) != QVN_TD_OK) {
+            if (set_notice_cb(this, on_notice) != QVN_TD_OK) {
                 throw std::runtime_error("TSDuck ABI notice registration failed");
             }
     }
@@ -96,6 +86,8 @@ public:
     ~Bridge() { (void)set_notice_cb(nullptr, nullptr); }
     Bridge(const Bridge&) = delete;
     Bridge& operator=(const Bridge&) = delete;
+
+    [[nodiscard]] LogFailureReporter* failure_reporter() const noexcept { return failures_.get(); }
 
 #define QVN_PROC(name) decltype(&qvn_td_##name) name = nullptr
     QVN_PROC(version); QVN_PROC(tuner_create); QVN_PROC(tuner_destroy); QVN_PROC(tune); QVN_PROC(tune_observed); QVN_PROC(source_commit); QVN_PROC(services);
@@ -123,17 +115,45 @@ public:
 
 private:
     NativeBridgeLibrary library_{L"qvn_tsduck_bridge.dll", "qvn_tsduck_bridge.dll", QVN_TD_ABI_VERSION, "qvn_td_version"};
+    const std::shared_ptr<LogFailureReporter> failures_;
 };
 
-Bridge& bridge()
+Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {})
 {
-    static Bridge api;
+    static Bridge api(std::move(failures));
     return api;
 }
 
-std::string stream_failure_detail()
+std::string stream_failure_detail(const Bridge& api)
 {
-    return bridge().diagnostic();
+    return api.diagnostic();
+}
+
+void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
+{
+    if (!context) { return; }
+    const auto& api = *static_cast<Bridge*>(context);
+    auto* failures = api.failure_reporter();
+    const NoticeDelivery delivery(failures);
+    delivery.dispatch([&] {
+        const auto logger = spdlog::default_logger();
+        if (!logger) {
+            if (failures) { failures->record(); }
+            return;
+        }
+        const auto unknown = [&] {
+            static std::atomic_flag reported{};
+            if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown TSDuck ABI notice"); }
+        };
+        if (notice < QVN_TD_NOTICE_BDA_UNKNOWN || notice > QVN_TD_NOTICE_STREAM_CANCELLED) { unknown(); return; }
+        const auto meaning = map_status(notice_table, static_cast<WireNotice>(notice), NoticeMeaning::unknown,
+            [&](WireNotice) { unknown(); });
+        const auto found = std::ranges::find(notice_logs, meaning, &NoticeLog::meaning);
+        if (found == notice_logs.end()) { unknown(); return; }
+        delivery.write([&] { return std::string(found->text) + found->detail(api); }, [&](std::string_view text) {
+            logger->log(found->level, spdlog::string_view_t(text.data(), text.size()));
+        });
+    });
 }
 
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
@@ -453,10 +473,10 @@ std::unique_ptr<ReceptionFactory> TsFileBackend::reception(GuideStore& events, S
 }
 std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(true); }
 
-std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open()
+std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures)
 {
     try {
-        (void)bridge();
+        (void)bridge(std::move(failures));
         return std::shared_ptr<TsduckDecoding>(new TsduckDecoding());
     } catch (const std::exception& error) {
         return std::unexpected(std::string(error.what()));

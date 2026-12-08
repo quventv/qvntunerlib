@@ -1,3 +1,7 @@
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+
 #include "host/backend_catalogue.hpp"
 
 #include <utility>
@@ -72,11 +76,12 @@ void add(BackendCatalogue& catalogue, const char* name, std::shared_ptr<const ap
 
 } // namespace
 
-std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] BackendCatalogue& catalogue) const
+std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] BackendCatalogue& catalogue,
+    [[maybe_unused]] std::shared_ptr<application::LogFailureReporter> failures) const
 {
     std::shared_ptr<const application::MultiplexDecoding> decoding;
 #if defined(QVN_HAS_TSDUCK)
-    const auto opened = adapters::TsduckDecoding::open();
+    const auto opened = adapters::TsduckDecoding::open(std::move(failures));
     if (!opened) {
         return std::unexpected(opened.error());
     }

@@ -4,6 +4,7 @@
 #include <concepts>
 #include <cstdint>
 #include <limits>
+#include "application/log_failure_reporter.hpp"
 
 namespace qvn::host {
 
@@ -11,10 +12,10 @@ namespace qvn::host {
 /// @tparam Count The unsigned counter representation.
 template<std::unsigned_integral Count = std::uint64_t>
     requires (!std::same_as<Count, bool>)
-class LogFailureCounter final {
+class LogFailureCounter final : public application::LogFailureReporter {
 public:
     /// @brief Records one failure, saturating at the maximum value.
-    void record() noexcept
+    void record() noexcept override
     {
         auto previous = count_.load(std::memory_order_relaxed);
         while (previous != (std::numeric_limits<Count>::max)() &&

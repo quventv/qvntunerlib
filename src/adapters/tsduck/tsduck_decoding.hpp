@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/multiplex_decoding.hpp"
+#include "application/log_failure_reporter.hpp"
 
 namespace qvn::adapters {
 
@@ -8,8 +9,9 @@ namespace qvn::adapters {
 class TsduckDecoding final : public application::MultiplexDecoding {
 public:
     /// @brief Opens and checks the decoder before any receiver is composed.
+    /// @param failures The optional host receiver for escaped logging failures.
     /// @return The decoder or a named failure identifying the unavailable ABI or version.
-    [[nodiscard]] static std::expected<std::shared_ptr<TsduckDecoding>, std::string> open();
+    [[nodiscard]] static std::expected<std::shared_ptr<TsduckDecoding>, std::string> open(std::shared_ptr<application::LogFailureReporter> failures = {});
 
     [[nodiscard]] std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId service) const override;
     [[nodiscard]] std::unique_ptr<application::EventReading> events(application::GuideStore& events) const override;

@@ -6,7 +6,7 @@
 
 namespace qvn::adapters {
 
-std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open()
+std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<application::LogFailureReporter>)
 {
     return std::shared_ptr<TsduckDecoding>(new TsduckDecoding());
 }

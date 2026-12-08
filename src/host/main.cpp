@@ -196,7 +196,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
 
     host::BackendCatalogue catalogue;
-    const auto composed = host::BuiltInBackends().add_to(catalogue);
+    const auto composed = host::BuiltInBackends().add_to(catalogue, log_failures);
     if (!composed) {
         SPDLOG_LOGGER_ERROR(log, "{}", composed.error());
         return 1;

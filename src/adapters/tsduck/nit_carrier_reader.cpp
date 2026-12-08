@@ -105,8 +105,14 @@ class ReceiveTimeoutScope final {
 public:
     ReceiveTimeoutScope(ts::Tuner& tuner, std::chrono::milliseconds wait)
         : tuner_(tuner), previous_(tuner.receiveTimeout()), installed_(tuner.setReceiveTimeout(wait)) {}
-    ~ReceiveTimeoutScope() { if (installed_) { tuner_.setReceiveTimeout(previous_); } }
+    ~ReceiveTimeoutScope() { if (installed_) { static_cast<void>(tuner_.setReceiveTimeout(previous_)); } }
     [[nodiscard]] bool installed() const noexcept { return installed_; }
+    [[nodiscard]] bool restore()
+    {
+        if (!installed_) { return true; }
+        installed_ = false;
+        return tuner_.setReceiveTimeout(previous_);
+    }
 private:
     ts::Tuner& tuner_;
     std::chrono::milliseconds previous_;
@@ -210,17 +216,21 @@ std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(
     std::chrono::milliseconds timeout, const ts::AbortInterface* abort) const
 {
     const auto slice = std::min(timeout, std::chrono::milliseconds(500));
-    const ReceiveTimeoutScope receiving(tuner, slice);
+    ReceiveTimeoutScope receiving(tuner, slice);
     if (!receiving.installed()) { return std::unexpected(application::TunerError::failed); }
     LiveNetworkTables tables(duck);
     std::vector<ts::TSPacket> buffer(512);
     const auto deadline = std::chrono::steady_clock::now() + timeout;
+    bool configured = true;
     while (!tables.complete() && std::chrono::steady_clock::now() < deadline && !(abort && abort->aborting())) {
         const auto started = std::chrono::steady_clock::now();
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - started);
         if (remaining <= std::chrono::milliseconds::zero()) { break; }
         const auto wait = std::min(slice, remaining);
-        if (wait != tuner.receiveTimeout() && !tuner.setReceiveTimeout(wait)) { return std::unexpected(application::TunerError::failed); }
+        if (wait != tuner.receiveTimeout() && !tuner.setReceiveTimeout(wait)) {
+            configured = false;
+            break;
+        }
         const auto count = tuner.receive(buffer.data(), buffer.size(), abort);
         if (count == 0) {
             if ((abort && abort->aborting()) || !tuner.isOpen() ||
@@ -231,6 +241,7 @@ std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(
             tables.feed(buffer[at]);
         }
     }
+    if (!receiving.restore() || !configured) { return std::unexpected(application::TunerError::failed); }
     if (abort && abort->aborting()) { return std::unexpected(application::TunerError::cancelled); }
     if (!tables.complete()) { return NitCarriers{}; }
     return read(duck, *tables.nit, current, ts::TransportStreamId(tables.sdt->ts_id, tables.sdt->onetw_id));

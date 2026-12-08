@@ -43,9 +43,11 @@ public:
     /// @brief Locks the tuner and starts publishing multiplex packets.
     /// @param multiplex Multiplex to read; must outlive the call.
     /// @return Success once locked, or the failure. Later lock loss ends the stream.
+    /// @details Opening waits for tuning and pipe confirmation within their deadlines; it is not externally cancellable.
     [[nodiscard]] std::expected<void, application::TunerError> start(const domain::Multiplex& multiplex) override;
 
     /// @brief Stops reading and closes the source; does nothing when stopped.
+    /// @details May abort a receive after start returns; it does not race the opening.
     void stop() override;
 
 private:

@@ -9,7 +9,6 @@
 #include "application/signal_board.hpp"
 
 namespace ts {
-class AbortInterface;
 class DuckContext;
 class Tuner;
 class TSScanner;
@@ -55,9 +54,9 @@ public:
 
     /// @brief Confirms a selected DVB-T2 pipe during reception.
     /// @param multiplex The requested multiplex.
-    /// @param abort Optional reception cancellation.
-    /// @return Success, or the named refusal.
-    [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex, const ts::AbortInterface* abort = nullptr);
+    /// @return Success, or the named refusal before the opening returns.
+    /// @details Pipe confirmation has its own lock-wait deadline; stop is valid after opening.
+    [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex);
 
     /// @brief Tunes and reads tables with one scanner-owned start and stop.
     /// @param multiplex The carrier.

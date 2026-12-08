@@ -27,14 +27,22 @@ namespace {
 class ScriptedTuner final : public ts::Tuner {
 public:
     using Read = std::function<std::size_t(ts::TSPacket*, std::size_t, const ts::AbortInterface*)>;
-    ScriptedTuner(ts::DuckContext& duck, Read read) : ts::Tuner(duck), read_(std::move(read)) {}
+    using Configure = std::function<bool(std::chrono::milliseconds)>;
+    ScriptedTuner(ts::DuckContext& duck, Read read, Configure configure = {})
+        : ts::Tuner(duck), read_(std::move(read)), configure_(std::move(configure)) {}
     bool isOpen() const override { return true; }
-    bool setReceiveTimeout(std::chrono::milliseconds wait) override { timeout_ = wait; return true; }
+    bool setReceiveTimeout(std::chrono::milliseconds wait) override
+    {
+        if (configure_ && !configure_(wait)) { return false; }
+        timeout_ = wait;
+        return true;
+    }
     std::chrono::milliseconds receiveTimeout() const override { return timeout_; }
     std::size_t receive(ts::TSPacket* packets, std::size_t capacity, const ts::AbortInterface* abort) override
     { return read_(packets, capacity, abort); }
 private:
     Read read_;
+    Configure configure_;
     std::chrono::milliseconds timeout_{0};
 };
 
@@ -118,6 +126,48 @@ TEST_CASE("A refused receive timeout is a tuner failure, not missing pipe eviden
     CHECK(result.error() == application::TunerError::failed);
 }
 
+TEST_CASE("Refused timeout restoration cannot publish successful pipe evidence", "[tsduck][nit][gap]")
+{
+    ts::DuckContext duck;
+    const auto packets = tables(duck);
+    unsigned restores = 0;
+    ScriptedTuner tuner(duck, [&](ts::TSPacket* out, std::size_t capacity, const ts::AbortInterface*) {
+        REQUIRE(capacity >= packets.size());
+        std::copy(packets.begin(), packets.end(), out);
+        return packets.size();
+    }, [&](std::chrono::milliseconds wait) {
+        if (wait == 0ms) { ++restores; return false; }
+        return true;
+    });
+    const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, domain::Plp::from(7).value());
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 300ms);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::failed);
+    CHECK(restores > 0);
+}
+
+TEST_CASE("A later slice timeout refusal restores the original timeout", "[tsduck][nit][gap]")
+{
+    ts::DuckContext duck;
+    unsigned reads = 0;
+    unsigned configured = 0;
+    ScriptedTuner tuner(duck, [&](ts::TSPacket*, std::size_t, const ts::AbortInterface*) {
+        ++reads;
+        std::this_thread::sleep_for(300ms);
+        return std::size_t{0};
+    }, [&](std::chrono::milliseconds wait) {
+        if (wait == 0ms) { return true; }
+        return ++configured == 1;
+    });
+    const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 600ms);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::failed);
+    CHECK(reads == 1);
+    CHECK(configured == 2);
+    CHECK(tuner.receiveTimeout() == 0ms);
+}
+
 TEST_CASE("Repeated receive timeouts stop at the live confirmation deadline", "[tsduck][nit][gap]")
 {
     ts::DuckContext duck;
@@ -164,4 +214,5 @@ TEST_CASE("Cancellation ends pipe confirmation while receive is waiting", "[tsdu
     const auto result = pending.get();
     REQUIRE_FALSE(result);
     CHECK(result.error() == application::TunerError::cancelled);
+    CHECK(tuner.receiveTimeout() == 0ms);
 }

@@ -1,16 +1,76 @@
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
+#include "adapters/tsduck/notice_delivery.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <spdlog/spdlog.h>
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
 
 using namespace qvn;
 using namespace std::chrono_literals;
+
+namespace {
+class FailureCount final : public application::LogFailureReporter {
+public:
+    void record() noexcept override { ++count; }
+    unsigned count = 0;
+};
+}
+
+TEST_CASE("A notice formatting failure is counted and only a fixed message is delivered", "[tsduck][proxy][notice]")
+{
+    FailureCount failures;
+    const adapters::NoticeDelivery delivery(&failures);
+    std::ostringstream messages;
+    spdlog::logger logger("notice-format", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
+    logger.set_pattern("%v");
+    logger.set_error_handler([&](const std::string&) noexcept { failures.record(); });
+    delivery.dispatch([&] {
+        delivery.write([]() -> std::string { throw std::runtime_error("fixture confidential detail"); }, [&](std::string_view text) {
+            logger.log(spdlog::level::warn, spdlog::string_view_t(text.data(), text.size()));
+        });
+    });
+    CHECK(failures.count == 1);
+    CHECK((messages.str() == "TSDuck notice formatting failed.\n" || messages.str() == "TSDuck notice formatting failed.\r\n"));
+}
+
+TEST_CASE("An exception before notice logging cannot cross the callback boundary", "[tsduck][proxy][notice]")
+{
+    FailureCount failures;
+    const adapters::NoticeDelivery delivery(&failures);
+    delivery.dispatch([] { throw std::runtime_error("fixture pre-call failure"); });
+    CHECK(failures.count == 1);
+    std::string received;
+    delivery.dispatch([&] { delivery.write([] { return std::string("safe notice"); }, [&](std::string_view text) { received = text; }); });
+    CHECK(received == "safe notice");
+    CHECK(failures.count == 1);
+}
+
+TEST_CASE("An exception rethrown by the logger is contained after its failure handler", "[tsduck][proxy][notice]")
+{
+    class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+        void sink_it_(const spdlog::details::log_msg&) override { throw 7; }
+        void flush_() override {}
+    };
+    FailureCount failures;
+    unsigned logger_failures = 0;
+    const adapters::NoticeDelivery delivery(&failures);
+    spdlog::logger logger("notice-write", std::make_shared<ThrowingSink>());
+    logger.set_error_handler([&](const std::string&) noexcept { ++logger_failures; failures.record(); });
+    delivery.dispatch([&] {
+        delivery.write([] { return std::string("safe notice"); }, [&](std::string_view text) {
+            logger.log(spdlog::level::warn, spdlog::string_view_t(text.data(), text.size()));
+        });
+    });
+    CHECK(logger_failures == 1);
+    CHECK(failures.count == 2);
+}
 
 TEST_CASE("Windows proxy receives the file backend and reports the absent file through the ABI", "[tsduck][proxy]")
 {

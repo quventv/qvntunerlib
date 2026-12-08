@@ -42,7 +42,7 @@ public:
 
     /// @brief Reads NIT/SDT from an already-running stream without changing its lifecycle.
     /// @param abort The optional cancellation role.
-    /// @return The network evidence, or a timeout-configuration failure.
+    /// @return The network evidence, cancellation, or a timeout configuration or restoration failure.
     [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
         const domain::Multiplex& current, std::chrono::milliseconds timeout, const ts::AbortInterface* abort = nullptr) const;
 };

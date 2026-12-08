@@ -296,12 +296,12 @@ std::chrono::milliseconds TsduckSession::lock_wait() const noexcept
     return state_->lock_wait;
 }
 
-std::expected<void, TunerError> TsduckSession::verify_reception(const domain::Multiplex& multiplex, const ts::AbortInterface* abort)
+std::expected<void, TunerError> TsduckSession::verify_reception(const domain::Multiplex& multiplex)
 {
     CarrierWireWriter writer;
     const auto wire = multiplex.accept(writer);
     if (wire.delivery != QVN_NATIVE_TERRESTRIAL || wire.plp == -1) { return {}; }
-    const auto announced = NitCarrierReader().read_live(state_->duck, state_->tuner, multiplex, state_->lock_wait, abort);
+    const auto announced = NitCarrierReader().read_live(state_->duck, state_->tuner, multiplex, state_->lock_wait);
     if (!announced) { return std::unexpected(announced.error()); }
     return verify_pipe(domain::Plp::from(wire.plp).value(), *announced, state_->platform.requires_pipe_confirmation());
 }
