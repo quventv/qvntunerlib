@@ -26,6 +26,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Interrupt recorded-stream pacing immediately on stop rather than waiting for the next packet deadline; stop when a shortened recording contains no complete packet.
 - Refuse missing backend makers and null factory results instead of accepting an unusable backend.
 - Contain packet-input reception failures and close readers and signal state before reporting the outcome.
+- Log the cause when a TSDuck stream is closed because a delivery from the native interface failed.
 - Preserve the previous lineup when a recording revokes a scan during tuner teardown.
 - Keep complete Unicode characters at the log byte limit and replace invalid encoding.
 - Contain exceptions escaping application telemetry and count failed log delivery without interrupting primary work.

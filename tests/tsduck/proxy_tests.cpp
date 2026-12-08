@@ -2,6 +2,7 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
+#include "adapters/tsduck/delivery_guard.hpp"
 #include "../support/rejecting_log_sink.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -9,6 +10,8 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
@@ -71,6 +74,27 @@ TEST_CASE("An exception rethrown by the logger is contained after its failure ha
     });
     CHECK(logger_failures == 1);
     CHECK(failures.count == 2);
+}
+
+TEST_CASE("A failed stream delivery names its cause once and refuses the later ones", "[tsduck][proxy]")
+{
+    adapters::DeliveryGuard guard;
+    std::vector<std::string> causes;
+    const auto abandon = [&](std::string_view cause) noexcept { causes.emplace_back(cause); };
+    unsigned delivered = 0;
+    guard.run([&] { ++delivered; }, abandon);
+    guard.run([] { throw std::runtime_error("fixture packet refusal"); }, abandon);
+    guard.run([&] { ++delivered; }, abandon);
+    guard.run([] { throw std::runtime_error("fixture second refusal"); }, abandon);
+    CHECK(delivered == 1);
+    CHECK(causes == std::vector<std::string>{"fixture packet refusal"});
+    guard.reset();
+    guard.run([] { throw 7; }, abandon);
+    CHECK(causes == std::vector<std::string>{"fixture packet refusal", "unknown failure"});
+    guard.reset();
+    guard.stop();
+    guard.run([&] { ++delivered; }, abandon);
+    CHECK(delivered == 1);
 }
 
 TEST_CASE("The proxy receives the file backend and reports the absent file through the ABI", "[tsduck][proxy]")

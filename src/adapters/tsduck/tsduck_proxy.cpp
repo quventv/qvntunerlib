@@ -18,6 +18,7 @@
 #include "adapters/native_diagnostic_text.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
+#include "adapters/tsduck/delivery_guard.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -407,7 +408,7 @@ public:
     std::expected<void, TunerError> start(const domain::Multiplex& mux) override
     {
         stop();
-        failed_ = false;
+        delivery_.reset();
         CarrierWireWriter writer;
         const auto carrier = mux.accept(writer);
         const auto status = bridge().stream_start(handle_.get(), &carrier);
@@ -426,8 +427,10 @@ private:
     template<typename F>
     void deliver(F&& action) noexcept
     {
-        if (failed_) { return; }
-        try { action(); } catch (...) { failed_ = true; on_end(this); }
+        delivery_.run(std::forward<F>(action), [this](std::string_view cause) noexcept {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck stream delivery failed: {}.", cause); });
+            on_end(this);
+        });
     }
 
     static void QVN_TD_CALL on_packets(void* context, const uint8_t* data, uint64_t size) noexcept
@@ -461,14 +464,18 @@ private:
     static void QVN_TD_CALL on_end(void* context) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        try { self.signal_.clear(self.tuner_); self.packets_.close(); } catch (...) { self.failed_ = true; }
+        try { self.signal_.clear(self.tuner_); self.packets_.close(); }
+        catch (...) {
+            self.delivery_.stop();
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck stream could not be closed."); });
+        }
     }
 
     PacketFanOut& packets_;
     GuideStore& events_;
     SignalBoard& signal_;
     std::size_t tuner_;
-    bool failed_ = false;
+    DeliveryGuard delivery_;
     NativeHandle<qvn_td_stream, &Bridge::stream_destroy> handle_;
 };
 
