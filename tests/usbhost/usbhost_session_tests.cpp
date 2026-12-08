@@ -46,9 +46,9 @@ constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":2,\"server\":\"
 
 TEST_CASE("The USB bridge version two sends a split packet without losing its boundaries")
 {
+    std::array<std::string, 4> commands;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
-    std::array<std::string, 4> commands;
     peer.run([&](testing::FakeBridge& fake) {
         const auto control = fake.accept();
         commands[0] = fake.line(control);
@@ -144,9 +144,9 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
 
 TEST_CASE("A second-generation USB tune without a pipe does not inherit the previous pipe")
 {
+    std::array<std::string, 2> requests;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
-    std::array<std::string, 2> requests;
     peer.run([&](testing::FakeBridge& fake) {
         for (std::size_t index = 0; index < requests.size(); ++index) {
             const auto control = fake.accept();

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <future>
 #include <map>
+#include <random>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -40,20 +41,36 @@ const TerrestrialMultiplex any_carrier(Frequency::from_hertz(474'000'000).value(
 class Recording final {
 public:
     explicit Recording(const Bytes& bytes, const std::string& name)
-        : path_(std::filesystem::temp_directory_path() / ("qvn-" + name + ".ts"))
+        : directory_(std::filesystem::temp_directory_path() / ("qvn-" + name + "-" +
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(std::random_device{}()))),
+          path_(directory_ / "recording.ts")
     {
-        std::ofstream(path_, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!std::filesystem::create_directory(directory_)) { throw std::runtime_error("Cannot reserve recording fixture directory"); }
+        try {
+            std::ofstream file(path_, std::ios::binary);
+            file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            file.close();
+            if (!file) { throw std::runtime_error("Cannot write recording fixture"); }
+        } catch (...) {
+            remove();
+            throw;
+        }
     }
 
-    ~Recording()
-    {
-        std::error_code ignored;
-        std::filesystem::remove(path_, ignored);
-    }
+    ~Recording() { remove(); }
+    Recording(const Recording&) = delete;
+    Recording& operator=(const Recording&) = delete;
 
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
 
 private:
+    void remove() noexcept
+    {
+        std::error_code ignored;
+        std::filesystem::remove(path_, ignored);
+        std::filesystem::remove(directory_, ignored);
+    }
+    std::filesystem::path directory_;
     std::filesystem::path path_;
 };
 
@@ -114,6 +131,22 @@ Bytes clocked(std::uint64_t ticks_between, std::size_t packets_between)
 
 } // namespace
 
+TEST_CASE("Independent recordings with the same label retain their own contents and cleanup", "[tsduck][file]")
+{
+    const Recording first(Bytes{1, 2}, "shared-label");
+    std::filesystem::path retired;
+    {
+        const Recording second(Bytes{3, 4, 5}, "shared-label");
+        retired = second.path();
+        REQUIRE(first.path() != retired);
+        CHECK(std::filesystem::file_size(first.path()) == 2);
+        CHECK(std::filesystem::file_size(retired) == 3);
+        CHECK(std::ifstream(first.path(), std::ios::binary).get() == 1);
+        CHECK(std::ifstream(retired, std::ios::binary).get() == 3);
+    }
+    CHECK_FALSE(std::filesystem::exists(retired.parent_path()));
+    CHECK(std::filesystem::exists(first.path()));
+}
 TEST_CASE("A recording lists the services it describes, numbered as its network says", "[tsduck][file]")
 {
     constexpr std::array<std::uint8_t, 6> numbers{0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
