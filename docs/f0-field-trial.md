@@ -42,7 +42,7 @@ Facts measured on 2026-12-07 with one tuner on one antenna in Sicily; the last t
 | Faults: unplugged in capture, no antenna | error codes qvntuner must name; both need a hand on the hardware |
 | Library research at latest versions | HTTP and RTSP server, test framework, vcpkg ports, stdexec, sentry-native, libhdhomerun |
 
-## macOS (session mbpro3, no hardware)
+## macOS (no hardware)
 
 | Check | Result |
 |---|---|
@@ -65,5 +65,5 @@ Facts measured on 2026-12-07 with one tuner on one antenna in Sicily; the last t
 | plf-hive | 1.55.0 (vcpkg) | |
 | vcpkg registry | 2026.10.16 | baseline to pin |
 | libhdhomerun | 20261204 | LGPL, linked dynamically; vcpkg has no port, so it is built from its sources |
-| GoogleTest | 1.18.0 | needs C++17; mbpro3 used it for the macOS proof |
+| GoogleTest | 1.18.0 | needs C++17; used for the macOS proof |
 | RTSP server | live555 2026-09-23 (vcpkg) | needed only by the SAT>IP variant |
