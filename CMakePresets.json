@@ -23,10 +23,6 @@
     },
     { "name": "gcc-asan", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" } },
     { "name": "gcc-tsan", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer" } },
-    { "name": "lane1", "inherits": "msvc" },
-    { "name": "lane2", "inherits": "msvc" },
-    { "name": "lane3", "inherits": "msvc" },
-    { "name": "lane4", "inherits": "msvc" },
     { "name": "clang", "inherits": "base", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
     {
       "name": "asan",
@@ -41,10 +37,6 @@
     { "name": "gcc", "configurePreset": "gcc" },
     { "name": "gcc-asan", "configurePreset": "gcc-asan" },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan" },
-    { "name": "lane1", "configurePreset": "lane1" },
-    { "name": "lane2", "configurePreset": "lane2" },
-    { "name": "lane3", "configurePreset": "lane3" },
-    { "name": "lane4", "configurePreset": "lane4" },
     { "name": "clang", "configurePreset": "clang" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" }
@@ -54,10 +46,6 @@
     { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true } },
     { "name": "gcc-asan", "configurePreset": "gcc-asan", "output": { "outputOnFailure": true } },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan", "output": { "outputOnFailure": true } },
-    { "name": "lane1", "configurePreset": "lane1", "output": { "outputOnFailure": true } },
-    { "name": "lane2", "configurePreset": "lane2", "output": { "outputOnFailure": true } },
-    { "name": "lane3", "configurePreset": "lane3", "output": { "outputOnFailure": true } },
-    { "name": "lane4", "configurePreset": "lane4", "output": { "outputOnFailure": true } },
     { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true } },
     { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } },
     { "name": "tsan", "configurePreset": "tsan", "output": { "outputOnFailure": true } }
