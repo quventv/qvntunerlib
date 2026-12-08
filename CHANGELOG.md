@@ -71,6 +71,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Declare that stopping a multiplex stream never throws, as destructors and lease expiry require of every implementation.
 - State that the SAT>IP frontend announces itself and does not answer SSDP searches.
 
+### Notes
+- The linux-x64 payload announced under 0.5.0 for this version is not part of it and has no version yet.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
