@@ -290,7 +290,7 @@ try {
     }
     if ($bridgeMetadata) { $tools.bridgeCompiler = $bridgeMetadata.Compiler }
     $tools.tsduckRevision = $tsduckRevision
-    $manifest = [ordered]@{schema=1;repository='https://github.com/nickayl/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
+    $manifest = [ordered]@{schema=1;repository='https://github.com/quventv/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
         version=$productVersion;apiVersion=1;tools=$tools;files=@();closure=@()}
     if ($IsLinux) {
         $manifest.minimumGlibc = $MinimumGlibc.ToString()

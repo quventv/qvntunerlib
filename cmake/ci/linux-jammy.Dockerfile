@@ -26,7 +26,7 @@ ENV CC=gcc-16 CXX=g++-16 VCPKG_MAX_CONCURRENCY=2 LC_ALL=C.UTF-8 TSDUCK=/usr
 ENV QVN_CONTAINER_BASE_DIGEST=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 RUN set -eux; \
-    git clone --filter=blob:none --no-checkout https://github.com/nickayl/tsduck.git /tmp/tsduck; \
+    git clone --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git /tmp/tsduck; \
     git -C /tmp/tsduck checkout --detach 9c599d7672e22e89954a37295a604e49efea3b52; \
     test "$(git -C /tmp/tsduck rev-parse HEAD)" = 9c599d7672e22e89954a37295a604e49efea3b52; \
     cd /tmp/tsduck; \

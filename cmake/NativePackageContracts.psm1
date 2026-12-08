@@ -203,7 +203,7 @@ function Assert-NativeManifest([string] $Stage, [string[]] $RuntimePaths) {
     $manifestPath = Join-Path $Stage 'manifest.json'
     if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'Missing payload manifest' }
     $Manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-    if ($Manifest.repository -cne 'https://github.com/nickayl/qvntunerlib') { throw 'Invalid package repository' }
+    if ($Manifest.repository -cne 'https://github.com/quventv/qvntunerlib') { throw 'Invalid package repository' }
     $expected = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($entry in $Manifest.files) {
         $name = [string]$entry.path

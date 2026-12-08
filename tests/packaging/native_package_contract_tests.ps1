@@ -177,7 +177,7 @@ try {
     Set-Content -LiteralPath (Join-Path $stage 'LICENSE') 'notice'
     $hostEntry=Entry $stage 'qvntuner.exe'
     $noticeEntry=Entry $stage 'LICENSE'
-    $manifest=[ordered]@{repository='https://github.com/nickayl/qvntunerlib';files=@($hostEntry,$noticeEntry);
+    $manifest=[ordered]@{repository='https://github.com/quventv/qvntunerlib';files=@($hostEntry,$noticeEntry);
         closure=@([ordered]@{path='qvntuner.exe';sha256=$hostEntry.sha256;licence='LICENSE'})}
     $manifestPath=Join-Path $stage 'manifest.json'
     Refuses {Assert-NativeManifest $stage @('qvntuner.exe')} 'missing manifest'

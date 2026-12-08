@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $revision = '9c599d7672e22e89954a37295a604e49efea3b52'
 $fork = Join-Path $env:RUNNER_TEMP 'tsduck-fork'
-git clone --filter=blob:none --no-checkout https://github.com/nickayl/tsduck.git $fork
+git clone --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git $fork
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck clone failed' }
 git -C $fork checkout --detach $revision
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck checkout failed' }
