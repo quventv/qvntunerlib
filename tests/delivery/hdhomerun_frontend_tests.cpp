@@ -72,6 +72,10 @@ public:
     {
         const std::scoped_lock lock(mutex);
         asked.push_back(number);
+        if (busy_times > 0) {
+            --busy_times;
+            return std::unexpected(qvn::application::ChannelOpenError::tuner_busy);
+        }
         if (refusal) {
             return std::unexpected(*refusal);
         }
@@ -81,6 +85,8 @@ public:
     mutable std::mutex mutex;
     std::vector<std::uint32_t> asked;
     std::optional<qvn::application::ChannelOpenError> refusal;
+    /// How many asks answer that the tuners are held before the others are served.
+    int busy_times = 0;
     std::deque<std::vector<std::uint8_t>> chunks;
     qvn::application::StreamEnd end = qvn::application::StreamEnd::source_ended;
     std::atomic<int> open_streams{0};
@@ -234,14 +240,36 @@ TEST_CASE("A channel whose tuners are all held is refused as an HDHomeRun refuse
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
 
+    const auto asked = std::chrono::steady_clock::now();
     const auto answer = client.Get("/auto/v1");
 
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->get_header_value("X-HDHomeRun-Error") == "805 All Tuners In Use");
+    CHECK(std::chrono::steady_clock::now() - asked >= std::chrono::milliseconds(500));
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
     CHECK_THAT(rig.written.str(), ContainsSubstring("tuner.busy"));
+}
+
+TEST_CASE("A tuner a leaving viewer still holds is asked again before the channel is refused", "[delivery][frontend][stream]")
+{
+    Rig rig;
+    {
+        const std::scoped_lock lock(rig.streams.mutex);
+        rig.streams.busy_times = 3;
+        rig.streams.chunks.emplace_back(188, std::uint8_t{0x47});
+    }
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+
+    const auto answer = client.Get("/auto/v1");
+
+    REQUIRE(answer);
+    CHECK(answer->status == 200);
+    CHECK(answer->body == std::string(188, '\x47'));
+    rig.frontend.stop();
+    CHECK(rig.streams.asked.size() == 4);
 }
 
 TEST_CASE("A channel the line-up does not hold is not found, and one without signal is unavailable", "[delivery][frontend][stream]")

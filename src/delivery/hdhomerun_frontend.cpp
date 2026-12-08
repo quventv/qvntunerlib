@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <thread>
 #include <utility>
 #include <spdlog/spdlog.h>
 #include "delivery/deadline_stream.hpp"
@@ -17,6 +18,8 @@ constexpr auto json = "application/json";
 constexpr std::size_t longest_host = 255;
 constexpr auto transport_stream = "video/mp2t";
 constexpr std::chrono::milliseconds longest_read{1000};
+constexpr std::chrono::milliseconds departure_grace{500};
+constexpr std::chrono::milliseconds departure_poll{20};
 
 bool valid_port(std::string_view text)
 {
@@ -128,6 +131,12 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
             return;
         }
         auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
+        // A viewer that has just left is noticed at its next write, so a busy tuner is asked again before the refusal.
+        for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
+             && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
+            std::this_thread::sleep_for(departure_poll);
+            opened = streams_.open(number);
+        }
         if (recording) {
             response.set_header("Cache-Control", "no-store");
         }
