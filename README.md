@@ -1,45 +1,58 @@
-# qvntunerlib
+# qvntuner
 
-TV tuner access for Windows, Linux and macOS, developed by [Quven](https://quven.tv).
+qvntuner turns a TV tuner connected to a computer into a network tuner. It scans the broadcast bands, serves the channels in the way an HDHomeRun device does and publishes the programme guide it reads from the air as XMLTV. [Quven](https://quven.tv) uses it for live television from a USB tuner, and other software that reads HDHomeRun devices can use it as well.
 
-`qvntuner` is a C++26 process that reads TV channels and programme information from a tuner. It serves HDHomeRun-compatible channels and XMLTV programme listings, with a native HTTP interface for scanning and device information.
+It is written in C++26. This repository is called `qvntunerlib`, and the program it builds is `qvntuner`.
+
+## Quick start
 
 ```sh
-qvntuner --carrier 546000000 --data ./tuner-data
+qvntuner --data ./tuner-data
 ```
 
-Channels are available on `127.0.0.1:5004`. The XMLTV guide is at `http://127.0.0.1:5005/api/v1/guide.xml`. Without an explicit carrier, the process scans the European VHF and UHF broadcast bands. The data directory retains the line-up across restarts. Use `--emulate <file.ts>` to receive from a transport-stream recording.
+On first start the process scans the European VHF and UHF bands and keeps the line-up in the data directory. A single carrier can be given with `--carrier 546000000`, and `--emulate <file.ts>` receives from a recorded transport stream when no tuner is at hand.
 
-The default listener is loopback. Set `--listen 0.0.0.0` to permit network access, and enable discovery when needed. The stream port does not require authentication and must remain on a trusted network. Scan requests require an environment-provided token.
+| Address | Serves |
+|---|---|
+| `127.0.0.1:5004` | Channels, as an HDHomeRun device |
+| `http://127.0.0.1:5005/api/v1/guide.xml` | The XMLTV guide |
+| `http://127.0.0.1:5005/api/v1/` | Scanning and device information, described in [the native interface](docs/native-api.md) |
 
-The process runs from a console, as a child of Quven, or under Windows SCM or systemd. [Host configuration](docs/host-configuration.md) documents the configuration file, service commands and data directory. The [native interface](docs/native-api.md) specifies the versioned HTTP contract. External diagnostics require an explicit Sentry DSN. The process does not upload crash dumps.
+## Network access
 
-## Build
+The process listens on the local machine only. `--listen 0.0.0.0` opens it to the network, and discovery is enabled separately. The stream port has no authentication, so it belongs on a network you trust. Starting a scan requires a token supplied through the environment.
 
-GCC 16 is the reference compiler. On Windows, TSDuck and LIVE555 use MSVC-built C ABI bridges. Build the DLLs from a Visual Studio developer prompt with `VCPKG_ROOT` configured. The Windows Release package uses the pinned TSDuck signal-quality fork built in Release x64 by `cmake/ci/windows-dependencies.ps1`; `stage-tsduck-sdk.ps1` projects its SDK, and packaging verifies both runtime DLLs against its clean producer checkout.
+## Running it as a service
+
+qvntuner runs from a console, as a child process of Quven, or as a service under the Windows Service Control Manager and under systemd. The [host configuration](docs/host-configuration.md) page covers the configuration file, the service commands and the data directory.
+
+Diagnostics are sent outside the machine only when a Sentry DSN is configured. Crash dumps are never uploaded.
+
+## Platforms
+
+| Platform | State |
+|---|---|
+| Windows x64 | Reception and guide proved with a Hauppauge WinTV-soloHD on DVB-T, see the [field trial](docs/f0-field-trial.md) |
+| Linux x64 | Process tests pass; no release package has been published yet |
+| macOS and Linux arm64 | Build and test only; reception is not proved |
+
+Access under the Windows `LocalService` account and under the systemd dynamic account has not been tried on physical hardware.
+
+## Building
+
+GCC 16 is the reference compiler. On Windows, TSDuck and LIVE555 are built with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
 
 ```powershell
 cmake --preset msvc
 cmake --build --preset msvc --target qvn_tsduck_bridge qvn_satip_bridge
 ```
 
-Configure GCC in MSYS2 UCRT64. Set `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` to their bridge output directories, and `QVN_SENTRY_PREFIX` to the MSVC vcpkg SDK prefix. Enable `QVN_SENTRY=ON` for external diagnostics. See [Linux prerequisites](docs/linux-build-prerequisites.md) for the Linux configure command.
+Then configure GCC in MSYS2 UCRT64 with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics. For Linux, see the [prerequisites](docs/linux-build-prerequisites.md).
 
-The Windows GCC build stages its imported runtime DLLs beside the executable. The runtime-closure tests check those imports recursively with only Windows system directories on PATH.
-
-The pinned LIVE555 source archive is in `third-party/live555`. CMake verifies its checksum and seeds the build-local vcpkg download cache.
-
-The packaging helpers in `cmake/ci` produce a RID directory, verify its packaged executable version and write a versioned SHA-256 manifest. These are build artifacts; no release is published by the workflows. Workflow runs are manual until hosted verification succeeds. Linux x64 delivery requires the pinned Jammy builder and a glibc 2.35 symbol floor; Ubuntu 26.04 development runs do not establish that compatibility. The manual Linux arm64 and macOS jobs build and test only; RID publication remains unclaimed until their producers and runtime licence closure are proved, including loader relocation on macOS.
-
-## Verification
-
-- [WinTV-soloHD on Windows through TSDuck](docs/f0-field-trial.md): physical reception and guide evidence.
-- Windows process tests with GCC and MSVC: recorded-stream reception, both HTTP frontends and child lifecycle.
-- Linux process tests in WSL with experimental GCC 16.0.1: systemd notification, line-up restoration and shutdown.
-- [TSDuck as a library on macOS](docs/macos-tsduck.md): library probe only.
-
-Physical service-account access remains unproved for Windows LocalService and the Linux systemd dynamic account in the video group. Native reception by the complete macOS host has not been proved. Recorded-stream tests do not establish those results.
+Windows release packages use the [signal quality fork of TSDuck](https://github.com/quventv/tsduck), built by `cmake/ci/windows-dependencies.ps1`. The LIVE555 sources are pinned in `third-party/live555` and checked by their digest. The scripts in `cmake/ci` assemble a package with a SHA-256 manifest. The workflows are started by hand and publish nothing.
 
 ## Licence
 
-Apache License 2.0. See `LICENSE` and `NOTICE`. The [third-party notices](THIRD_PARTY.md) identify the other software in a build.
+Apache License 2.0, see `LICENSE` and `NOTICE`. The [third-party notices](THIRD_PARTY.md) list the other software contained in a build. Changes are recorded in the [changelog](CHANGELOG.md).
+
+Developed by Quven Technologies S.R.L. Write to info@quven.tv.
