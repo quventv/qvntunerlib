@@ -1,0 +1,121 @@
+#pragma once
+
+#include <chrono>
+#include <concepts>
+#include <condition_variable>
+#include <expected>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "application/channel_streams.hpp"
+
+namespace qvn::delivery {
+
+/// @brief Holds the channel stream of one response and releases it when a single write outlasts a deadline.
+/// @details A system may keep a blocked write alive past its socket timeouts; the tuner is released at the deadline
+/// regardless. One thread reads and writes; the release runs on a thread of the stream's own.
+class DeadlineStream final {
+public:
+    /// @brief Takes the stream of a response.
+    /// @param stream The channel stream to hold.
+    /// @param deadline The longest one write may take.
+    DeadlineStream(std::unique_ptr<application::ChannelStream> stream, std::chrono::milliseconds deadline)
+        : deadline_(deadline), stream_(std::move(stream)), watcher_([this](std::stop_token stop) { watch(std::move(stop)); }) {}
+
+    DeadlineStream(const DeadlineStream&) = delete;
+    DeadlineStream& operator=(const DeadlineStream&) = delete;
+
+    /// @brief Reads from the held stream.
+    /// @param wait The longest wait.
+    /// @return What the stream answered, or nothing once it has been released.
+    [[nodiscard]] std::optional<std::expected<std::vector<std::uint8_t>, application::StreamEnd>> read(std::chrono::milliseconds wait)
+    {
+        application::ChannelStream* held = nullptr;
+        {
+            // The release only runs during a write, which this thread is not making now.
+            const std::scoped_lock lock(mutex_);
+            held = stream_.get();
+        }
+        if (!held) { return std::nullopt; }
+        return held->read(wait);
+    }
+
+    /// @brief Runs one blocking write under the deadline.
+    /// @tparam Write A callable answering whether the bytes were taken.
+    /// @param write The write to make; not called once the stream has been released.
+    /// @return `true` if the write succeeded within the deadline; otherwise, `false`.
+    template<std::invocable Write>
+    [[nodiscard]] bool write(Write&& write)
+    {
+        {
+            const std::scoped_lock lock(mutex_);
+            if (!stream_) { return false; }
+            due_ = std::chrono::steady_clock::now() + deadline_;
+        }
+        changed_.notify_all();
+        const Disarm disarm{*this};
+        const bool sent = std::forward<Write>(write)();
+        const std::scoped_lock lock(mutex_);
+        return sent && stream_ != nullptr;
+    }
+
+    /// @brief Determines whether a write outlasted the deadline and cost the response its stream.
+    /// @return `true` if the deadline released the stream; otherwise, `false`.
+    [[nodiscard]] bool expired() const
+    {
+        const std::scoped_lock lock(mutex_);
+        return expired_;
+    }
+
+    /// @brief Releases the stream now; does nothing when it is already released.
+    void release() noexcept
+    {
+        std::unique_ptr<application::ChannelStream> released;
+        const std::scoped_lock lock(mutex_);
+        released = std::move(stream_);
+    }
+
+private:
+    struct Disarm {
+        DeadlineStream& stream;
+        ~Disarm()
+        {
+            {
+                const std::scoped_lock lock(stream.mutex_);
+                stream.due_.reset();
+            }
+            stream.changed_.notify_all();
+        }
+    };
+
+    void watch(std::stop_token stop)
+    {
+        std::unique_lock lock(mutex_);
+        while (!stop.stop_requested()) {
+            if (!changed_.wait(lock, stop, [this] { return due_.has_value(); })) { return; }
+            const auto due = *due_;
+            if (changed_.wait_until(lock, stop, due, [this, due] { return due_ != due; }) || stop.stop_requested()) { continue; }
+            auto released = std::move(stream_);
+            expired_ = true;
+            due_.reset();
+            lock.unlock();
+            released.reset();
+            lock.lock();
+        }
+    }
+
+    const std::chrono::milliseconds deadline_;
+    mutable std::mutex mutex_;
+    std::condition_variable_any changed_;
+    std::unique_ptr<application::ChannelStream> stream_;
+    std::optional<std::chrono::steady_clock::time_point> due_;
+    bool expired_ = false;
+    std::jthread watcher_;
+};
+
+} // namespace qvn::delivery

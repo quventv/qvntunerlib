@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -89,6 +90,8 @@ class HttpDeliveryFrontend : public DeliveryFrontend {
 public:
     /// @brief The largest request body any HTTP frontend reads.
     static constexpr std::size_t largest_body = 64 * 1024;
+    /// @brief How long a response waits for a reader that takes nothing.
+    static constexpr std::chrono::seconds write_deadline{10};
     ~HttpDeliveryFrontend() override;
 
 protected:

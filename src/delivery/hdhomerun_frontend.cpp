@@ -6,6 +6,7 @@
 #include <chrono>
 #include <utility>
 #include <spdlog/spdlog.h>
+#include "delivery/deadline_stream.hpp"
 #include "delivery/recording_lease_documents.hpp"
 
 namespace qvn::delivery {
@@ -148,14 +149,18 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
         }
 
         diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} opened for a {}.", number, recording ? "recording" : "viewer"); });
-        const auto stream = std::make_shared<std::unique_ptr<application::ChannelStream>>(std::move(*opened));
+        const auto stream = std::make_shared<DeadlineStream>(std::move(*opened), write_deadline);
         response.set_chunked_content_provider(
             transport_stream,
             [this, stream, number, recording](std::size_t, httplib::DataSink& sink) {
                 try {
-                    auto bytes = (*stream)->read(longest_read);
+                    const auto answer = stream->read(longest_read);
+                    if (!answer) {
+                        return false;
+                    }
+                    const auto& bytes = *answer;
                     if (bytes) {
-                        return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+                        return stream->write([&] { return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size()); });
                     }
                     if (bytes.error() == application::StreamEnd::idle) {
                         return sink.is_writable();
@@ -170,7 +175,10 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
             },
             [this, stream, number, recording](bool) {
                 // Release the tuner when the response ends.
-                stream->reset();
+                if (stream->expired()) {
+                    diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "Channel {} released for a {}: its reader took nothing for the write deadline.", number, recording ? "recording" : "viewer"); });
+                }
+                stream->release();
                 diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "Channel {} stream closed for a {}.", number, recording ? "recording" : "viewer"); });
             });
     });

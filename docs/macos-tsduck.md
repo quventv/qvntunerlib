@@ -61,10 +61,15 @@ headers that GCC does not parse. The TSDuck cases that include TSDuck headers ru
 build.
 
 Measured on 8 December 2026 with GCC 16.2.0 and Apple clang 21.0.0: both builds had no compiler
-warnings, the AppleClang suite ran 430 cases and the GCC suite 354, and one case failed in each. A
-stream whose reader stops reading is released after about 25 seconds on macOS, not within the
-10 second write timeout, because the system applies the send timeout to each wait. The linker also
-reports that dependencies built for macOS 27.2 are linked into a 27.0 target.
+warnings, and the AppleClang suite ran 434 cases and the GCC suite 358. macOS can keep a blocked send
+alive well past the 10 second write timeout, so the server releases the tuner of a channel when one
+write outlasts that deadline. The linker reports that dependencies built for macOS 27.2 are linked
+into a 27.0 target.
+
+AddressSanitizer and ThreadSanitizer reported nothing in the AppleClang builds, nor did
+AddressSanitizer in the GCC one. UndefinedBehaviorSanitizer reports 27 misaligned 16-bit loads in the
+AppleClang build, all at `tscore/tsMemory.h:170` of the installed TSDuck. GCC ships no ThreadSanitizer
+for Apple silicon.
 
 ## Older versions of macOS
 
