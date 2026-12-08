@@ -7,12 +7,17 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Added
 - Release packaging with embedded revision, binary architecture, runtime licence closure and atomic publication checks.
 - Windows runtime smoke probes and versioned payload manifests.
-- Generation-scoped live scan signal observations, with TSDuck ABI 2.3.
-- Pinned Jammy builder for linux-x64 with a glibc 2.35 floor. The linux-x64 payload awaits execution of that builder.
+- Generation-scoped live scan signal observations, with TSDuck ABI 2.4 and SAT>IP ABI 1.1 reporting the bridge revision.
+- Signal quality from the patched TSDuck fork on Windows, recorded in the package provenance.
+- A distinct cancelled outcome for tuning and channel openings (`tuner.cancelled` in the native interface).
+- Pinned Jammy builder for linux-x64 with a glibc 2.35 floor. The linux-x64 payload awaits execution of that builder and ships as 0.5.1. No macOS payload is claimed in this release.
 
 ### Fixed
-- SAT>IP transport validation before tuner reservation, full delivery-specific SES1 reports and session cleanup on preemption.
+- SAT>IP transport validation before tuner reservation, full delivery-specific SES1 reports, counters of unknown scale reported as zero, and session cleanup on preemption.
 - Bounded reclaim after control disconnects and credential-safe bridge error notices.
+- Staged bridge libraries bound to the verified build outputs, revision-private builder directories and bounded runtime probes.
+- Guide dates bounded to the XMLTV calendar; an invalid event no longer empties the guide.
+- Scan stops reported as cancellations, explicit restoration of the receive timeout after network table reads, and native notice failures contained without ending the process.
 
 ## [0.4.0] - 2026-12-07
 
