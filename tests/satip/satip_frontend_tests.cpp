@@ -23,6 +23,7 @@
 #include "delivery/satip_transport.hpp"
 #include "delivery/satip_reception_report.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
+#include "rejecting_log_sink.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -244,6 +245,32 @@ TEST_CASE("The SAT>IP server parses exact terrestrial and cable tuning and refus
     CHECK(pids->keeps(packet));
     packet[2] = 0xfe;
     CHECK_FALSE(pids->keeps(packet));
+}
+
+TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed diagnostic receiver", "[satip][server]")
+{
+    Rig rig;
+    auto recording = rig.streams.take(1);
+    REQUIRE(recording);
+    auto recorded = rig.streams.open(1, recording->id);
+    REQUIRE(recorded);
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
+    logger->set_level(spdlog::level::trace);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    delivery::SatIpFrontend frontend(rig.streams, rig.signal, logger);
+    const auto port = frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 2s);
+    const auto refused = viewer.start(*rig.second);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::TunerError::busy);
+    CHECK(viewer.present());
+    REQUIRE(viewer.start(*rig.first));
+    viewer.stop();
+    frontend.stop();
+    CHECK(sink->attempts() >= 3);
+    REQUIRE(rig.streams.release(recording->id));
 }
 
 TEST_CASE("The real SAT>IP client shares a reception with a native recording and is refused a different carrier", "[satip][server]")

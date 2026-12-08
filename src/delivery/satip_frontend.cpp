@@ -278,13 +278,15 @@ private:
             try {
                 view = state_->streams.open_multiplex(*tuning->multiplex);
             } catch (...) {
-                SPDLOG_LOGGER_ERROR(&state_->logger, "SAT>IP viewer creation failed.");
+                try { SPDLOG_LOGGER_ERROR(&state_->logger, "SAT>IP viewer creation failed."); }
+                catch (...) { /* Preserve the named refusal. */ }
             }
             if (view && (!view->stream || view->tuner >= state_->signal.tuners())) {
                 view = std::unexpected(application::ChannelOpenError::failed);
             }
             if (!view) {
-                SPDLOG_LOGGER_DEBUG(&state_->logger, "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                try { SPDLOG_LOGGER_DEBUG(&state_->logger, "SAT>IP viewer refused: {}.", application::code_of(view.error())); }
+                catch (...) { /* Preserve the named refusal. */ }
                 setRTSPResponse(connection, view.error() == application::ChannelOpenError::tuner_busy
                     ? "503 Service Unavailable" : "404 Not Found");
                 schedule_end();

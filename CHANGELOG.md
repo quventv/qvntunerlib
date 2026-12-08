@@ -32,6 +32,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Keep valid native signal fields available when another measurement cannot be represented by the HTTP contract.
 - Report scan clock failures without holding the scan-state lock, allowing diagnostic observers to read status.
 - Preserve HTTP outcomes when logging fails, and terminate only the affected streamed response on provider failure.
+- Preserve SAT>IP tuning refusals when the diagnostic receiver fails instead of ending the RTSP listener.
 - Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
 - Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.
 - Validate bridge output shapes and report terminal stream errors; a shortened probe cannot pass as a full capture.

@@ -35,7 +35,8 @@ public:
     {
         std::uint16_t bound = 0;
         if (!server_ || bridge_.server_start(server_.get(), {host.data(), host.size()}, port, &bound) != QVN_SI_OK || bound == 0) {
-            SPDLOG_LOGGER_WARN(&logger_, "SAT>IP bridge bind refused: {}.", bridge_.diagnostic(nullptr, server_.get()));
+            try { SPDLOG_LOGGER_WARN(&logger_, "SAT>IP bridge bind refused: {}.", bridge_.diagnostic(nullptr, server_.get())); }
+            catch (...) { /* Preserve the named refusal. */ }
             return std::nullopt;
         }
         return bound;
@@ -53,7 +54,8 @@ private:
             try { view = self.streams_.open_multiplex(*tuning); }
             catch (...) { return QVN_SI_INTERNAL_FAILURE; }
             if (!view) {
-                SPDLOG_LOGGER_DEBUG(&self.logger_, "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                try { SPDLOG_LOGGER_DEBUG(&self.logger_, "SAT>IP viewer refused: {}.", application::code_of(view.error())); }
+                catch (...) { /* Preserve the named refusal. */ }
                 return SatIpStatus().write(view.error());
             }
             if (!view->stream || view->tuner >= self.signal_.tuners()) { return QVN_SI_FAILED; }
@@ -156,8 +158,8 @@ std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::strin
         if (!bound) { return std::unexpected(FrontendError::bind_failed); }
         runtime_ = std::move(runtime);
         return *bound;
-    } catch (const std::exception& error) {
-        SPDLOG_LOGGER_WARN(&log(), "SAT>IP bridge could not be opened: {}.", error.what());
+    } catch (...) {
+        diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "SAT>IP bridge could not be opened."); });
         return std::unexpected(FrontendError::bind_failed);
     }
 }
