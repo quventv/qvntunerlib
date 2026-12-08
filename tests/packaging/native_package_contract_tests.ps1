@@ -127,6 +127,22 @@ try {
         Refuses {Resolve-MachODependencies $one $source @($named)} "reference $hostile"
     }
 
+    Require (((Get-MacSigningArguments '') -join '|') -ceq '--force|--sign|-') 'A payload without an identity is not signed ad hoc'; $cases++
+    Require (((Get-MacSigningArguments 'Developer ID Application: Example') -join '|') -ceq
+        '--force|--sign|Developer ID Application: Example|--timestamp|--options|runtime') 'A distribution signature lacks the timestamp or the hardened runtime'; $cases++
+    $signing = @{ calls = 0 }
+    Invoke-MacSigning '/x/libx.dylib' 'identity' { $signing.calls++; @{Code = [int]($signing.calls -lt 3); Said = 'The timestamp service is not available.'} }
+    Require ($signing.calls -eq 3) 'A timestamp refusal is not asked again'; $cases++
+    $signing.calls = 0
+    Refuses {Invoke-MacSigning '/x/libx.dylib' 'identity' { $signing.calls++; @{Code = 1; Said = 'no identity found'} }} 'identity that is absent' 'Cannot sign libx\.dylib: no identity found'
+    Require ($signing.calls -eq 1) 'A refusal other than the timestamp is repeated'; $cases++
+    Refuses {Invoke-MacSigning '/x/libx.dylib' 'identity' { @{Code = 1; Said = 'timestamp was expected'} }} 'timestamp refused every time' 'Cannot sign'
+    $submission = '0f6b7c2e-1111-2222-3333-444455556666'
+    Require ((Read-NotarySubmission "{`"id`":`"$submission`",`"status`":`"Accepted`"}") -ceq $submission) 'An accepted submission is not named'; $cases++
+    Refuses {Read-NotarySubmission "{`"id`":`"$submission`",`"status`":`"Invalid`"}"} 'refused submission' "status 'Invalid', submission '$submission'"
+    Refuses {Read-NotarySubmission '{"status":"Accepted"}'} 'answer without a submission' 'was not accepted'
+    Refuses {Read-NotarySubmission 'Conducting pre-submission checks'} 'answer that is not JSON' 'Unreadable notary answer'
+
     $moved = Join-Path $fixture 'mac/stage'
     New-Item -ItemType Directory -Path $moved | Out-Null
     Set-Content -LiteralPath (Join-Path $moved 'libbeside.dylib') 'runtime'

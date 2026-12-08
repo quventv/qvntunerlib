@@ -8,7 +8,9 @@ param(
     [Parameter(Mandatory)] [string] $TsduckRevisionFile,
     [Parameter(Mandatory)] [string] $CompilerPrefix,
     [Parameter(Mandatory)] [string] $OpenSslPrefix,
-    [version] $MinimumMacOS = [version]'26.0'
+    [version] $MinimumMacOS = [version]'26.0',
+    [string] $SigningIdentity,
+    [string] $NotaryProfile
 )
 $ErrorActionPreference = 'Stop'
 if (-not $env:TSDUCK) { throw 'TSDUCK must name the prefix built from the pinned producer' }
@@ -34,5 +36,7 @@ $package = @{
     RuntimeDirectory = @((Join-Path $env:TSDUCK 'lib'), (Join-Path $CompilerPrefix 'lib/gcc/current'), (Join-Path $OpenSslPrefix 'lib'))
     TsduckRevisionFile = $TsduckRevisionFile
     MinimumMacOS = $MinimumMacOS
+    SigningIdentity = $SigningIdentity
+    NotaryProfile = $NotaryProfile
 }
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

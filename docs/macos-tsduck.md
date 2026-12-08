@@ -106,9 +106,18 @@ object stops the producer.
 | `libstdc++`, `libgcc_s` | Homebrew's GCC |
 | curl, zlib, libedit, libc++ | the system |
 
-Every reference that is not to the system reads `@loader_path/<file>`, no run path remains, and each
-file carries an ad hoc signature, which `manifest.json` states. A Developer ID signature and
-notarization are not part of the payload.
+Every reference that is not to the system reads `@loader_path/<file>`, no run path remains, and
+`manifest.json` states how each file is signed.
+
+| Environment of `build-macos.sh` | Signature | `manifest.json` |
+|---|---|---|
+| neither variable | ad hoc, enough to load on the builder | `"signature": "ad-hoc"` |
+| `QVN_SIGNING_IDENTITY` | Developer ID with a secure timestamp and the hardened runtime | `"signature": "developer-id"` |
+| and `QVN_NOTARY_PROFILE` | the same, then submitted to Apple's notary service, which must accept it | also `"notarization"`, the submission identifier |
+
+The identity is a *Developer ID Application* certificate of the keychain and the profile one stored with
+`xcrun notarytool store-credentials`. A loose executable carries no stapled ticket, so a Mac that has
+never seen the payload asks Apple for it on first run.
 
 ## Reading the tables
 

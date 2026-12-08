@@ -15,11 +15,14 @@ param(
     [version] $MinimumMacOS = [version]'26.0',
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
-    [string] $TsduckForkRoot, [string] $TsduckRevisionFile
+    [string] $TsduckForkRoot, [string] $TsduckRevisionFile,
+    [string] $SigningIdentity, [string] $NotaryProfile
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'NativePackageContracts.psm1') -Force
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (($SigningIdentity -or $NotaryProfile) -and -not $Rid.StartsWith('osx-')) { throw 'Distribution signing applies to macOS payloads' }
+if ($NotaryProfile -and -not $SigningIdentity) { throw 'Notarization needs a signing identity' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'Executable is not a file' }
 if (($Rid.StartsWith('win-') -ne $IsWindows) -or ($Rid.StartsWith('linux-') -ne $IsLinux) -or ($Rid.StartsWith('osx-') -ne $IsMacOS)) { throw 'RID does not match the packaging OS' }
@@ -209,9 +212,7 @@ try {
                 $said = & install_name_tool @changes $binary 2>&1
                 if ($LASTEXITCODE -ne 0) { throw "Cannot relocate ${name}: $said" }
             }
-            # Ad hoc, because a rewritten binary does not load unsigned. A distribution signature is not claimed.
-            $said = & codesign --force --sign - $binary 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "Cannot apply local loader signature to ${name}: $said" }
+            Invoke-MacSigning $binary $SigningIdentity
             $relocated = Read-MachO $binary
             Assert-RelocatedMachO $relocated $name $folder
             if ($relocated.MinimumSystem -gt $requiredMacOS) { $requiredMacOS = $relocated.MinimumSystem }
@@ -315,6 +316,7 @@ try {
     Assert-NativeBuildInfo (Invoke-NativeProbe $packaged '--build-info') $productVersion $SourceCommit
     if ((Invoke-NativeProbe $packaged '--check-runtime') -cne 'runtime ready') { throw 'Packaged backend runtime probe failed' }
     if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -match '^crashpad_handler') { throw 'Crashpad must not be packaged' }
+    $submission = if ($NotaryProfile) { Invoke-MacNotarization $folder $NotaryProfile }
     $names = [string[]]@($files.Keys)
     [Array]::Sort($names, [StringComparer]::Ordinal)
     $baseline = (Get-Content -LiteralPath (Join-Path $root 'vcpkg.json') -Raw | ConvertFrom-Json).'builtin-baseline'
@@ -338,7 +340,8 @@ try {
     if ($IsMacOS) {
         $manifest.minimumMacOS = $MinimumMacOS.ToString()
         $manifest.requiredMacOS = $requiredMacOS.ToString()
-        $manifest.signature = 'ad-hoc'
+        $manifest.signature = $(if ($SigningIdentity) {'developer-id'} else {'ad-hoc'})
+        if ($submission) { $manifest.notarization = $submission }
     }
     foreach ($name in $names) {
         $path = Join-Path $folder $name

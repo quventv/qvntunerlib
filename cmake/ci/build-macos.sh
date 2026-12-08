@@ -5,6 +5,8 @@
 #
 # VCPKG_ROOT names a vcpkg checkout at the manifest baseline. MACOSX_DEPLOYMENT_TARGET is the oldest
 # system the payload claims; it cannot be older than what the GCC runtime of the builder requires.
+# QVN_SIGNING_IDENTITY names a Developer ID Application identity of the keychain and
+# QVN_NOTARY_PROFILE a stored notarytool profile. Without them the payload is signed ad hoc.
 set -euo pipefail
 
 revision=${1:?Expected full source revision}
@@ -75,4 +77,5 @@ pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$wo
     -BridgeBuild "$work/bridge" -Output "$work/payload" -SourceCommit "$revision" \
     -TsduckRevisionFile "$work/tsduck-revision" -CompilerPrefix "$compiler" \
     -OpenSslPrefix "$(brew --prefix openssl@4)" \
-    -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET"
+    -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
+    -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}"

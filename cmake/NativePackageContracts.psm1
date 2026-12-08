@@ -255,6 +255,46 @@ function Assert-RelocatedMachO($Commands, [string] $Name, [string] $Stage) {
     }
 }
 
+# A rewritten binary does not load unsigned; without an identity the signature is local and claims nothing.
+function Get-MacSigningArguments([string] $Identity) {
+    if (-not $Identity) { return @('--force', '--sign', '-') }
+    return @('--force', '--sign', $Identity, '--timestamp', '--options', 'runtime')
+}
+
+function Invoke-MacSigning([string] $Binary, [string] $Identity, [scriptblock] $Codesign) {
+    if (-not $Codesign) {
+        $Codesign = { param([string[]] $Arguments) $said = & codesign @Arguments 2>&1; @{Code=$LASTEXITCODE; Said="$said"} }
+    }
+    $arguments = @(Get-MacSigningArguments $Identity) + $Binary
+    # The timestamp service refuses a request now and then; every other failure is the build's own.
+    foreach ($attempt in 1..3) {
+        $result = & $Codesign $arguments
+        if ($result.Code -eq 0) { return }
+        if ($result.Said -notmatch 'timestamp') { break }
+    }
+    throw "Cannot sign $(Split-Path $Binary -Leaf): $($result.Said)"
+}
+
+function Read-NotarySubmission([string] $Answer) {
+    try { $submission = $Answer | ConvertFrom-Json -AsHashtable } catch { throw "Unreadable notary answer: $Answer" }
+    if ($submission['status'] -cne 'Accepted' -or $submission['id'] -notmatch '^[0-9a-f-]{36}$') {
+        throw "Notarization was not accepted: status '$($submission['status'])', submission '$($submission['id'])'"
+    }
+    return $submission['id']
+}
+
+# A loose executable carries no stapled ticket: the system asks Apple for it when it first runs.
+function Invoke-MacNotarization([string] $Folder, [string] $KeychainProfile) {
+    $archive = "$Folder.notary.zip"
+    try {
+        $said = & ditto -c -k --keepParent $Folder $archive 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Cannot archive the payload for notarization: $said" }
+        $answer = & xcrun notarytool submit $archive --keychain-profile $KeychainProfile --wait --output-format json
+        if ($LASTEXITCODE -ne 0) { throw "Cannot submit the payload for notarization: $answer" }
+        return Read-NotarySubmission ($answer -join "`n")
+    } finally { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
+}
+
 function Resolve-WindowsRuntimeNotice([string] $Name) {
     $rules = [ordered]@{
         '^qvntuner\.exe$|^qvn_(tsduck|satip)_bridge\.dll$' = 'LICENSE'
@@ -456,4 +496,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
