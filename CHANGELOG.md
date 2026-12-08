@@ -37,6 +37,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Preserve SAT>IP client refusals independently of diagnostic delivery in the direct and bridged sessions.
 - Preserve TSDuck proxy status and fixed failure contracts when bridge diagnostics cannot be delivered.
 - Preserve USB bridge protocol refusals and closed-stream status if diagnostic delivery fails.
+- Retain auto-detected carrier identities across scan checkpoints to avoid scanning them again on resume.
 - Keep USB fixture observations alive until the scripted peer stops and isolate recording fixtures from concurrent test invocations.
 - Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
 - Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.

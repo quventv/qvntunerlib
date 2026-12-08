@@ -38,6 +38,11 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
     for (const auto& group : groups) {
         for (const auto& candidate : group.candidates()) { known.insert(reader.read(*candidate)); }
     }
+    // Auto-detected identities of consumed groups may differ from the requested plan.
+    for (const auto& carrier : checkpoint.locked_carriers) {
+        if (carrier) { known.insert(reader.read(*carrier)); }
+    }
+    for (const auto& issue : checkpoint.issues) { known.insert(issue.multiplex); }
     std::optional<TunerError> halted;
     while (checkpoint.next_group < groups.size()) {
         if (stop && stop()) { halted = TunerError::cancelled; break; }

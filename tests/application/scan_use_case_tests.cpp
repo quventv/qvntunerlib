@@ -420,6 +420,35 @@ TEST_CASE("An auto-detected carrier announced by its own NIT is not discovered a
     CHECK(report.services[0].multiplex.delivery == MultiplexDelivery::dvb_t2);
 }
 
+TEST_CASE("A resumed scan does not rediscover an auto-detected carrier already consumed", "[application][scan][band]")
+{
+    using qvn::domain::TerrestrialGeneration;
+    ChannelNumbering numbering;
+    const ScanUseCase scanner(numbering, [] {});
+    const auto first = terrestrial(546000000, TerrestrialGeneration::first);
+    const auto second = terrestrial(554000000, TerrestrialGeneration::first);
+    std::vector<CarrierAlternatives> groups{CarrierAlternatives(first), CarrierAlternatives(second)};
+    ScanCheckpoint checkpoint;
+    DiscoveringTuner initial;
+    bool stop = false;
+    const auto interrupted = scanner.scan_groups(initial, groups, checkpoint, [&](const ScanProgress&) { stop = true; }, [&] { return stop; });
+    REQUIRE(interrupted.interrupted);
+    REQUIRE(checkpoint.next_group == 1);
+    REQUIRE(interrupted.services.size() == 1);
+    CHECK(interrupted.services.front().multiplex.delivery == MultiplexDelivery::dvb_t2);
+
+    // A different tuner resumes the pending group and announces the first carrier's actual generation.
+    DiscoveringTuner resumed;
+    resumed.discoveries = {terrestrial(546000000, TerrestrialGeneration::second)};
+    const auto completed = scanner.scan_groups(resumed, groups, checkpoint, {});
+    CHECK_FALSE(completed.interrupted);
+    CHECK(groups.size() == 2);
+    REQUIRE(resumed.asked.size() == 1);
+    CHECK(resumed.asked.front().frequency.hertz() == 554000000);
+    CHECK(checkpoint.next_group == 2);
+    CHECK(completed.services.size() == 2);
+}
+
 TEST_CASE("A cancelled tune or service read interrupts without creating a scan failure", "[application][scan][cancel]")
 {
     const Carriers carriers{498000000, 546000000};
