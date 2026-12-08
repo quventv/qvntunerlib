@@ -4,7 +4,7 @@
 
 namespace qvn::adapters {
 
-/// @brief Receives through the Windows TSDuck bridge.
+/// @brief Receives through the TSDuck C ABI bridge.
 class TsduckBridgeBackend final : public application::TunerBackend {
 public:
     /// @brief Initializes the bridge backend.

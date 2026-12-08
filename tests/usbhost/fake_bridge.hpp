@@ -160,7 +160,9 @@ private:
         FD_ZERO(&set);
         FD_SET(socket, &set);
         const auto micros = wait.count();
-        timeval timeout{static_cast<long>(micros / 1000000), static_cast<long>(micros % 1000000)};
+        timeval timeout{};
+        timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1000000);
+        timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1000000);
 #if defined(_WIN32)
         constexpr int count = 0;
 #else

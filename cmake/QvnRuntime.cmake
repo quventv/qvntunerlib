@@ -1,16 +1,25 @@
-# Stages the replaceable Windows decoder beside a host or a native interface test.
+# Stages the replaceable decoder beside a host or a native interface test.
 function(qvn_stage_tsduck_runtime target)
-    if(NOT WIN32)
+    if(NOT WIN32 AND NOT APPLE)
         return()
     endif()
     set(runtime_target "${target}_tsduck_runtime")
-    if(TARGET qvn_tsduck_bridge AND TSDuck_RUNTIME_DIR)
+    if(TARGET qvn_tsduck_bridge AND (APPLE OR TSDuck_RUNTIME_DIR))
+        set(runtime)
+        if(WIN32)
+            set(runtime "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION})
+        endif()
         add_custom_target(${runtime_target}
             COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvn_tsduck_bridge>
-                "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION}
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvn_tsduck_bridge> ${runtime}
                 $<TARGET_FILE_DIR:${target}>
             DEPENDS qvn_tsduck_bridge VERBATIM)
+        add_dependencies(${target} ${runtime_target})
+    elseif(QVN_TSDUCK_BRIDGE_DIR AND APPLE)
+        add_custom_target(${runtime_target}
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QVN_TSDUCK_BRIDGE_DIR}/${QVN_TSDUCK_BRIDGE_FILE}"
+                $<TARGET_FILE_DIR:${target}> VERBATIM)
         add_dependencies(${target} ${runtime_target})
     elseif(QVN_TSDUCK_BRIDGE_DIR)
         file(GLOB configuration "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.xml"

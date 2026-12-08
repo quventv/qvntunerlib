@@ -16,7 +16,7 @@ namespace {
 
 std::chrono::sys_seconds at(int year, unsigned month, unsigned day, int hour, int minute)
 {
-    return std::chrono::sys_seconds(std::chrono::sys_days(std::chrono::year(year) / month / day)) + std::chrono::hours(hour) + std::chrono::minutes(minute);
+    return std::chrono::sys_seconds(std::chrono::sys_days(std::chrono::year(year) / std::chrono::month(month) / std::chrono::day(day))) + std::chrono::hours(hour) + std::chrono::minutes(minute);
 }
 
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title,

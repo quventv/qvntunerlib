@@ -15,6 +15,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "adapters/tsduck/ts_file_reception.hpp"
@@ -49,7 +50,10 @@ struct qvn_td_event_reader {
 namespace {
 
 using Diagnostic = adapters::BoundedDiagnostic<256>;
-thread_local Diagnostic create_error;
+// A caller's static destructor still calls the bridge after this thread's locals are destroyed.
+using ThreadDiagnostic = adapters::BoundedDiagnostic<256, adapters::Unshared>;
+static_assert(std::is_trivially_destructible_v<ThreadDiagnostic>);
+thread_local ThreadDiagnostic create_error;
 class BridgeStreamDiagnostic;
 thread_local const BridgeStreamDiagnostic* dispatching_notice = nullptr;
 
@@ -124,9 +128,26 @@ private:
 };
 
 struct BridgeComposition {
+    std::shared_ptr<BridgeStreamDiagnostic> diagnostic = std::make_shared<BridgeStreamDiagnostic>();
+#if defined(_WIN32)
     adapters::BdaVendorExtensions registry;
     std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-    std::shared_ptr<BridgeStreamDiagnostic> diagnostic = std::make_shared<BridgeStreamDiagnostic>();
+
+    /// @brief Sends the vendor drivers' notices to the diagnostic, or stops them.
+    void route_vendor_notices(bool wanted)
+    {
+        if (!wanted) { registry.set_notice({}); return; }
+        registry.set_notice([sink = diagnostic](adapters::BdaNotice notice) {
+            const auto wire = adapters::TsduckStatus().notice(notice, [](adapters::BdaNotice) {});
+            sink->publish(wire);
+        });
+    }
+#else
+    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
+
+    /// @brief Has no vendor driver to route outside Windows.
+    void route_vendor_notices(bool) const noexcept {}
+#endif
 };
 BridgeComposition bridge_composition;
 
@@ -139,8 +160,8 @@ std::string_view status_text(int32_t result) noexcept
     return unknown ? "tuner.unknown" : application::code_of(error);
 }
 
-template<typename F>
-int32_t call(Diagnostic& diagnostic, F&& operation) noexcept
+template<typename Held, typename F>
+int32_t call(Held& diagnostic, F&& operation) noexcept
 {
     diagnostic.clear();
     try {
@@ -269,13 +290,8 @@ int32_t QVN_TD_CALL qvn_td_set_notice_cb(void* context, qvn_td_notice_cb callbac
 {
     return call([&]() -> int32_t {
         bridge_composition.diagnostic->set(context, callback);
-        if (!callback) {
-            bridge_composition.registry.set_notice({});
-        } else {
-            bridge_composition.registry.set_notice([sink = bridge_composition.diagnostic](adapters::BdaNotice notice) {
-                const auto wire = adapters::TsduckStatus().notice(notice, [](adapters::BdaNotice) {});
-                sink->publish(wire);
-            });
+        bridge_composition.route_vendor_notices(callback != nullptr);
+        if (callback) {
             bridge_composition.diagnostic->publish(bridge_composition.platform->supports_quality() ? QVN_TD_NOTICE_QUALITY_AVAILABLE
                 : QVN_TD_NOTICE_QUALITY_UNAVAILABLE);
         }
@@ -373,12 +389,11 @@ uint64_t QVN_TD_CALL qvn_td_last_error(const qvn_td_tuner* tuner, const qvn_td_s
         static_cast<unsigned>(filter != nullptr) + static_cast<unsigned>(event != nullptr);
     if (count > 1) { return 0; }
     if (count == 0 && create_error.view().empty()) { return bridge_composition.diagnostic->failure(destination, capacity); }
-    const Diagnostic* diagnostic = &create_error;
-    if (tuner) { diagnostic = &tuner->diagnostic; }
-    if (stream) { diagnostic = &stream->diagnostic; }
-    if (filter) { diagnostic = &filter->diagnostic; }
-    if (event) { diagnostic = &event->diagnostic; }
-    return diagnostic->copy(destination, capacity);
+    if (tuner) { return tuner->diagnostic.copy(destination, capacity); }
+    if (stream) { return stream->diagnostic.copy(destination, capacity); }
+    if (filter) { return filter->diagnostic.copy(destination, capacity); }
+    if (event) { return event->diagnostic.copy(destination, capacity); }
+    return create_error.copy(destination, capacity);
 }
 
 int32_t QVN_TD_CALL qvn_td_inventory(int32_t source_kind, void* context, qvn_td_device_cb callback)

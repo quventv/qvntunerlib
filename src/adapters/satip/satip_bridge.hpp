@@ -53,7 +53,7 @@ public:
     }
 
 private:
-    NativeBridgeLibrary library_{L"qvn_satip_bridge.dll", "qvn_satip_bridge.dll", QVN_SI_ABI_VERSION, "qvn_si_version"};
+    NativeBridgeLibrary library_{"qvn_satip_bridge", QVN_SI_ABI_VERSION, "qvn_si_version"};
 };
 
 } // namespace qvn::adapters

@@ -73,10 +73,10 @@ TEST_CASE("An exception rethrown by the logger is contained after its failure ha
     CHECK(failures.count == 2);
 }
 
-TEST_CASE("Windows proxy receives the file backend and reports the absent file through the ABI", "[tsduck][proxy]")
+TEST_CASE("The proxy receives the file backend and reports the absent file through the ABI", "[tsduck][proxy]")
 {
 #ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
-    SKIP("MSVC TSDuck ABI DLL was not supplied");
+    SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
     const adapters::TsFileBackend backend({"qvn-no-such-proxy.ts", 100ms});
     auto tuner = backend.tuner(0);
@@ -102,7 +102,7 @@ TEST_CASE("Windows proxy receives the file backend and reports the absent file t
 TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic delivery fails", "[tsduck][proxy]")
 {
 #ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
-    SKIP("MSVC TSDuck ABI DLL was not supplied");
+    SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
     const auto path = std::filesystem::temp_directory_path() /
         ("qvn-absent-proxy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
@@ -131,7 +131,7 @@ TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic de
 TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader on stop", "[tsduck][proxy]")
 {
 #ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
-    SKIP("MSVC TSDuck ABI DLL was not supplied");
+    SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
     std::ostringstream messages;
     const auto previous = spdlog::default_logger();

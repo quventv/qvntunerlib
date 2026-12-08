@@ -1,8 +1,10 @@
+#if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
 #ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #endif
 
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -16,8 +18,6 @@
 #include "adapters/native_diagnostic_text.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
@@ -123,7 +123,7 @@ public:
     }
 
 private:
-    NativeBridgeLibrary library_{L"qvn_tsduck_bridge.dll", "qvn_tsduck_bridge.dll", QVN_TD_ABI_VERSION, "qvn_td_version"};
+    NativeBridgeLibrary library_{"qvn_tsduck_bridge", QVN_TD_ABI_VERSION, "qvn_td_version"};
     const std::shared_ptr<LogFailureReporter> failures_;
 };
 

@@ -5,6 +5,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [0.5.1] - Unreleased
 
 ### Fixed
+- Build and run on macOS: reach TSDuck through a C interface built with AppleClang, compile the loopback and entropy calls against the Apple headers, and no longer abort when a process that loaded the interface exits.
 - Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
 - Reject inactive or foreign recording leases when checking whether they are the last tuner holder.
 - Refuse new recording claims and retire inactive claims when the lease clock cannot be read, preserving active readers.

@@ -39,7 +39,7 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
     CHECK_FALSE(channel.encode(domain::SatelliteMultiplex(frequency, domain::Polarisation::horizontal, 27'500'000, true)));
     CHECK_FALSE(channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(12'750'000'000))));
     CHECK_FALSE(channel.encode(domain::TerrestrialMultiplex(frequency, 7'500'000, std::nullopt)));
-    REQUIRE(channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000");
+    REQUIRE((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000"));
 }
 
 #include "adapters/hdhomerun/hdhomerun_backend.hpp"
@@ -58,8 +58,8 @@ TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency")
 {
     adapters::HdHomeRunChannel channel;
-    CHECK(channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(42'000'000))) == "auto:42000000");
-    CHECK(channel.encode(domain::CableMultiplex(*domain::Frequency::from_hertz(1'002'000'000), 6'900'000)) == "auto:1002000000");
+    CHECK((channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(42'000'000))) == "auto:42000000"));
+    CHECK((channel.encode(domain::CableMultiplex(*domain::Frequency::from_hertz(1'002'000'000), 6'900'000)) == "auto:1002000000"));
     CHECK_FALSE(channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(4'294'967'296ULL))));
 }
 
@@ -67,7 +67,7 @@ TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier wi
 {
     adapters::HdHomeRunChannel channel;
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
-    CHECK(channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt, domain::TerrestrialGeneration::second)) == "auto:546000000");
+    CHECK((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt, domain::TerrestrialGeneration::second)) == "auto:546000000"));
 }
 
 #include <sstream>
@@ -102,7 +102,7 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     using namespace std::chrono_literals;
     qvn::testing::FakeHdHomeRun fake;
     REQUIRE(fake.ready());
-    CHECK(adapters::HdHomeRunSession::count(qvn::testing::FakeHdHomeRun::address) == 2);
+    CHECK((adapters::HdHomeRunSession::count(qvn::testing::FakeHdHomeRun::address) == 2));
     adapters::HdHomeRunSession session(qvn::testing::FakeHdHomeRun::address, 0, 500ms);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
     fake.busy(true);

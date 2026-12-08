@@ -222,24 +222,24 @@ TEST_CASE("A legacy line-up and each accepted scan generation survive reopening"
     const auto previous = fixture.store.load();
     REQUIRE(previous.size() == 1);
     CHECK(fixture.store.generation() == 0);
-    REQUIRE(fixture.store.begin_scan(previous) == 1);
+    REQUIRE((fixture.store.begin_scan(previous) == 1));
     host::FileLineupPersistence reopened(fixture.directory, fixture.logger);
     auto restored = reopened.load();
     REQUIRE(restored.size() == 1);
     CHECK(reopened.generation() == 1);
     CHECK(restored.front().numbered.service.name == "A");
-    REQUIRE(reopened.begin_scan(restored) == 2);
+    REQUIRE((reopened.begin_scan(restored) == 2));
     REQUIRE(reopened.save({}));
     host::FileLineupPersistence after_abort(fixture.directory, fixture.logger);
     CHECK(after_abort.load().size() == 1);
     CHECK(after_abort.generation() == 2);
-    REQUIRE(after_abort.begin_scan(after_abort.load()) == 3);
+    REQUIRE((after_abort.begin_scan(after_abort.load()) == 3));
 }
 
 TEST_CASE("An empty first scan persists its generation and a failed write never advances it", "[host][lineup][generation]")
 {
     SnapshotFixture fixture;
-    REQUIRE(fixture.store.begin_scan({}) == 1);
+    REQUIRE((fixture.store.begin_scan({}) == 1));
     host::FileLineupPersistence reopened(fixture.directory, fixture.logger);
     CHECK(reopened.load().empty());
     CHECK(reopened.generation() == 1);
@@ -316,7 +316,7 @@ TEST_CASE("A published but unflushed generation is refused and never reused", "[
     REQUIRE(reopened.load().size() == 1);
     CHECK(reopened.generation() == 1);
     flush_failed = false;
-    REQUIRE(store.begin_scan(previous) == 2);
+    REQUIRE((store.begin_scan(previous) == 2));
     CHECK_THAT(fixture.messages.str(), Catch::Matchers::ContainsSubstring("could not be flushed"));
     CHECK(reopened.load().size() == 1);
     CHECK(reopened.generation() == 2);
@@ -326,7 +326,7 @@ TEST_CASE("A failed writer callback does not terminate a save or reserve an unpu
 {
     SnapshotFixture fixture;
     const auto channels = std::vector{channel(1, 1, terrestrial())};
-    REQUIRE(fixture.store.begin_scan(channels) == 1);
+    REQUIRE((fixture.store.begin_scan(channels) == 1));
     host::FileLineupPersistence broken(fixture.directory, fixture.logger,
         [](const std::filesystem::path&, std::string_view) -> std::expected<void, host::SnapshotWriteFailure> {
             throw 7;

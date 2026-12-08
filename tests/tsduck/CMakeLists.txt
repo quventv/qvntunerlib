@@ -1,7 +1,7 @@
 if(NOT TARGET qvn::tsduck)
     return()
 endif()
-if(NOT WIN32 OR TARGET qvn_tsduck_native)
+if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
     # An imported target is seen only from the folder that found it.
     find_package(TSDuck 3.45 REQUIRED)
     find_package(Catch2 3.16 CONFIG REQUIRED)
@@ -16,7 +16,7 @@ if(NOT WIN32 OR TARGET qvn_tsduck_native)
         scan_clock_tests.cpp
         service_filter_tests.cpp
         ts_file_tests.cpp)
-    if(WIN32)
+    if(TARGET qvn_tsduck_native)
         set(_native qvn_tsduck_native)
     else()
         set(_native qvn::tsduck)
@@ -41,7 +41,7 @@ if(NOT WIN32 OR TARGET qvn_tsduck_native)
     set_tests_properties(tuner_probe_argument_validation PROPERTIES TIMEOUT 45)
 endif()
 
-if(WIN32)
+if(WIN32 OR APPLE)
     find_package(spdlog CONFIG REQUIRED)
     add_executable(qvn_tsduck_proxy_tests proxy_tests.cpp ../support/no_dialogs.cpp)
     target_link_libraries(qvn_tsduck_proxy_tests PRIVATE qvn::tsduck Catch2::Catch2WithMain spdlog::spdlog)
@@ -49,18 +49,22 @@ if(WIN32)
     if(TARGET qvn_tsduck_bridge)
         set(_bridge_dir "$<TARGET_FILE_DIR:qvn_tsduck_bridge>")
         add_dependencies(qvn_tsduck_proxy_tests qvn_tsduck_bridge)
-        set(_bridge_runtime "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION})
+        if(WIN32)
+            set(_bridge_runtime "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION})
+        endif()
     elseif(QVN_TSDUCK_BRIDGE_DIR)
         set(_bridge_dir "${QVN_TSDUCK_BRIDGE_DIR}")
         file(GLOB _bridge_configuration "${_bridge_dir}/tscore.*.names" "${_bridge_dir}/tscore.*.xml"
             "${_bridge_dir}/tsduck.*.names" "${_bridge_dir}/tsduck.*.xml")
-        set(_bridge_runtime "${_bridge_dir}/tsduck.dll" "${_bridge_dir}/tscore.dll" ${_bridge_configuration})
+        if(WIN32)
+            set(_bridge_runtime "${_bridge_dir}/tsduck.dll" "${_bridge_dir}/tscore.dll" ${_bridge_configuration})
+        endif()
     endif()
     if(_bridge_dir)
-        set_property(TARGET qvn_tsduck_proxy_tests APPEND PROPERTY LINK_DEPENDS "${_bridge_dir}/qvn_tsduck_bridge.dll")
+        set_property(TARGET qvn_tsduck_proxy_tests APPEND PROPERTY LINK_DEPENDS "${_bridge_dir}/${QVN_TSDUCK_BRIDGE_FILE}")
         target_compile_definitions(qvn_tsduck_proxy_tests PRIVATE QVN_TSDUCK_BRIDGE_AVAILABLE)
         add_custom_command(TARGET qvn_tsduck_proxy_tests POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_bridge_dir}/qvn_tsduck_bridge.dll"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_bridge_dir}/${QVN_TSDUCK_BRIDGE_FILE}"
                 ${_bridge_runtime} $<TARGET_FILE_DIR:qvn_tsduck_proxy_tests>)
     endif()
     include(Catch)
@@ -72,23 +76,30 @@ if(WIN32)
         add_executable(${_refusal} proxy_refusal_tests.cpp ../support/no_dialogs.cpp)
         target_link_libraries(${_refusal} PRIVATE qvn::tsduck Catch2::Catch2WithMain)
         qvn_target_warnings(${_refusal})
+        target_compile_definitions(${_refusal} PRIVATE QVN_TD_BRIDGE_FILE="${QVN_TSDUCK_BRIDGE_FILE}")
         set_target_properties(${_refusal} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${_kind}")
         qvn_stage_windows_runtime(${_refusal})
         catch_discover_tests(${_refusal} TEST_PREFIX "${_kind}: " PROPERTIES TIMEOUT 90 DISCOVERY_MODE PRE_TEST)
     endforeach()
+    set(_fake_prefix "")
+    if(APPLE)
+        set(_fake_prefix "lib")
+    endif()
     add_library(qvn_tsduck_incompatible_bridge SHARED incompatible_bridge.cpp)
     target_include_directories(qvn_tsduck_incompatible_bridge PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(qvn_tsduck_incompatible_bridge PRIVATE QVN_TD_EXPORT)
-    set_target_properties(qvn_tsduck_incompatible_bridge PROPERTIES PREFIX "" OUTPUT_NAME qvn_tsduck_bridge
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/incompatible")
+    set_target_properties(qvn_tsduck_incompatible_bridge PROPERTIES PREFIX "${_fake_prefix}" OUTPUT_NAME qvn_tsduck_bridge
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/incompatible"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/incompatible")
     target_compile_definitions(qvn_tsduck_incompatible_tests PRIVATE QVN_TD_WRONG_VERSION)
     add_dependencies(qvn_tsduck_incompatible_tests qvn_tsduck_incompatible_bridge)
 
     add_library(qvn_tsduck_old_minor_bridge SHARED old_minor_bridge.cpp)
     target_include_directories(qvn_tsduck_old_minor_bridge PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_compile_definitions(qvn_tsduck_old_minor_bridge PRIVATE QVN_TD_EXPORT)
-    set_target_properties(qvn_tsduck_old_minor_bridge PROPERTIES PREFIX "" OUTPUT_NAME qvn_tsduck_bridge
-        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/old_minor" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/old_minor")
+    set_target_properties(qvn_tsduck_old_minor_bridge PROPERTIES PREFIX "${_fake_prefix}" OUTPUT_NAME qvn_tsduck_bridge
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/old_minor" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/old_minor"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/old_minor")
     target_compile_definitions(qvn_tsduck_old_minor_tests PRIVATE QVN_TD_OLD_MINOR)
     add_dependencies(qvn_tsduck_old_minor_tests qvn_tsduck_old_minor_bridge)
 

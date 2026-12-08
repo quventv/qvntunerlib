@@ -9,9 +9,16 @@
 
 namespace qvn::adapters {
 
+/// @brief Locks nothing, for a diagnostic one thread owns; without a destructor it stays usable while a process exits.
+struct Unshared final {
+    void lock() const noexcept {}
+    void unlock() const noexcept {}
+};
+
 /// @brief Retains a bounded diagnostic without allocating memory.
 /// @tparam N The maximum byte count.
-template<std::size_t N>
+/// @tparam Lock The lock guarding the text.
+template<std::size_t N, typename Lock = std::mutex>
     requires (N > 0)
 class BoundedDiagnostic final {
 public:
@@ -58,7 +65,7 @@ public:
     }
 
 private:
-    mutable std::mutex mutex_;
+    mutable Lock mutex_;
     std::array<char, N> bytes_{};
     std::size_t size_ = 0;
 };

@@ -103,7 +103,9 @@ public:
             if (left <= 0) {
                 break;
             }
-            timeval timeout{static_cast<long>(left / 1'000'000), static_cast<long>(left % 1'000'000)};
+            timeval timeout{};
+            timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(left / 1'000'000);
+            timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(left % 1'000'000);
             fd_set readable;
             FD_ZERO(&readable);
             FD_SET(socket_, &readable);

@@ -180,7 +180,9 @@ private:
 #endif
         const auto left = std::max(Clock::duration::zero(), deadline - Clock::now());
         const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
-        timeval timeout{static_cast<long>(micros / 1'000'000), static_cast<long>(micros % 1'000'000)};
+        timeval timeout{};
+        timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1'000'000);
+        timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1'000'000);
         fd_set sockets;
         FD_ZERO(&sockets);
         FD_SET(socket_, &sockets);

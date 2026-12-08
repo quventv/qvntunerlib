@@ -12,7 +12,7 @@
 #if defined(QVN_HAS_TSDUCK)
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
-#if defined(_WIN32)
+#if defined(QVN_TSDUCK_BRIDGED)
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/native_bridge_library.hpp"
 #include "adapters/tsduck/tsduck_c.h"
@@ -87,7 +87,7 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] Backen
         return std::unexpected(opened.error());
     }
     decoding = *opened;
-#if defined(_WIN32)
+#if defined(QVN_TSDUCK_BRIDGED)
     if (!add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding)) { return std::unexpected("Duplicate backend registration: tsduck"); }
 #else
     auto platform = std::shared_ptr<adapters::TsduckPlatform>(adapters::TsduckPlatform::create());
@@ -98,7 +98,7 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] Backen
         return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
     })) { return std::unexpected("Duplicate backend registration: tsduck"); }
 #endif
-#if defined(_WIN32)
+#if defined(QVN_TSDUCK_BRIDGED)
     if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding)) { return std::unexpected("Duplicate backend registration: recording"); }
 #else
     if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding, diagnostic)) { return std::unexpected("Duplicate backend registration: recording"); }
@@ -135,20 +135,20 @@ std::expected<void, std::string> BuiltInBackends::verify_runtime([[maybe_unused]
     if (catalogue.names().empty()) {
         return std::unexpected("No tuner backend is available");
     }
-#if defined(_WIN32) && (defined(QVN_HAS_TSDUCK) || (defined(QVN_HAS_SATIP) && !defined(_MSC_VER)))
+#if defined(QVN_TSDUCK_BRIDGED) || (defined(_WIN32) && defined(QVN_HAS_SATIP) && !defined(_MSC_VER))
     const auto matches = [revision](qvn_native_text value) noexcept {
         return value.data && value.size == revision.size() &&
             std::string_view(value.data, static_cast<std::size_t>(value.size)) == revision;
     };
     try {
-#if defined(QVN_HAS_TSDUCK)
-        const adapters::NativeBridgeLibrary tsduck(L"qvn_tsduck_bridge.dll", "qvn_tsduck_bridge.dll", QVN_TD_ABI_VERSION, "qvn_td_version");
+#if defined(QVN_TSDUCK_BRIDGED)
+        const adapters::NativeBridgeLibrary tsduck("qvn_tsduck_bridge", QVN_TD_ABI_VERSION, "qvn_td_version");
         tsduck.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
         if (!matches(tsduck.load<decltype(&qvn_td_source_commit)>("qvn_td_source_commit")())) {
             return std::unexpected("TSDuck bridge source revision mismatch");
         }
 #endif
-#if defined(QVN_HAS_SATIP) && !defined(_MSC_VER)
+#if defined(_WIN32) && defined(QVN_HAS_SATIP) && !defined(_MSC_VER)
         const adapters::SatIpBridge satip;
         if (!matches(satip.source_commit())) {
             return std::unexpected("SAT>IP bridge source revision mismatch");

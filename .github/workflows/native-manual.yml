@@ -59,15 +59,26 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/vcpkg" rev-parse HEAD)" = "$baseline"
           "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
           printf 'VCPKG_ROOT=%s\nTSDUCK=%s\n' "$RUNNER_TEMP/vcpkg" "$(brew --prefix tsduck)" >> "$GITHUB_ENV"
+      # GCC cannot link TSDuck's C++ ABI: AppleClang builds the bridge and the native cases first.
+      - name: AppleClang TSDuck bridge and tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -B build/ci-clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
+            -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
+          cmake --build build/ci-clang --parallel 3
+          ctest --test-dir build/ci-clang --output-on-failure --timeout 90 -j 2
       - name: GCC host and tests
         shell: bash
         run: |
           set -euo pipefail
-          export CC="$(brew --prefix gcc)/bin/gcc-16" CXX="$(brew --prefix gcc)/bin/g++-16"
+          # CC builds only the C dependencies, which include Apple headers GCC cannot read.
+          export CC=/usr/bin/clang CXX="$(brew --prefix gcc)/bin/g++-16"
           "$CXX" --version
-          cmake --preset gcc -B build/ci-gcc -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
+          cmake --preset gcc -B build/ci-gcc -DCMAKE_CXX_COMPILER="$CXX" \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-            -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
+            -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_TSDUCK_BRIDGE_DIR="$PWD/build/ci-clang/src/adapters/tsduck" \
+            -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 3
           ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 -j 2
   sanitizer:

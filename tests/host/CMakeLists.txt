@@ -40,6 +40,15 @@ if(WIN32 AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP AND TARGET qvn::tsduck)
     set_tests_properties(qvn_host_child_process PROPERTIES TIMEOUT 90)
 endif()
 
+# The Windows-only console and ABI fixtures stay out; a host without a bridge has no recording backend.
+if(APPLE AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP AND (TARGET qvn_tsduck_bridge OR QVN_TSDUCK_BRIDGE_DIR))
+    add_test(NAME qvn_host_child_process
+        COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File ${CMAKE_CURRENT_SOURCE_DIR}/child-process.ps1
+            -Executable $<TARGET_FILE:qvntuner> -Tsp ${QVN_HOST_TSP}
+            -Table ${PROJECT_SOURCE_DIR}/proofs/macos-tsduck/tests/tables/sdt.xml -Work ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(qvn_host_child_process PROPERTIES TIMEOUT 90)
+endif()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP AND TARGET qvn::tsduck)
     add_test(NAME qvn_host_systemd_process
         COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File ${CMAKE_CURRENT_SOURCE_DIR}/systemd-process.ps1

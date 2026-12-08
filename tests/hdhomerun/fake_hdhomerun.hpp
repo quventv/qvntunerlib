@@ -25,7 +25,12 @@ class FakeHdHomeRun final {
 public:
     using Bytes = HdHomeRunWireFixture::Bytes;
     using Command = std::pair<std::string, std::string>;
+#if defined(__APPLE__)
+    // macOS answers on 127.0.0.1 alone unless an administrator adds a loopback alias.
+    static constexpr auto address = "127.0.0.1";
+#else
     static constexpr auto address = "127.0.0.2";
+#endif
     static constexpr std::uint16_t port = 65001;
 
     FakeHdHomeRun()

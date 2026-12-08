@@ -46,7 +46,7 @@ Bytes section(std::uint8_t table, std::uint16_t identity, std::uint8_t version, 
     Bytes data{table};
     word(data, static_cast<std::uint16_t>(0xb000u | (fields.size() + 9u)));
     word(data, identity);
-    data.insert(data.end(), {static_cast<std::uint8_t>(0xc1u | (version << 1)), 0, 0});
+    data.insert(data.end(), {static_cast<std::uint8_t>(0xc1u | (static_cast<unsigned>(version) << 1)), 0, 0});
     data.insert(data.end(), fields.begin(), fields.end());
     const auto sum = crc(data);
     word(data, static_cast<std::uint16_t>(sum >> 16));

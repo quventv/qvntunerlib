@@ -22,15 +22,15 @@ TEST_CASE("SAT>IP query carries exactly the known carrier fields and never guess
     adapters::SatIpQuery query;
     const auto uhf = *domain::Frequency::from_hertz(546'250'000);
     const auto transponder = *domain::Frequency::from_hertz(11'361'750'000);
-    CHECK(query.encode(domain::TerrestrialMultiplex(uhf, 8'000'000, *domain::Plp::from(7))) ==
-        "freq=546.25&bw=8&msys=dvbt2&plp=7&pids=all");
-    CHECK(query.encode(domain::TerrestrialMultiplex(uhf, 1'712'000, std::nullopt, domain::TerrestrialGeneration::second)) ==
-        "freq=546.25&bw=1.712&msys=dvbt2&pids=all");
-    CHECK(query.encode(domain::CableMultiplex(uhf, 6'900'000)) == "freq=546.25&msys=dvbc&sr=6900&pids=all");
-    CHECK(query.encode(domain::SatelliteMultiplex(transponder, domain::Polarisation::vertical, 27'500'000, false)) ==
-        "src=1&freq=11361.75&pol=v&msys=dvbs&sr=27500&ro=0.35&mtype=qpsk&plts=off&pids=all");
-    CHECK(query.encode(domain::SatelliteMultiplex(transponder, domain::Polarisation::horizontal, 30'000'000, true)) ==
-        "src=1&freq=11361.75&pol=h&msys=dvbs2&sr=30000&pids=all");
+    CHECK((query.encode(domain::TerrestrialMultiplex(uhf, 8'000'000, *domain::Plp::from(7))) ==
+        "freq=546.25&bw=8&msys=dvbt2&plp=7&pids=all"));
+    CHECK((query.encode(domain::TerrestrialMultiplex(uhf, 1'712'000, std::nullopt, domain::TerrestrialGeneration::second)) ==
+        "freq=546.25&bw=1.712&msys=dvbt2&pids=all"));
+    CHECK((query.encode(domain::CableMultiplex(uhf, 6'900'000)) == "freq=546.25&msys=dvbc&sr=6900&pids=all"));
+    CHECK((query.encode(domain::SatelliteMultiplex(transponder, domain::Polarisation::vertical, 27'500'000, false)) ==
+        "src=1&freq=11361.75&pol=v&msys=dvbs&sr=27500&ro=0.35&mtype=qpsk&plts=off&pids=all"));
+    CHECK((query.encode(domain::SatelliteMultiplex(transponder, domain::Polarisation::horizontal, 30'000'000, true)) ==
+        "src=1&freq=11361.75&pol=h&msys=dvbs2&sr=30000&pids=all"));
     CHECK_FALSE(query.encode(domain::TerrestrialMultiplex(uhf, 9'000'000, std::nullopt)));
     CHECK_FALSE(query.encode(domain::CableMultiplex(uhf, 0)));
     CHECK_FALSE(query.encode(domain::AtscMultiplex(uhf)));

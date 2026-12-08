@@ -5,6 +5,9 @@
 #include <bcrypt.h>
 #else
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <sys/random.h>
+#endif
 #endif
 
 namespace qvn::delivery {

@@ -36,6 +36,36 @@ packet without sync byte, a cut tail, an empty file and a file that is not a tra
 `std::jthread` with a stop token all build and run in a program that loads TSDuck, with deployment
 targets 27 and 14 and no experimental flag.
 
+## Building qvntuner
+
+GCC cannot link the Homebrew TSDuck, which is built against Apple's C++ library. As on Windows,
+TSDuck therefore sits behind a C interface: AppleClang builds `libqvn_tsduck_bridge.dylib`, and the
+GCC host loads it from its own folder.
+
+```sh
+export VCPKG_ROOT=<vcpkg checkout that holds the manifest baseline> TSDUCK="$(brew --prefix tsduck)"
+export CC=/usr/bin/clang
+
+CXX=/usr/bin/clang++ cmake --preset clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++
+cmake --build build/clang
+
+export CXX="$(brew --prefix gcc)/bin/g++-16"
+cmake --preset gcc -DCMAKE_CXX_COMPILER="$CXX" \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DQVN_TSDUCK_BRIDGE_DIR="$PWD/build/clang/src/adapters/tsduck"
+cmake --build build/gcc
+```
+
+`CC` stays AppleClang in both steps: it compiles only the C dependencies, and `curl` includes Apple
+headers that GCC does not parse. The TSDuck cases that include TSDuck headers run in the AppleClang
+build.
+
+Measured on 8 December 2026 with GCC 16.2.0 and Apple clang 21.0.0: both builds had no compiler
+warnings, the AppleClang suite ran 430 cases and the GCC suite 354, and one case failed in each. A
+stream whose reader stops reading is released after about 25 seconds on macOS, not within the
+10 second write timeout, because the system applies the send timeout to each wait. The linker also
+reports that dependencies built for macOS 27.2 are linked into a 27.0 target.
+
 ## Older versions of macOS
 
 The Homebrew libraries require macOS 27.0, so a product for an earlier system has to build TSDuck.

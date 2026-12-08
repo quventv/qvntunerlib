@@ -92,7 +92,7 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 |---|---|
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
 | Linux x64 | Process tests pass; no release package yet |
-| macOS | Does not build yet: the reference compiler cannot link TSDuck; in progress |
+| macOS | Builds and tests on Apple silicon; reception not verified and no package yet |
 | Linux arm64 | Not verified |
 
 The Windows `LocalService` account and the systemd dynamic account have not been tried on physical hardware.
@@ -107,6 +107,8 @@ cmake --build --preset msvc --target qvn_tsduck_bridge qvn_satip_bridge
 ```
 
 Then configure GCC in MSYS2 UCRT64 with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics.
+
+On macOS, TSDuck is built first with AppleClang behind the same C interface; see [docs/macos-tsduck.md](docs/macos-tsduck.md).
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
