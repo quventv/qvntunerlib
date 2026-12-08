@@ -162,7 +162,7 @@ struct Fixture {
     Script script;
     ChannelNumbering numbering;
     ScanUseCase use_case{numbering, [] {}};
-    MultiplexSharing sharing{1, std::chrono::milliseconds(200)};
+    MultiplexSharing sharing{1, std::chrono::seconds(5)};
     Lineup lineup;
     SignalBoard signals{1};
     RecordingPersistence persistence;

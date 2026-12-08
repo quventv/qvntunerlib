@@ -18,9 +18,7 @@ using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
-// The request a client broadcasts for any tuner, checksum included.
-const std::vector<std::uint8_t> any_tuner{0x00, 0x02, 0x00, 0x0C, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0xFF,
-    0x02, 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x73, 0xCC, 0x7D, 0x8F};
+const auto& any_tuner = qvn::testing::HdHomeRunWireFixture::any_tuner;
 
 struct Rig {
     Rig() { logger->set_level(spdlog::level::trace); }

@@ -14,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #include "delivery/native_api_frontend.hpp"
+#include "native_api_doubles.hpp"
+#include "settable_lineup.hpp"
 
 using namespace qvn::application;
 using qvn::delivery::NativeApiFrontend;
@@ -25,57 +27,6 @@ nlohmann::json cases()
     std::ifstream file(QVN_CONTRACT_DIR "/nativeApiCases.json");
     return nlohmann::json::parse(file);
 }
-
-class NoGuide final : public GuideSource {
-public:
-    std::string document() const override { return "<tv/>"; }
-};
-
-class ListedLineup final : public LineupSource {
-public:
-    std::vector<NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
-    LineupOrigin origin() const override { return state.load(); }
-    std::atomic<LineupOrigin> state{LineupOrigin::empty};
-
-    mutable std::mutex mutex;
-    std::vector<NumberedService> listed;
-};
-
-class ListedDevices final : public DeviceInventory {
-public:
-    std::expected<std::vector<TunerDevice>, qvn::application::TunerError> list() const override
-    {
-        const std::scoped_lock lock(mutex);
-        if (throws) { throw std::runtime_error("fixture inventory failure"); }
-        if (failure) { return std::unexpected(*failure); }
-        return present;
-    }
-
-    mutable std::mutex mutex;
-    std::vector<TunerDevice> present;
-    std::optional<TunerError> failure;
-    bool throws = false;
-};
-
-class ScriptedScans final : public ScanControl {
-public:
-    std::expected<void, ScanStartError> start() override
-    {
-        const std::scoped_lock lock(mutex);
-        if (refusal) {
-            return std::unexpected(*refusal);
-        }
-        return {};
-    }
-
-    void request_stop() noexcept override { ++stopped; }
-    ScanStatus status() const override { const std::scoped_lock lock(mutex); return current; }
-    std::atomic<unsigned> stopped = 0;
-
-    mutable std::mutex mutex;
-    std::optional<ScanStartError> refusal;
-    ScanStatus current;
-};
 
 // One served interface over what a case sets.
 struct Served {
@@ -93,11 +44,11 @@ struct Served {
         return answer->body;
     }
 
-    NoGuide guide;
-    ListedLineup lineup;
-    ScriptedScans scans;
+    qvn::testing::SettableGuide guide;
+    qvn::testing::SettableLineup lineup;
+    qvn::testing::ScriptedScans scans;
     SignalBoard signal;
-    ListedDevices devices;
+    qvn::testing::SettableDevices devices;
     DisabledRecordingLeases recordings;
     NativeApiFrontend api;
     std::uint16_t port = 0;
@@ -146,17 +97,17 @@ TEST_CASE("The shared cases state this build's version of the interface and its 
     const auto& health = shared.at("healthOrigins");
     REQUIRE(health.size() == origins.size());
     for (std::size_t index = 0; index < origins.size(); ++index) {
-        served.lineup.state = origins[index];
+        served.lineup.state_as(origins[index]);
         CHECK(nlohmann::json::parse(served.get(shared.at("health").at("path"))) == expected_health(health[index]));
     }
     const auto& refusal = shared.at("healthRefusal");
-    served.lineup.state = LineupOrigin::restored;
+    served.lineup.state_as(LineupOrigin::restored);
     { const std::scoped_lock lock(served.scans.mutex); served.scans.current.start_refusal = ScanStartError::persistence_refused; }
     CHECK(nlohmann::json::parse(served.get(refusal.at("path"))) == expected_health(refusal));
     { const std::scoped_lock lock(served.scans.mutex); served.scans.current.start_refusal.reset(); }
     CHECK(nlohmann::json::parse(served.get(refusal.at("path"))) == expected_health(health[1]));
     const auto& logging = shared.at("healthLogFailures");
-    served.lineup.state = LineupOrigin::empty;
+    served.lineup.state_as(LineupOrigin::empty);
     log_failures = logging.at("count").get<std::uint64_t>();
     CHECK(nlohmann::json::parse(served.get(logging.at("path"))) == expected_health(logging));
     log_failures = 0;
@@ -324,7 +275,7 @@ TEST_CASE("A throwing inventory is unavailable and an unknown origin never repor
     REQUIRE(devices);
     CHECK(devices->status == 503);
     CHECK(devices->body == R"({"code":"tuner.failed"})");
-    served.lineup.state = static_cast<LineupOrigin>(-1);
+    served.lineup.state_as(static_cast<LineupOrigin>(-1));
     const auto health = client.Get("/api/v1/health");
     REQUIRE(health);
     CHECK(health->status == 503);

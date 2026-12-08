@@ -8,6 +8,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Package qvntuner on macOS from the pinned TSDuck producer: a closed set of libraries referenced beside the executable, their notices, a manifest stating the oldest system the files require and an ad hoc signature. A distribution signature and notarization are not included.
 
 ### Fixed
+- Report a lost tuner at start only when the tuner left; stopping the host during the first scan logged that error.
 - Stop losing memory and a socket at every HDHomeRun discovery, a leak in libhdhomerun.
 - Stop whatever a native package probe leaves behind on macOS as on Linux.
 - Report a USB bridge that is not running at once; macOS and Windows waited two seconds at every inventory and tune.

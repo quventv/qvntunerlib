@@ -9,6 +9,7 @@
 
 #include "application/guide_store.hpp"
 #include "application/lineup_guide.hpp"
+#include "../support/settable_lineup.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -23,14 +24,6 @@ GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_secon
 {
     return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), {}};
 }
-
-class FixedLineup final : public LineupSource {
-public:
-    std::vector<NumberedService> services() const override { return listed; }
-    LineupOrigin origin() const override { return listed.empty() ? LineupOrigin::empty : LineupOrigin::scanned; }
-
-    std::vector<NumberedService> listed;
-};
 
 } // namespace
 
@@ -101,7 +94,7 @@ TEST_CASE("The guide of a line-up names its channels by number and leaves out a 
     REQUIRE(store.put(event(1551, 1, noon + 1h, 1h, "Dopo"), noon) == GuidePutResult::stored);
     REQUIRE(store.put(event(1551, 2, noon, 1h, "Prima & <ora>"), noon) == GuidePutResult::stored);
     REQUIRE(store.put(event(9999, 3, noon, 1h, "Altrove"), noon) == GuidePutResult::stored);
-    FixedLineup lineup;
+    qvn::testing::SettableLineup lineup;
     lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Rai 2"}, 2},
         NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai <1>"}, 1},
         NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Doppio"}, 501}};
@@ -123,7 +116,7 @@ TEST_CASE("A line-up with no event still gives a well-formed guide with its chan
 {
     qvn::testing::RecordingTelemetry telemetry;
     const GuideStore store(8, telemetry);
-    FixedLineup lineup;
+    qvn::testing::SettableLineup lineup;
     lineup.listed = {NumberedService{ScannedService{1, 1, ServiceId(1), std::nullopt, "Solo"}, 7}};
 
     CHECK(LineupGuide(lineup, store).document()
@@ -237,7 +230,7 @@ TEST_CASE("A lineup guide skips invalid events and shares the store's once-only 
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store(8, telemetry);
     REQUIRE(store.put(event(1551, 1, noon, 1h, "Valid"), noon) == GuidePutResult::stored);
-    FixedLineup lineup;
+    qvn::testing::SettableLineup lineup;
     lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "One"}, 1},
         NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Two"}, 2}};
     const OverflowEvents source(store, {event(1551, 1, std::chrono::sys_seconds::max() - 1s, 2s, "Invalid duplicate"),

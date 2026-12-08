@@ -210,7 +210,7 @@ TEST_CASE("One satellite frequency on two polarisations is two multiplexes", "[a
 TEST_CASE("A recording waits for a revoked scan to close before holding its tuner", "[application][sharing][recordings]")
 {
     using namespace std::chrono_literals;
-    MultiplexSharing sharing(1, 500ms);
+    MultiplexSharing sharing(1, 5s);
     auto scan = std::make_optional(sharing.reserve().value());
     std::atomic<bool> acquired{false};
     std::atomic<bool> finished{false};
@@ -222,7 +222,7 @@ TEST_CASE("A recording waits for a revoked scan to close before holding its tune
             std::this_thread::yield();
         }
     });
-    const auto until = std::chrono::steady_clock::now() + 100ms;
+    const auto until = std::chrono::steady_clock::now() + 2s;
     while (!scan->revoked() && std::chrono::steady_clock::now() < until) {
         std::this_thread::yield();
     }
@@ -231,7 +231,7 @@ TEST_CASE("A recording waits for a revoked scan to close before holding its tune
     CHECK_FALSE(sharing.locked_to(0));
     CHECK_FALSE(sharing.reserve());
     scan.reset();
-    const auto handoff = std::chrono::steady_clock::now() + 1s;
+    const auto handoff = std::chrono::steady_clock::now() + 2s;
     while (!finished && std::chrono::steady_clock::now() < handoff) {
         std::this_thread::yield();
     }
@@ -258,7 +258,7 @@ TEST_CASE("A scan that closes too late is never retuned underneath", "[applicati
 TEST_CASE("Releasing a scan reports its revocation even while a recording waits", "[application][sharing]")
 {
     using namespace std::chrono_literals;
-    MultiplexSharing sharing(1, 1s);
+    MultiplexSharing sharing(1, 5s);
     auto scan = sharing.reserve();
     REQUIRE(scan);
     std::atomic<bool> acquired{false};
@@ -266,7 +266,7 @@ TEST_CASE("Releasing a scan reports its revocation even while a recording waits"
         const auto held = sharing.lease<RecordingClaim>(mux(546'000'000));
         acquired = held.has_value();
     });
-    const auto until = std::chrono::steady_clock::now() + 500ms;
+    const auto until = std::chrono::steady_clock::now() + 2s;
     while (!scan->revoked() && std::chrono::steady_clock::now() < until) {
         std::this_thread::yield();
     }

@@ -5,14 +5,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "delivery/hdhomerun_discovery.hpp"
+#include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 
 using qvn::delivery::HdHomeRunDiscovery;
 
 namespace {
 
-// The request a client broadcasts for any tuner, checksum included.
-const std::vector<std::uint8_t> any_tuner{0x00, 0x02, 0x00, 0x0C, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0xFF,
-    0x02, 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x73, 0xCC, 0x7D, 0x8F};
+const auto& any_tuner = qvn::testing::HdHomeRunWireFixture::any_tuner;
 
 const HdHomeRunDiscovery device(0x10AB12CD, 1);
 
@@ -70,8 +69,6 @@ TEST_CASE("An address that is empty, too long or not plain text gives no reply",
     CHECK_FALSE(device.reply("http://caff\xC3\xA8").has_value());
     CHECK_FALSE(device.reply("http://a b").has_value());
 }
-#include "../hdhomerun/hdhomerun_wire_fixture.hpp"
-
 TEST_CASE("Discovery rejects malformed known tags and conflicting duplicate identity constraints", "[delivery][discovery]")
 {
     const qvn::testing::HdHomeRunWireFixture wire;

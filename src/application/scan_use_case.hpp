@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <span>
@@ -76,6 +77,13 @@ struct ScanReport {
     std::size_t discarded = 0;
     /// @brief Whether discovery first reached the bounded limit on this attempt.
     bool discovery_truncated = false;
+
+    /// @brief Tells a lost tuner from a stop request, which both interrupt a scan.
+    /// @return True if the tuner left during the scan; otherwise, false.
+    [[nodiscard]] bool tuner_left() const
+    {
+        return std::ranges::any_of(skipped, [](const SkippedCarrier& each) { return each.reason == TunerError::gone; });
+    }
 };
 
 /// @brief Scans ordered carrier alternatives and numbers the services of the first lock per group.

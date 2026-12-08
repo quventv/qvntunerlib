@@ -13,63 +13,12 @@
 
 #include "delivery/native_api_frontend.hpp"
 #include "rejecting_log_sink.hpp"
+#include "native_api_doubles.hpp"
+#include "settable_lineup.hpp"
 
 using qvn::delivery::NativeApiFrontend;
 
 namespace {
-
-class FixedGuide final : public qvn::application::GuideSource {
-public:
-    std::string document() const override
-    {
-        const std::scoped_lock lock(mutex);
-        if (fail) { throw std::runtime_error("fixture private diagnostic"); }
-        return written;
-    }
-
-    mutable std::mutex mutex;
-    std::string written = "<tv/>";
-    bool fail = false;
-};
-
-class FixedLineup final : public qvn::application::LineupSource {
-public:
-    std::vector<qvn::application::NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
-    qvn::application::LineupOrigin origin() const override { const std::scoped_lock lock(mutex); return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
-
-    mutable std::mutex mutex;
-    std::vector<qvn::application::NumberedService> listed;
-};
-
-class FakeScans final : public qvn::application::ScanControl {
-public:
-    std::expected<void, qvn::application::ScanStartError> start() override
-    {
-        ++started;
-        const std::scoped_lock lock(mutex);
-        if (refusal) {
-            return std::unexpected(*refusal);
-        }
-        return {};
-    }
-
-    void request_stop() noexcept override { ++stopped; }
-    qvn::application::ScanStatus status() const override { const std::scoped_lock lock(mutex); return current; }
-
-    std::atomic<int> started = 0;
-    mutable std::mutex mutex;
-    std::atomic<int> stopped = 0;
-    std::optional<qvn::application::ScanStartError> refusal;
-    qvn::application::ScanStatus current;
-};
-
-class FixedDevices final : public qvn::application::DeviceInventory {
-public:
-    std::expected<std::vector<qvn::application::TunerDevice>, qvn::application::TunerError> list() const override { const std::scoped_lock lock(mutex); return present; }
-
-    mutable std::mutex mutex;
-    std::vector<qvn::application::TunerDevice> present;
-};
 
 constexpr const char* secret = "0123456789abcdef";
 
@@ -80,11 +29,11 @@ struct Served {
         port = api.start("127.0.0.1", 0).value();
     }
 
-    FixedGuide guide;
-    FixedLineup lineup;
-    FakeScans scans;
+    qvn::testing::SettableGuide guide;
+    qvn::testing::SettableLineup lineup;
+    qvn::testing::ScriptedScans scans;
     qvn::application::SignalBoard signal{2};
-    FixedDevices devices;
+    qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
     NativeApiFrontend api;
     std::uint16_t port = 0;
@@ -95,7 +44,7 @@ struct Served {
 TEST_CASE("The native interface serves the guide as it stands at each request", "[delivery][api]")
 {
     Served served;
-    FixedGuide& guide = served.guide;
+    qvn::testing::SettableGuide& guide = served.guide;
     httplib::Client client("127.0.0.1", served.port);
 
     const auto first = client.Get("/api/v1/guide.xml");
@@ -157,12 +106,12 @@ TEST_CASE("A scan starts only for a request carrying the whole token", "[deliver
         CHECK(answer->status == 401);
         CHECK(answer->body == R"({"code":"token.invalid"})");
     }
-    CHECK(served.scans.started == 0);
+    CHECK(served.scans.started == 0u);
 
     const auto answer = client.Post("/api/v1/scan", httplib::Headers{{"Authorization", std::string("Bearer ") + secret}}, "", "application/json");
     REQUIRE(answer);
     CHECK(answer->status == 202);
-    CHECK(served.scans.started == 1);
+    CHECK(served.scans.started == 1u);
 }
 
 TEST_CASE("Without a token configured no request starts a scan, though its status is read", "[delivery][api]")
@@ -181,7 +130,7 @@ TEST_CASE("Without a token configured no request starts a scan, though its statu
     REQUIRE(asked);
     CHECK(asked->status == 403);
     CHECK(asked->body == R"({"code":"scan.disabled"})");
-    CHECK(served.scans.started == 0);
+    CHECK(served.scans.started == 0u);
     REQUIRE(status);
     CHECK(status->body == R"({"running":true,"asked":1,"total":2,"services":38,"outcome":"completed","resumedFrom":null,"issues":[],"band":[{"frequency":546000000,"channels":38},{"frequency":554000000,"channels":null}],"preview":["One"],"generation":7})");
 }
@@ -329,7 +278,7 @@ TEST_CASE("A native scan response preserves its outcome when the diagnostic rece
     const auto accepted = client.Post("/api/v1/scan", httplib::Headers{{"Authorization", std::string("Bearer ") + secret}}, "", "application/json");
     REQUIRE(accepted);
     CHECK(accepted->status == 202);
-    CHECK(served.scans.started == 1);
+    CHECK(served.scans.started == 1u);
     CHECK(sink->attempts() > 3);
 }
 
@@ -343,10 +292,10 @@ TEST_CASE("An unavailable signal event provider ends only the affected HTTP resp
             throw std::runtime_error("Fixture signal unavailable");
         }
     } signal;
-    FixedGuide guide;
-    FixedLineup lineup;
-    FakeScans scans;
-    FixedDevices devices;
+    qvn::testing::SettableGuide guide;
+    qvn::testing::SettableLineup lineup;
+    qvn::testing::ScriptedScans scans;
+    qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
     NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<spdlog::logger>("fixture"));
     const auto port = api.start("127.0.0.1", 0);

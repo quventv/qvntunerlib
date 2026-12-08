@@ -93,7 +93,7 @@ InitialScanResult scan(const application::TunerBackend& backend, std::vector<app
     for (const application::SkippedCarrier& skipped : report.skipped) {
         SPDLOG_LOGGER_WARN(&log, "Carrier {} Hz gave nothing: {}.", skipped.multiplex.frequency.hertz(), application::code_of(skipped.reason));
     }
-    if (report.interrupted) {
+    if (report.tuner_left()) {
         SPDLOG_LOGGER_ERROR(&log, "The tuner left during the scan.");
     }
     return {application::LineupAssembler().assemble(report, checkpoint.locked_carriers), report.interrupted};

@@ -3,7 +3,6 @@
 
 set(_tsduck_hints "$ENV{TSDUCK}" "C:/Program Files/TSDuck")
 if(WIN32)
-    set(_tsduck_lib_suffix "lib/$<IF:$<CONFIG:Debug>,Debug,Release>-Win64")
     string(TOUPPER "${CMAKE_BUILD_TYPE}" _tsduck_build)
     if(_tsduck_build STREQUAL "DEBUG")
         set(_tsduck_lib_dir "lib/Debug-Win64")

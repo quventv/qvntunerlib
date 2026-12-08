@@ -19,6 +19,7 @@
 #include <spdlog/sinks/ostream_sink.h>
 
 #include "delivery/hdhomerun_frontend.hpp"
+#include "settable_lineup.hpp"
 
 using namespace qvn::delivery;
 using Catch::Matchers::ContainsSubstring;
@@ -27,15 +28,6 @@ using qvn::application::ScannedService;
 using qvn::domain::ServiceId;
 
 namespace {
-
-class FixedLineup final : public qvn::application::LineupSource {
-public:
-    std::vector<NumberedService> services() const override { const std::scoped_lock lock(mutex); return listed; }
-    qvn::application::LineupOrigin origin() const override { const std::scoped_lock lock(mutex); return listed.empty() ? qvn::application::LineupOrigin::empty : qvn::application::LineupOrigin::scanned; }
-
-    mutable std::mutex mutex;
-    std::vector<NumberedService> listed;
-};
 
 /// @brief Returns queued test packets and the configured stream end.
 class QueuedStream final : public qvn::application::ChannelStream {
@@ -103,7 +95,7 @@ struct Rig {
     std::ostringstream written;
     std::shared_ptr<spdlog::logger> logger =
         std::make_shared<spdlog::logger>("test", std::make_shared<spdlog::sinks::ostream_sink_mt>(written));
-    FixedLineup lineup;
+    qvn::testing::SettableLineup lineup;
     FakeStreams streams;
     qvn::application::DisabledRecordingLeases recordings;
     HdHomeRunFrontend frontend{DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, logger};

@@ -328,6 +328,7 @@ TEST_CASE("A cancelled fallback and an unplug both leave the interrupted group p
     const auto cancelled = scanner.scan_groups(tuner, groups, partial, {}, [&] { return stop; });
     CHECK(cancelled.interrupted);
     CHECK(cancelled.skipped.empty());
+    CHECK_FALSE(cancelled.tuner_left());
     CHECK(tuner.asked.size() == 1);
     CHECK(partial.next_group == 0);
 
@@ -340,6 +341,7 @@ TEST_CASE("A cancelled fallback and an unplug both leave the interrupted group p
     REQUIRE(lost.services.size() == 1);
     REQUIRE(lost.skipped.size() >= 1);
     CHECK(lost.skipped[0].reason == TunerError::gone);
+    CHECK(lost.tuner_left());
 
     tuner.unplug_at.reset();
     const auto before = tuner.asked.size();
@@ -347,6 +349,7 @@ TEST_CASE("A cancelled fallback and an unplug both leave the interrupted group p
     REQUIRE(tuner.asked.size() > before);
     CHECK(tuner.asked[before].frequency.hertz() == 184500000);
     CHECK_FALSE(resumed.interrupted);
+    CHECK_FALSE(resumed.tuner_left());
     CHECK(resumed.services.size() == 36);
     CHECK(partial.next_group == 36);
 }

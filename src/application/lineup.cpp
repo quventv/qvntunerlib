@@ -33,7 +33,7 @@ void Lineup::replace_with_origin(std::vector<Channel> channels, LineupOrigin ori
         return;
     }
     channels_ = std::move(kept);
-    origin_ = channels_.empty() ? LineupOrigin::empty : origin;
+    origin_ = origin;
 }
 
 LineupOrigin Lineup::origin() const

@@ -13,6 +13,10 @@ class HdHomeRunWireFixture final {
 public:
     using Bytes = std::vector<std::uint8_t>;
 
+    /// @brief The request every client broadcasts for any tuner, as captured on the wire.
+    inline static const Bytes any_tuner{0x00, 0x02, 0x00, 0x0C, 0x01, 0x04, 0xFF, 0xFF, 0xFF, 0xFF,
+        0x02, 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x73, 0xCC, 0x7D, 0x8F};
+
     [[nodiscard]] std::uint32_t checksum(std::span<const std::uint8_t> bytes) const
     {
         std::uint32_t crc = 0xffffffffu;
