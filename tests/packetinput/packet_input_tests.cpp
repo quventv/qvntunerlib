@@ -9,6 +9,7 @@
 
 #include "adapters/packetinput/packet_input.hpp"
 #include "refusal.hpp"
+#include "rejecting_log_sink.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -206,6 +207,51 @@ private:
 
 const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000));
 
+}
+
+TEST_CASE("An unavailable packet diagnostic does not change scan success or normal reception shutdown")
+{
+    struct RestoreLogger final {
+        std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
+        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
+    } restore;
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
+    logger->set_level(spdlog::level::debug);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    spdlog::set_default_logger(logger);
+
+    const auto scan_decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    adapters::PacketInputTuner<Session> tuner({"fake", 10ms, scan_decoder}, 0, {200ms, 2ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    const auto services = tuner.read_services();
+    REQUIRE(services);
+    REQUIRE(services->size() == 1);
+    CHECK(services->front().name == "Found");
+    CHECK(sink->attempts() == 1);
+
+    class Outcome final : public application::StreamDiagnostic {
+    public:
+        void ended() noexcept override { ++normal; }
+        void failed(application::TunerError) noexcept override { ++failures; }
+        std::atomic<unsigned> normal{0}, failures{0};
+    };
+    const auto decoder = std::make_shared<Decoder>();
+    const auto outcome = std::make_shared<Outcome>();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    adapters::PacketInputStream<Session> stream({"fake", 10ms, decoder, outcome}, 0, packets, guide, board);
+    REQUIRE(stream.start(carrier));
+    REQUIRE(reader->read(1s));
+    stream.stop();
+    CHECK(sink->attempts() == 2);
+    CHECK(outcome->normal == 1);
+    CHECK(outcome->failures == 0);
+    CHECK_FALSE(board.read(0));
+    CHECK(refusal_of(reader->read(0ms)) == application::StreamEnd::source_ended);
 }
 
 TEST_CASE("A scan never spins on incomplete batches and never asks its decoder to read them")

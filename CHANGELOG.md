@@ -33,6 +33,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Report scan clock failures without holding the scan-state lock, allowing diagnostic observers to read status.
 - Preserve HTTP outcomes when logging fails, and terminate only the affected streamed response on provider failure.
 - Preserve SAT>IP tuning refusals when the diagnostic receiver fails instead of ending the RTSP listener.
+- Preserve packet-input scan and reception outcomes when the discarded-batch diagnostic cannot be delivered.
 - Keep USB fixture observations alive until the scripted peer stops and isolate recording fixtures from concurrent test invocations.
 - Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
 - Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.

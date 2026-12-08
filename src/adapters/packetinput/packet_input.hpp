@@ -121,7 +121,8 @@ public:
         session_.stop();
         tuned_ = false;
         if (dropped != 0) {
-            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped);
+            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped); }
+            catch (...) { /* Diagnostic delivery cannot change the scan result. */ }
         }
         if (!signal) {
             return std::unexpected(signal.error());
@@ -216,10 +217,11 @@ private:
                     std::this_thread::sleep_for(timing_.idle_pause);
                 }
             }
-            if (dropped != 0) {
-                SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped);
-            }
         } catch (...) { failure = application::TunerError::failed; }
+        if (dropped != 0) {
+            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped); }
+            catch (...) { /* Diagnostic delivery cannot change the reception outcome. */ }
+        }
         try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
         try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
         try { packets_.close(); } catch (...) { failure = application::TunerError::failed; }
