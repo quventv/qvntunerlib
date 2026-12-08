@@ -5,12 +5,14 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/spdlog.h>
 
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "fake_satip.hpp"
+#include "rejecting_log_sink.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -137,4 +139,24 @@ TEST_CASE("SAT>IP inventory preserves a configuration refusal rather than report
     const auto devices = invalid.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
+}
+
+TEST_CASE("SAT>IP client preserves its named tuning refusal when diagnostics fail", "[satip][wire]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
+    logger->set_level(spdlog::level::debug);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, logger);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
+    server.busy(true);
+    const auto refused = session.start(carrier);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::TunerError::busy);
+    CHECK(sink->attempts() >= 1);
+    server.busy(false);
+    REQUIRE(session.start(carrier));
+    session.stop();
 }
