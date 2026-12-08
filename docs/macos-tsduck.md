@@ -89,6 +89,27 @@ make -C src/libtsduck $flags
 - `libtscore` therefore still loads OpenSSL. Homebrew's OpenSSL also requires 27.0, so a shipped
   build needs OpenSSL built for the same target.
 
+## The payload
+
+`bash cmake/ci/build-macos.sh <revision> <empty folder>` builds the pinned TSDuck producer, the AppleClang
+bridge and the GCC host, runs both suites and packages them. `MACOSX_DEPLOYMENT_TARGET` is the oldest
+system the payload claims (26.0 by default). Packaging refuses a file that requires more, and the GCC
+and OpenSSL libraries of the builder require its own system: a builder on macOS 27 claims 27.0. The
+vcpkg dependencies are compiled for the same target (`cmake/triplets`), and a linker report of a newer
+object stops the producer.
+
+| Part of the payload | Source |
+|---|---|
+| `qvntuner`, `libqvn_tsduck_bridge.dylib`, `libhdhomerun.dylib` | the two builds |
+| `libtscore.dylib`, `libtsduck.dylib` and their configuration files | the pinned producer; packaging refuses any other copy |
+| `libssl`, `libcrypto` | Homebrew's OpenSSL, which TSDuck cannot be built without here |
+| `libstdc++`, `libgcc_s` | Homebrew's GCC |
+| curl, zlib, libedit, libc++ | the system |
+
+Every reference that is not to the system reads `@loader_path/<file>`, no run path remains, and each
+file carries an ad hoc signature, which `manifest.json` states. A Developer ID signature and
+notarization are not part of the payload.
+
 ## Reading the tables
 
 - PAT, NIT and SDT are taken as complete tables (`TableHandlerInterface`).
@@ -120,5 +141,5 @@ unbounded `-O file` wrote 59 GB in thirty seconds.
 
 - No tuner hardware was used.
 - The macOS 14 build ran on macOS 27 only, never on a macOS 14 system.
-- Static linking against `libtsduck.a`, Intel Macs and a signed, redistributable bundle were not
-  tried.
+- Static linking against `libtsduck.a`, Intel Macs, a distribution signature and an install on a
+  second Mac were not tried. The macOS job of the workflow does not package.

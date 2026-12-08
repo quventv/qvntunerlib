@@ -9,6 +9,21 @@
 
 namespace qvn::host {
 
+namespace {
+
+/// Asks for what was written to survive a loss of power.
+[[nodiscard]] bool flush(int descriptor) noexcept
+{
+#if defined(__APPLE__)
+    // Darwin's fsync stops at the cache of the drive. A volume that cannot go further says so.
+    if (fcntl(descriptor, F_FULLFSYNC) == 0) { return true; }
+    if (errno != ENOTSUP && errno != ENOTTY && errno != EINVAL) { return false; }
+#endif
+    return fsync(descriptor) == 0;
+}
+
+} // namespace
+
 std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::string_view contents) const
 {
     static std::atomic_uint64_t sequence{0};
@@ -29,7 +44,7 @@ std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::strin
         if (written <= 0) { complete = false; break; }
         contents.remove_prefix(static_cast<std::size_t>(written));
     }
-    complete = complete && fsync(descriptor) == 0;
+    complete = complete && flush(descriptor);
     if (close(descriptor) != 0) { complete = false; }
     if (!complete || rename(temporary.c_str(), path_.c_str()) != 0) {
         static_cast<void>(unlink(temporary.c_str()));
@@ -37,7 +52,7 @@ std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::strin
     }
     const int directory = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0) { return std::unexpected(SnapshotWriteFailure{"snapshot directory could not be opened for flush after replacement", true}); }
-    const bool durable = fsync(directory) == 0;
+    const bool durable = flush(directory);
     close(directory);
     if (!durable) { return std::unexpected(SnapshotWriteFailure{"snapshot directory flush failed after replacement", true}); }
     return {};

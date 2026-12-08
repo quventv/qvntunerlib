@@ -1,4 +1,5 @@
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -24,6 +25,20 @@ TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket
     REQUIRE_FALSE(cable);
     CHECK(width.error() == application::TunerError::failed);
     CHECK(cable.error() == application::TunerError::failed);
+}
+
+TEST_CASE("A bridge that is not running is reported absent without waiting for it")
+{
+    const auto path = std::filesystem::temp_directory_path() / "qvn-no-bridge.sock";
+    adapters::UsbHostSession bridge(path.string(), 0, 10ms);
+    const auto asked = std::chrono::steady_clock::now();
+    const auto inventory = bridge.device();
+    const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
+    CHECK(std::chrono::steady_clock::now() - asked < 1s);
+    REQUIRE(inventory);
+    CHECK_FALSE(*inventory);
+    REQUIRE_FALSE(tuned);
+    CHECK(tuned.error() == application::TunerError::gone);
 }
 
 TEST_CASE("An absent bridge cannot be reported as a tuned USB device")

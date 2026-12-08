@@ -104,7 +104,7 @@ public static class QvnNativeProbe
         {
             if (job is not null)
                 job.Dispose();
-            else if (OperatingSystem.IsLinux())
+            else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 _ = kill(-processId, SignalKill);
 
             if (job is null && !process.HasExited)

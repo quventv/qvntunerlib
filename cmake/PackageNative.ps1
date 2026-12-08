@@ -12,6 +12,7 @@ param(
     [string] $Live555Copyright,
     [string] $BridgeBuild,
     [version] $MinimumGlibc = [version]'2.35',
+    [version] $MinimumMacOS = [version]'26.0',
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
     [string] $TsduckForkRoot, [string] $TsduckRevisionFile
@@ -23,7 +24,6 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'Executable is not a file' }
 if (($Rid.StartsWith('win-') -ne $IsWindows) -or ($Rid.StartsWith('linux-') -ne $IsLinux) -or ($Rid.StartsWith('osx-') -ne $IsMacOS)) { throw 'RID does not match the packaging OS' }
 Assert-NativeMachine $Executable $Rid
-if ($IsMacOS) { throw 'macOS payload is not yet claimed' }
 Assert-NativeCheckout $root $SourceCommit
 $exeDirectory = Split-Path $Executable -Parent
 $build = (Resolve-Path (Join-Path $exeDirectory '../..')).Path
@@ -43,12 +43,12 @@ if ($IsWindows) {
 } else {
     $tsduckRevision = Read-TsduckProducerRevision $TsduckRevisionFile $expectedTsduckRevision
 }
-if ($IsWindows) {
-    if (-not $BridgeBuild) { throw 'MSVC bridge build provenance is required' }
+if (-not $IsLinux) {
+    if (-not $BridgeBuild) { throw 'TSDuck bridge build provenance is required' }
     $BridgeBuild = (Resolve-Path -LiteralPath $BridgeBuild).Path
     $bridgeMetadata = Read-NativeBuildMetadata $BridgeBuild
     if ($bridgeMetadata.SourceCommit -cne $SourceCommit -or $bridgeMetadata.Version -cne $productVersion) {
-        throw 'MSVC bridge build does not match the host revision'
+        throw 'TSDuck bridge build does not match the host revision'
     }
 }
 $publishedFolder = Join-Path ([IO.Path]::GetFullPath($Output)) $Rid
@@ -76,7 +76,10 @@ try {
         New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
         [IO.File]::Copy($Source, $destination, $false)
         if (-not $IsWindows -and $Inspect) {
-            [IO.File]::SetUnixFileMode($destination, [IO.File]::GetUnixFileMode($Source) -band [IO.UnixFileMode]511)
+            $mode = [IO.File]::GetUnixFileMode($Source) -band [IO.UnixFileMode]511
+            # A package manager may install a library read-only; relocating it rewrites the copy.
+            if ($IsMacOS) { $mode = $mode -bor [IO.UnixFileMode]::UserWrite }
+            [IO.File]::SetUnixFileMode($destination, $mode)
         }
         $files.Add($Name, $Source)
         if ($Inspect) { $pendingBinaries.Enqueue($destination) }
@@ -113,7 +116,18 @@ try {
         if ($configs.Count -eq 0) { throw 'Missing TSDuck runtime configuration files' }
         foreach ($config in $configs) { Add-PackageFile $config.FullName $config.Name $false $true }
     }
+    if ($IsMacOS) {
+        $bridge = Find-Runtime 'libqvn_tsduck_bridge.dylib'
+        if (-not $bridge) { throw 'Missing required macOS runtime: libqvn_tsduck_bridge.dylib' }
+        Assert-NativeBridgeFile $bridge $BridgeBuild 'libqvn_tsduck_bridge.dylib'
+        Add-PackageFile $bridge 'libqvn_tsduck_bridge.dylib' $true
+    }
     foreach ($file in $RuntimeFile) { Add-PackageFile $file (Split-Path $file -Leaf) $true }
+    function Read-MachO([string] $Binary) {
+        $commands = @(& otool -l $Binary 2>&1)
+        if ($LASTEXITCODE -ne 0) { throw "Cannot inspect Mach-O load commands: $(Split-Path $Binary -Leaf)" }
+        return Read-MachOLoadCommands $commands
+    }
     function Inspect-Elf([string] $Binary, [bool] $Executable) {
         $dynamic = @(& readelf -d $Binary 2>&1)
         if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect ELF DT_NEEDED' }
@@ -145,23 +159,23 @@ try {
                 if (-not $dependency.system) { Add-PackageFile $dependency.path $dependency.name $true }
             }
         } else {
-            $dependencies = & otool -L $binary 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $binary" }
-            foreach ($line in $dependencies) {
-                if ($line -notmatch '^\s*(.+?)\s+\(compatibility version') { continue }
-                $reference = $Matches[1]
-                if ($reference.StartsWith('/usr/lib/') -or $reference.StartsWith('/System/Library/')) { continue }
-                $name = Split-Path $reference -Leaf
-                if ($name -eq (Split-Path $binary -Leaf)) { continue }
-                $path = if ($reference.StartsWith('/')) {$reference} else {Find-Runtime $name}
-                if (-not $path) { throw "Unresolved Mach-O dependency: $reference" }
-                Add-PackageFile $path $name $true
-                & install_name_tool -change $reference "@loader_path/$name" $binary
-                if ($LASTEXITCODE -ne 0) { throw "Cannot relocate $name" }
+            # References are read before anything is rewritten, and resolved from where the file came.
+            $source = $files[[IO.Path]::GetRelativePath($folder, $binary)]
+            foreach ($dependency in Resolve-MachODependencies (Read-MachO $binary) $source $runtimeRoots) {
+                Add-PackageFile $dependency.path $dependency.name $true
             }
         }
     }
+    if ($IsMacOS) {
+        # A build that misses the producer's prefix links an installed TSDuck without saying so.
+        if (-not $env:TSDUCK) { throw 'TSDUCK must name the producer prefix' }
+        foreach ($name in 'libtscore.dylib','libtsduck.dylib') {
+            if (-not $files.ContainsKey($name)) { throw "Missing required macOS runtime: $name" }
+            Assert-SameNativeFile $files[$name] (Join-Path $env:TSDUCK "lib/$name") $name
+        }
+    }
     $requiredGlibc = [version]'0.0'
+    $requiredMacOS = [version]'0.0'
     if ($IsLinux) {
         foreach ($name in $runtimeNames | Where-Object {$_ -eq $exeName -or $_ -match '\.so($|\.)'}) {
             $binary = Join-Path $folder $name
@@ -178,13 +192,31 @@ try {
             if ('libc.so.6' -cin $elf.Requirements.Needed -and $required -eq [version]'0.0') { throw 'Missing required glibc symbol versions' }
             if ($required -gt $requiredGlibc) { $requiredGlibc = $required }
         }
-        Assert-GlibcFloor $requiredGlibc $MinimumGlibc
+        Assert-SystemFloor 'glibc' $requiredGlibc $MinimumGlibc
         if (-not $files.ContainsKey('libhdhomerun.so')) { throw 'Missing replaceable libhdhomerun.so' }
     } elseif ($IsMacOS) {
         foreach ($name in $runtimeNames | Where-Object {$_ -eq $exeName -or $_ -like '*.dylib'}) {
-            & codesign --force --sign - (Join-Path $folder $name)
-            if ($LASTEXITCODE -ne 0) { throw "Cannot apply local loader signature to $name" }
+            $binary = Join-Path $folder $name
+            $commands = Read-MachO $binary
+            $changes = @()
+            if ($commands.Id) { $changes += '-id', "@loader_path/$name" }
+            foreach ($reference in $commands.Dependencies) {
+                if (-not (Test-MacSystemLibrary $reference)) { $changes += '-change', $reference, "@loader_path/$(Split-Path $reference -Leaf)" }
+            }
+            foreach ($runPath in $commands.RunPaths | Select-Object -Unique) { $changes += '-delete_rpath', $runPath }
+            if ($changes.Count -gt 0) {
+                # Both tools announce the signature they invalidate or replace; only a failure is worth reading.
+                $said = & install_name_tool @changes $binary 2>&1
+                if ($LASTEXITCODE -ne 0) { throw "Cannot relocate ${name}: $said" }
+            }
+            # Ad hoc, because a rewritten binary does not load unsigned. A distribution signature is not claimed.
+            $said = & codesign --force --sign - $binary 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "Cannot apply local loader signature to ${name}: $said" }
+            $relocated = Read-MachO $binary
+            Assert-RelocatedMachO $relocated $name $folder
+            if ($relocated.MinimumSystem -gt $requiredMacOS) { $requiredMacOS = $relocated.MinimumSystem }
         }
+        Assert-SystemFloor 'macOS' $requiredMacOS $MinimumMacOS
         if (-not $files.ContainsKey('libhdhomerun.dylib')) { throw 'Missing replaceable libhdhomerun.dylib' }
     }
     foreach ($name in @('LICENSE','NOTICE','THIRD_PARTY.md')) { Add-PackageFile (Join-Path $root $name) $name }
@@ -247,6 +279,12 @@ try {
         if ($Name -match '^libts(core|duck)\.|^ts(core|duck)\..+\.(xml|names)$') { return 'licenses/tsduck/LICENSE.txt' }
         if ($Name -match '^libhdhomerun\.') { return 'licenses/libhdhomerun/LICENSE' }
         if ($Name -match '^libsentry\.') { return 'licenses/sentry-native/copyright' }
+        if ($IsMacOS) {
+            if ($Name -ceq 'libqvn_tsduck_bridge.dylib') { return 'LICENSE' }
+            if ($Name -match '^libstdc\+\+\..*dylib$') { return 'licenses/libstdcxx/COPYING.RUNTIME' }
+            if ($Name -match '^libgcc_s\..*dylib$') { return 'licenses/libgcc/COPYING.RUNTIME' }
+            if ($Name -match '^lib(crypto|ssl)\..*dylib$') { return 'licenses/openssl-runtime/LICENSE.txt' }
+        }
         if ($Name -match '^libstdc\+\+\.so') { return 'licenses/libstdcxx/copyright' }
         if ($Name -match '^libgcc_s\.so') { return 'licenses/libgcc/copyright' }
         if (-not $IsLinux) { throw "No licence mapping for runtime: $Name" }
@@ -296,6 +334,11 @@ try {
     if ($IsLinux) {
         $manifest.minimumGlibc = $MinimumGlibc.ToString()
         $manifest.requiredGlibc = $requiredGlibc.ToString()
+    }
+    if ($IsMacOS) {
+        $manifest.minimumMacOS = $MinimumMacOS.ToString()
+        $manifest.requiredMacOS = $requiredMacOS.ToString()
+        $manifest.signature = 'ad-hoc'
     }
     foreach ($name in $names) {
         $path = Join-Path $folder $name

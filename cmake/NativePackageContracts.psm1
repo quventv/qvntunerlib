@@ -39,6 +39,16 @@ function Read-NativeMachine([string] $Path) {
             $architecture = switch ($machine) { 0x01000007 {'x64'} 0x0100000c {'arm64'} default {throw 'Unsupported Mach-O machine'} }
             return @{ Format='Mach-O'; Architecture=$architecture }
         }
+        if ($magic -eq [uint32]0xbebafecaL) {
+            # A universal container, its header big-endian. Some libraries ship one holding a single
+            # machine; the payload of one RID takes no other kind.
+            if ($stream.Length -lt 28) { throw 'Truncated universal Mach-O header' }
+            $header = $reader.ReadBytes(8)
+            [Array]::Reverse($header)
+            if ([BitConverter]::ToUInt32($header, 4) -ne 1) { throw 'Unsupported universal Mach-O' }
+            $architecture = switch ([BitConverter]::ToUInt32($header, 0)) { 0x01000007 {'x64'} 0x0100000c {'arm64'} default {throw 'Unsupported Mach-O machine'} }
+            return @{ Format='Mach-O'; Architecture=$architecture }
+        }
         throw 'Unrecognized native binary'
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
@@ -54,7 +64,6 @@ function Assert-NativeMachine([string] $Path, [string] $Rid) {
 function Invoke-NativeProbe([string] $Executable, [string[]] $Arguments, [int] $TimeoutMilliseconds = 10000) {
     if (-not ('QvnNativeProbe' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'NativeProbe.cs') }
     if ($IsWindows) { . (Join-Path $PSScriptRoot 'NoNativeDialogs.ps1') }
-    elseif (-not $IsLinux) { throw 'Native package probes are not yet proved on this OS' }
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)
     $info.WorkingDirectory = Split-Path $Executable -Parent
     $info.UseShellExecute = $false
@@ -69,7 +78,14 @@ function Invoke-NativeProbe([string] $Executable, [string[]] $Arguments, [int] $
         $info.Environment['TEMP'] = [IO.Path]::GetTempPath()
         $info.Environment['TMP'] = [IO.Path]::GetTempPath()
     } else {
-        $info.FileName = '/usr/bin/setsid'
+        # The probe leads its own session, so that one signal reaches whatever it leaves behind.
+        if ($IsMacOS) {
+            $info.FileName = '/usr/bin/perl'
+            $info.ArgumentList.Add('-e')
+            $info.ArgumentList.Add('use POSIX (); POSIX::setsid() != -1 or die; exec { $ARGV[0] } @ARGV; die')
+        } else {
+            $info.FileName = '/usr/bin/setsid'
+        }
         $info.ArgumentList.Add($Executable)
         $info.Environment['PATH'] = '/usr/bin:/bin'
         $info.Environment['LC_ALL'] = 'C'
@@ -171,8 +187,72 @@ function Get-GlibcRequirement([string[]] $Lines) {
     return $required
 }
 
-function Assert-GlibcFloor([version] $Required, [version] $Declared) {
-    if ($Required -gt $Declared) { throw "Required glibc $Required exceeds declared floor $Declared" }
+function Assert-SystemFloor([string] $System, [version] $Required, [version] $Declared) {
+    if ($Required -gt $Declared) { throw "Required $System $Required exceeds declared floor $Declared" }
+}
+
+function Read-MachOLoadCommands([string[]] $Lines) {
+    $command = $null
+    $id = $null
+    $platforms = [Collections.Generic.List[int]]::new()
+    $floors = [Collections.Generic.List[version]]::new()
+    $dependencies = [Collections.Generic.List[string]]::new()
+    $runPaths = [Collections.Generic.List[string]]::new()
+    $loads = 'LC_LOAD_DYLIB','LC_LOAD_WEAK_DYLIB','LC_REEXPORT_DYLIB','LC_LOAD_UPWARD_DYLIB','LC_LAZY_LOAD_DYLIB'
+    foreach ($line in $Lines) {
+        if ($line -match '^\s*cmd\s+(\S+)\s*$') { $command = $Matches[1]; continue }
+        if ($line -match '^\s*name\s+(.+?)\s+\(offset \d+\)\s*$') {
+            if ($command -ceq 'LC_ID_DYLIB') { $id = $Matches[1] }
+            elseif ($command -cin $loads) { $dependencies.Add($Matches[1]) }
+            continue
+        }
+        if ($command -ceq 'LC_RPATH' -and $line -match '^\s*path\s+(.+?)\s+\(offset \d+\)\s*$') { $runPaths.Add($Matches[1]); continue }
+        if ($command -ceq 'LC_BUILD_VERSION' -and $line -match '^\s*platform\s+(\d+)\s*$') { $platforms.Add([int]$Matches[1]); continue }
+        if ($command -ceq 'LC_BUILD_VERSION' -and $line -match '^\s*minos\s+(\d+\.\d+(?:\.\d+)?)\s*$') { $floors.Add([version]$Matches[1]) }
+    }
+    if ($platforms.Count -ne 1 -or $platforms[0] -ne 1 -or $floors.Count -ne 1) { throw 'Mach-O file does not state one macOS deployment target' }
+    return @{ Id=$id; Dependencies=[string[]]$dependencies; RunPaths=[string[]]$runPaths; MinimumSystem=$floors[0] }
+}
+
+function Test-MacSystemLibrary([string] $Reference) {
+    return $Reference -cmatch '^(/usr/lib/|/System/Library/)' -and $Reference -notmatch '/\.\.?(/|$)'
+}
+
+function Resolve-MachODependencies($Commands, [string] $Source, [string[]] $Directories) {
+    $loader = Split-Path $Source -Parent
+    foreach ($reference in $Commands.Dependencies) {
+        if (Test-MacSystemLibrary $reference) { continue }
+        if ($reference -match '\.framework/') { throw "Framework outside the system: $reference" }
+        $name = Split-Path $reference -Leaf
+        $path = $null
+        if ($reference.StartsWith('/')) {
+            $path = $reference
+        } elseif ($reference -cmatch '^@loader_path/') {
+            $path = Join-Path $loader $reference.Substring('@loader_path/'.Length)
+        } elseif ($reference -cmatch '^@rpath/') {
+            # The first run path that holds the file, as dyld takes it, then the directories the producer names.
+            foreach ($runPath in $Commands.RunPaths) {
+                $candidate = Join-Path ($runPath -creplace '^@loader_path', $loader) $reference.Substring('@rpath/'.Length)
+                if (Test-Path -LiteralPath $candidate -PathType Leaf) { $path = $candidate; break }
+            }
+            if (-not $path) { $path = Resolve-NativeRuntime $name (@($loader) + $Directories) }
+        } else {
+            throw "Unsupported Mach-O reference: $reference"
+        }
+        if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Unresolved Mach-O dependency: $reference" }
+        [ordered]@{reference=$reference; name=$name; path=$path}
+    }
+}
+
+function Assert-RelocatedMachO($Commands, [string] $Name, [string] $Stage) {
+    if ($Commands.RunPaths.Count -ne 0) { throw "Run path left in the package: $Name" }
+    if ($Commands.Id -and $Commands.Id -cne "@loader_path/$Name") { throw "Install name outside the package: $Name" }
+    foreach ($reference in $Commands.Dependencies) {
+        if (Test-MacSystemLibrary $reference) { continue }
+        if ($reference -cnotmatch '^@loader_path/([^/]+)$' -or -not (Test-Path -LiteralPath (Join-Path $Stage $Matches[1]) -PathType Leaf)) {
+            throw "Relocated Mach-O dependency escapes the package: $Name -> $reference"
+        }
+    }
 }
 
 function Resolve-WindowsRuntimeNotice([string] $Name) {
@@ -368,6 +448,7 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     $relative = switch ($Name) {
         'qvn_tsduck_bridge.dll' {'src/adapters/tsduck/qvn_tsduck_bridge.dll'}
         'qvn_satip_bridge.dll' {'src/delivery/qvn_satip_bridge.dll'}
+        'libqvn_tsduck_bridge.dylib' {'src/adapters/tsduck/libqvn_tsduck_bridge.dylib'}
         default {throw 'Unknown native bridge producer'}
     }
     $producer = Join-Path $ProducerBuild $relative
@@ -375,4 +456,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-GlibcFloor,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile

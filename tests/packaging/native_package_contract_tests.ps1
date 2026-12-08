@@ -72,6 +72,73 @@ try {
     $elf[4]=1; [IO.File]::WriteAllBytes($elfFile,$elf)
     Refuses {Read-NativeMachine $elfFile} 'ELF class'
 
+    $macho=[byte[]]::new(32)
+    [BitConverter]::GetBytes([uint32]0xfeedfacfL).CopyTo($macho,0)
+    [BitConverter]::GetBytes([uint32]0x0100000c).CopyTo($macho,4)
+    $machoFile=Join-Path $fixture 'macho'
+    [IO.File]::WriteAllBytes($machoFile,$macho)
+    Assert-NativeMachine $machoFile 'osx-arm64'; $cases++
+    Refuses {Assert-NativeMachine $machoFile 'osx-x64'} 'Mach-O machine'
+    Refuses {Assert-NativeMachine $machoFile 'linux-arm64'} 'Mach-O on Linux'
+    $fat=[byte[]](0xca,0xfe,0xba,0xbe, 0,0,0,1, 0x01,0,0,0x0c) + [byte[]]::new(16)
+    [IO.File]::WriteAllBytes($machoFile,$fat)
+    Assert-NativeMachine $machoFile 'osx-arm64'; $cases++
+    Refuses {Assert-NativeMachine $machoFile 'osx-x64'} 'single universal slice of another machine'
+    $fat[7]=2; [IO.File]::WriteAllBytes($machoFile,$fat)
+    Refuses {Read-NativeMachine $machoFile} 'two universal slices' 'Unsupported universal Mach-O'
+    [IO.File]::WriteAllBytes($machoFile,$fat[0..23])
+    Refuses {Read-NativeMachine $machoFile} 'cut universal header' 'Truncated universal'
+
+    function Load([string] $Command, [string] $Field, [string] $Value) {
+        @("Load command 1", "          cmd $Command", "      cmdsize 56", "         $Field $Value (offset 24)")
+    }
+    $built = @('Load command 0','          cmd LC_BUILD_VERSION','      cmdsize 32',' platform 1','    minos 14.0','      sdk 27.0','   ntools 1')
+    $segment = @('          cmd LC_SEGMENT_64','  sectname __text','   segname __TEXT')
+    $lines = $built + $segment + (Load 'LC_ID_DYLIB' 'name' '/prefix/lib/libown.dylib') +
+        (Load 'LC_LOAD_DYLINKER' 'name' '/usr/lib/dyld') + (Load 'LC_LOAD_DYLIB' 'name' '@rpath/libbeside.dylib') +
+        (Load 'LC_LOAD_WEAK_DYLIB' 'name' '/usr/lib/libSystem.B.dylib') + (Load 'LC_RPATH' 'path' '@loader_path/../other')
+    $commands = Read-MachOLoadCommands $lines
+    Require ($commands.Id -ceq '/prefix/lib/libown.dylib' -and $commands.MinimumSystem -eq [version]'14.0') 'Mach-O identity or floor lost'; $cases++
+    Require (($commands.Dependencies -join ',') -ceq '@rpath/libbeside.dylib,/usr/lib/libSystem.B.dylib') 'Mach-O dependencies include the loader or the identity'; $cases++
+    Require (($commands.RunPaths -join ',') -ceq '@loader_path/../other') 'Mach-O run path lost'; $cases++
+    Refuses {Read-MachOLoadCommands @(Load 'LC_ID_DYLIB' 'name' '/a')} 'no deployment target' 'deployment target'
+    Refuses {Read-MachOLoadCommands ($built + $built)} 'two deployment targets' 'deployment target'
+    Refuses {Read-MachOLoadCommands ($built -replace 'platform 1','platform 2')} 'another Apple platform' 'deployment target'
+
+    Require (Test-MacSystemLibrary '/System/Library/Frameworks/Security.framework/Versions/A/Security') 'System framework refused'; $cases++
+    Require (-not (Test-MacSystemLibrary '/usr/lib/../local/lib/libx.dylib')) 'Traversal out of the system accepted'; $cases++
+    Require (-not (Test-MacSystemLibrary '/usr/local/lib/libx.dylib')) 'Local library taken for the system'; $cases++
+    Require (-not (Test-MacSystemLibrary '/opt/homebrew/lib/libx.dylib')) 'Package manager library taken for the system'; $cases++
+
+    $from = Join-Path $fixture 'mac/bin'; $runPath = Join-Path $fixture 'mac/other'; $named = Join-Path $fixture 'mac/named'
+    New-Item -ItemType Directory -Path $from,$runPath,$named -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $runPath 'libbeside.dylib') 'run path copy'
+    Set-Content -LiteralPath (Join-Path $named 'libbeside.dylib') 'named copy'
+    $source = Join-Path $from 'libown.dylib'
+    $resolved = @(Resolve-MachODependencies $commands $source @($named))
+    Require ($resolved.Count -eq 1 -and $resolved[0].name -ceq 'libbeside.dylib' -and
+        (Get-Content -LiteralPath $resolved[0].path -Raw).Trim() -ceq 'run path copy') 'A run path does not come before the named directories'; $cases++
+    $bare = Read-MachOLoadCommands ($built + (Load 'LC_LOAD_DYLIB' 'name' '@rpath/libbeside.dylib'))
+    Require ((@(Resolve-MachODependencies $bare $source @($named))[0].path) -ceq (Join-Path $named 'libbeside.dylib')) 'Named directory not searched'; $cases++
+    Refuses {Resolve-MachODependencies $bare $source @($named,$runPath)} 'two different libraries of one name' 'Conflicting dependency'
+    Refuses {Resolve-MachODependencies $bare $source @()} 'unresolved run path name' 'Unresolved Mach-O dependency'
+    foreach ($hostile in '@executable_path/libx.dylib','libx.dylib','/nowhere/libx.dylib','/opt/x.framework/x') {
+        $one = Read-MachOLoadCommands ($built + (Load 'LC_LOAD_DYLIB' 'name' $hostile))
+        Refuses {Resolve-MachODependencies $one $source @($named)} "reference $hostile"
+    }
+
+    $moved = Join-Path $fixture 'mac/stage'
+    New-Item -ItemType Directory -Path $moved | Out-Null
+    Set-Content -LiteralPath (Join-Path $moved 'libbeside.dylib') 'runtime'
+    $sound = $built + (Load 'LC_ID_DYLIB' 'name' '@loader_path/libown.dylib') + (Load 'LC_LOAD_DYLIB' 'name' '@loader_path/libbeside.dylib') +
+        (Load 'LC_LOAD_DYLIB' 'name' '/usr/lib/libSystem.B.dylib')
+    Assert-RelocatedMachO (Read-MachOLoadCommands $sound) 'libown.dylib' $moved; $cases++
+    Refuses {Assert-RelocatedMachO (Read-MachOLoadCommands ($sound + (Load 'LC_RPATH' 'path' '/opt/homebrew/lib'))) 'libown.dylib' $moved} 'run path left' 'Run path left'
+    Refuses {Assert-RelocatedMachO (Read-MachOLoadCommands $sound) 'libother.dylib' $moved} 'identity of another file' 'Install name'
+    foreach ($escape in '/opt/homebrew/lib/libx.dylib','@rpath/libbeside.dylib','@loader_path/absent.dylib','@loader_path/../bin/libown.dylib') {
+        Refuses {Assert-RelocatedMachO (Read-MachOLoadCommands ($sound + (Load 'LC_LOAD_DYLIB' 'name' $escape))) 'libown.dylib' $moved} "escape $escape" 'escapes the package'
+    }
+
     $revision = 'a' * 40
     Assert-NativeBuildInfo ('{"version":"0.5.0","sourceCommit":"' + $revision + '"}') '0.5.0' $revision; $cases++
     Refuses {Assert-NativeBuildInfo '{"version":"0.5.0","sourceCommit":"aaaaaaa"}' '0.5.0' $revision} 'revision prefix'
@@ -121,6 +188,9 @@ try {
     Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'} 'stale compatible producer bytes' 'Conflicting dependency'
     Set-Content -LiteralPath $stagedBridge 'producer'
     Assert-NativeBridgeFile $stagedBridge $producer 'qvn_tsduck_bridge.dll'; $cases++
+    Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'libqvn_tsduck_bridge.dylib'} 'macOS bridge never built' 'build output is missing'
+    Set-Content -LiteralPath (Join-Path $producer 'src/adapters/tsduck/libqvn_tsduck_bridge.dylib') 'producer'
+    Assert-NativeBridgeFile $stagedBridge $producer 'libqvn_tsduck_bridge.dylib'; $cases++
 
     $sdkFork = Join-Path $fixture 'sdk-fork'
     $sdkStage = Join-Path $fixture 'sdk-stage'
@@ -144,8 +214,9 @@ try {
 
     $versions = @('Version definition section', 'Name: GLIBC_2.99', 'Version needs section', 'Name: GLIBC_2.34', 'Name: GLIBC_2.35')
     Require ((Get-GlibcRequirement $versions) -eq [version]'2.35') 'glibc definitions mistaken for needs'; $cases++
-    Assert-GlibcFloor ([version]'2.35') ([version]'2.35'); $cases++
-    Refuses {Assert-GlibcFloor ([version]'2.43') ([version]'2.35')} 'glibc newer than floor'
+    Assert-SystemFloor 'glibc' ([version]'2.35') ([version]'2.35'); $cases++
+    Refuses {Assert-SystemFloor 'glibc' ([version]'2.43') ([version]'2.35')} 'glibc newer than floor' 'Required glibc 2.43'
+    Refuses {Assert-SystemFloor 'macOS' ([version]'27.0') ([version]'26.0')} 'macOS newer than floor' 'Required macOS 27.0'
     Refuses {Get-GlibcRequirement @('Version needs section','Name: GLIBC_PRIVATE')} 'private glibc symbols'
 
     $inventory = @(Get-DpkgInventory @("ii `tlibz1`t1.2.11","rc `tremoved`t1","ii `tlibc6:amd64`t2.35"))
@@ -198,11 +269,6 @@ try {
     Complete-NativePackageStage $stage $destination
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
     $shell=(Get-Process -Id $PID).Path
-    if ($IsMacOS) {
-        Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','exit 0')} 'unsupported probe producer' 'not yet proved on this OS'
-        "Native package contracts: $cases cases passed (macOS probe publication intentionally refused)"
-        return
-    }
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Write("x" * 5000)') 3000} 'stdout ceiling' 'ceiling'
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Error.Write("x" * 5000)') 3000} 'stderr ceiling' 'ceiling'

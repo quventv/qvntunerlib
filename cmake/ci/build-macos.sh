@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Builds and packages qvntuner on macOS from the pinned TSDuck producer.
+#
+# bash cmake/ci/build-macos.sh <source revision> <empty work folder>
+#
+# VCPKG_ROOT names a vcpkg checkout at the manifest baseline. MACOSX_DEPLOYMENT_TARGET is the oldest
+# system the payload claims; it cannot be older than what the GCC runtime of the builder requires.
+set -euo pipefail
+
+revision=${1:?Expected full source revision}
+work=${2:?Expected an empty work folder}
+: "${VCPKG_ROOT:?A vcpkg checkout is required}"
+root=$(cd "$(dirname "$0")/../.." && pwd)
+producer=9c599d7672e22e89954a37295a604e49efea3b52
+
+case "$(uname -m)" in
+    arm64) rid=osx-arm64; triplet=arm64-osx ;;
+    x86_64) rid=osx-x64; triplet=x64-osx ;;
+    *) echo "Unsupported machine" >&2; exit 2 ;;
+esac
+export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-26.0}
+export VCPKG_OVERLAY_TRIPLETS="$root/cmake/triplets"
+
+[[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]]
+[[ -z "$(git -C "$root" status --porcelain)" ]]
+mkdir -p "$work"
+[[ -z "$(ls -A "$work")" ]]
+work=$(cd "$work" && pwd)
+jobs=$(sysctl -n hw.ncpu)
+
+git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git "$work/tsduck"
+git -C "$work/tsduck" checkout --quiet --detach "$producer"
+[[ "$(git -C "$work/tsduck" rev-parse HEAD)" == "$producer" ]]
+git -C "$work/tsduck" rev-parse HEAD > "$work/tsduck-revision"
+
+# The options of the Linux producer without NOCURL and NOOPENSSL, which do not compile on macOS: curl
+# is the system's, and OpenSSL travels in the payload.
+# SYSPREFIX is named because TSDuck would otherwise install below the Homebrew of the builder.
+flags=(NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOPCSC=1 NOZLIB=1 NOSRT=1 NORIST=1
+       NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1 NODOXYGEN=1 NOGITHUB=1 SYSPREFIX=/usr/local)
+for library in libtscore libtsduck; do
+    make -j"$jobs" -C "$work/tsduck/src/$library" "${flags[@]}"
+    make NOTEST=true -C "$work/tsduck/src/$library" install-tools install-devel SYSROOT="$work/prefix" "${flags[@]}"
+done
+export TSDUCK="$work/prefix/usr/local"
+# CMake would fall back to an installed TSDuck rather than fail on an empty prefix.
+[[ -f "$TSDUCK/lib/libtsduck.dylib" && -f "$TSDUCK/lib/libtscore.dylib" ]]
+mkdir -p "$TSDUCK/share/doc/tsduck"
+cp "$work/tsduck/LICENSE.txt" "$work/tsduck/OTHERS.txt" "$TSDUCK/share/doc/tsduck/"
+
+# GCC cannot link TSDuck's C++ ABI: AppleClang builds the bridge first.
+CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/bridge" \
+    -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
+    -DVCPKG_TARGET_TRIPLET="$triplet" -DQVN_SOURCE_COMMIT="$revision"
+cmake --build "$work/bridge" --parallel "$jobs" 2>&1 | tee "$work/bridge.log"
+ctest --test-dir "$work/bridge" --output-on-failure --timeout 90 -j 4
+
+compiler=$(brew --prefix gcc)
+# CC builds only the C dependencies, which include Apple headers GCC cannot read. The HTTP library
+# would otherwise link whatever compression libraries the builder happens to have installed.
+CC=/usr/bin/clang CXX="$compiler/bin/g++-16" cmake --preset gcc -S "$root" -B "$work/host" \
+    -DCMAKE_CXX_COMPILER="$compiler/bin/g++-16" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
+    -DQVN_TSDUCK_BRIDGE_DIR="$work/bridge/src/adapters/tsduck" -DQVN_SOURCE_COMMIT="$revision" \
+    -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
+# The load command of a linked file states the target asked for, not what its static parts need.
+if grep -q "was built for newer 'macOS' version" "$work/bridge.log" "$work/host.log"; then
+    echo "A dependency was built for a newer system than the payload claims" >&2
+    exit 1
+fi
+ctest --test-dir "$work/host" --output-on-failure --timeout 90 -j 4
+
+pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$work/host" \
+    -BridgeBuild "$work/bridge" -Output "$work/payload" -SourceCommit "$revision" \
+    -TsduckRevisionFile "$work/tsduck-revision" -CompilerPrefix "$compiler" \
+    -OpenSslPrefix "$(brew --prefix openssl@4)" \
+    -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET"

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <cstring>
 #include <optional>
 #include <thread>
@@ -102,6 +103,16 @@ public:
         if (::connect(socket_, reinterpret_cast<const sockaddr*>(&address), size) == 0) {
             return true;
         }
+        // A refusal given at once leaves nothing to wait for: only a connection in progress does.
+#if defined(_WIN32)
+        if (::WSAGetLastError() != WSAEWOULDBLOCK) {
+            return false;
+        }
+#else
+        if (errno != EINPROGRESS) {
+            return false;
+        }
+#endif
         if (!ready(true, Clock::now() + control_wait)) {
             return false;
         }

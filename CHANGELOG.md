@@ -4,8 +4,14 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [0.5.1] - Unreleased
 
+### Added
+- Package qvntuner on macOS from the pinned TSDuck producer: a closed set of libraries referenced beside the executable, their notices, a manifest stating the oldest system the files require and an ad hoc signature. A distribution signature and notarization are not included.
+
 ### Fixed
 - Stop losing memory and a socket at every HDHomeRun discovery, a leak in libhdhomerun.
+- Stop whatever a native package probe leaves behind on macOS as on Linux.
+- Report a USB bridge that is not running at once; macOS and Windows waited two seconds at every inventory and tune.
+- Flush saved state to the drive itself on macOS, where an ordinary flush stops at its cache.
 - Release the tuner of a channel whose reader stops reading when one write outlasts the write deadline, on every system; macOS kept it for about 25 seconds.
 - Build and run on macOS: reach TSDuck through a C interface built with AppleClang, compile the loopback and entropy calls against the Apple headers, and no longer abort when a process that loaded the interface exits.
 - Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
