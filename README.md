@@ -92,7 +92,8 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 |---|---|
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
 | Linux x64 | Process tests pass; no release package yet |
-| macOS, Linux arm64 | Builds and tests only; reception not verified |
+| macOS | Does not build yet: the reference compiler cannot link TSDuck; in progress |
+| Linux arm64 | Not verified |
 
 The Windows `LocalService` account and the systemd dynamic account have not been tried on physical hardware.
 
