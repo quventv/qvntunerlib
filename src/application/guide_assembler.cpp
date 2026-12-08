@@ -17,15 +17,16 @@ using EventKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::ui
 /// @brief Reads a UTF-8 sequence length, or zero when invalid.
 /// @param text The encoded text.
 /// @param at The byte position.
+/// @param scalar The decoded Unicode scalar.
 /// @return The sequence length, or zero.
-std::size_t sequence_length(std::string_view text, std::size_t at)
+std::size_t sequence_length(std::string_view text, std::size_t at, std::uint32_t& scalar)
 {
     const auto lead = static_cast<unsigned char>(text[at]);
     const std::size_t length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : (lead >> 3) == 0x1E ? 4 : 0;
     if (length == 0 || at + length > text.size()) {
         return 0;
     }
-    std::uint32_t scalar = length == 1 ? lead : lead & (0xFFu >> (length + 1));
+    scalar = length == 1 ? lead : lead & (0xFFu >> (length + 1));
     for (std::size_t next = 1; next < length; ++next) {
         const auto byte = static_cast<unsigned char>(text[at + next]);
         if ((byte >> 6) != 0x2) {
@@ -43,7 +44,8 @@ std::string xml_text(std::string_view text)
     std::string written;
     written.reserve(text.size());
     for (std::size_t at = 0; at < text.size();) {
-        const std::size_t length = sequence_length(text, at);
+        std::uint32_t scalar = 0;
+        const std::size_t length = sequence_length(text, at, scalar);
         if (length == 0) {
             written += "\xEF\xBF\xBD";
             ++at;
@@ -63,7 +65,7 @@ std::string xml_text(std::string_view text)
             } else if (code >= 0x20 || first == '\n' || first == '\t') {
                 written += first;
             }
-        } else {
+        } else if (scalar != 0xFFFE && scalar != 0xFFFF) {
             written.append(text.substr(at, length));
         }
         at += length;

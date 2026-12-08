@@ -83,6 +83,24 @@ TEST_CASE("Control characters are dropped, line breaks are kept", "[application]
     CHECK_THAT(guide, ContainsSubstring("<desc>one\ntwothree</desc>"));
 }
 
+TEST_CASE("XMLTV omits forbidden Unicode scalars and retains adjacent legal characters", "[application][guide][boundary]")
+{
+    const std::string text = "A\xEF\xBF\xBD\xEF\xBF\xBE\xEF\xBF\xBF\xF0\x9F\x8E\xAC" "B";
+    const std::string expected = "A\xEF\xBF\xBD\xF0\x9F\x8E\xAC" "B";
+    const std::vector events{event(1551, 1, at(2026, 12, 7, 12, 0), 10min, text, text)};
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 1, text}};
+
+    const auto by_service = GuideAssembler().assemble(events);
+    const auto by_channel = GuideAssembler().assemble(events, channels);
+    REQUIRE(by_service);
+    REQUIRE(by_channel);
+    for (const auto* guide : {&*by_service, &*by_channel}) {
+        CHECK_THAT(*guide, ContainsSubstring("<title>" + expected + "</title>"));
+        CHECK_THAT(*guide, ContainsSubstring("<desc>" + expected + "</desc>"));
+    }
+    CHECK_THAT(*by_channel, ContainsSubstring("<display-name>" + expected + "</display-name>"));
+}
+
 TEST_CASE("An event announced again is written once, as last announced", "[application][guide]")
 {
     const std::vector events{event(1551, 7, at(2026, 12, 7, 20, 0), 60min, "Old title"), event(1551, 7, at(2026, 12, 7, 20, 30), 90min, "New title")};

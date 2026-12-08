@@ -2,6 +2,11 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
+## [0.5.1] - Unreleased
+
+### Fixed
+- Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
