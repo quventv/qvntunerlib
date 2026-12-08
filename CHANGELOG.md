@@ -27,6 +27,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Keep HTTP and discovery lifecycle and request handling independent of a failed diagnostic receiver.
 - Require the pinned TSDuck producer revision in every payload and keep unproved arm64/macOS jobs verification-only.
 - Contain UDP and SAT>IP reception failures and preserve explicit unlocked or invalid measurements across native adapters.
+- Preserve missing or invalid HDHomeRun percentages without fabricating calibrated values.
+- Do not infer a locked packet-input scan signal when the initial measurement fails.
 - Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
 - Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.
 - Validate bridge output shapes and report terminal stream errors; a shortened probe cannot pass as a full capture.

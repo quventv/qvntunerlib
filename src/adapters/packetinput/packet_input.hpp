@@ -64,7 +64,9 @@ public:
         const auto result = session_.start(multiplex);
         tuned_ = result.has_value();
         if (tuned_ && observer) {
-            if (const auto reading = session_.signal()) { observer->observed(multiplex, *reading); }
+            // An unavailable measurement must not turn into an inferred lock.
+            const auto reading = session_.signal();
+            observer->observed(multiplex, reading.value_or(application::SignalReading{}));
         }
         return result;
     }

@@ -337,6 +337,25 @@ TEST_CASE("A scan cannot publish decoded services after a valid measurement repo
     CHECK(decoder->calls > 0);
 }
 
+TEST_CASE("A packet input reports an unavailable initial measurement without inferring a lock")
+{
+    class Observation final : public application::ScanSignalObserver {
+    public:
+        void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
+        {
+            observed_reading = reading;
+        }
+        std::optional<application::SignalReading> observed_reading;
+    } observer;
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    adapters::PacketInputTuner<ScriptedSession> tuner({"recover", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, &observer));
+    REQUIRE(observer.observed_reading);
+    CHECK_FALSE(observer.observed_reading->locked);
+    CHECK_FALSE(observer.observed_reading->strength);
+    CHECK_FALSE(observer.observed_reading->quality);
+}
+
 TEST_CASE("Packet reception reports the actual terminal tuner refusal")
 {
     class Outcome final : public application::StreamDiagnostic {

@@ -1,6 +1,5 @@
 #include "adapters/hdhomerun/hdhomerun_session.hpp"
 
-#include <algorithm>
 #include <limits>
 #include <thread>
 #include <utility>
@@ -8,6 +7,7 @@
 #include <hdhomerun.h>
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
+#include "adapters/hdhomerun/hdhomerun_signal.hpp"
 
 namespace qvn::adapters {
 
@@ -158,14 +158,12 @@ std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()
         return std::unexpected(TunerError::gone);
     }
     hdhomerun_tuner_status_t status{};
-    const int read = hdhomerun_device_get_tuner_status(device_->handle.get(), nullptr, &status);
+    char* reported = nullptr;
+    const int read = hdhomerun_device_get_tuner_status(device_->handle.get(), &reported, &status);
     if (read <= 0) {
         return std::unexpected(read == 0 ? TunerError::failed : TunerError::gone);
     }
-    using application::SignalMeasure;
-    using application::SignalUnit;
-    return application::SignalReading{status.lock_supported && status.lock_str[0] != '\0', SignalMeasure{std::min(status.signal_strength, 100u), SignalUnit::percent}, std::nullopt,
-        SignalMeasure{std::min(status.signal_to_noise_quality, 100u), SignalUnit::percent}};
+    return HdHomeRunSignal().read(status.lock_supported && status.lock_str[0] != '\0', reported ? std::string_view(reported) : std::string_view{});
 }
 
 std::expected<std::size_t, TunerError> HdHomeRunSession::count(const std::string& source)

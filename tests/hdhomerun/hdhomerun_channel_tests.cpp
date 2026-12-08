@@ -1,8 +1,33 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
+#include "adapters/hdhomerun/hdhomerun_signal.hpp"
 
 using namespace qvn;
+
+TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-range percentages", "[hdhomerun][signal]")
+{
+    const adapters::HdHomeRunSignal reader;
+    const auto endpoints = reader.read(true, "ch=auto lock=8vsb ss=0 snq=100 seq=90");
+    REQUIRE(endpoints.strength);
+    REQUIRE(endpoints.quality);
+    CHECK(endpoints.locked);
+    CHECK(endpoints.strength->value == 0);
+    CHECK(endpoints.quality->value == 100);
+    CHECK(endpoints.strength->unit == application::SignalUnit::percent);
+    CHECK_FALSE(endpoints.noise_ratio);
+    const auto absent = reader.read(false, "lock=none seq=0");
+    CHECK_FALSE(absent.locked);
+    CHECK_FALSE(absent.strength);
+    CHECK_FALSE(absent.quality);
+    const auto invalid = reader.read(true, "ss=101 snq=70");
+    CHECK_FALSE(invalid.strength);
+    REQUIRE(invalid.quality);
+    CHECK(invalid.quality->value == 70);
+    const auto duplicate = reader.read(true, "ss=75 ss=76 snq=101");
+    CHECK_FALSE(duplicate.strength);
+    CHECK_FALSE(duplicate.quality);
+}
 
 TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation or a PLP")
 {
