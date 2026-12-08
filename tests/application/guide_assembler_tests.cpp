@@ -16,7 +16,7 @@ namespace {
 
 std::chrono::sys_seconds at(int year, unsigned month, unsigned day, int hour, int minute)
 {
-    return std::chrono::sys_days(std::chrono::year(year) / month / day) + std::chrono::hours(hour) + std::chrono::minutes(minute);
+    return std::chrono::sys_seconds(std::chrono::sys_days(std::chrono::year(year) / month / day)) + std::chrono::hours(hour) + std::chrono::minutes(minute);
 }
 
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title,
@@ -133,5 +133,27 @@ TEST_CASE("An overflowing event refuses either guide shape with a named reason",
     for (const auto& guide : {GuideAssembler().assemble(events), GuideAssembler().assemble(events, channels)}) {
         REQUIRE_FALSE(guide);
         CHECK(guide.error() == GuideAssemblyError::time_overflow);
+    }
+}
+
+TEST_CASE("XMLTV timestamps accept the four-digit calendar edges, not neighbouring seconds", "[application][guide][boundary]")
+{
+    const auto first = at(1, 1, 1, 0, 0);
+    const auto last = at(9999, 12, 31, 23, 59) + 59s;
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 1, "One"}};
+    const std::vector valid{event(1551, 1, first, 1s, "First"), event(1551, 2, last - 1s, 1s, "Last")};
+    for (const auto& guide : {GuideAssembler().assemble(valid), GuideAssembler().assemble(valid, channels)}) {
+        REQUIRE(guide);
+        CHECK_THAT(*guide, ContainsSubstring("start=\"00010101000000 +0000\" stop=\"00010101000001 +0000\""));
+        CHECK_THAT(*guide, ContainsSubstring("start=\"99991231235958 +0000\" stop=\"99991231235959 +0000\""));
+    }
+    for (const auto& invalid : {event(1551, 3, first - 1s, 1s, "Before"), event(1551, 4, last, 1s, "After"),
+        event(1551, 5, last + 1s, 1s, "Too late"), event(1551, 6, std::chrono::sys_seconds::min(), 1s, "Minimum"),
+        event(1551, 7, std::chrono::sys_seconds::max() - 1s, 1s, "Maximum")}) {
+        const std::vector events{invalid};
+        for (const auto& guide : {GuideAssembler().assemble(events), GuideAssembler().assemble(events, channels)}) {
+            REQUIRE_FALSE(guide);
+            CHECK(guide.error() == GuideAssemblyError::time_overflow);
+        }
     }
 }

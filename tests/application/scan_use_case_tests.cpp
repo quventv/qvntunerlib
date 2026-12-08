@@ -319,6 +319,7 @@ TEST_CASE("A cancelled fallback and an unplug both leave the interrupted group p
     tuner.on_tune = [&] { stop = true; };
     const auto cancelled = scanner.scan_groups(tuner, groups, partial, {}, [&] { return stop; });
     CHECK(cancelled.interrupted);
+    CHECK(cancelled.skipped.empty());
     CHECK(tuner.asked.size() == 1);
     CHECK(partial.next_group == 0);
 
@@ -432,4 +433,68 @@ TEST_CASE("A cancelled tune or service read interrupts without creating a scan f
     CHECK(read.interrupted);
     CHECK(read.skipped.empty());
     CHECK(read.services.empty());
+}
+
+TEST_CASE("Explicit stop leaves only genuine issues and does not consume a pending carrier", "[application][scan][cancel]")
+{
+    Rig rig;
+    const Carriers carriers{498000000, 546000000};
+    bool stop = true;
+    const auto before = rig.use_case.scan(rig.tuner, carriers.span(), {}, [&] { return stop; });
+    CHECK(before.interrupted);
+    CHECK(before.skipped.empty());
+    CHECK(rig.tuner.tunes.empty());
+
+    stop = false;
+    rig.tuner.on(498000000, {TunerError::no_signal});
+    const auto after = rig.use_case.scan(rig.tuner, carriers.span(), [&](const ScanProgress&) { stop = true; }, [&] { return stop; });
+    CHECK(after.interrupted);
+    REQUIRE(after.skipped.size() == 1);
+    CHECK(after.skipped.front().multiplex == key(498000000));
+    CHECK(after.skipped.front().reason == TunerError::no_signal);
+    CHECK(rig.tuner.tunes == std::vector<std::uint64_t>{498000000});
+}
+
+TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed checkpoint", "[application][scan][cancel]")
+{
+    enum class Phase { tune, read };
+    class InterruptedTuner final : public Tuner {
+    public:
+        explicit InterruptedTuner(Phase phase) : phase_(phase) {}
+        std::expected<void, TunerError> tune(const qvn::domain::Multiplex&, ScanSignalObserver*) override
+        {
+            if (++asked == 2 && phase_ == Phase::tune) {
+                stopped = true;
+                return std::unexpected(TunerError::cancelled);
+            }
+            return {};
+        }
+        std::expected<std::vector<ScannedService>, TunerError> read_services() override
+        {
+            if (asked == 2 && phase_ == Phase::read) {
+                stopped = true;
+                return std::unexpected(TunerError::cancelled);
+            }
+            return std::vector{service(1, 1, 1)};
+        }
+        unsigned asked = 0;
+        bool stopped = false;
+    private:
+        Phase phase_;
+    };
+    for (const auto phase : {Phase::tune, Phase::read}) {
+        ChannelNumbering numbering;
+        ScanUseCase scanner(numbering, [] {});
+        auto groups = EuropeanBandPlan().groups();
+        ScanCheckpoint checkpoint;
+        InterruptedTuner tuner(phase);
+        const auto report = scanner.scan_groups(tuner, groups, checkpoint, {}, [&] { return tuner.stopped; });
+        CHECK(report.interrupted);
+        CHECK(report.skipped.empty());
+        CHECK(checkpoint.next_group == 1);
+        CHECK(checkpoint.issues.empty());
+        CHECK_FALSE(checkpoint.pending_issue);
+        REQUIRE(report.services.size() == 1);
+        CHECK(tuner.asked == 2);
+    }
 }

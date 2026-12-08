@@ -12,7 +12,7 @@ namespace qvn::application {
 
 /// @brief Names a guide assembly refusal.
 enum class GuideAssemblyError {
-    /// @brief An event end cannot be represented.
+    /// @brief An event time lies outside the four-digit XMLTV calendar.
     time_overflow,
 };
 
@@ -34,6 +34,10 @@ struct GuideEvent {
     std::string title;
     /// @brief Broadcast description, or empty when absent.
     std::string description;
+
+    /// @brief Determines whether the positive event fits the XMLTV calendar.
+    /// @return True when both endpoints lie between years 1 and 9999 inclusive.
+    [[nodiscard]] bool has_xmltv_time() const noexcept;
 };
 
 /// @brief Associates a guide channel with a service.

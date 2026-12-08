@@ -180,6 +180,24 @@ TEST_CASE("A guide store refuses durations beyond the DVB event range and overfl
     CHECK(store.size() == 1);
 }
 
+TEST_CASE("A guide store refuses dates outside the XMLTV calendar before expiry", "[application][guide][boundary]")
+{
+    using namespace std::chrono;
+    const sys_seconds first = sys_days(year(1) / 1 / 1);
+    const sys_seconds calendar_end = sys_seconds(sys_days(year(9999) / 12 / 31)) + 23h + 59min + 59s;
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    CHECK(store.put(event(1, 1, first, 1s), first) == GuidePutResult::stored);
+    CHECK(store.put(event(1, 2, calendar_end - 1s, 1s), first) == GuidePutResult::stored);
+    CHECK(store.put(event(1, 3, first - 1s, 1s), first) == GuidePutResult::invalid);
+    CHECK(store.put(event(1, 4, calendar_end, 1s), first) == GuidePutResult::invalid);
+    CHECK(store.put(event(1, 5, calendar_end + 1s, 1s), first) == GuidePutResult::invalid);
+    CHECK(store.put(event(1, 6, sys_seconds::min(), 1s), first) == GuidePutResult::invalid);
+    CHECK(store.put(event(1, 7, sys_seconds::max() - 1s, 1s), first) == GuidePutResult::invalid);
+    CHECK(store.size() == 2);
+    CHECK(telemetry.count == 1);
+}
+
 TEST_CASE("Programme times remain ordered in UTC across both European daylight-saving transitions", "[application][guide][store]")
 {
     using namespace std::chrono;
@@ -199,20 +217,41 @@ TEST_CASE("Programme times remain ordered in UTC across both European daylight-s
     CHECK(guide.find("Autumn before") < guide.find("Autumn after"));
 }
 
-TEST_CASE("A lineup guide safely renders an empty document when its event source overflows", "[application][guide][boundary]")
+TEST_CASE("A lineup guide skips invalid events and shares the store's once-only warning", "[application][guide][boundary]")
 {
-    /// @brief Supplies an event with an unrepresentable end.
+    /// @brief Supplies invalid events alongside the store's valid events.
     class OverflowEvents final : public GuideEventSource {
     public:
+        OverflowEvents(const GuideStore& store, std::vector<GuideEvent> extra) : store_(store), extra_(std::move(extra)) {}
         std::vector<GuideEvent> events() const override
         {
-            return {event(1551, 1, std::chrono::sys_seconds::max() - 1s, 2s, "Overflow")};
+            auto events = store_.events();
+            events.insert(events.end(), extra_.begin(), extra_.end());
+            return events;
         }
+        void report_invalid() const override { store_.report_invalid(); }
+    private:
+        const GuideStore& store_;
+        std::vector<GuideEvent> extra_;
     };
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1551, 1, noon, 1h, "Valid"), noon) == GuidePutResult::stored);
     FixedLineup lineup;
-    const OverflowEvents source;
-    const auto document = LineupGuide(lineup, source).document();
-    CHECK(document == "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n</tv>\n");
+    lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "One"}, 1},
+        NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Two"}, 2}};
+    const OverflowEvents source(store, {event(1551, 1, std::chrono::sys_seconds::max() - 1s, 2s, "Invalid duplicate"),
+        event(1552, 2, std::chrono::sys_seconds::min(), 1s, "Invalid other")});
+    REQUIRE_FALSE(GuideAssembler().assemble(source.events()));
+    const LineupGuide guide(lineup, source);
+    const auto document = guide.document();
+    CHECK_THAT(document, ContainsSubstring("<channel id=\"1\">") && ContainsSubstring("<channel id=\"2\">") && ContainsSubstring("<title>Valid</title>"));
+    CHECK_THAT(document, !ContainsSubstring("Invalid duplicate") && !ContainsSubstring("Invalid other"));
+    CHECK(guide.document() == document);
+    const OverflowEvents zero(store, {event(1552, 3, noon, 0s, "Invalid zero")});
+    CHECK(LineupGuide(lineup, zero).document() == document);
+    CHECK(store.put(event(1, 4, noon, 0s), noon) == GuidePutResult::invalid);
+    CHECK(telemetry.count == 1);
 }
 
 TEST_CASE("Invalid and full guide events warn once each under concurrent arrivals; expiry stays silent", "[application][guide][store][outcomes]")

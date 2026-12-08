@@ -34,6 +34,8 @@ public:
     /// @brief Gets the current events.
     /// @return A copy of the events.
     [[nodiscard]] virtual std::vector<GuideEvent> events() const = 0;
+    /// @brief Reports an invalid event observed while assembling the guide.
+    virtual void report_invalid() const = 0;
 protected:
     GuideEventSource() = default;
 };
@@ -56,6 +58,9 @@ public:
     /// @return A copy of the events, ordered by network, stream, service and identifier.
     [[nodiscard]] std::vector<GuideEvent> events() const override;
 
+    /// @inheritdoc
+    void report_invalid() const override;
+
     /// @brief Gets the number of events kept.
     /// @return The number of events.
     [[nodiscard]] std::size_t size() const;
@@ -68,7 +73,7 @@ private:
 
     std::size_t capacity_;
     Telemetry& telemetry_;
-    std::atomic_flag invalid_reported_{};
+    mutable std::atomic_flag invalid_reported_{};
     std::atomic_flag capacity_reported_{};
     mutable std::mutex mutex_;
     std::map<Key, GuideEvent> events_;

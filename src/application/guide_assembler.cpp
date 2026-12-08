@@ -113,13 +113,13 @@ std::string programme(const GuideEvent& event, std::string_view channel)
 
 constexpr std::string_view opening = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n";
 
-/// @brief Validates the representability of every positive event end.
+/// @brief Validates the calendar range of every positive event.
 /// @param events The events to validate.
 /// @return Nothing when valid, or the refusal.
 std::expected<void, GuideAssemblyError> validate(std::span<const GuideEvent> events)
 {
     for (const auto& event : events) {
-        if (event.lasts > std::chrono::seconds::zero() && event.starts > std::chrono::sys_seconds::max() - event.lasts) {
+        if (event.lasts > std::chrono::seconds::zero() && !event.has_xmltv_time()) {
             return std::unexpected(GuideAssemblyError::time_overflow);
         }
     }
@@ -127,6 +127,16 @@ std::expected<void, GuideAssemblyError> validate(std::span<const GuideEvent> eve
 }
 
 } // namespace
+
+bool GuideEvent::has_xmltv_time() const noexcept
+{
+    using namespace std::chrono;
+    constexpr sys_seconds first = sys_days(year(1) / 1 / 1);
+    constexpr sys_seconds calendar_end = sys_seconds(sys_days(year(9999) / 12 / 31)) + seconds(86399);
+    static_assert(first.time_since_epoch().count() == -62135596800LL);
+    static_assert(calendar_end.time_since_epoch().count() == 253402300799LL);
+    return lasts > seconds::zero() && starts >= first && starts <= calendar_end && lasts <= calendar_end - starts;
+}
 
 std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::span<const GuideEvent> events) const
 {

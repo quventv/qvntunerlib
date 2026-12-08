@@ -40,13 +40,13 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
     }
     std::optional<TunerError> halted;
     while (checkpoint.next_group < groups.size()) {
-        if (stop && stop()) { halted = TunerError::busy; break; }
+        if (stop && stop()) { halted = TunerError::cancelled; break; }
         std::optional<ScanIssue> issue;
         std::vector<std::shared_ptr<const domain::Multiplex>> discovered;
         for (const auto& candidate : groups[checkpoint.next_group].candidates()) {
-            if (stop && stop()) { halted = TunerError::busy; break; }
+            if (stop && stop()) { halted = TunerError::cancelled; break; }
             const auto locked = tune(tuner, *candidate, stop, observer);
-            if (stop && stop()) { halted = TunerError::busy; break; }
+            if (stop && stop()) { halted = TunerError::cancelled; break; }
             if (!locked) {
                 if (locked.error() == TunerError::cancelled) { halted = TunerError::cancelled; break; }
                 issue = ScanIssue{reader.read(*candidate), locked.error()};
@@ -54,7 +54,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
                 continue;
             }
             auto services = tuner.read_services();
-            if (stop && stop()) { halted = TunerError::busy; break; }
+            if (stop && stop()) { halted = TunerError::cancelled; break; }
             auto actual = discovery ? discovery->actual_carrier() : nullptr;
             const auto selected = actual && actual->frequency() == candidate->frequency() ? actual : candidate;
             const auto key = reader.read(*selected);
@@ -134,7 +134,7 @@ std::expected<void, TunerError> ScanUseCase::tune(Tuner& tuner, const domain::Mu
     };
 
     for (int attempt = 0;; ++attempt) {
-        if (stop && stop()) { return std::unexpected(TunerError::busy); }
+        if (stop && stop()) { return std::unexpected(TunerError::cancelled); }
         std::optional<AttemptObserver> attempt_signal;
         if (observer) {
             observer->observed(carrier, SignalReading{});

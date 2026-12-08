@@ -9,11 +9,8 @@ GuideStore::GuideStore(std::size_t capacity, Telemetry& telemetry) : capacity_(c
 GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
 {
     constexpr auto longest = std::chrono::hours(99) + std::chrono::minutes(59) + std::chrono::seconds(59);
-    if (event.lasts <= std::chrono::seconds::zero() || event.lasts > longest
-        || event.starts > std::chrono::sys_seconds::max() - event.lasts) {
-        if (!invalid_reported_.test_and_set()) {
-            telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused.");
-        }
+    if (event.lasts > longest || !event.has_xmltv_time()) {
+        report_invalid();
         return GuidePutResult::invalid;
     }
     if (event.starts + event.lasts <= now) { return GuidePutResult::expired; }
@@ -37,6 +34,13 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     }
     events_.emplace(key, std::move(event));
     return GuidePutResult::stored;
+}
+
+void GuideStore::report_invalid() const
+{
+    if (!invalid_reported_.test_and_set()) {
+        telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused.");
+    }
 }
 
 std::vector<GuideEvent> GuideStore::events() const
