@@ -12,7 +12,7 @@ param(
     [string] $Live555Copyright,
     [string] $BridgeBuild,
     [version] $MinimumGlibc = [version]'2.35',
-    [version] $MinimumMacOS = [version]'26.0',
+    [version] $MinimumMacOS = [version]'14.0',
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
     [string] $TsduckForkRoot, [string] $TsduckRevisionFile,
@@ -292,8 +292,6 @@ try {
         if ($IsMacOS) {
             if ($Name -ceq 'libqvn_tsduck_bridge.dylib') { return 'LICENSE' }
             if ($Name -ceq 'qvnusbdvb') { return 'licenses/qvnusbdvb/LICENSE' }
-            if ($Name -match '^libstdc\+\+\..*dylib$') { return 'licenses/libstdcxx/COPYING.RUNTIME' }
-            if ($Name -match '^libgcc_s\..*dylib$') { return 'licenses/libgcc/COPYING.RUNTIME' }
             if ($Name -match '^lib(crypto|ssl)\..*dylib$') { return 'licenses/openssl-runtime/LICENSE.txt' }
         }
         if ($Name -match '^libstdc\+\+\.so') { return 'licenses/libstdcxx/copyright' }

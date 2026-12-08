@@ -39,8 +39,9 @@ targets 27 and 14 and no experimental flag.
 ## Building qvntuner
 
 GCC cannot link the Homebrew TSDuck, which is built against Apple's C++ library. As on Windows,
-TSDuck therefore sits behind a C interface: AppleClang builds `libqvn_tsduck_bridge.dylib`, and the
-GCC host loads it from its own folder.
+TSDuck therefore sits behind a C interface: AppleClang builds `libqvn_tsduck_bridge.dylib`, which the
+host loads from its own folder. The package carries the AppleClang host; the GCC build below is for
+development, since the GCC runtime of Homebrew claims the system of the Mac that installed it.
 
 ```sh
 export VCPKG_ROOT=<vcpkg checkout that holds the manifest baseline> TSDUCK="$(brew --prefix tsduck)"
@@ -86,25 +87,23 @@ make -C src/libtsduck $flags
 
 - `NOCURL=1` does not compile on macOS in this release (`reactor/unix/tsReactiveWebRequest.cpp:56`),
   and neither does `NOOPENSSL=1` (`tls/unix/tsTLSContextGuts.cpp:50`).
-- `libtscore` therefore still loads OpenSSL. Homebrew's OpenSSL also requires 27.0, so a shipped
-  build needs OpenSSL built for the same target.
+- `libtscore` therefore still loads OpenSSL. Homebrew's OpenSSL also requires 27.0, so the producer
+  builds OpenSSL for the same target and hands TSDuck its folder (`ALTDEVROOT`).
 
 ## The payload
 
-`bash cmake/ci/build-macos.sh <revision> <empty folder>` builds the pinned TSDuck producer, the AppleClang
-bridge and the GCC host, runs both suites and packages them. `MACOSX_DEPLOYMENT_TARGET` is the oldest
-system the payload claims (26.0 by default). Packaging refuses a file that requires more, and the GCC
-and OpenSSL libraries of the builder require its own system: a builder on macOS 27 claims 27.0. The
-vcpkg dependencies are compiled for the same target (`cmake/triplets`), and a linker report of a newer
-object stops the producer.
+`bash cmake/ci/build-macos.sh <revision> <empty folder>` builds the driver, OpenSSL, the pinned TSDuck
+producer and qvntuner with AppleClang, runs the suites and packages them. `MACOSX_DEPLOYMENT_TARGET` is the
+oldest system the payload claims (14.0 by default). Everything carried is built for it: OpenSSL and libusb
+from their release archives, checked by SHA-256, and the vcpkg dependencies through `cmake/triplets`.
+Packaging refuses a file that requires more, and a linker report of a newer object stops the producer.
 
 | Part of the payload | Source |
 |---|---|
-| `qvntuner`, `libqvn_tsduck_bridge.dylib`, `libhdhomerun.dylib` | the two builds |
+| `qvntuner`, `libqvn_tsduck_bridge.dylib`, `libhdhomerun.dylib` | the AppleClang build |
 | `libtscore.dylib`, `libtsduck.dylib` and their configuration files | the pinned producer; packaging refuses any other copy |
 | `qvnusbdvb`, its licence, the notices of webcamd and of the libusb linked into it and its corresponding source (GPL-2.0-only, a separate program) | [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) at the revision `build-macos.sh` names |
-| `libssl`, `libcrypto` | Homebrew's OpenSSL, which TSDuck cannot be built without here |
-| `libstdc++`, `libgcc_s` | Homebrew's GCC |
+| `libssl`, `libcrypto` | OpenSSL built by the producer, which TSDuck cannot be built without here |
 | curl, zlib, libedit, libc++ | the system |
 
 Every reference that is not to the system reads `@loader_path/<file>`, no run path remains, and
