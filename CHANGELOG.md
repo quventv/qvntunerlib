@@ -5,10 +5,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [0.5.1] - Unreleased
 
 ### Added
-- Package qvntuner on macOS from the pinned TSDuck producer: a closed set of libraries referenced beside the executable, their notices, a manifest stating the oldest system the files require and an ad hoc signature. A distribution signature and notarization are not included.
+- Package qvntuner on macOS from the pinned TSDuck producer: a closed set of libraries referenced beside the executable, their notices and a manifest stating the oldest system the files require, signed with a Developer ID and notarized when the builder names an identity and a notary profile, and ad hoc otherwise.
+- Carry in the macOS package `qvnusbdvb`, a separate GPL-2.0 program that drives the DVB USB tuners Linux supports, with its notices and source.
+- Report the signal strength and noise ratio of a USB tuner, and name it with the systems it receives, also while another program uses it.
 
 ### Fixed
 - Report a lost tuner at start only when the tuner left; stopping the host during the first scan logged that error.
+- Ask a busy tuner again before refusing a viewer, so that changing channel on a single tuner succeeds.
 - Stop losing memory and a socket at every HDHomeRun discovery, a leak in libhdhomerun.
 - Stop whatever a native package probe leaves behind on macOS as on Linux.
 - Report a USB bridge that is not running at once; macOS and Windows waited two seconds at every inventory and tune.
