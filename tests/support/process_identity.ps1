@@ -4,5 +4,8 @@ function Get-FixtureStartIdentity([Diagnostics.Process] $Process) {
         $fields = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
         return [long]$fields[19]
     }
-    return $Process.StartTime.ToUniversalTime().Ticks
+    # An ended process awaiting its parent has no start time and is nobody's.
+    $started = $Process.StartTime
+    if ($null -eq $started) { return $null }
+    return $started.ToUniversalTime().Ticks
 }
