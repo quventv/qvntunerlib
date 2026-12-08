@@ -129,6 +129,9 @@ try {
         $HostedDriver = (Resolve-Path -LiteralPath $HostedDriver).Path
         Add-PackageFile (Join-Path $HostedDriver 'qvnusbdvb') 'qvnusbdvb' $true
         Add-PackageFile (Join-Path $HostedDriver 'LICENSE') 'licenses/qvnusbdvb/LICENSE'
+        # What the program takes from webcamd and the libusb linked into it keep their own notices.
+        Add-PackageFile (Join-Path $HostedDriver 'webcamd.txt') 'licenses/qvnusbdvb/webcamd.txt'
+        Add-PackageFile (Join-Path $HostedDriver 'libusb-COPYING') 'licenses/qvnusbdvb/libusb-COPYING'
         Add-PackageFile (Join-Path $HostedDriver 'qvnusbdvb-source.tar.gz') 'sources/qvnusbdvb-source.tar.gz'
     }
     foreach ($file in $RuntimeFile) { Add-PackageFile $file (Split-Path $file -Leaf) $true }

@@ -257,6 +257,40 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
 }
+TEST_CASE("USB inventory names the tuner with the systems it receives, also while another program uses it")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"ATSC\",7],\"state\":\"idle\"}\n");
+        fake.close(control);
+        const auto turned_away = fake.accept();
+        static_cast<void>(fake.line(turned_away));
+        fake.send(turned_away, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\",\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT2\"]}\n");
+        fake.close(turned_away);
+        const auto anonymous = fake.accept();
+        static_cast<void>(fake.line(anonymous));
+        fake.send(anonymous, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\"}\n");
+        fake.close(anonymous);
+    });
+    adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+    const auto idle = bridge.device();
+    const auto busy = bridge.device();
+    const auto unnamed = bridge.device();
+    peer.join();
+    REQUIRE((idle && *idle));
+    CHECK((**idle).name == "Demodulator");
+    CHECK((**idle).systems == std::vector<std::string>{"DVB-T"});
+    REQUIRE((busy && *busy));
+    CHECK((**busy).name == "Demodulator");
+    CHECK((**busy).systems == std::vector<std::string>{"DVB-T2"});
+    REQUIRE_FALSE(unnamed);
+    CHECK(unnamed.error() == application::TunerError::failed);
+}
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")
 {
     testing::FakeBridge peer;

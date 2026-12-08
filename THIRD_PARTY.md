@@ -6,6 +6,7 @@ The artifact manifest lists the delivered files and SHA-256 checksums. Required 
 |---|---|---|
 | [TSDuck](https://tsduck.io) 3.45 | BSD-2-Clause | tuner access, programme tables, service filter |
 | [libhdhomerun](https://download.silicondust.com/hdhomerun/libhdhomerun_20261204.tgz) 20261204 | LGPL-2.1-or-later | network tuner reception |
+| [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) | GPL-2.0-only, with BSD-2-Clause parts of webcamd and libusb (LGPL-2.1-or-later) linked in | USB tuner driver of the macOS package, a separate program |
 | [LIVE555](third-party/live555/VERSION.json) | LGPL-3.0-or-later | SAT>IP RTSP/RTP/RTCP reception |
 | [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.70.0 | MIT | HTTP frontends |
 | [spdlog](https://github.com/gabime/spdlog) 1.17 and [fmt](https://github.com/fmtlib/fmt) 12.2.1 | MIT | logging |

@@ -266,7 +266,27 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
-std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role)
+// The tuner as the bridge describes it, in the answer to info or in the refusal of a tuner in use.
+std::optional<application::TunerDevice> described(const Json& message)
+{
+    const auto name = message.find("name");
+    const auto systems = message.find("delivery_systems");
+    if (name == message.end() || !name->is_string() || systems == message.end() || !systems->is_array()) {
+        return std::nullopt;
+    }
+    std::vector<std::string> received;
+    for (const auto& system : *systems) {
+        if (system == "DVBT") {
+            received.emplace_back("DVB-T");
+        } else if (system == "DVBT2") {
+            received.emplace_back("DVB-T2");
+        }
+    }
+    return application::TunerDevice{name->get<std::string>(), "", std::move(received)};
+}
+
+// Opens one role of the bridge. `refusal` receives the answer of a bridge whose place is taken.
+std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Json* refusal = nullptr)
 {
     if (!socket.connect(path)) {
         return std::unexpected(TunerError::gone);
@@ -285,6 +305,9 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
         return {};
     }
     if (message->contains("error") && ((*message)["error"] == "control.busy" || (*message)["error"] == "stream.busy")) {
+        if (refusal != nullptr) {
+            *refusal = *message;
+        }
         return std::unexpected(TunerError::busy);
     }
     return std::unexpected(TunerError::failed);
@@ -419,21 +442,25 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
 std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
     Connection probe;
-    if (auto opened = greet(probe.control, source_, "control"); !opened) {
+    Json turned_away;
+    if (auto opened = greet(probe.control, source_, "control", &turned_away); !opened) {
         if (opened.error() == TunerError::busy) {
-            return std::optional<application::TunerDevice>{application::TunerDevice{"USB tuner", "", {"DVB-T", "DVB-T2"}}};
+            if (auto tuner = described(turned_away)) {
+                return tuner;
+            }
+            return std::unexpected(TunerError::failed);
         }
         if (opened.error() == TunerError::gone) { return std::optional<application::TunerDevice>{}; }
         return std::unexpected(opened.error());
     }
     const auto info = probe.request(Json{{"command", "info"}});
     if (!info) { return std::unexpected(info.error()); }
-    if (!info->contains("name") || !(*info)["name"].is_string() || !info->contains("state")) {
+    auto tuner = described(*info);
+    if (!tuner || !info->contains("state") || !(*info)["state"].is_string()) {
         return std::unexpected(TunerError::failed);
     }
     if ((*info)["state"] == "removed") { return std::optional<application::TunerDevice>{}; }
-    if (!(*info)["state"].is_string()) { return std::unexpected(TunerError::failed); }
-    return std::optional<application::TunerDevice>{application::TunerDevice{(*info)["name"].get<std::string>(), "", {"DVB-T", "DVB-T2"}}};
+    return tuner;
 }
 
 } // namespace qvn::adapters
