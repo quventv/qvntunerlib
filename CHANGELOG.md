@@ -2,10 +2,14 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
-## [0.5.2] - Unreleased
+## [0.5.2] - 2026-12-08
 
 ### Fixed
 - Keep the OpenSSL of the macOS package from reading configuration or modules in the folder it was built in, and look for trusted certificates where macOS keeps them.
+
+### Changed
+- Carry `qvnusbdvb` 0.1.1 in the macOS package.
+- Allow the native package probes more time before they are stopped.
 
 ## [0.5.1] - 2026-12-08
 

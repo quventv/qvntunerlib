@@ -15,7 +15,7 @@ work=${2:?Expected an empty work folder}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 producer=9c599d7672e22e89954a37295a604e49efea3b52
 # The USB tuner driver macOS lacks, built from its own repository at this revision.
-driver=aa33055b0c7b6a36f222f64b132dcea2346d5cd1
+driver=73c9681d766a56a15f35ea74c2584c932a08546a
 
 case "$(uname -m)" in
     arm64) rid=osx-arm64; triplet=arm64-osx ;;
