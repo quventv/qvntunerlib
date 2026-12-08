@@ -1,7 +1,7 @@
 {
   "name": "qvntuner",
   "version": "0.5.0",
-  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "builtin-baseline": "c424a39c3297a88fd83c6c797fcc3be932afed2a",
   "dependencies": [
     "catch2",
     "nlohmann-json",
@@ -19,6 +19,7 @@
     }
   },
   "overrides": [
+    {"name": "openssl", "version": "3.6.5#2"},
     {"name": "fmt", "version": "12.2.1"},
     {"name": "catch2", "version": "3.16.1"},
     {"name": "live555", "version": "2026-11-27"},
