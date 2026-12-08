@@ -129,6 +129,48 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     CHECK(lost.error() == application::TunerError::gone);
 }
 
+TEST_CASE("The USB bridge measures reach the reading in millidecibels and anything else stays unknown")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"strength_mdbm\":-58000,\"cnr_mdb\":29750}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":4,\"ok\":true,\"state\":\"tuning\",\"strength_mdbm\":\"-58000\"}\n");
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(658'000'000), 8'000'000, std::nullopt)));
+    const auto stated = bridge.signal();
+    REQUIRE(stated);
+    REQUIRE(stated->strength);
+    REQUIRE(stated->noise_ratio);
+    CHECK(stated->strength->value == -58'000);
+    CHECK(stated->strength->unit == application::SignalUnit::millidecibel);
+    CHECK(stated->noise_ratio->value == 29'750);
+    CHECK(stated->noise_ratio->unit == application::SignalUnit::millidecibel);
+    const auto unknown = bridge.signal();
+    REQUIRE(unknown);
+    CHECK_FALSE(unknown->locked);
+    CHECK_FALSE(unknown->strength);
+    CHECK_FALSE(unknown->noise_ratio);
+    bridge.stop();
+    peer.join();
+}
+
 TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnostics fail")
 {
     const RejectingDiagnostics diagnostics;

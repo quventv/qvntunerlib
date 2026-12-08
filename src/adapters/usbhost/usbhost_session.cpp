@@ -256,6 +256,16 @@ private:
     std::optional<Json> visit(const domain::AtscMultiplex&) override { return std::nullopt; }
 };
 
+// The bridge states a measure only where its driver does, and only a whole number is one.
+std::optional<application::SignalMeasure> decibels(const Json& status, const char* name)
+{
+    const auto found = status.find(name);
+    if (found == status.end() || !found->is_number_integer()) {
+        return std::nullopt;
+    }
+    return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
+}
+
 std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role)
 {
     if (!socket.connect(path)) {
@@ -401,7 +411,7 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
         return std::unexpected(TunerError::no_signal);
     }
     if (state == "locked" || state == "tuning") {
-        return application::SignalReading{state == "locked", {}, {}};
+        return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb")};
     }
     return std::unexpected(TunerError::failed);
 }
