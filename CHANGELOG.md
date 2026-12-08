@@ -9,7 +9,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Changed
 - Carry `qvnusbdvb` 0.1.1 in the macOS package.
-- Allow the native package probes more time before they are stopped.
 
 ## [0.5.1] - 2026-12-08
 
