@@ -2,12 +2,13 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
-## [0.5.1] - Unreleased
+## [0.5.1] - 2026-12-08
 
 ### Added
 - Package qvntuner on macOS from the pinned TSDuck producer: a closed set of libraries referenced beside the executable, their notices and a manifest stating the oldest system the files require, signed with a Developer ID and notarized when the builder names an identity and a notary profile, and ad hoc otherwise.
 - Carry in the macOS package `qvnusbdvb`, a separate GPL-2.0 program that drives the DVB USB tuners Linux supports, with its notices and source.
 - Report the signal strength and noise ratio of a USB tuner, and name it with the systems it receives, also while another program uses it.
+- Run the macOS package on macOS 14 and later, with OpenSSL, libusb and every other library it carries built for that system.
 
 ### Fixed
 - Report a lost tuner at start only when the tuner left; stopping the host during the first scan logged that error.
@@ -57,7 +58,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Bound native TSDuck reception and scanner reads; require consistent PAT and SDT evidence for pipe confirmation.
 - Preserve network-qualified channel numbers, refuse out-of-range native tuner indices and keep replay pacing bounded.
 - Validate bridge output shapes and report terminal stream errors; a shortened probe cannot pass as a full capture.
-- Serialize Sentry SDK session ownership and allocate the owner before initialization.
+- Serialize ownership of the optional telemetry session and allocate its owner before it starts.
 - Stage TSDuck DLLs in the SDK library directory expected by the native build, alongside their import libraries.
 - Avoid echoing supplied configuration names and paths, and keep the watched parent handle owned during allocation.
 - Continue delivery to independent log outputs after one fails and keep repeat allowances safe across extreme clock readings.
