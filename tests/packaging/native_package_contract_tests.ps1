@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)] [string] $Module, [Parameter(Mandatory)] [string] $Work)
 $ErrorActionPreference = 'Stop'
 Import-Module $Module -Force
+$identityScript = Join-Path $PSScriptRoot '../support/process_identity.ps1'
+. $identityScript
 $parent = (Resolve-Path -LiteralPath $Work).Path
 $fixture = Join-Path $parent ('package-contract-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
@@ -196,6 +198,11 @@ try {
     Complete-NativePackageStage $stage $destination
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
     $shell=(Get-Process -Id $PID).Path
+    if ($IsMacOS) {
+        Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','exit 0')} 'unsupported probe producer' 'not yet proved on this OS'
+        "Native package contracts: $cases cases passed (macOS probe publication intentionally refused)"
+        return
+    }
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Write("x" * 5000)') 3000} 'stdout ceiling' 'ceiling'
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Error.Write("x" * 5000)') 3000} 'stderr ceiling' 'ceiling'
@@ -208,22 +215,31 @@ $info.ArgumentList.Add('-NoProfile')
 $info.ArgumentList.Add('-Command')
 $info.ArgumentList.Add('Start-Sleep -Seconds 30')
 $child = [Diagnostics.Process]::Start($info)
-[IO.File]::WriteAllText('__PID__', [string]$child.Id)
+. '__IDENTITY__'
+[IO.File]::WriteAllText('__PID__', ($child.Id.ToString() + ':' + (Get-FixtureStartIdentity $child).ToString()))
 exit 0
 '@
-    $command = $command.Replace('__SHELL__', $shell.Replace("'", "''")).Replace('__PID__', $pidFile.Replace("'", "''"))
+    $command = $command.Replace('__SHELL__', $shell.Replace("'", "''")).Replace('__PID__', $pidFile.Replace("'", "''")).Replace('__IDENTITY__', $identityScript.Replace("'", "''"))
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command',$command) 2000} 'retained inherited pipe' 'timed out'
     Require (Test-Path -LiteralPath $pidFile) 'Retained pipe fixture never launched its child'
-    $childId = [int](Get-Content -LiteralPath $pidFile -Raw)
-    $until = [DateTime]::UtcNow.AddSeconds(1)
-    do {
-        $remaining = Get-Process -Id $childId -ErrorAction SilentlyContinue
-        if (-not $remaining) { break }
-        Start-Sleep -Milliseconds 20
-    } while ([DateTime]::UtcNow -lt $until)
-    if ($remaining -and $remaining.Path -eq $shell) {
-        Stop-Process -Id $childId -Force
-        throw 'Retained probe child survived its job or process group'
+    $identity = (Get-Content -LiteralPath $pidFile -Raw).Split(':')
+    Require ($identity.Count -eq 2 -and $identity[0] -match '^\d+$' -and $identity[1] -match '^\d+$') 'Invalid retained child identity'
+    $remaining = Get-Process -Id ([int]$identity[0]) -ErrorAction SilentlyContinue
+    if ($remaining) {
+        try {
+            $owned = $false
+            try {
+                $null = $remaining.Handle
+                $owned = -not $remaining.HasExited -and (Get-FixtureStartIdentity $remaining) -eq [long]$identity[1] -and
+                    $remaining.MainModule.FileName -eq $shell
+            } catch {
+                if (-not $remaining.HasExited) { throw }
+            }
+            if ($owned -and -not $remaining.WaitForExit(1000)) {
+                $remaining.Kill(); $null = $remaining.WaitForExit(2000)
+                throw 'Retained probe child survived its job or process group'
+            }
+        } finally { $remaining.Dispose() }
     }
     $cases++
     "Native package contracts: $cases cases passed"

@@ -9,14 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../../cmake/NoNativeDialogs.ps1')
-function Get-FixtureStartIdentity([Diagnostics.Process] $Process) {
-    if ($IsLinux) {
-        $stat = [IO.File]::ReadAllText("/proc/$($Process.Id)/stat")
-        $fields = $stat.Substring($stat.LastIndexOf(')') + 2).Split(' ', [StringSplitOptions]::RemoveEmptyEntries)
-        return [long]$fields[19]
-    }
-    return $Process.StartTime.ToUniversalTime().Ticks
-}
+. (Join-Path $PSScriptRoot '../support/process_identity.ps1')
 function Start-Child([string[]] $Arguments, [string] $Out, [string] $Err) {
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)
     $info.UseShellExecute = $false
