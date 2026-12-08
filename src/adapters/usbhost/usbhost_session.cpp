@@ -254,7 +254,8 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
     }
     const auto message = socket.line(deadline);
     if (!message || !message->contains("protocol") || (*message)["protocol"] != 2) {
-        SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge protocol version two was not accepted.");
+        try { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge protocol version two was not accepted."); }
+        catch (...) { /* Preserve the protocol refusal. */ }
         return std::unexpected(TunerError::failed);
     }
     if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {
@@ -292,13 +293,15 @@ struct UsbHostSession::Connection {
                     stream_closed = true;
                     if (reply->contains("reason")) {
                         const auto& reason = (*reply)["reason"];
-                        if (reason == "slow_consumer") {
-                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: slow_consumer.");
-                        } else if (reason == "unexpected_data") {
-                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: unexpected_data.");
-                        } else if (reason == "client_left") {
-                            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "USB bridge closed the stream: client_left.");
-                        }
+                        try {
+                            if (reason == "slow_consumer") {
+                                SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: slow_consumer.");
+                            } else if (reason == "unexpected_data") {
+                                SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: unexpected_data.");
+                            } else if (reason == "client_left") {
+                                SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "USB bridge closed the stream: client_left.");
+                            }
+                        } catch (...) { /* The stream is closed regardless of diagnostic delivery. */ }
                     }
                 }
                 continue;

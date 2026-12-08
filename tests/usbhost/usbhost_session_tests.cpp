@@ -1,8 +1,12 @@
 #include <chrono>
+#include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/spdlog.h>
 
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
@@ -37,10 +41,27 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 #include <atomic>
 #include <thread>
 #include "fake_bridge.hpp"
+#include "rejecting_log_sink.hpp"
 
 namespace {
 
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":2,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
+
+class RejectingDiagnostics final {
+public:
+    RejectingDiagnostics() : previous_(spdlog::default_logger()), sink_(std::make_shared<testing::RejectingLogSink>())
+    {
+        auto logger = std::make_shared<spdlog::logger>("fixture", sink_);
+        logger->set_level(spdlog::level::debug);
+        logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+        spdlog::set_default_logger(std::move(logger));
+    }
+    ~RejectingDiagnostics() { spdlog::set_default_logger(std::move(previous_)); }
+    [[nodiscard]] unsigned attempts() const noexcept { return sink_->attempts(); }
+private:
+    std::shared_ptr<spdlog::logger> previous_;
+    std::shared_ptr<testing::RejectingLogSink> sink_;
+};
 
 }
 
@@ -93,8 +114,9 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     CHECK(lost.error() == application::TunerError::gone);
 }
 
-TEST_CASE("The USB bridge will not use a peer with the wrong protocol version")
+TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnostics fail")
 {
+    const RejectingDiagnostics diagnostics;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([](testing::FakeBridge& fake) {
@@ -108,10 +130,12 @@ TEST_CASE("The USB bridge will not use a peer with the wrong protocol version")
     REQUIRE_FALSE(tuned);
     CHECK(tuned.error() == application::TunerError::failed);
     peer.join();
+    CHECK(diagnostics.attempts() == 1);
 }
 
-TEST_CASE("A USB bridge stream closure ends reception for each documented reason")
+TEST_CASE("A USB bridge stream closure ends reception for each documented reason even when diagnostics fail")
 {
+    const RejectingDiagnostics diagnostics;
     for (const std::string_view reason : {"client_left", "slow_consumer", "unexpected_data"}) {
         testing::FakeBridge peer;
         REQUIRE(peer.listening());
@@ -140,6 +164,7 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
         CHECK(lost.error() == application::TunerError::gone);
         peer.join();
     }
+    CHECK(diagnostics.attempts() == 3);
 }
 
 TEST_CASE("A second-generation USB tune without a pipe does not inherit the previous pipe")
