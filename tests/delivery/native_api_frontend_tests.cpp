@@ -223,6 +223,21 @@ TEST_CASE("The signal names each tuner, closed or with what its driver states", 
     CHECK(cleared->body.starts_with(R"([{"tuner":0,"open":false},{"tuner":1,"open":true)"));
 }
 
+TEST_CASE("The signal document preserves valid fields when another measurement is unavailable or invalid", "[delivery][api]")
+{
+    using qvn::application::SignalMeasure;
+    using qvn::application::SignalUnit;
+    Served served;
+    served.signal.publish(0, {true, SignalMeasure{101, SignalUnit::percent}, SignalMeasure{-1500, SignalUnit::millidecibel},
+        SignalMeasure{12, SignalUnit::counter}});
+    served.signal.publish(1, {false, SignalMeasure{0, SignalUnit::percent}, SignalMeasure{-1, SignalUnit::percent},
+        SignalMeasure{100, SignalUnit::percent}});
+    const auto answer = httplib::Client("127.0.0.1", served.port).Get("/api/v1/signal");
+    REQUIRE(answer);
+    CHECK(answer->status == 200);
+    CHECK(answer->body == R"([{"tuner":0,"open":true,"locked":true,"strength":null,"noiseRatio":{"value":-1500,"unit":"millidecibel"},"quality":null},{"tuner":1,"open":true,"locked":false,"strength":{"value":0,"unit":"percent"},"noiseRatio":null,"quality":{"value":100,"unit":"percent"}}])");
+}
+
 TEST_CASE("A client asking for events is sent readings until it leaves, and the frontend then stops", "[delivery][api]")
 {
     Served served;

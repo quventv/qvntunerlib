@@ -64,7 +64,7 @@ std::vector<ScanBandEntry> ScanJob::make_band(std::span<const CarrierAlternative
 
 std::expected<void, ScanStartError> ScanJob::start()
 {
-    const std::scoped_lock lock(mutex_);
+    std::unique_lock lock(mutex_);
     const auto refuse = [this](ScanStartError error) {
         status_.start_refusal = error;
         return std::unexpected(error);
@@ -103,8 +103,10 @@ std::expected<void, ScanStartError> ScanJob::start()
         status_.running = false;
         status_.outcome = ScanOutcome::interrupted;
         interrupted_at_.reset();
+        const auto failure = refuse(ScanStartError::worker_unavailable);
+        lock.unlock();
         report_condition(TelemetryLevel::error, "scan.worker", "scan worker could not be created");
-        return refuse(ScanStartError::worker_unavailable);
+        return failure;
     }
     return {};
 }
@@ -208,12 +210,13 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
     } catch (...) {
         report_condition(TelemetryLevel::error, "scan.complete", "Scan completion failed");
     }
-    const std::scoped_lock lock(mutex_);
-    interrupted_at_.reset();
+    std::optional<std::chrono::steady_clock::time_point> interrupted;
     if (outcome == ScanOutcome::interrupted && checkpoint_valid) {
-        try { interrupted_at_ = clock_(); }
+        try { interrupted = clock_(); }
         catch (...) { report_condition(TelemetryLevel::error, "scan.clock", "Scan checkpoint clock failed"); }
     }
+    const std::scoped_lock lock(mutex_);
+    interrupted_at_ = interrupted;
     status_.running = false;
     status_.outcome = outcome;
     committing_ = false;

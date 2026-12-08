@@ -2,6 +2,7 @@
 #include <chrono>
 #include <limits>
 #include <future>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <semaphore>
@@ -149,10 +150,12 @@ public:
     {
         if (throw_on_report) { throw 2; }
         notices.push_back({level, std::string(site), std::string(message)});
+        if (observe) { observe(site); }
     }
     struct Notice { TelemetryLevel level; std::string site; std::string message; };
     std::vector<Notice> notices;
     bool throw_on_report = false;
+    std::function<void(std::string_view)> observe;
 };
 
 struct Fixture {
@@ -756,4 +759,33 @@ TEST_CASE("An unavailable checkpoint clock refuses the start without reserving t
     fail = false;
     REQUIRE(fixture.job.start());
     CHECK(fixture.ended().generation == 2);
+}
+
+TEST_CASE("Scan clock diagnostics can read scan state without reentering its mutex", "[application][scan][job]")
+{
+    Fixture refused(two_carriers(), []() -> std::chrono::steady_clock::time_point { throw 3; });
+    std::optional<ScanStatus> observed_refusal;
+    refused.telemetry.observe = [&](std::string_view site) {
+        if (site == "scan.worker") { observed_refusal = refused.job.status(); }
+    };
+    CHECK(refusal_of(refused.job.start()) == ScanStartError::worker_unavailable);
+    REQUIRE(observed_refusal);
+    CHECK_FALSE(observed_refusal->running);
+    CHECK(observed_refusal->start_refusal == ScanStartError::worker_unavailable);
+
+    std::atomic<unsigned> clocks{0};
+    Fixture interrupted(two_carriers(), [&] {
+        if (++clocks == 2) { throw 3; }
+        return std::chrono::steady_clock::now();
+    });
+    interrupted.script.gone_at = 546000000;
+    std::optional<ScanStatus> observed_interruption;
+    interrupted.telemetry.observe = [&](std::string_view site) {
+        if (site == "scan.clock") { observed_interruption = interrupted.job.status(); }
+    };
+    REQUIRE(interrupted.job.start());
+    CHECK(interrupted.ended().outcome == ScanOutcome::interrupted);
+    REQUIRE(observed_interruption);
+    CHECK(observed_interruption->running);
+    CHECK_FALSE(interrupted.job.status().running);
 }

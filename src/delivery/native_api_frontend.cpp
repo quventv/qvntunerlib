@@ -254,8 +254,18 @@ bool NativeApiFrontend::permits_scan(const httplib::Request& request, httplib::R
 
 std::string NativeApiFrontend::signal_document() const
 {
-    const auto measure = [](const std::optional<application::SignalMeasure>& value) {
-        return value ? std::format(R"({{"value":{},"unit":"{}"}})", value->value, application::code_of(value->unit)) : std::string("null");
+    const auto measure = [](const std::optional<application::SignalMeasure>& value, bool percent_only = false) {
+        using application::SignalUnit;
+        if (!value || (percent_only && value->unit != SignalUnit::percent)) { return std::string("null"); }
+        switch (value->unit) {
+        case SignalUnit::percent:
+            if (value->value < 0 || value->value > 100) { return std::string("null"); }
+            [[fallthrough]];
+        case SignalUnit::counter:
+        case SignalUnit::millidecibel:
+            return std::format(R"({{"value":{},"unit":"{}"}})", value->value, application::code_of(value->unit));
+        }
+        return std::string("null");
     };
     std::string document = "[";
     for (std::size_t tuner = 0; tuner < signal_.tuners(); ++tuner) {
@@ -264,7 +274,7 @@ std::string NativeApiFrontend::signal_document() const
         }
         const auto reading = signal_.read(tuner);
         document += reading ? std::format(R"({{"tuner":{},"open":true,"locked":{},"strength":{},"noiseRatio":{},"quality":{}}})", tuner,
-                                  reading->locked, measure(reading->strength), measure(reading->noise_ratio), measure(reading->quality))
+                                  reading->locked, measure(reading->strength), measure(reading->noise_ratio), measure(reading->quality, true))
                             : std::format(R"({{"tuner":{},"open":false}})", tuner);
     }
     document += ']';
