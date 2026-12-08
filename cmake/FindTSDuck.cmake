@@ -43,6 +43,10 @@ if(TSDuck_FOUND AND NOT TARGET TSDuck::tsduck)
     if(WIN32)
         set_target_properties(TSDuck::tscore PROPERTIES INTERFACE_COMPILE_DEFINITIONS "_TSCOREDLL_USE;_TSDUCKDLL_USE")
     endif()
+    if(NOT MSVC)
+        # The TSDuck headers load packet words unaligned; the alignment sanitizer would stop every case there.
+        set_target_properties(TSDuck::tscore PROPERTIES INTERFACE_COMPILE_OPTIONS "-fno-sanitize=alignment")
+    endif()
     add_library(TSDuck::tsduck UNKNOWN IMPORTED)
     set_target_properties(TSDuck::tsduck PROPERTIES
         IMPORTED_LOCATION "${TSDuck_LIBRARY}"

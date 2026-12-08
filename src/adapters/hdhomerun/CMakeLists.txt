@@ -4,6 +4,9 @@ FetchContent_Declare(libhdhomerun
     URL https://download.silicondust.com/hdhomerun/libhdhomerun_20261204.tgz
     URL_HASH SHA256=75882951e4be9f558ad43706f2818cf1e87ba4fb46b01b468f5401d6a3e1bc11)
 FetchContent_MakeAvailable(libhdhomerun)
+# At every configuration, so that sources fetched before the change receive it too.
+execute_process(COMMAND ${CMAKE_COMMAND} -P ${PROJECT_SOURCE_DIR}/cmake/PatchHdHomeRun.cmake
+    WORKING_DIRECTORY "${libhdhomerun_SOURCE_DIR}" COMMAND_ERROR_IS_FATAL ANY)
 set(_hdhr_sources channels channelscan control debug device device_selector discover pkt sock video)
 if(WIN32)
     list(APPEND _hdhr_sources os_windows sock_windows)

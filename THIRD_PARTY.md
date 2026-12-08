@@ -14,7 +14,7 @@ The artifact manifest lists the delivered files and SHA-256 checksums. Required 
 | [OpenSSL](https://www.openssl.org/) | Apache-2.0 | TLS runtime |
 | [Catch2](https://github.com/catchorg/Catch2) 3.16.1 | BSL-1.0 | tests only |
 
-libhdhomerun is dynamically linked from the unmodified upstream archive. An ABI-compatible replacement does not require recompiling qvntuner. Artifacts include the corresponding source and upstream licence.
+libhdhomerun is dynamically linked from the upstream archive with one change, `cmake/PatchHdHomeRun.cmake`, which releases the loopback sockets its discovery keeps; packages carry the change beside the source. An ABI-compatible replacement does not require recompiling qvntuner. Artifacts include the corresponding source and upstream licence.
 
 LIVE555 is statically linked into the native host on Unix and the MSVC SAT>IP bridge on Windows. Artifacts include the pinned corresponding source and both upstream licence texts. The public qvntunerlib source and build recipe permit relinking with a compatible LIVE555 build.
 

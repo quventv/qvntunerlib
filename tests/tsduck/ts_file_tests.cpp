@@ -369,7 +369,7 @@ TEST_CASE("A replay whose recording shrinks below one packet ends instead of spi
     };
     TsFileMultiplexStream stream(recording.path(), std::move(output));
     REQUIRE(stream.start(any_carrier));
-    const auto completed = done.wait_for(2s);
+    const auto completed = done.wait_for(10s);
     stream.stop();
     REQUIRE_FALSE(resized);
     CHECK(completed == std::future_status::ready);

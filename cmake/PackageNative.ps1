@@ -193,6 +193,7 @@ try {
     $sourceArchive = Join-Path $build "_deps/libhdhomerun-tmp/$sourceName"
     if ((Get-FileHash -LiteralPath $sourceArchive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '75882951e4be9f558ad43706f2818cf1e87ba4fb46b01b468f5401d6a3e1bc11') { throw 'libhdhomerun corresponding source checksum mismatch' }
     Add-PackageFile $sourceArchive "sources/$sourceName"
+    Add-PackageFile (Join-Path $PSScriptRoot 'PatchHdHomeRun.cmake') 'sources/libhdhomerun-PatchHdHomeRun.cmake'
     Add-PackageFile (Join-Path $build '_deps/libhdhomerun-src/LICENSE') 'licenses/libhdhomerun/LICENSE'
     $live555 = Select-String -LiteralPath $cache -Pattern '^unofficial-live555_DIR:PATH=(.+)$' | Select-Object -First 1
     $nativeLive555 = $live555 -and -not $live555.Matches[0].Groups[1].Value.EndsWith('-NOTFOUND')
