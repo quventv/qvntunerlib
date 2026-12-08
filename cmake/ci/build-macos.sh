@@ -49,8 +49,9 @@ curl -fsSL -o "$work/openssl-source/openssl.tar.gz" \
     "https://github.com/openssl/openssl/releases/download/openssl-$openssl/openssl-$openssl.tar.gz"
 echo "$openssl_sha256  $work/openssl-source/openssl.tar.gz" | shasum -a 256 -c -
 tar -xzf "$work/openssl-source/openssl.tar.gz" -C "$work/openssl-source"
-(cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$(uname -m)-cc" shared no-tests no-docs \
-    --prefix="$work/openssl" --libdir=lib && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
+# The prefix is this work folder, which no user of the payload owns: nothing is configured or loaded from it.
+(cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$(uname -m)-cc" shared no-tests no-docs no-module no-autoload-config \
+    --prefix="$work/openssl" --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
 cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$work/openssl/LICENSE.txt"
 
 # The options of the Linux producer without NOCURL and NOOPENSSL, which do not compile on macOS: curl

@@ -96,6 +96,8 @@ make -C src/libtsduck $flags
 producer and qvntuner with AppleClang, runs the suites and packages them. `MACOSX_DEPLOYMENT_TARGET` is the
 oldest system the payload claims (14.0 by default). Everything carried is built for it: OpenSSL and libusb
 from their release archives, checked by SHA-256, and the vcpkg dependencies through `cmake/triplets`.
+That OpenSSL loads no configuration file and no module, and looks for certificates in the system's
+`/private/etc/ssl` instead of the folder it was built in.
 Packaging refuses a file that requires more, and a linker report of a newer object stops the producer.
 
 | Part of the payload | Source |
