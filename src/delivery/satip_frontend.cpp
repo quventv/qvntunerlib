@@ -391,6 +391,12 @@ private:
     if (handle < 0) {
         return -1;
     }
+    // A restart takes the port while closed connections linger.
+    const int reuse = 1;
+    if (setsockopt(handle, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) != 0) {
+        closeSocket(handle);
+        return -1;
+    }
 #endif
     const int socket = static_cast<int>(handle);
     if (::bind(handle, reinterpret_cast<const sockaddr*>(&*address), sizeof(*address)) != 0 ||

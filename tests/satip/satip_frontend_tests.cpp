@@ -273,6 +273,21 @@ TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed
     REQUIRE(rig.streams.release(recording->id));
 }
 
+TEST_CASE("A SAT>IP listener takes its port again after closing a connected control client", "[satip][server]")
+{
+    Rig rig;
+    const auto port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    {
+        RawControl control(*port);
+        REQUIRE(control.exchange(std::format("OPTIONS rtsp://127.0.0.1:{}/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", *port)).starts_with("RTSP/1.0 200 "));
+        rig.frontend.stop();
+    }
+    const auto again = rig.frontend.start("127.0.0.1", *port);
+    REQUIRE(again);
+    CHECK(*again == *port);
+}
+
 TEST_CASE("The real SAT>IP client shares a reception with a native recording and is refused a different carrier", "[satip][server]")
 {
     Rig rig;
