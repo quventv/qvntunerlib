@@ -2,6 +2,7 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
+#include "../support/rejecting_log_sink.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
@@ -96,6 +97,35 @@ TEST_CASE("Windows proxy receives the file backend and reports the absent file t
     const auto unread = (*decoder)->services({});
     REQUIRE_FALSE(unread.has_value());
     CHECK(unread.error() == application::TunerError::no_signal);
+}
+
+TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic delivery fails", "[tsduck][proxy]")
+{
+#ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
+    SKIP("MSVC TSDuck ABI DLL was not supplied");
+#endif
+    const auto path = std::filesystem::temp_directory_path() /
+        ("qvn-absent-proxy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
+    REQUIRE_FALSE(std::filesystem::exists(path));
+    const auto utf8 = path.u8string();
+    const adapters::TsFileBackend backend({std::string(utf8.begin(), utf8.end()), 100ms});
+    auto tuner = backend.tuner(0);
+    struct RestoreLogger final {
+        std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
+        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
+    } restore;
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
+    spdlog::set_default_logger(logger);
+    const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);
+    const auto locked = tuner->tune(carrier, nullptr);
+    REQUIRE_FALSE(locked);
+    CHECK(locked.error() == application::TunerError::gone);
+    const auto services = tuner->read_services();
+    REQUIRE_FALSE(services);
+    CHECK(services.error() == application::TunerError::gone);
+    CHECK(sink->attempts() == 2);
 }
 
 TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader on stop", "[tsduck][proxy]")

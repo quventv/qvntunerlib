@@ -89,6 +89,15 @@ public:
 
     [[nodiscard]] LogFailureReporter* failure_reporter() const noexcept { return failures_.get(); }
 
+    template<typename Action>
+    void report(Action&& action) const noexcept
+    {
+        NoticeDelivery(failures_.get()).dispatch([&] {
+            if (const auto logger = spdlog::default_logger()) { std::forward<Action>(action)(*logger); }
+            else if (failures_) { failures_->record(); }
+        });
+    }
+
 #define QVN_PROC(name) decltype(&qvn_td_##name) name = nullptr
     QVN_PROC(version); QVN_PROC(tuner_create); QVN_PROC(tuner_destroy); QVN_PROC(tune); QVN_PROC(tune_observed); QVN_PROC(source_commit); QVN_PROC(services);
     QVN_PROC(last_failure); QVN_PROC(last_error); QVN_PROC(actual_carrier); QVN_PROC(discoveries); QVN_PROC(set_notice_cb); QVN_PROC(inventory); QVN_PROC(stream_create); QVN_PROC(stream_destroy);
@@ -168,7 +177,7 @@ TunerError error_of(int32_t status)
 {
     return TsduckStatus().read(status, [](int32_t) {
         static std::atomic_flag reported{};
-        if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "Unknown TSDuck ABI status"); }
+        if (!reported.test_and_set()) { bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "Unknown TSDuck ABI status"); }); }
     });
 }
 
@@ -234,7 +243,10 @@ public:
     TunerProxy(const BackendRequest& request, bool file)
         : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE))
     {
-        if (!handle_) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck tuner creation refused: {}.", bridge().diagnostic()); throw std::runtime_error("TSDuck tuner creation failed"); }
+        if (!handle_) {
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck tuner creation refused: {}.", bridge().diagnostic()); });
+            throw std::runtime_error("TSDuck tuner creation failed");
+        }
     }
     ~TunerProxy() override = default;
 
@@ -251,14 +263,14 @@ public:
             if (reading) { context.observer->observed(context.carrier, SignalWire().read(*reading)); }
         } : nullptr;
         const auto status = bridge().tune_observed(handle_.get(), &written, &observation, callback);
-        if (status != QVN_TD_OK) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck tune refused: {}.", bridge().diagnostic(handle_.get())); }
+        if (status != QVN_TD_OK) { bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck tune refused: {}.", bridge().diagnostic(handle_.get())); }); }
         return result_of(status);
     }
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         Services output{};
         const auto status = bridge().services(handle_.get(), &output, on_service);
-        if (status != QVN_TD_OK) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck service read refused: {}.", bridge().diagnostic(handle_.get())); }
+        if (status != QVN_TD_OK) { bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service read refused: {}.", bridge().diagnostic(handle_.get())); }); }
         return services_of(std::move(output), status);
     }
     std::shared_ptr<const domain::Multiplex> actual_carrier() const override
@@ -305,7 +317,7 @@ public:
                 } catch (...) { out.failed = true; }
             });
         if (status != QVN_TD_OK || output.failed) {
-            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck inventory could not be read: {}.", bridge().diagnostic());
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck inventory could not be read: {}.", bridge().diagnostic()); });
             return std::unexpected(output.failed ? TunerError::failed : error_of(status));
         }
         return std::move(output.value);
@@ -318,7 +330,10 @@ class FilterProxy final : public ServiceFilter {
 public:
     explicit FilterProxy(domain::ServiceId service) : handle_(bridge(), bridge().filter_create(service.value()))
     {
-        if (!handle_) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck filter creation refused: {}.", bridge().diagnostic()); throw std::runtime_error("TSDuck filter creation failed"); }
+        if (!handle_) {
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck filter creation refused: {}.", bridge().diagnostic()); });
+            throw std::runtime_error("TSDuck filter creation failed");
+        }
     }
     ~FilterProxy() override = default;
 
@@ -333,7 +348,10 @@ public:
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
-        if (status != QVN_TD_OK || output.failed) { SPDLOG_LOGGER_ERROR(spdlog::default_logger(), "TSDuck packet filter refused: {}.", bridge().diagnostic(handle_.get())); throw std::runtime_error("TSDuck packet filter failed"); }
+        if (status != QVN_TD_OK || output.failed) {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck packet filter refused: {}.", bridge().diagnostic(handle_.get())); });
+            throw std::runtime_error("TSDuck packet filter failed");
+        }
     }
 private:
     NativeHandle<qvn_td_filter, &Bridge::filter_destroy> handle_;
@@ -349,7 +367,10 @@ public:
             try { store_event(self.events_, *event); } catch (...) { self.failed_ = true; }
         }))
     {
-        if (!handle_) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck event reader creation refused: {}.", bridge().diagnostic()); throw std::runtime_error("TSDuck event reader creation failed"); }
+        if (!handle_) {
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event reader creation refused: {}.", bridge().diagnostic()); });
+            throw std::runtime_error("TSDuck event reader creation failed");
+        }
     }
     ~EventProxy() override = default;
 
@@ -357,7 +378,7 @@ public:
     {
         failed_ = false;
         if (bridge().event_reader_read(handle_.get(), packets.data(), packets.size()) != QVN_TD_OK || failed_) {
-            SPDLOG_LOGGER_ERROR(spdlog::default_logger(), "TSDuck event read refused: {}.", bridge().diagnostic(handle_.get()));
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck event read refused: {}.", bridge().diagnostic(handle_.get())); });
             throw std::runtime_error("TSDuck event reading failed");
         }
     }
@@ -375,7 +396,10 @@ public:
           handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE,
               this, on_packets, on_event, on_signal, on_end))
     {
-        if (!handle_) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck stream creation refused: {}.", bridge().diagnostic()); throw std::runtime_error("TSDuck stream creation failed"); }
+        if (!handle_) {
+            bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream creation refused: {}.", bridge().diagnostic()); });
+            throw std::runtime_error("TSDuck stream creation failed");
+        }
     }
 
     ~StreamProxy() override = default;
@@ -387,8 +411,12 @@ public:
         CarrierWireWriter writer;
         const auto carrier = mux.accept(writer);
         const auto status = bridge().stream_start(handle_.get(), &carrier);
-        if (status == QVN_TD_CANCELLED) { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "TSDuck stream start cancelled."); }
-        else if (status != QVN_TD_OK) { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "TSDuck stream refused: {}.", bridge().diagnostic(handle_.get())); }
+        if (status != QVN_TD_OK) {
+            bridge().report([&](spdlog::logger& logger) {
+                if (status == QVN_TD_CANCELLED) { SPDLOG_LOGGER_DEBUG(&logger, "TSDuck stream start cancelled."); }
+                else { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream refused: {}.", bridge().diagnostic(handle_.get())); }
+            });
+        }
         return result_of(status);
     }
 
