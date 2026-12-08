@@ -1,7 +1,16 @@
+<p align="center"><img src="docs/assets/header.svg" alt="Television test card of qvntuner" width="100%"></p>
+
 # qvntuner
 
-[![Version](https://img.shields.io/github/v/tag/quventv/qvntunerlib?label=version)](https://github.com/quventv/qvntunerlib/tags)
-[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+[![Version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fquventv%2Fqvntunerlib%2Fmaster%2FCMakeLists.txt&search=qvntuner%20VERSION%20(%5B0-9.%5D%2B)&replace=%241&label=version)](CHANGELOG.md)
+[![Licence](https://img.shields.io/github/license/quventv/qvntunerlib?label=licence)](LICENSE)
+![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white)
+![GCC 16](https://img.shields.io/badge/GCC-16-A42E2B?logo=gnu&logoColor=white)
+![CMake 3.31+](https://img.shields.io/badge/CMake-3.31%2B-064F8C?logo=cmake&logoColor=white)
+![Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-555555)
+![HDHomeRun compatible](https://img.shields.io/badge/HDHomeRun-compatible-e8540e)
+![XMLTV guide](https://img.shields.io/badge/guide-XMLTV-555555)
+![Last commit](https://img.shields.io/github/last-commit/quventv/qvntunerlib)
 
 qvntuner serves the TV tuners of a computer over the network. It answers as an HDHomeRun device, publishes the programme guide it reads from the broadcast as XMLTV and has an HTTP interface for scanning, signal readings and recording leases. [Quven](https://quven.tv) runs it for live television, and other software that reads HDHomeRun devices can use it too.
 
@@ -13,7 +22,8 @@ The program is written in C++26. The repository is `qvntunerlib` and the binary 
 qvntuner --data ./tuner-data
 ```
 
-On first start it scans the European VHF and UHF bands and keeps the line-up in the data directory.
+Started from a console, it scans the European VHF and UHF bands every time before serving, and keeps the line-up in the data
+directory. As a service it serves first and scans afterwards; as a child of Quven it scans only when asked.
 
 ```sh
 # one carrier only
@@ -31,7 +41,7 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 | Option | Meaning | Default |
 |---|---|---|
 | `--backend <name>` | Source of reception: `tsduck` (local USB and PCIe tuners), `hdhomerun`, `satip` or `usbhost` | `tsduck` |
-| `--device <name>` | Device to open | |
+| `--device <name>` | Device to open | `:0` |
 | `--carrier <spec>` | Carrier to receive, repeatable (see below) | European band plan |
 | `--emulate <file.ts>` | Receive from a recorded stream | |
 | `--data <folder>` | Line-up, logs and state | |
@@ -39,6 +49,8 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 | `--port`, `--api-port` | HDHomeRun port and HTTP interface port | 5004, 5005 |
 | `--discovery` | Answer HDHomeRun discovery on the network | off |
 | `--satip` | Also serve SAT>IP (`--satip-port`, `--satip-description-port`) | off; 8554, 8555 |
+| `--guide-seconds <n>` | Time spent reading the guide on a carrier | 20 |
+| `--name <text>` | Name announced to clients | `Quven tuner` |
 | `--lock-wait-ms <n>` | Time allowed for a tuner to lock | 8000 |
 | `--config <file>` | `key=value` file; the command line takes precedence | |
 | `--verbose` | Trace and debug logging | off |
@@ -55,7 +67,7 @@ A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`,
 | `http://127.0.0.1:5004/lineup.json` | Channel line-up |
 | `http://127.0.0.1:5004/auto/v<channel>` | Transport stream of a channel |
 | `http://127.0.0.1:5005/api/v1/guide.xml` | XMLTV guide |
-| `http://127.0.0.1:5005/api/v1/` | Health, devices, scan, signal and recording leases |
+| `http://127.0.0.1:5005/api/v1/` | Health, line-up, devices, scan, signal and recording leases |
 
 The HTTP interface is specified in [docs/native-api.md](docs/native-api.md).
 
@@ -97,7 +109,7 @@ Then configure GCC in MSYS2 UCRT64 with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_B
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows packages use the [signal quality fork of TSDuck](https://github.com/quventv/tsduck), built by `cmake/ci/windows-dependencies.ps1`. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` assemble a package with a SHA-256 manifest. The workflows are started by hand and publish nothing.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` assemble a package with a SHA-256 manifest. The workflows are started by hand and publish nothing.
 
 ## Source layout
 
