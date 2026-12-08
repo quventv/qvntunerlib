@@ -14,6 +14,8 @@ work=${2:?Expected an empty work folder}
 : "${VCPKG_ROOT:?A vcpkg checkout is required}"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 producer=9c599d7672e22e89954a37295a604e49efea3b52
+# The USB tuner driver macOS lacks, built from its own repository at this revision.
+driver=a2c70b276259dcf38ab3a160db445019474fab1c
 
 case "$(uname -m)" in
     arm64) rid=osx-arm64; triplet=arm64-osx ;;
@@ -34,6 +36,10 @@ git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/ts
 git -C "$work/tsduck" checkout --quiet --detach "$producer"
 [[ "$(git -C "$work/tsduck" rev-parse HEAD)" == "$producer" ]]
 git -C "$work/tsduck" rev-parse HEAD > "$work/tsduck-revision"
+
+git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/qvnusbdvblib.git "$work/qvnusbdvb"
+git -C "$work/qvnusbdvb" checkout --quiet --detach "$driver"
+bash "$work/qvnusbdvb/cmake/build-macos.sh" "$driver" "$work/driver-work"
 
 # The options of the Linux producer without NOCURL and NOOPENSSL, which do not compile on macOS: curl
 # is the system's, and OpenSSL travels in the payload.
@@ -78,4 +84,5 @@ pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$wo
     -TsduckRevisionFile "$work/tsduck-revision" -CompilerPrefix "$compiler" \
     -OpenSslPrefix "$(brew --prefix openssl@4)" \
     -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
-    -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}"
+    -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}" \
+    -HostedDriver "$work/driver-work/driver"

@@ -16,13 +16,15 @@ param(
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerDigest,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
     [string] $TsduckForkRoot, [string] $TsduckRevisionFile,
-    [string] $SigningIdentity, [string] $NotaryProfile
+    [string] $SigningIdentity, [string] $NotaryProfile,
+    [string] $HostedDriver
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'NativePackageContracts.psm1') -Force
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (($SigningIdentity -or $NotaryProfile) -and -not $Rid.StartsWith('osx-')) { throw 'Distribution signing applies to macOS payloads' }
 if ($NotaryProfile -and -not $SigningIdentity) { throw 'Notarization needs a signing identity' }
+if ($Rid.StartsWith('osx-') -ne [bool]$HostedDriver) { throw 'The hosted tuner driver belongs to every macOS payload and to no other' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'Executable is not a file' }
 if (($Rid.StartsWith('win-') -ne $IsWindows) -or ($Rid.StartsWith('linux-') -ne $IsLinux) -or ($Rid.StartsWith('osx-') -ne $IsMacOS)) { throw 'RID does not match the packaging OS' }
@@ -124,6 +126,10 @@ try {
         if (-not $bridge) { throw 'Missing required macOS runtime: libqvn_tsduck_bridge.dylib' }
         Assert-NativeBridgeFile $bridge $BridgeBuild 'libqvn_tsduck_bridge.dylib'
         Add-PackageFile $bridge 'libqvn_tsduck_bridge.dylib' $true
+        $HostedDriver = (Resolve-Path -LiteralPath $HostedDriver).Path
+        Add-PackageFile (Join-Path $HostedDriver 'qvnusbdvb') 'qvnusbdvb' $true
+        Add-PackageFile (Join-Path $HostedDriver 'LICENSE') 'licenses/qvnusbdvb/LICENSE'
+        Add-PackageFile (Join-Path $HostedDriver 'qvnusbdvb-source.tar.gz') 'sources/qvnusbdvb-source.tar.gz'
     }
     foreach ($file in $RuntimeFile) { Add-PackageFile $file (Split-Path $file -Leaf) $true }
     function Read-MachO([string] $Binary) {
@@ -198,7 +204,7 @@ try {
         Assert-SystemFloor 'glibc' $requiredGlibc $MinimumGlibc
         if (-not $files.ContainsKey('libhdhomerun.so')) { throw 'Missing replaceable libhdhomerun.so' }
     } elseif ($IsMacOS) {
-        foreach ($name in $runtimeNames | Where-Object {$_ -eq $exeName -or $_ -like '*.dylib'}) {
+        foreach ($name in $runtimeNames | Where-Object {$_ -in $exeName, 'qvnusbdvb' -or $_ -like '*.dylib'}) {
             $binary = Join-Path $folder $name
             $commands = Read-MachO $binary
             $changes = @()
@@ -282,6 +288,7 @@ try {
         if ($Name -match '^libsentry\.') { return 'licenses/sentry-native/copyright' }
         if ($IsMacOS) {
             if ($Name -ceq 'libqvn_tsduck_bridge.dylib') { return 'LICENSE' }
+            if ($Name -ceq 'qvnusbdvb') { return 'licenses/qvnusbdvb/LICENSE' }
             if ($Name -match '^libstdc\+\+\..*dylib$') { return 'licenses/libstdcxx/COPYING.RUNTIME' }
             if ($Name -match '^libgcc_s\..*dylib$') { return 'licenses/libgcc/COPYING.RUNTIME' }
             if ($Name -match '^lib(crypto|ssl)\..*dylib$') { return 'licenses/openssl-runtime/LICENSE.txt' }

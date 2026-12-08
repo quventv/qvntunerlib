@@ -102,6 +102,7 @@ object stops the producer.
 |---|---|
 | `qvntuner`, `libqvn_tsduck_bridge.dylib`, `libhdhomerun.dylib` | the two builds |
 | `libtscore.dylib`, `libtsduck.dylib` and their configuration files | the pinned producer; packaging refuses any other copy |
+| `qvnusbdvb`, its licence and its corresponding source (GPL-2.0-only, a separate program) | [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) at the revision `build-macos.sh` names |
 | `libssl`, `libcrypto` | Homebrew's OpenSSL, which TSDuck cannot be built without here |
 | `libstdc++`, `libgcc_s` | Homebrew's GCC |
 | curl, zlib, libedit, libc++ | the system |
