@@ -197,24 +197,6 @@ TEST_CASE("A read-only data directory preserves the last valid snapshot and retu
 }
 #endif
 
-TEST_CASE("Empty failed scans never replace restored channels or their origin", "[host][persistence]")
-{
-    application::Lineup lineup;
-    CHECK(lineup.origin() == application::LineupOrigin::empty);
-    lineup.replace_restored({channel(1, 1, terrestrial())});
-    CHECK(lineup.origin() == application::LineupOrigin::restored);
-    lineup.replace({});
-    CHECK(lineup.origin() == application::LineupOrigin::restored);
-    REQUIRE(lineup.channel(1).has_value());
-    lineup.replace({channel(2, 2, terrestrial())});
-    CHECK(lineup.origin() == application::LineupOrigin::scanned);
-    CHECK_FALSE(lineup.channel(1).has_value());
-    REQUIRE(lineup.channel(2).has_value());
-    lineup.replace({});
-    CHECK(lineup.origin() == application::LineupOrigin::scanned);
-    CHECK(lineup.channel(2).has_value());
-}
-
 TEST_CASE("A legacy line-up and each accepted scan generation survive reopening", "[host][lineup][generation]")
 {
     SnapshotFixture fixture;

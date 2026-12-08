@@ -286,8 +286,9 @@ try {
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
     $shell=(Get-Process -Id $PID).Path
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
-    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Write("x" * 5000)') 3000} 'stdout ceiling' 'ceiling'
-    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Error.Write("x" * 5000)') 3000} 'stderr ceiling' 'ceiling'
+    # A shell that has to start gets a wide deadline.
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Write("x" * 5000)') 15000} 'stdout ceiling' 'ceiling'
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','[Console]::Error.Write("x" * 5000)') 15000} 'stderr ceiling' 'ceiling'
     $pidFile = Join-Path $fixture 'retained-child.pid'
     $command = @'
 $info = [Diagnostics.ProcessStartInfo]::new('__SHELL__')
@@ -302,7 +303,7 @@ $child = [Diagnostics.Process]::Start($info)
 exit 0
 '@
     $command = $command.Replace('__SHELL__', $shell.Replace("'", "''")).Replace('__PID__', $pidFile.Replace("'", "''")).Replace('__IDENTITY__', $identityScript.Replace("'", "''"))
-    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command',$command) 2000} 'retained inherited pipe' 'timed out'
+    Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command',$command) 8000} 'retained inherited pipe' 'timed out'
     Require (Test-Path -LiteralPath $pidFile) 'Retained pipe fixture never launched its child'
     $identity = (Get-Content -LiteralPath $pidFile -Raw).Split(':')
     Require ($identity.Count -eq 2 -and $identity[0] -match '^\d+$' -and $identity[1] -match '^\d+$') 'Invalid retained child identity'

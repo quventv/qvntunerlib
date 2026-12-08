@@ -70,4 +70,4 @@ private:
     bool malformed_reported_ = false;
 };
 
-} // namespace qven::adapters
+} // namespace qvn::adapters
