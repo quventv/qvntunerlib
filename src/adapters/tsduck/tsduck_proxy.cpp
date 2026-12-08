@@ -420,7 +420,7 @@ public:
         return result_of(status);
     }
 
-    void stop() override { bridge().stream_stop(handle_.get()); }
+    void stop() noexcept override { bridge().stream_stop(handle_.get()); }
 
 private:
     template<typename F>

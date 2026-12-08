@@ -45,10 +45,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Serialize Sentry SDK session ownership and allocate the owner before initialization.
 - Stage TSDuck DLLs in the SDK library directory expected by the native build, alongside their import libraries.
 - Avoid echoing supplied configuration names and paths, and keep the watched parent handle owned during allocation.
-
 - Continue delivery to independent log outputs after one fails and keep repeat allowances safe across extreme clock readings.
-
 - Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the GCC host's current dependencies.
+- Declare that stopping a multiplex stream never throws, as destructors and lease expiry require of every implementation.
+- State that the SAT>IP frontend announces itself and does not answer SSDP searches.
 
 ## [0.5.0] - 2026-12-07
 

@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -6,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -337,4 +339,129 @@ TEST_CASE("A failed writer callback does not terminate a save or reserve an unpu
     CHECK(broken.generation() == 1);
     REQUIRE(fixture.store.load().size() == 1);
     CHECK(fixture.store.generation() == 1);
+}
+
+namespace {
+
+const std::string terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
+const std::string valid_entry = R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)" + terrestrial_carrier + "}";
+
+std::string snapshot_of(std::string_view entries)
+{
+    return R"({"version":2,"scanGeneration":3,"channels":[)" + std::string(entries) + "]}";
+}
+
+/// @brief Replaces the single occurrence of one field of the valid entry.
+/// @param field The exact text to replace.
+/// @param replacement The text written in its place.
+/// @return The altered entry.
+std::string altered(std::string_view field, std::string_view replacement)
+{
+    std::string entry = valid_entry;
+    const auto at = entry.find(field);
+    REQUIRE(at != std::string::npos);
+    REQUIRE(entry.find(field, at + 1) == std::string::npos);
+    entry.replace(at, field.size(), replacement);
+    return entry;
+}
+
+/// @brief Writes distinct valid channels on one carrier.
+/// @param count The number of channels.
+/// @return The comma-separated entries.
+std::string numbered_entries(std::size_t count)
+{
+    std::string entries;
+    for (std::size_t at = 1; at <= count; ++at) {
+        if (at != 1) { entries += ','; }
+        entries += R"({"number":)" + std::to_string(at) + R"(,"network":12,"transport":34,"service":)" + std::to_string(at)
+            + R"(,"lcn":null,"name":"A","carrier":{"delivery":"atsc","frequency":546000000}})";
+    }
+    return entries;
+}
+
+} // namespace
+
+TEST_CASE("One field outside its contract refuses the whole snapshot and keeps it aside", "[host][persistence][hostile]")
+{
+    SnapshotFixture fixture;
+    const std::vector<std::pair<std::string_view, std::string>> accepted{
+        {"the reference entry", valid_entry},
+        {"second generation with the last pipe", altered(R"("generation":1,"plp":null)", R"("generation":2,"plp":255)")},
+        {"cable", altered(terrestrial_carrier, R"({"delivery":"cable","frequency":546000000,"symbolRate":6900000})")},
+        {"satellite", altered(terrestrial_carrier, R"({"delivery":"satellite","frequency":11700000000,"symbolRate":27500000,"polarisation":"v","generation":1})")},
+        {"ATSC", altered(terrestrial_carrier, R"({"delivery":"atsc","frequency":546000000})")},
+    };
+    for (const auto& [name, entries] : accepted) {
+        INFO(name);
+        fixture.write(snapshot_of(entries));
+        CHECK(fixture.store.load().size() == 1);
+        CHECK(fs::exists(fixture.file()));
+    }
+    REQUIRE(fixture.store.generation() == 3);
+    const std::vector<std::pair<std::string_view, std::string>> refused{
+        {"zero number", altered(R"("number":1)", R"("number":0)")},
+        {"number beyond 32 bits", altered(R"("number":1)", R"("number":4294967296)")},
+        {"repeated identity under another number", valid_entry + "," + altered(R"("number":1)", R"("number":2)")},
+        {"network beyond 16 bits", altered(R"("network":12)", R"("network":65536)")},
+        {"negative transport", altered(R"("transport":34)", R"("transport":-1)")},
+        {"fractional service", altered(R"("service":1)", R"("service":1.5)")},
+        {"zero LCN", altered(R"("lcn":1)", R"("lcn":0)")},
+        {"LCN beyond ten bits", altered(R"("lcn":1)", R"("lcn":1024)")},
+        {"name with an embedded NUL", altered(R"("name":"A")", R"("name":"A\u0000B")")},
+        {"name beyond its bound", altered(R"("name":"A")", "\"name\":\"" + std::string(4097, 'n') + "\"")},
+        {"name that is no text", altered(R"("name":"A")", R"("name":7)")},
+        {"generation zero", altered(R"("generation":1)", R"("generation":0)")},
+        {"generation three", altered(R"("generation":1)", R"("generation":3)")},
+        {"pipe on the first generation", altered(R"("plp":null)", R"("plp":0)")},
+        {"pipe beyond eight bits", altered(R"("generation":1,"plp":null)", R"("generation":2,"plp":256)")},
+        {"bandwidth beyond 32 bits", altered(R"("bandwidth":8000000)", R"("bandwidth":4294967296)")},
+        {"frequency below every band", altered(R"("frequency":546000000)", R"("frequency":1)")},
+        {"unknown delivery", altered(R"("delivery":"terrestrial")", R"("delivery":"radio")")},
+        {"cable without a symbol rate", altered(terrestrial_carrier, R"({"delivery":"cable","frequency":546000000,"symbolRate":0})")},
+        {"satellite with an unknown polarisation", altered(terrestrial_carrier, R"({"delivery":"satellite","frequency":11700000000,"symbolRate":27500000,"polarisation":"x","generation":1})")},
+        {"satellite generation zero", altered(terrestrial_carrier, R"({"delivery":"satellite","frequency":11700000000,"symbolRate":27500000,"polarisation":"v","generation":0})")},
+        {"ATSC above every band", altered(terrestrial_carrier, R"({"delivery":"atsc","frequency":12750000001})")},
+    };
+    for (const auto& [name, entries] : refused) {
+        INFO(name);
+        fixture.write(snapshot_of(entries));
+        CHECK(fixture.store.load().empty());
+        CHECK_FALSE(fs::exists(fixture.file()));
+    }
+    fixture.write(R"({"version":2,"scanGeneration":3,"channels":{}})");
+    CHECK(fixture.store.load().empty());
+    CHECK_FALSE(fs::exists(fixture.file()));
+    fixture.write(snapshot_of(numbered_entries(10001)));
+    CHECK(fixture.store.load().empty());
+    CHECK_FALSE(fs::exists(fixture.file()));
+    fixture.write(snapshot_of(numbered_entries(10000)));
+    CHECK(fixture.store.load().size() == 10000);
+    CHECK(fixture.store.generation() == 3);
+}
+
+TEST_CASE("A line-up that would not restore is refused before it replaces the snapshot", "[host][persistence][hostile]")
+{
+    SnapshotFixture fixture;
+    const auto carrier = terrestrial();
+    const std::vector kept{channel(1, 1, carrier)};
+    REQUIRE(fixture.store.save(kept));
+    const auto bytes = fixture.bytes();
+    const auto unmapped = channel(2, 2, nullptr);
+    auto elsewhere = channel(2, 2, carrier);
+    elsewhere.numbered.service.carrier = application::MultiplexKeyReader().read(
+        domain::TerrestrialMultiplex(domain::Frequency::from_hertz(554'000'000).value(), 8'000'000, std::nullopt));
+    auto long_name = channel(2, 2, carrier);
+    long_name.numbered.service.name.assign(4097, 'n');
+    std::vector<application::Channel> crowded;
+    for (std::uint32_t at = 1; at <= 10001; ++at) { crowded.push_back(channel(static_cast<std::uint16_t>(at), at, carrier)); }
+    for (const auto& refused : {std::vector{unmapped}, std::vector{elsewhere}, std::vector{long_name},
+             std::vector{channel(1, 1, carrier), channel(1, 2, carrier)}, std::vector{channel(1, 7, carrier), channel(2, 7, carrier)},
+             std::vector{channel(1, 0, carrier)}, crowded}) {
+        const auto stored = fixture.store.save(refused);
+        REQUIRE_FALSE(stored);
+        CHECK(stored.error() == "lineup snapshot could not be prepared or written");
+        CHECK(fixture.bytes() == bytes);
+    }
+    CHECK(fixture.store.load().size() == 1);
+    CHECK(fixture.messages.str().empty());
 }

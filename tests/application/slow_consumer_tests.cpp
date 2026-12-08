@@ -24,7 +24,7 @@ public:
     {
         active_ = &packets_; ++starts_; running_ = true; return {};
     }
-    void stop() override
+    void stop() noexcept override
     {
         if (running_) { running_ = false; ++stops_; active_ = nullptr; packets_.close(); }
     }

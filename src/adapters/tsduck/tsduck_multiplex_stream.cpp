@@ -125,7 +125,7 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
     return locked;
 }
 
-void TsduckMultiplexStream::stop()
+void TsduckMultiplexStream::stop() noexcept
 {
     if (reading_.joinable()) {
         reading_.request_stop();

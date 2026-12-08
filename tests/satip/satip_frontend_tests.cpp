@@ -58,7 +58,7 @@ public:
         return {};
     }
 
-    void stop() override
+    void stop() noexcept override
     {
         if (worker_.joinable()) {
             worker_.request_stop();

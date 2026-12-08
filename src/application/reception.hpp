@@ -27,7 +27,8 @@ public:
     [[nodiscard]] virtual std::expected<void, TunerError> start(const domain::Multiplex& multiplex) = 0;
 
     /// @brief Stops reading; the readers see the source ending. Does nothing when not started.
-    virtual void stop() = 0;
+    /// @details Destructors and lease expiry call it: an implementation contains its own failures.
+    virtual void stop() noexcept = 0;
 
 protected:
     MultiplexStream() = default;

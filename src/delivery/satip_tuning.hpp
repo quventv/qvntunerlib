@@ -45,6 +45,8 @@ struct SatIpTuning {
     /// @brief The corresponding SES1 report parameters.
     SatIpReceptionParameters report;
     /// @brief Reads the DVB-T, DVB-T2 or DVB-C tuning subset; unsupported or malformed fields are refused.
+    /// @param query The query of the RTSP request URI, without its question mark.
+    /// @return The tuning, or none for a refused request.
     [[nodiscard]] static std::optional<SatIpTuning> read(std::string_view query);
 };
 

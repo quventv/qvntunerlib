@@ -122,7 +122,7 @@ std::expected<void, application::TunerError> TsFileMultiplexStream::start(const 
     return {};
 }
 
-void TsFileMultiplexStream::stop()
+void TsFileMultiplexStream::stop() noexcept
 {
     if (replaying_.joinable()) {
         replaying_.request_stop();

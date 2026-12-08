@@ -3,8 +3,12 @@
 #include "delivery/udp_socket.hpp"
 #include "application/carrier_plan.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace qvn::delivery {
@@ -20,9 +24,13 @@ public:
     /// @return The device, or none when no supported delivery systems are configured.
     [[nodiscard]] static std::optional<SatIpDeviceDescription> make(std::uint32_t device_id, std::uint16_t rtsp_port,
         const application::CarrierPlan& plan, std::size_t tuners);
-    /// @brief Returns the UPnP device description.
+    /// @brief Gets the UPnP device description.
+    /// @return The XML document.
     [[nodiscard]] std::string xml() const;
-    /// @brief Returns the SSDP notification for this device.
+    /// @brief Gets the SSDP notification for this device.
+    /// @param location The description URL; a byebye omits it.
+    /// @param alive True for `ssdp:alive`; false for `ssdp:byebye`.
+    /// @return The complete NOTIFY datagram.
     [[nodiscard]] std::string notification(std::string_view location, bool alive) const;
 private:
     SatIpDeviceDescription(std::uint32_t device_id, std::uint16_t rtsp_port, std::string capabilities);
@@ -35,11 +43,15 @@ private:
 class SatIpAnnouncement final {
 public:
     /// @brief Starts multicast announcements when the wildcard or LAN interface has a route.
+    /// @param device The description to announce.
+    /// @param host The configured listen address; a loopback address announces nothing.
+    /// @param http_port The port that serves the description.
     SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port);
     ~SatIpAnnouncement();
     SatIpAnnouncement(const SatIpAnnouncement&) = delete;
     SatIpAnnouncement& operator=(const SatIpAnnouncement&) = delete;
     /// @brief Reports whether the initial datagram was sent.
+    /// @return True once the first alive notification left.
     [[nodiscard]] bool started() const noexcept { return started_; }
 private:
     UdpSocket socket_;

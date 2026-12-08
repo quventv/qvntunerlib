@@ -39,7 +39,7 @@ public:
     [[nodiscard]] std::expected<void, application::TunerError> start(const domain::Multiplex& multiplex) override;
 
     /// @brief Stops replaying and waits for the replay to end.
-    void stop() override;
+    void stop() noexcept override;
 
     /// @brief Derives packet rate from the first two clock references of one PID.
     /// @param packets Whole 188-byte packets from the start of a recording.

@@ -147,6 +147,7 @@ public:
     [[nodiscard]] std::optional<Plp> plp() const noexcept { return plp_; }
 
     /// @brief Gets whether the multiplex is DVB-T or DVB-T2.
+    /// @return The generation.
     [[nodiscard]] TerrestrialGeneration generation() const noexcept { return generation_; }
 
 protected:

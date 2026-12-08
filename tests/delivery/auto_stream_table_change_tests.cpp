@@ -99,7 +99,7 @@ public:
         active_.store(&packets_);
         return {};
     }
-    void stop() override { active_.store(nullptr); packets_.close(); }
+    void stop() noexcept override { active_.store(nullptr); packets_.close(); }
 private:
     application::PacketFanOut& packets_;
     std::atomic<application::PacketFanOut*>& active_;

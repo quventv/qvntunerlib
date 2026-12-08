@@ -30,6 +30,8 @@ struct Tuners {
     std::optional<TunerError> refusal;
     PacketFanOut* publishing = nullptr;
     bool no_stream = false;
+    bool no_filter = false;
+    bool filter_throws = false;
 };
 
 class FakeStream final : public MultiplexStream {
@@ -49,7 +51,7 @@ public:
         return {};
     }
 
-    void stop() override
+    void stop() noexcept override
     {
         if (hertz_) {
             tuners_.stopped.push_back(*std::exchange(hertz_, std::nullopt));
@@ -87,7 +89,12 @@ public:
         return std::make_unique<FakeStream>(tuners_, packets);
     }
 
-    std::unique_ptr<ServiceFilter> filter(ServiceId service) override { return std::make_unique<ByteFilter>(service); }
+    std::unique_ptr<ServiceFilter> filter(ServiceId service) override
+    {
+        if (tuners_.filter_throws) { throw std::logic_error("Fixture decoder absent"); }
+        if (tuners_.no_filter) { return {}; }
+        return std::make_unique<ByteFilter>(service);
+    }
 
 private:
     Tuners& tuners_;
@@ -501,6 +508,50 @@ TEST_CASE("A reception factory with no stream returns a named refusal and releas
     CHECK_FALSE(rig.sharing.locked_to(0));
     rig.tuners.no_stream = false;
     CHECK(rig.streams.open(3));
+}
+
+TEST_CASE("An absent or throwing service filter stops only the reception it started and keeps no viewer claim", "[application][channels]")
+{
+    Rig rig;
+    rig.tuners.no_filter = true;
+    CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::failed);
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
+    CHECK_FALSE(rig.sharing.locked_to(0));
+    rig.tuners.no_filter = false;
+    rig.tuners.filter_throws = true;
+    CHECK_THROWS_AS(rig.streams.open(1), std::logic_error);
+    CHECK(rig.tuners.stopped.size() == 2);
+    CHECK_FALSE(rig.sharing.locked_to(0));
+
+    const auto taken = rig.streams.take(1);
+    REQUIRE(taken);
+    CHECK_THROWS_AS(rig.streams.open(1, taken->id), std::logic_error);
+    CHECK(rig.tuners.stopped.size() == 3);
+    rig.tuners.filter_throws = false;
+    rig.tuners.no_filter = true;
+    CHECK(refusal_of(rig.streams.open(1, taken->id)) == ChannelOpenError::failed);
+    CHECK(rig.tuners.stopped.size() == 4);
+    // The claim outlives a failed opening.
+    REQUIRE(rig.streams.list().size() == 1);
+    rig.tuners.no_filter = false;
+    const auto recording = rig.streams.open(1, taken->id);
+    REQUIRE(recording);
+    CHECK(rig.tuners.started.size() == 5);
+
+    // A failed opening on a shared multiplex leaves the running reception alone.
+    rig.tuners.no_filter = true;
+    CHECK(refusal_of(rig.streams.open(2)) == ChannelOpenError::failed);
+    rig.tuners.no_filter = false;
+    rig.tuners.filter_throws = true;
+    CHECK_THROWS_AS(rig.streams.open(2), std::logic_error);
+    CHECK(rig.tuners.started.size() == 5);
+    CHECK(rig.tuners.stopped.size() == 4);
+    rig.publish({1, 2, 1});
+    CHECK((*recording)->read(0ms).value() == std::vector<std::uint8_t>{1, 1});
+    REQUIRE(rig.streams.release(taken->id));
+    CHECK(rig.tuners.stopped.size() == 5);
+    CHECK(rig.sharing.reserve());
 }
 
 TEST_CASE("The last viewer stops reception even while a released recording retains its old reader", "[application][recordings]")

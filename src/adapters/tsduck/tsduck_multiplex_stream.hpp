@@ -48,7 +48,7 @@ public:
 
     /// @brief Stops reading and closes the source; does nothing when stopped.
     /// @details May abort a receive after start returns; it does not race the opening.
-    void stop() override;
+    void stop() noexcept override;
 
 private:
     std::string device_;
