@@ -91,9 +91,9 @@ The transport-enabled release uses the manifest `telemetry` feature (Sentry Nati
 
 ## Distribution build
 
-- linux-x64 minimum glibc: 2.35 (Ubuntu 22.04 LTS).
-- Builder: `cmake/ci/linux-jammy.Dockerfile` (pinned Ubuntu image, pinned GCC 16 snapshot, CMake, Ninja, PowerShell and TSDuck fork revision).
+- linux-x64 and linux-arm64 minimum glibc: 2.35 (Ubuntu 22.04 LTS).
+- Builder: `cmake/ci/linux-jammy.Dockerfile` for `linux/amd64` and `linux/arm64` (pinned Ubuntu image index, pinned GCC 16 snapshot, CMake, Ninja and PowerShell per architecture, and the TSDuck fork revision of `cmake/ci/tsduck-revision`, built without libcurl and OpenSSL).
 - Toolchain package: GCC 16 Jammy PPA snapshot, not the stable Windows GCC 16.2 reference.
-- Build entry point: `cmake/ci/build-linux-jammy.sh`, with the exact source revision and a writable private /work mount.
+- Build entry point: `bash cmake/ci/build-linux-docker.sh <platform> <work> <revision>` from a clean checkout of the revision; it builds the image and runs `cmake/ci/build-linux-jammy.sh` in it with a writable private /work mount. An amd64 host builds `linux/arm64` under QEMU once its binfmt handler is registered.
 - Packaging rejects any required GLIBC symbol version above the declared minimum. The Ubuntu 26.04 development build is not a distributable Linux payload.
 - Builder runs use fresh revision-private tool, cache and build directories. The manifest records the pinned base digest, the built image ID and installed package versions; mutable APT/PPA repositories do not establish bit-for-bit reproducibility.

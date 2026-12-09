@@ -388,6 +388,12 @@ function Assert-NativeCheckout([string] $Root, [string] $SourceCommit) {
     if ($status.Count -ne 0) { throw 'Source changes or untracked inputs prevent a provenance claim' }
 }
 
+function Get-PinnedTsduckRevision([string] $PinFile = (Join-Path $PSScriptRoot 'ci/tsduck-revision')) {
+    $revision = ([string](Get-Content -LiteralPath $PinFile -Raw)).Trim()
+    if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'The pinned TSDuck revision is not a full revision' }
+    return $revision
+}
+
 function Read-TsduckProducerRevision([string] $RevisionFile, [string] $ExpectedRevision) {
     if ([string]::IsNullOrWhiteSpace($RevisionFile) -or -not (Test-Path -LiteralPath $RevisionFile -PathType Leaf)) {
         throw 'TSDuck producer revision file is required'
@@ -496,4 +502,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile

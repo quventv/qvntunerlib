@@ -38,7 +38,7 @@ if ($metadata.SourceCommit -cne $SourceCommit) { throw 'Build provenance does no
 $productVersion = $metadata.Version
 $bridgeMetadata = $null
 $tsduckRevision = $null
-$expectedTsduckRevision = '9c599d7672e22e89954a37295a604e49efea3b52'
+$expectedTsduckRevision = Get-PinnedTsduckRevision
 if ($IsWindows) {
     if (-not $TsduckForkRoot) { throw 'TSDuck fork producer checkout is required' }
     $TsduckForkRoot = (Resolve-Path -LiteralPath $TsduckForkRoot).Path

@@ -91,9 +91,9 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 | Platform | State |
 |---|---|
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
-| Linux x64 | Process tests pass; no release package yet |
+| Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder; reception not verified |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) on Apple silicon, signed and notarized when an identity is given; reception verified through [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) on a WinTV-soloHD; no release yet |
-| Linux arm64 | Not verified |
+| Linux arm64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder under emulation; reception not verified |
 
 The Windows `LocalService` account and the systemd dynamic account have not been tried on physical hardware.
 
@@ -112,7 +112,7 @@ On macOS, TSDuck is built first with AppleClang behind the same C interface; see
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` assemble a package with a SHA-256 manifest. The workflows are started by hand and publish nothing.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1` in a Visual Studio x64 developer environment with MSYS2, keeping its work between runs; `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`; `build-macos.sh` on a Mac. The workflows call the same scripts, are started by hand and publish nothing.
 
 ## Source layout
 

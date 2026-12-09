@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # Verification only until the arm64 producer and licence closure are pinned.
+  # Verification on the distribution compiler; the package itself comes from the Linux job of native-ci.
   linux-arm64:
     runs-on: ubuntu-24.04-arm
     container: gcc:16-trixie@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde

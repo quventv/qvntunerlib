@@ -13,16 +13,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-      - name: TSDuck SDK and native C ABI producers
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          . ./cmake/ci/windows-dependencies.ps1
-          cmake --preset msvc -B build/ci-msvc -DCMAKE_BUILD_TYPE=Release -DQVN_SOURCE_COMMIT=$env:GITHUB_SHA "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-x64/tsp.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/ci-msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel 4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        id: msys2
         with:
           msystem: UCRT64
           update: true
@@ -33,49 +25,39 @@ jobs:
             mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-nlohmann-json
             mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-brotli
-      - name: GCC host and tests
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          g++ --version
-          cmake --preset gcc -B build/ci-gcc -DCMAKE_BUILD_TYPE=Release \
-            -DQVN_TSDUCK_BRIDGE_DIR="$(pwd -W)/build/ci-msvc/src/adapters/tsduck" -DQVN_SATIP_BRIDGE_DIR="$(pwd -W)/build/ci-msvc/src/delivery" \
-            -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$(pwd -W)/build/ci-msvc/vcpkg_installed/x64-windows" \
-            -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-x64/tsp.exe" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
-          cmake --build build/ci-gcc --parallel 4
-          pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$(cygpath -m build/ci-gcc)"
-      - name: Package Windows RID
-        shell: msys2 {0}
-        run: |
-          set -euo pipefail
-          export QVN_RUNTIME_BIN="$(cygpath -w "$MSYSTEM_PREFIX/bin")"
-          pwsh.exe -NoProfile -File "$(cygpath -m cmake/ci/package-windows.ps1)" -GccBuild "$(cygpath -m build/ci-gcc)" -MsvcBuild "$(cygpath -m build/ci-msvc)" -RuntimeBin "$QVN_RUNTIME_BIN" -Output "$(cygpath -m artifacts/qvntuner)" -SourceCommit "$GITHUB_SHA"
+      - name: Build, test and package
+        shell: pwsh
+        run: ./cmake/ci/build-windows.ps1 -SourceCommit $env:GITHUB_SHA -WorkRoot $env:RUNNER_TEMP -Output artifacts/qvntuner -Msys2Root '${{ steps.msys2.outputs.msys2-location }}'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qvntuner-win-x64
           path: artifacts/qvntuner/win-x64
           if-no-files-found: error
-  linux-x64:
-    runs-on: ubuntu-24.04
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            rid: linux-arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build pinned Jammy environment
+      - name: Builder contracts
         shell: bash
-        run: docker build --platform linux/amd64 -f cmake/ci/linux-jammy.Dockerfile -t qvntuner-jammy:local cmake/ci
-      - name: Build, test and package Linux x64
+        run: bash tests/packaging/jammy_builder_contract_tests.sh cmake/ci/jammy-build-contract.sh
+      - name: Build, test and package
         shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/qvn-jammy"
-          image_id=$(docker image inspect --format '{{.Id}}' qvntuner-jammy:local)
-          docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" -e QVN_CONTAINER_IMAGE_ID="$image_id" \
-            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/qvn-jammy:/work" \
-            qvntuner-jammy:local bash /src/cmake/ci/build-linux-jammy.sh "$GITHUB_SHA"
+        run: bash cmake/ci/build-linux-docker.sh "${{ matrix.platform }}" "$RUNNER_TEMP/qvn-jammy" "$GITHUB_SHA"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qvntuner-linux-x64
-          path: ${{ runner.temp }}/qvn-jammy/payloads/${{ github.sha }}/linux-x64
+          name: qvntuner-${{ matrix.rid }}
+          path: ${{ runner.temp }}/qvn-jammy/payloads/${{ github.sha }}/${{ matrix.rid }}
           if-no-files-found: error

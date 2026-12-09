@@ -2,6 +2,19 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
+## [0.5.3] - 2026-12-09
+
+### Added
+- Package qvntuner for Linux on 64-bit ARM with the same pinned Ubuntu 22.04 builder.
+
+### Changed
+- Build TSDuck from the producer revision that compiles without libcurl and OpenSSL, which the Linux package leaves out, and against the C library of Ubuntu 22.04; every system reads that revision from one file.
+- Build, test and package Windows and Linux with scripts in `cmake/ci` that the workflows run too. The Windows script keeps its work between runs.
+
+### Fixed
+- Install GnuPG in the Ubuntu 22.04 builder, which needs it to import the signing key of its compiler repository.
+- Let the Ubuntu 22.04 builder compile TSDuck although the GCC 16 snapshot reports a false array-bounds warning in the standard library.
+
 ## [0.5.2] - 2026-12-08
 
 ### Fixed

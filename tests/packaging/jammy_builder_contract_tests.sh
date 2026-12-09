@@ -22,4 +22,8 @@ if qvn_assert_clean_checkout "$fixture/work" "$revision" >/dev/null 2>&1; then e
 other=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 [[ "$(qvn_prepare_revision_work "$fixture/work" "$other")" == "$fixture/work/$other" ]]
 if qvn_prepare_revision_work "$fixture/work" '../escape' >/dev/null 2>&1; then exit 1; fi
-echo 'Jammy builder contracts: 6 cases passed'
+[[ "$(qvn_rid_for_machine x86_64)" == linux-x64 ]]
+[[ "$(qvn_rid_for_machine aarch64)" == linux-arm64 ]]
+if qvn_rid_for_machine armv7l >/dev/null 2>&1; then exit 1; fi
+if qvn_rid_for_machine '' >/dev/null 2>&1; then exit 1; fi
+echo 'Jammy builder contracts: 10 cases passed'
