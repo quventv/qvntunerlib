@@ -93,7 +93,7 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder; reception not verified |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) for Apple silicon, and for Intel under Rosetta on the same Mac, signed and notarized when an identity is given; reception verified through [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) on a WinTV-soloHD with Apple silicon |
-| Linux arm64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder under emulation; reception not verified |
+| Linux arm64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder, natively on an ARM host or under emulation; reception not verified |
 
 The Windows `LocalService` account and the systemd dynamic account have not been tried on physical hardware.
 

@@ -29,7 +29,7 @@ jobs:
           CC=gcc CXX=g++ cmake --preset gcc -B build/ci-gcc -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 4
-          ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 -j 2
+          ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 --parallel
   # Verification only until loader relocation and licence closure are proved.
   macos:
     strategy:
@@ -67,7 +67,7 @@ jobs:
           CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -B build/ci-clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
             -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-clang --parallel 3
-          ctest --test-dir build/ci-clang --output-on-failure --timeout 90 -j 2
+          ctest --test-dir build/ci-clang --output-on-failure --timeout 90 --parallel
       - name: GCC host and tests
         shell: bash
         run: |
@@ -80,7 +80,7 @@ jobs:
             -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_TSDUCK_BRIDGE_DIR="$PWD/build/ci-clang/src/adapters/tsduck" \
             -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
           cmake --build build/ci-gcc --parallel 3
-          ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 -j 2
+          ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 --parallel
   sanitizer:
     strategy:
       fail-fast: false
