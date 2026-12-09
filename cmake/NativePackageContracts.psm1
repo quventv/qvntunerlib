@@ -418,7 +418,10 @@ function Assert-NativeCheckout([string] $Root, [string] $SourceCommit) {
     }
     $status = @(& git -C $Root status --porcelain)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot establish a clean source checkout' }
-    if ($status.Count -ne 0) { throw 'Source changes or untracked inputs prevent a provenance claim' }
+    if ($status.Count -ne 0) {
+        $shown = ($status | Select-Object -First 5) -join '; '
+        throw "Source changes or untracked inputs prevent a provenance claim: $shown$($status.Count -gt 5 ? " and $($status.Count - 5) more" : '')"
+    }
 }
 
 function Get-PinnedTsduckRevision([string] $PinFile = (Join-Path $PSScriptRoot 'ci/tsduck-revision')) {

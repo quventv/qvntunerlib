@@ -270,6 +270,13 @@ try {
     Refuses {Get-DpkgInventory @("ii `tlibc6`t2.35","ii `tlibc6`t2.36")} 'duplicate installed inventory'
     Refuses {Get-DpkgInventory @("ii `tmissing")} 'malformed installed inventory'
     Refuses {Assert-NativeCheckout $fixture $revision} 'failed git checkout probe'
+    $checkout = Join-Path $fixture 'checkout'
+    & git init -q -b master $checkout
+    & git -C $checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m fixture
+    $head = (& git -C $checkout rev-parse HEAD).Trim()
+    Assert-NativeCheckout $checkout $head; $cases++
+    foreach ($index in 1..6) { Set-Content -LiteralPath (Join-Path $checkout "stray-$index.txt") 'untracked' }
+    Refuses {Assert-NativeCheckout $checkout $head} 'untracked files beside the revision' 'provenance claim: \?\? stray-1\.txt; .*stray-5\.txt and 1 more$'
 
     $requirements = Read-ElfRequirements @(' 0x1 (NEEDED) Shared library: [libexample.so]',' 0x1 (NEEDED) Shared library: [libc.so.6]') @(' [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2]')
     $paths = @('linux-vdso.so.1 (0x123)','libexample.so => /outside/libexample.so (0x123)','libc.so.6 => /lib/libc.so.6 (0x123)','/lib64/ld-linux-x86-64.so.2 (0x123)')
