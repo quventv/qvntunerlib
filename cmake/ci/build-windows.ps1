@@ -13,6 +13,12 @@ Assert-NativeCheckout $root $SourceCommit
 if (-not $env:VCToolsRedistDir -or -not (Get-Command cl.exe -CommandType Application -ErrorAction SilentlyContinue)) {
     throw 'A Visual Studio x64 developer environment is required'
 }
+# vcvarsall leaves out the Ninja that Visual Studio carries beside its CMake.
+if (-not (Get-Command ninja.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    $ninja = $env:VSINSTALLDIR ? (Join-Path $env:VSINSTALLDIR 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja') : ''
+    if (-not $ninja -or -not (Test-Path -LiteralPath (Join-Path $ninja 'ninja.exe') -PathType Leaf)) { throw 'Ninja is required on PATH or in the Visual Studio installation' }
+    $env:PATH = "$ninja;$env:PATH"
+}
 $bash = Join-Path $Msys2Root 'usr/bin/bash.exe'
 if (-not (Test-Path -LiteralPath $bash -PathType Leaf)) { throw "MSYS2 is required at $Msys2Root" }
 New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
