@@ -25,6 +25,12 @@
     { "name": "gcc-tsan", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer" } },
     { "name": "clang", "inherits": "base", "cacheVariables": { "CMAKE_CXX_COMPILER": "clang++" } },
     {
+      "name": "mingw-clang",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_COMPILER": "clang++" }
+    },
+    {
       "name": "asan",
       "inherits": "clang",
       "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer" }
@@ -38,6 +44,7 @@
     { "name": "gcc-asan", "configurePreset": "gcc-asan" },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan" },
     { "name": "clang", "configurePreset": "clang" },
+    { "name": "mingw-clang", "configurePreset": "mingw-clang" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" }
   ],
@@ -47,6 +54,7 @@
     { "name": "gcc-asan", "configurePreset": "gcc-asan", "output": { "outputOnFailure": true } },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan", "output": { "outputOnFailure": true } },
     { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true } },
+    { "name": "mingw-clang", "configurePreset": "mingw-clang", "output": { "outputOnFailure": true } },
     { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } },
     { "name": "tsan", "configurePreset": "tsan", "output": { "outputOnFailure": true } }
   ]

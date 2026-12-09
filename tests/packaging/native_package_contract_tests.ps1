@@ -201,8 +201,8 @@ try {
     }
     Refuses {Resolve-WindowsRuntimeNotice 'libc++.dll' '../ucrt'} 'licence prefix leaving the licence folder' 'Invalid licence prefix'
 
-    foreach ($row in @(@('UCRT64','win-x64','gcc','x64','x64-windows','Release-Win64','libgcc'), @('CLANG64','win-x64','clang','x64','x64-windows','Release-Win64','libcxx'),
-            @('CLANGARM64','win-arm64','clang','ARM64','arm64-windows','Release-Arm64','libcxx'))) {
+    foreach ($row in @(@('UCRT64','win-x64','gcc','x64','x64-windows','Release-Win64','libgcc'), @('CLANG64','win-x64','mingw-clang','x64','x64-windows','Release-Win64','libcxx'),
+            @('CLANGARM64','win-arm64','mingw-clang','ARM64','arm64-windows','Release-Arm64','libcxx'))) {
         $environment = Get-WindowsEnvironment $row[0]
         Require ($environment.Rid -ceq $row[1] -and $environment.Preset -ceq $row[2] -and $environment.MsvcPlatform -ceq $row[3] -and
             $environment.VcpkgTriplet -ceq $row[4] -and $environment.TsduckLibrary -ceq $row[5] -and $environment.RuntimeLicences.Contains($row[6])) "Facts of the $($row[0]) environment"; $cases++

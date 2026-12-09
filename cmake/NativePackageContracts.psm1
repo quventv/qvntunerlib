@@ -69,12 +69,12 @@ $script:WindowsEnvironments['UCRT64'] = [pscustomobject]@{
     RuntimeLicences = [ordered]@{ libgcc = 'libgcc'; libwinpthread = 'libwinpthread' }
 }
 $script:WindowsEnvironments['CLANG64'] = [pscustomobject]@{
-    Name = 'CLANG64'; Rid = 'win-x64'; Preset = 'clang'; Compiler = 'clang++'; HostTree = 'clang64'; LicencePrefix = 'clang64'
+    Name = 'CLANG64'; Rid = 'win-x64'; Preset = 'mingw-clang'; Compiler = 'clang++'; HostTree = 'clang64'; LicencePrefix = 'clang64'
     MsvcPlatform = 'x64'; RedistFolder = 'x64'; VcpkgTriplet = 'x64-windows'; TsduckLibrary = 'Release-Win64'
     RuntimeLicences = [ordered]@{ libcxx = 'libc++'; libunwind = 'libunwind'; libwinpthread = 'libwinpthread' }
 }
 $script:WindowsEnvironments['CLANGARM64'] = [pscustomobject]@{
-    Name = 'CLANGARM64'; Rid = 'win-arm64'; Preset = 'clang'; Compiler = 'clang++'; HostTree = 'clangarm64'; LicencePrefix = 'clangarm64'
+    Name = 'CLANGARM64'; Rid = 'win-arm64'; Preset = 'mingw-clang'; Compiler = 'clang++'; HostTree = 'clangarm64'; LicencePrefix = 'clangarm64'
     MsvcPlatform = 'ARM64'; RedistFolder = 'arm64'; VcpkgTriplet = 'arm64-windows'; TsduckLibrary = 'Release-Arm64'
     RuntimeLicences = [ordered]@{ libcxx = 'libc++'; libunwind = 'libunwind'; libwinpthread = 'libwinpthread' }
 }
