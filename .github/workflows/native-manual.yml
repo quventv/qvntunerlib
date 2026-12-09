@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           CC=gcc CXX=g++ cmake --preset gcc -B build/ci-gcc -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
-          cmake --build build/ci-gcc --parallel 4
+          cmake --build build/ci-gcc --parallel "$(nproc)"
           ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 --parallel
   # Verification only until loader relocation and licence closure are proved.
   macos:
@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -B build/ci-clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ \
             -DCMAKE_BUILD_TYPE=Release -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
-          cmake --build build/ci-clang --parallel 3
+          cmake --build build/ci-clang --parallel "$(sysctl -n hw.ncpu)"
           ctest --test-dir build/ci-clang --output-on-failure --timeout 90 --parallel
       - name: GCC host and tests
         shell: bash
@@ -79,7 +79,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET="${{ matrix.triplet }}" -DQVN_TSDUCK_BRIDGE_DIR="$PWD/build/ci-clang/src/adapters/tsduck" \
             -DQVN_SOURCE_COMMIT="$GITHUB_SHA"
-          cmake --build build/ci-gcc --parallel 3
+          cmake --build build/ci-gcc --parallel "$(sysctl -n hw.ncpu)"
           ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 --parallel
   sanitizer:
     strategy:
@@ -105,7 +105,7 @@ jobs:
           CC=gcc CXX=g++ cmake --preset "$QVN_PRESET" -B build/ci-sanitizer \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON -DQVN_SENTRY=OFF
-          cmake --build build/ci-sanitizer --parallel 4
+          cmake --build build/ci-sanitizer --parallel "$(nproc)"
           ctest --test-dir build/ci-sanitizer --output-on-failure --timeout 90 -j 1
   fuzz:
     runs-on: windows-2025-vs2026
@@ -126,7 +126,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cmake --preset msvc-fuzz -B build/ci-fuzz -DQVN_SENTRY=OFF -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/ci-fuzz --target discovery_fuzz hdhomerun_http_fuzz native_http_fuzz host_options_fuzz event_fuzz --parallel 4
+          cmake --build build/ci-fuzz --target discovery_fuzz hdhomerun_http_fuzz native_http_fuzz host_options_fuzz event_fuzz --parallel ([Environment]::ProcessorCount)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           . ./cmake/NoNativeDialogs.ps1
           foreach ($name in @('discovery_fuzz','hdhomerun_http_fuzz','native_http_fuzz','host_options_fuzz','event_fuzz')) {
