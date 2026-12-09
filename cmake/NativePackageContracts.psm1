@@ -133,8 +133,12 @@ function Assert-NativeBuildInfo([string] $Output, [string] $Version, [string] $S
 }
 
 function Test-WindowsOsLibrary([string] $Name) {
-    return $Name.ToLowerInvariant() -in @(
-        'api-ms-win-core-synch-l1-2-0.dll','api-ms-win-crt-convert-l1-1-0.dll','api-ms-win-crt-environment-l1-1-0.dll','api-ms-win-crt-filesystem-l1-1-0.dll','api-ms-win-crt-heap-l1-1-0.dll','api-ms-win-crt-locale-l1-1-0.dll','api-ms-win-crt-math-l1-1-0.dll','api-ms-win-crt-private-l1-1-0.dll','api-ms-win-crt-runtime-l1-1-0.dll','api-ms-win-crt-stdio-l1-1-0.dll','api-ms-win-crt-string-l1-1-0.dll','api-ms-win-crt-time-l1-1-0.dll','api-ms-win-crt-utility-l1-1-0.dll',
+    $lower = $Name.ToLowerInvariant()
+    # Every API set of the Universal CRT forwards to ucrtbase.dll, which Windows 10 and later carry.
+    $ucrt = @('conio','convert','environment','filesystem','heap','locale','math','multibyte','private','process','runtime','stdio','string','time','utility')
+    if ($lower -match '^api-ms-win-crt-([a-z]+)-l1-1-0\.dll$' -and $Matches[1] -cin $ucrt) { return $true }
+    return $lower -in @(
+        'api-ms-win-core-synch-l1-2-0.dll',
         'advapi32.dll','bcrypt.dll','bcryptprimitives.dll','cfgmgr32.dll','combase.dll','comdlg32.dll',
         'crypt32.dll','cryptbase.dll','dbghelp.dll','dnsapi.dll','gdi32.dll','hid.dll','iphlpapi.dll',
         'kernel32.dll','kernelbase.dll','msvcrt.dll','ncrypt.dll','normaliz.dll','ntdll.dll','ole32.dll',

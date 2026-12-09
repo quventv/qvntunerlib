@@ -181,6 +181,9 @@ try {
     Require (Test-WindowsOsLibrary 'KERNEL32.dll') 'Missing known OS library'; $cases++
     Require (Test-WindowsOsLibrary 'api-ms-win-crt-runtime-l1-1-0.dll') 'Missing known API contract'; $cases++
     Require (-not (Test-WindowsOsLibrary 'api-ms-win-fake-l1-1-0.dll')) 'Unknown API set accepted'; $cases++
+    Require (Test-WindowsOsLibrary 'API-MS-WIN-CRT-MULTIBYTE-L1-1-0.dll') 'The libc++ runtime''s CRT API set refused'; $cases++
+    Require (-not (Test-WindowsOsLibrary 'api-ms-win-crt-invented-l1-1-0.dll')) 'An API set the Universal CRT lacks accepted'; $cases++
+    Require (-not (Test-WindowsOsLibrary 'api-ms-win-crt-stdio-l2-1-0.dll')) 'Another contract version of a CRT API set accepted'; $cases++
     Require (-not (Test-WindowsOsLibrary 'vcruntime140.dll')) 'VC runtime incorrectly allowed as OS'; $cases++
     Require (Test-DebugRuntimeName 'msvcp140d_atomic_wait.dll') 'Debug runtime alias accepted'; $cases++
     Require (-not (Test-DebugRuntimeName 'msvcp140_atomic_wait.dll')) 'Release runtime refused'; $cases++
