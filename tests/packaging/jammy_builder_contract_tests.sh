@@ -26,4 +26,19 @@ if qvn_prepare_revision_work "$fixture/work" '../escape' >/dev/null 2>&1; then e
 [[ "$(qvn_rid_for_machine aarch64)" == linux-arm64 ]]
 if qvn_rid_for_machine armv7l >/dev/null 2>&1; then exit 1; fi
 if qvn_rid_for_machine '' >/dev/null 2>&1; then exit 1; fi
-echo 'Jammy builder contracts: 10 cases passed'
+git -C "$repo" checkout -q -- source.txt
+printf 'cache/\n' > "$repo/.gitignore"
+git -C "$repo" add .gitignore
+git -C "$repo" commit -qm 'Fixture ignore'
+newer=$(git -C "$repo" rev-parse HEAD)
+kept="$fixture/kept"
+qvn_sync_pinned_checkout "$repo" "$kept" "$revision" 2>/dev/null
+[[ "$(git -C "$kept" rev-parse HEAD)" == "$revision" && ! -e "$kept/.gitignore" ]]
+mkdir "$kept/cache"
+printf 'tool\n' > "$kept/cache/tool"
+printf 'stray\n' > "$kept/stray.txt"
+qvn_sync_pinned_checkout "$repo" "$kept" "$newer" 2>/dev/null
+[[ "$(git -C "$kept" rev-parse HEAD)" == "$newer" && -f "$kept/cache/tool" && ! -e "$kept/stray.txt" ]]
+if qvn_sync_pinned_checkout "$repo" "$kept" "$other" >/dev/null 2>&1; then exit 1; fi
+if qvn_sync_pinned_checkout "$repo" "$kept" 'not-a-revision' >/dev/null 2>&1; then exit 1; fi
+echo 'Jammy builder contracts: 14 cases passed'

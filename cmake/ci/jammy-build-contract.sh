@@ -11,6 +11,18 @@ qvn_assert_clean_checkout() {
     }
 }
 
+qvn_sync_pinned_checkout() {
+    local url=$1 path=$2 revision=$3
+    [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+    [[ -d "$path/.git" ]] || git clone --quiet --filter=blob:none --no-checkout "$url" "$path" || return 1
+    git -c safe.directory="$path" -C "$path" cat-file -e "$revision^{commit}" 2>/dev/null \
+        || git -c safe.directory="$path" -C "$path" fetch --quiet --filter=blob:none origin "$revision" || return 1
+    git -c safe.directory="$path" -C "$path" checkout --quiet --force --detach "$revision" || return 1
+    # Ignored files are a tool's own caches, such as the vcpkg program and its downloads.
+    git -c safe.directory="$path" -C "$path" clean -ffdq || return 1
+    qvn_assert_clean_checkout "$path" "$revision"
+}
+
 qvn_rid_for_machine() {
     case "${1:-}" in
         x86_64) printf 'linux-x64\n' ;;

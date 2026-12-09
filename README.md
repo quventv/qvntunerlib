@@ -112,7 +112,7 @@ On macOS, TSDuck is built first with AppleClang behind the same C interface; see
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1` in a Visual Studio x64 developer environment with MSYS2, keeping its work between runs; `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`; `build-macos.sh` on a Mac. The workflows call the same scripts, are started by hand and publish nothing.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1` in a Visual Studio x64 developer environment with MSYS2, keeping its work between runs; `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts, are started by hand and publish nothing.
 
 ## Source layout
 

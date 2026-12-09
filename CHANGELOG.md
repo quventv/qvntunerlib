@@ -9,7 +9,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Changed
 - Build TSDuck from the producer revision that compiles without libcurl and OpenSSL, which the Linux package leaves out, and against the C library of Ubuntu 22.04; every system reads that revision from one file.
-- Build, test and package Windows and Linux with scripts in `cmake/ci` that the workflows run too. The Windows script keeps its work between runs.
+- Build, test and package Windows and Linux with scripts in `cmake/ci` that the workflows run too. The Windows script keeps its work between runs, and the Linux builder keeps vcpkg and its caches in the folder `QVN_BUILD_CACHE` names.
 
 ### Fixed
 - Install GnuPG in the Ubuntu 22.04 builder, which needs it to import the signing key of its compiler repository.
@@ -19,6 +19,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Keep a complete vcpkg clone for the Windows build, since vcpkg could not fetch the port files a partial clone lacks.
 - Configure a kept Windows build tree again when its checkout has moved.
 - Build the macOS package on a machine with no tuner attached, with qvnusbdvb 0.1.2.
+- Keep the false array-bounds warning that GCC 16 reports inside the standard library from stopping the build; it is still reported.
 
 ## [0.5.2] - 2026-12-08
 

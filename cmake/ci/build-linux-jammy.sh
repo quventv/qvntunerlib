@@ -18,16 +18,24 @@ git config --global --add safe.directory /src
 
 baseline=$(python3 -c 'import json; print(json.load(open("/src/vcpkg.json"))["builtin-baseline"])')
 [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
-export VCPKG_ROOT="$work/vcpkg"
-git clone --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
-git -C "$VCPKG_ROOT" checkout --detach "$baseline"
-qvn_assert_clean_checkout "$VCPKG_ROOT" "$baseline"
-"$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+if [[ -n "${QVN_BUILD_CACHE:-}" ]]; then
+    # Kept across revisions: vcpkg binary archives are keyed by every input of the port they hold.
+    export VCPKG_ROOT="$QVN_BUILD_CACHE/vcpkg" VCPKG_DEFAULT_BINARY_CACHE="$QVN_BUILD_CACHE/vcpkg-archives"
+    export VCPKG_DOWNLOADS="$QVN_BUILD_CACHE/vcpkg-downloads"
+    mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$VCPKG_DOWNLOADS"
+else
+    export VCPKG_ROOT="$work/vcpkg"
+fi
+bootstrapped=
+[[ -x "$VCPKG_ROOT/vcpkg" ]] && bootstrapped=$(git -c safe.directory="$VCPKG_ROOT" -C "$VCPKG_ROOT" rev-parse HEAD)
+qvn_sync_pinned_checkout https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT" "$baseline"
+[[ "$bootstrapped" == "$baseline" ]] || "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 
 cd /src
 cmake --preset gcc -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision"
+    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" \
+    '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
 cmake --build "$work/build" --parallel 2
 ctest --test-dir "$work/build" --output-on-failure --timeout 90 -j 2
 qvn_assert_clean_checkout /src "$revision"

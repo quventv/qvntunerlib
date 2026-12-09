@@ -6,6 +6,10 @@ function(qvn_target_warnings target)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
+        # GCC 16 reports a false array-bounds warning inside libstdc++'s shared_ptr; it stays a warning.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
+            target_compile_options(${target} PRIVATE -Wno-error=array-bounds)
+        endif()
     endif()
 endfunction()
 
