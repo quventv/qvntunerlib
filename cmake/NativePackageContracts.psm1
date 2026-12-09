@@ -437,7 +437,7 @@ function Read-ElfRequirements([string[]] $DynamicLines, [string[]] $ProgramLines
 }
 
 function Test-LinuxSystemLibrary([string] $Name) {
-    return $Name -cmatch '^lib(c|m|mvec|pthread|dl|rt|resolv|util|anl|nss_files|nss_dns)\.so\.[0-9]+$'
+    return $Name -cmatch '^(lib(c|m|mvec|pthread|dl|rt|resolv|util|anl|nss_files|nss_dns)|ld-linux-(x86-64|aarch64))\.so\.[0-9]+$'
 }
 
 function Assert-ElfInterpreter($Requirements, [string] $Rid, [bool] $Executable) {
@@ -467,6 +467,9 @@ function Resolve-ElfDependencies($Requirements, [string[]] $Lines, [string] $Rid
         if ($entry -match '^(/.+?)\s+\(0x[0-9a-f]+\)$') {
             if ($Matches[1] -cnotin $loaders) { throw 'Unmapped absolute ELF dependency' }
             $loaderSeen = $true
+            # A library naming the loader, as thread-local storage does, is answered by the loader's own line.
+            $loader = Split-Path $Matches[1] -Leaf
+            if (-not $resolved.ContainsKey($loader)) { $resolved[$loader] = $Matches[1] }
             continue
         }
         if ($entry -match '^linux-vdso\.so\.1\s+\(0x[0-9a-f]+\)$') { continue }

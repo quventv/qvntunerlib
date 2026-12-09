@@ -249,6 +249,11 @@ try {
     Refuses {Resolve-ElfDependencies $requirements ($paths + '/outside/hidden.so (0x123)') 'linux-x64' $true} 'unmapped absolute loader entry'
     Refuses {Resolve-ElfDependencies $requirements ($paths | Where-Object {$_ -notmatch '^libexample'}) 'linux-x64' $true} 'unresolved needed name'
     Refuses {Resolve-ElfDependencies $requirements $paths 'linux-arm64' $true} 'wrong ELF interpreter'
+    $loaderNeeded = Read-ElfRequirements @(' 0x1 (NEEDED) Shared library: [ld-linux-x86-64.so.2]',' 0x1 (NEEDED) Shared library: [libc.so.6]') @()
+    $loaderResolved = @(Resolve-ElfDependencies $loaderNeeded @('libc.so.6 => /lib/libc.so.6 (0x123)','/lib64/ld-linux-x86-64.so.2 (0x123)') 'linux-x64' $false)
+    Require ($loaderResolved.Count -eq 2 -and @($loaderResolved | Where-Object { $_.system -and $_.name -ceq 'ld-linux-x86-64.so.2' -and $_.path -ceq '/lib64/ld-linux-x86-64.so.2' }).Count -eq 1) 'A library naming the loader is not answered by the loader line'; $cases++
+    Refuses {Resolve-ElfDependencies $loaderNeeded @('libc.so.6 => /lib/libc.so.6 (0x123)') 'linux-x64' $false} 'loader named but not mapped'
+    Require (-not (Test-LinuxSystemLibrary 'ld-linux-armhf.so.3') -and -not (Test-LinuxSystemLibrary 'ld-linux-x86-64.so') -and (Test-LinuxSystemLibrary 'ld-linux-aarch64.so.1')) 'Loader names outside the packaged machines are taken as system libraries'; $cases++
     Refuses {Assert-RelocatedElfClosure $resolved $fixture} 'escaped relocated ELF library'
     Set-Content -LiteralPath (Join-Path $fixture 'libexample.so') 'runtime'
     Assert-RelocatedElfClosure @(@{name='libexample.so';path=(Join-Path $fixture 'libexample.so');system=$false}) $fixture; $cases++

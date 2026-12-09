@@ -20,6 +20,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Configure a kept Windows build tree again when its checkout has moved.
 - Build the macOS package on a machine with no tuner attached, with qvnusbdvb 0.1.2.
 - Keep the false array-bounds warning that GCC 16 reports inside the standard library from stopping the build; it is still reported.
+- Package a Linux library that names the dynamic loader, as thread-local storage makes it do, with the loader taken as part of the system.
 
 ## [0.5.2] - 2026-12-08
 
