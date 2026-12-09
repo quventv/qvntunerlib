@@ -99,6 +99,9 @@ from their release archives, checked by SHA-256, and the vcpkg dependencies thro
 That OpenSSL loads no configuration file and no module, and looks for certificates in the system's
 `/private/etc/ssl` instead of the folder it was built in.
 Packaging refuses a file that requires more, and a linker report of a newer object stops the producer.
+The architecture comes once from `uname -m`, and every compiler of the producer starts with it, since the Xcode
+compiler has no x86_64 slice and would build arm64 under Rosetta; the producer stops on any Mach-O file of the
+payload built for another one.
 
 | Part of the payload | Source |
 |---|---|

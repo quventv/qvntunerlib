@@ -16,9 +16,10 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 producer=$(tr -d '[:space:]' < "$root/cmake/ci/tsduck-revision")
 [[ "$producer" =~ ^[0-9a-f]{40}$ ]]
 # The USB tuner driver macOS lacks, built from its own repository at this revision.
-driver=43a78093719d8d0ae80514859e2a706f326cbafb
+driver=833b8bb7984172a43b7ca4be83dd8a309da89b45
 
-case "$(uname -m)" in
+arch=$(uname -m)
+case "$arch" in
     arm64) rid=osx-arm64; triplet=arm64-osx ;;
     x86_64) rid=osx-x64; triplet=x64-osx ;;
     *) echo "Unsupported machine" >&2; exit 2 ;;
@@ -52,7 +53,7 @@ echo "$openssl_sha256  $work/openssl-source/openssl.tar.gz" | shasum -a 256 -c -
 tar -xzf "$work/openssl-source/openssl.tar.gz" -C "$work/openssl-source"
 # The prefix is this work folder, a path someone else may create on a user's Mac: OpenSSL is built to
 # configure and load nothing from it.
-(cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$(uname -m)-cc" shared no-tests no-docs no-dso no-autoload-config \
+(cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$arch-cc" shared no-tests no-docs no-dso no-autoload-config \
     --prefix="$work/openssl" --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
 cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$work/openssl/LICENSE.txt"
 
@@ -61,7 +62,7 @@ cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$work/openssl/LICENSE.tx
 # SYSPREFIX is named because TSDuck would otherwise install below the Homebrew of the builder.
 flags=(NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOPCSC=1 NOZLIB=1 NOSRT=1 NORIST=1
        NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1 NODOXYGEN=1 NOGITHUB=1 SYSPREFIX=/usr/local
-       ALTDEVROOT="$work/openssl")
+       ALTDEVROOT="$work/openssl" CC="/usr/bin/cc -arch $arch" CXX="/usr/bin/c++ -arch $arch")
 for library in libtscore libtsduck; do
     make -j"$jobs" -C "$work/tsduck/src/$library" "${flags[@]}"
     make NOTEST=true -C "$work/tsduck/src/$library" install-tools install-devel SYSROOT="$work/prefix" "${flags[@]}"
@@ -78,14 +79,15 @@ cp "$work/tsduck/LICENSE.txt" "$work/tsduck/OTHERS.txt" "$TSDUCK/share/doc/tsduc
 CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
-    -DQVN_SOURCE_COMMIT="$revision" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
 cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
 # The load command of a linked file states the target asked for, not what its static parts need.
 if grep -q "was built for newer 'macOS' version" "$work/host.log"; then
     echo "A dependency was built for a newer system than the payload claims" >&2
     exit 1
 fi
-ctest --test-dir "$work/host" --output-on-failure --timeout 90 -j 4
+# TSDuck reads its configuration files from /opt/homebrew or /usr/local by architecture when none stands beside the tests.
+TSPLUGINS_PATH="$TSDUCK/share/tsduck" ctest --test-dir "$work/host" --output-on-failure --timeout 90 -j 4
 
 pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$work/host" \
     -BridgeBuild "$work/host" -Output "$work/payload" -SourceCommit "$revision" \
@@ -93,3 +95,5 @@ pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$wo
     -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
     -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}" \
     -HostedDriver "$work/driver-work/driver"
+# A compiler that ignores the requested architecture would label foreign code with the name of this payload.
+bash "$root/cmake/ci/require-macos-architecture.sh" "$arch" "$work/payload"
