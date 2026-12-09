@@ -14,6 +14,11 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Fixed
 - Install GnuPG in the Ubuntu 22.04 builder, which needs it to import the signing key of its compiler repository.
 - Let the Ubuntu 22.04 builder compile TSDuck although the GCC 16 snapshot reports a false array-bounds warning in the standard library.
+- Install TSDuck in the Ubuntu 22.04 builder without its HTML guides, which need a tool the image does not carry.
+- Find the Ninja that Visual Studio carries when the Windows build environment has none on its path.
+- Keep a complete vcpkg clone for the Windows build, since vcpkg could not fetch the port files a partial clone lacks.
+- Configure a kept Windows build tree again when its checkout has moved.
+- Build the macOS package on a machine with no tuner attached, with qvnusbdvb 0.1.2.
 
 ## [0.5.2] - 2026-12-08
 
