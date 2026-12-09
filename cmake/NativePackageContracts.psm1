@@ -61,6 +61,31 @@ function Assert-NativeMachine([string] $Path, [string] $Rid) {
     if ($machine.Format -cne $format -or $machine.Architecture -cne $parts[1]) { throw "Binary machine does not match RID: $Rid" }
 }
 
+# One row per MSYS2 environment that builds the Windows host; MSVC builds the bridges for the same machine.
+$script:WindowsEnvironments = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+$script:WindowsEnvironments['UCRT64'] = [pscustomobject]@{
+    Name = 'UCRT64'; Rid = 'win-x64'; Preset = 'gcc'; Compiler = 'g++'; HostTree = 'gcc'; LicencePrefix = 'ucrt'
+    MsvcPlatform = 'x64'; RedistFolder = 'x64'; VcpkgTriplet = 'x64-windows'; TsduckLibrary = 'Release-Win64'
+    RuntimeLicences = [ordered]@{ libgcc = 'libgcc'; libwinpthread = 'libwinpthread' }
+}
+$script:WindowsEnvironments['CLANG64'] = [pscustomobject]@{
+    Name = 'CLANG64'; Rid = 'win-x64'; Preset = 'clang'; Compiler = 'clang++'; HostTree = 'clang64'; LicencePrefix = 'clang64'
+    MsvcPlatform = 'x64'; RedistFolder = 'x64'; VcpkgTriplet = 'x64-windows'; TsduckLibrary = 'Release-Win64'
+    RuntimeLicences = [ordered]@{ libcxx = 'libc++'; libunwind = 'libunwind'; libwinpthread = 'libwinpthread' }
+}
+$script:WindowsEnvironments['CLANGARM64'] = [pscustomobject]@{
+    Name = 'CLANGARM64'; Rid = 'win-arm64'; Preset = 'clang'; Compiler = 'clang++'; HostTree = 'clangarm64'; LicencePrefix = 'clangarm64'
+    MsvcPlatform = 'ARM64'; RedistFolder = 'arm64'; VcpkgTriplet = 'arm64-windows'; TsduckLibrary = 'Release-Arm64'
+    RuntimeLicences = [ordered]@{ libcxx = 'libc++'; libunwind = 'libunwind'; libwinpthread = 'libwinpthread' }
+}
+
+# Answers the build facts of one MSYS2 environment, and refuses an environment no row describes.
+function Get-WindowsEnvironment([string] $Name) {
+    $environment = $null
+    if (-not $script:WindowsEnvironments.TryGetValue($Name, [ref]$environment)) { throw "Unsupported MSYS2 environment: $Name" }
+    return $environment
+}
+
 function Invoke-NativeProbe([string] $Executable, [string[]] $Arguments, [int] $TimeoutMilliseconds = 10000) {
     if (-not ('QvnNativeProbe' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'NativeProbe.cs') }
     if ($IsWindows) { . (Join-Path $PSScriptRoot 'NoNativeDialogs.ps1') }
@@ -295,27 +320,31 @@ function Invoke-MacNotarization([string] $Folder, [string] $KeychainProfile) {
     } finally { Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue }
 }
 
-function Resolve-WindowsRuntimeNotice([string] $Name) {
+function Resolve-WindowsRuntimeNotice([string] $Name, [string] $LicencePrefix = 'ucrt') {
+    if ($LicencePrefix -cnotmatch '^[a-z0-9]+$') { throw "Invalid licence prefix: $LicencePrefix" }
+    # {0} is the MSYS2 environment whose package carried the runtime.
     $rules = [ordered]@{
         '^qvntuner\.exe$|^qvn_(tsduck|satip)_bridge\.dll$' = 'LICENSE'
         '^ts(core|duck)\.dll$|^ts(core|duck)\..+\.(xml|names)$' = 'licenses/tsduck/LICENSE.txt'
         '^(lib)?hdhomerun\.dll$' = 'licenses/libhdhomerun/LICENSE'
         '^sentry\.dll$' = 'licenses/msvc-sentry-native/copyright'
         '^(msvcp|vcruntime|concrt|vcomp)\d+.*\.dll$' = 'licenses/msvc-redist/NOTICE.txt'
-        '^lib(gcc_s|stdc\+\+).+\.dll$' = 'licenses/ucrt-libgcc/COPYING.RUNTIME'
-        '^libwinpthread.+\.dll$' = 'licenses/ucrt-libwinpthread/COPYING'
-        '^libbrotli.+\.dll$' = 'licenses/ucrt-brotli/LICENSE'
-        '^lib(crypto|ssl)-4-.+\.dll$' = 'licenses/ucrt-openssl/LICENSE'
+        '^lib(gcc_s|stdc\+\+).+\.dll$' = 'licenses/{0}-libgcc/COPYING.RUNTIME'
+        '^libc\+\+\.dll$' = 'licenses/{0}-libcxx/LICENSE'
+        '^libunwind\.dll$' = 'licenses/{0}-libunwind/LICENSE'
+        '^libwinpthread.+\.dll$' = 'licenses/{0}-libwinpthread/COPYING'
+        '^libbrotli.+\.dll$' = 'licenses/{0}-brotli/LICENSE'
+        '^lib(crypto|ssl)-4-.+\.dll$' = 'licenses/{0}-openssl/LICENSE'
         '^lib(crypto|ssl)-3-.+\.dll$' = 'licenses/msvc-openssl/copyright'
-        '^libspdlog.*\.dll$' = 'licenses/ucrt-spdlog/LICENSE'
+        '^libspdlog.*\.dll$' = 'licenses/{0}-spdlog/LICENSE'
         '^spdlog\.dll$' = 'licenses/msvc-spdlog/copyright'
-        '^libfmt.*\.dll$' = 'licenses/ucrt-fmt/LICENSE'
+        '^libfmt.*\.dll$' = 'licenses/{0}-fmt/LICENSE'
         '^fmt\.dll$' = 'licenses/msvc-fmt/copyright'
-        '^libz-.+\.dll$' = 'licenses/ucrt-zlib/LICENSE'
+        '^libz-.+\.dll$' = 'licenses/{0}-zlib/LICENSE'
         '^zlib1\.dll$' = 'licenses/msvc-zlib/copyright'
-        '^libzstd.*\.dll$' = 'licenses/ucrt-zstd/LICENSE'
+        '^libzstd.*\.dll$' = 'licenses/{0}-zstd/LICENSE'
     }
-    foreach ($pattern in $rules.Keys) { if ($Name -match $pattern) { return $rules[$pattern] } }
+    foreach ($pattern in $rules.Keys) { if ($Name -match $pattern) { return $rules[$pattern].Replace('{0}', $LicencePrefix) } }
     throw "No licence mapping for runtime: $Name"
 }
 
@@ -505,4 +534,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Get-WindowsEnvironment,Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile

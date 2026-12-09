@@ -56,7 +56,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QVN_HOST_POWERSHELL AND QVN_HOST_TSP A
             -Table ${PROJECT_SOURCE_DIR}/proofs/macos-tsduck/tests/tables/sdt.xml)
     set_tests_properties(qvn_host_systemd_process PROPERTIES TIMEOUT 90)
 endif()
-if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT TEST qvntuner_runtime_closure)
+if(MINGW AND NOT TEST qvntuner_runtime_closure)
     get_filename_component(compiler_bin "${CMAKE_OBJDUMP}" DIRECTORY)
     add_test(NAME qvntuner_runtime_closure COMMAND ${CMAKE_COMMAND}
         "-DEXECUTABLE=$<TARGET_FILE:qvntuner>" "-DOBJDUMP=${CMAKE_OBJDUMP}"

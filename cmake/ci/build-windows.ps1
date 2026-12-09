@@ -3,15 +3,22 @@ param(
     [Parameter(Mandatory)] [ValidatePattern('^[0-9a-f]{40}$')] [string] $SourceCommit,
     [Parameter(Mandatory)] [string] $WorkRoot,
     [Parameter(Mandatory)] [string] $Output,
-    [string] $Msys2Root = 'C:\msys64'
+    [string] $Msys2Root = 'C:\msys64',
+    # The MSYS2 environment that builds the host: UCRT64 (GCC, x64), CLANGARM64 (clang, Arm64), CLANG64 (clang, x64).
+    [string] $Environment = 'UCRT64'
 )
-# Runs in a Visual Studio x64 developer environment; the work root is kept and reused between runs.
+# Runs in a Visual Studio developer environment for the machine of the host; the work root is kept and reused between runs.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Import-Module (Join-Path $root 'cmake/NativePackageContracts.psm1') -Force
 Assert-NativeCheckout $root $SourceCommit
+$windows = Get-WindowsEnvironment $Environment
 if (-not $env:VCToolsRedistDir -or -not (Get-Command cl.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-    throw 'A Visual Studio x64 developer environment is required'
+    throw "A Visual Studio $($windows.RedistFolder) developer environment is required"
+}
+# A developer environment for another machine would build bridges the host cannot load.
+if ($env:VSCMD_ARG_TGT_ARCH -and $env:VSCMD_ARG_TGT_ARCH -cne $windows.RedistFolder) {
+    throw "The developer environment targets $env:VSCMD_ARG_TGT_ARCH, not $($windows.RedistFolder)"
 }
 # vcvarsall leaves out the Ninja that Visual Studio carries beside its CMake.
 if (-not (Get-Command ninja.exe -CommandType Application -ErrorAction SilentlyContinue)) {
@@ -24,10 +31,11 @@ if (-not (Test-Path -LiteralPath $bash -PathType Leaf)) { throw "MSYS2 is requir
 New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
 $WorkRoot = (Resolve-Path -LiteralPath $WorkRoot).Path
 
-. (Join-Path $PSScriptRoot 'windows-dependencies.ps1') -WorkRoot $WorkRoot
+. (Join-Path $PSScriptRoot 'windows-dependencies.ps1') -WorkRoot $WorkRoot -Environment $windows.Name
 $msvc = Join-Path $WorkRoot 'msvc'
 # A kept build tree configured from another checkout is refused by CMake, so it starts again.
-foreach ($tree in @($msvc, (Join-Path $WorkRoot 'gcc'))) {
+$hostTree = Join-Path $WorkRoot $windows.HostTree
+foreach ($tree in @($msvc, $hostTree)) {
     $cache = Join-Path $tree 'CMakeCache.txt'
     if (-not (Test-Path -LiteralPath $cache -PathType Leaf)) { continue }
     $configured = (Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
@@ -35,34 +43,40 @@ foreach ($tree in @($msvc, (Join-Path $WorkRoot 'gcc'))) {
 }
 Push-Location $root
 try {
-    cmake --preset msvc -B $msvc -DCMAKE_BUILD_TYPE=Release "-DQVN_SOURCE_COMMIT=$SourceCommit" "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-x64/tsp.exe"
+    cmake --preset msvc -B $msvc -DCMAKE_BUILD_TYPE=Release "-DVCPKG_TARGET_TRIPLET=$($windows.VcpkgTriplet)" "-DQVN_SOURCE_COMMIT=$SourceCommit" `
+        "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-$($windows.MsvcPlatform)/tsp.exe"
     if ($LASTEXITCODE -ne 0) { throw 'MSVC configure failed' }
     cmake --build $msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel
     if ($LASTEXITCODE -ne 0) { throw 'MSVC bridge build failed' }
 }
 finally { Pop-Location }
 
-$env:MSYSTEM = 'UCRT64'
+$env:MSYSTEM = $windows.Name
 $env:CHERE_INVOKING = '1'
 $env:MSYS2_PATH_TYPE = 'inherit'
 $env:QVN_SOURCE_ROOT = $root.Replace('\', '/')
 $env:QVN_MSVC_BUILD = $msvc.Replace('\', '/')
-$env:QVN_GCC_BUILD = (Join-Path $WorkRoot 'gcc').Replace('\', '/')
+$env:QVN_HOST_BUILD = $hostTree.Replace('\', '/')
+$env:QVN_HOST_PRESET = $windows.Preset
+$env:QVN_HOST_COMPILER = $windows.Compiler
+$env:QVN_TRIPLET = $windows.VcpkgTriplet
+$env:QVN_MSVC_PLATFORM = $windows.MsvcPlatform
+$env:QVN_ENVIRONMENT = $windows.Name
 $env:QVN_OUTPUT = $Output.Replace('\', '/')
 $env:QVN_SOURCE_COMMIT = $SourceCommit
-$gcc = @'
+$hostScript = @'
 set -euo pipefail
 cd "$QVN_SOURCE_ROOT"
-g++ --version | head -1
-cmake --preset gcc -B "$QVN_GCC_BUILD" -DCMAKE_BUILD_TYPE=Release \
+"$QVN_HOST_COMPILER" --version | head -1
+cmake --preset "$QVN_HOST_PRESET" -B "$QVN_HOST_BUILD" -DCMAKE_BUILD_TYPE=Release \
   -DQVN_TSDUCK_BRIDGE_DIR="$QVN_MSVC_BUILD/src/adapters/tsduck" -DQVN_SATIP_BRIDGE_DIR="$QVN_MSVC_BUILD/src/delivery" \
-  -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$QVN_MSVC_BUILD/vcpkg_installed/x64-windows" \
-  -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-x64/tsp.exe" \
+  -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$QVN_MSVC_BUILD/vcpkg_installed/$QVN_TRIPLET" \
+  -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-$QVN_MSVC_PLATFORM/tsp.exe" \
   -DQVN_SOURCE_COMMIT="$QVN_SOURCE_COMMIT"
-cmake --build "$QVN_GCC_BUILD" --parallel
-pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$QVN_GCC_BUILD"
-pwsh.exe -NoProfile -File "$(cygpath -m cmake/ci/package-windows.ps1)" -GccBuild "$QVN_GCC_BUILD" -MsvcBuild "$QVN_MSVC_BUILD" \
-  -RuntimeBin "$(cygpath -w "$MSYSTEM_PREFIX/bin")" -Output "$QVN_OUTPUT" -SourceCommit "$QVN_SOURCE_COMMIT"
+cmake --build "$QVN_HOST_BUILD" --parallel
+pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$QVN_HOST_BUILD"
+pwsh.exe -NoProfile -File "$(cygpath -m cmake/ci/package-windows.ps1)" -HostBuild "$QVN_HOST_BUILD" -MsvcBuild "$QVN_MSVC_BUILD" \
+  -RuntimeBin "$(cygpath -w "$MSYSTEM_PREFIX/bin")" -Output "$QVN_OUTPUT" -SourceCommit "$QVN_SOURCE_COMMIT" -Environment "$QVN_ENVIRONMENT"
 '@
-& $bash -lc $gcc.Replace("`r`n", "`n")
-if ($LASTEXITCODE -ne 0) { throw 'GCC build, tests or packaging failed' }
+& $bash -lc $hostScript.Replace("`r`n", "`n")
+if ($LASTEXITCODE -ne 0) { throw "The $($windows.Name) host build, tests or packaging failed" }

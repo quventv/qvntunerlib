@@ -35,7 +35,7 @@ endfunction()
 
 # Stages and verifies all non-system imports of each MinGW executable.
 function(qvn_stage_windows_runtime target)
-    if(NOT WIN32 OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    if(NOT MINGW)
         return()
     endif()
     get_filename_component(compiler_bin "${CMAKE_OBJDUMP}" DIRECTORY)

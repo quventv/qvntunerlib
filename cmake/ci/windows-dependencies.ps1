@@ -1,8 +1,12 @@
 [CmdletBinding()]
-param([string] $WorkRoot = $env:RUNNER_TEMP)
+param(
+    [string] $WorkRoot = $env:RUNNER_TEMP,
+    # The MSYS2 environment of the host; the fork is built for its machine.
+    [string] $Environment = 'UCRT64')
 $ErrorActionPreference = 'Stop'
 if (-not $WorkRoot) { throw 'A work root is required' }
 Import-Module (Join-Path $PSScriptRoot '../NativePackageContracts.psm1') -Force
+$windows = Get-WindowsEnvironment $Environment
 $revision = Get-PinnedTsduckRevision
 
 function Sync-PinnedCheckout {
@@ -29,13 +33,14 @@ function Sync-PinnedCheckout {
 # Kept between runs: the fork and vcpkg are fetched only for a revision they lack, and msbuild is incremental.
 $fork = Join-Path $WorkRoot 'tsduck-fork'
 Sync-PinnedCheckout 'https://github.com/quventv/tsduck.git' $fork $revision
-$env:PreferredToolArchitecture = 'x64'
-& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount /nodeReuse:false /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
+# An x64 machine runs the 64-bit compilers; an Arm machine keeps its native ones.
+if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64) { $env:PreferredToolArchitecture = 'x64' }
+& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount /nodeReuse:false /property:Configuration=Release "/property:Platform=$($windows.MsvcPlatform)" '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck producer build failed' }
 Assert-NativeCheckout $fork $revision
 $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'
 if (Test-Path -LiteralPath $env:TSDUCK) { Remove-Item -LiteralPath $env:TSDUCK -Recurse -Force }
-& (Join-Path $PSScriptRoot 'stage-tsduck-sdk.ps1') -ForkRoot $fork -Output $env:TSDUCK
+& (Join-Path $PSScriptRoot 'stage-tsduck-sdk.ps1') -ForkRoot $fork -Output $env:TSDUCK -Environment $windows.Name
 $env:QVN_TSDUCK_FORK_ROOT = $fork
 $baseline = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../vcpkg.json') -Raw | ConvertFrom-Json).'builtin-baseline'
 if ($baseline -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid vcpkg baseline' }

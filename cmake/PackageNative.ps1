@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('win-x64','linux-x64','linux-arm64','osx-x64','osx-arm64')] [string] $Rid,
+    [Parameter(Mandatory)] [ValidateSet('win-x64','win-arm64','linux-x64','linux-arm64','osx-x64','osx-arm64')] [string] $Rid,
     [Parameter(Mandatory)] [string] $Executable,
     [Parameter(Mandatory)] [string] $Output,
     [Parameter(Mandatory)] [ValidatePattern('^[0-9a-f]{40}$')] [string] $SourceCommit,
@@ -17,7 +17,9 @@ param(
     [ValidatePattern('^sha256:[0-9a-f]{64}$')] [string] $ContainerImageId,
     [string] $TsduckForkRoot, [string] $TsduckRevisionFile,
     [string] $SigningIdentity, [string] $NotaryProfile,
-    [string] $HostedDriver
+    [string] $HostedDriver,
+    # The MSYS2 environment that built a Windows host; it names the runtime's licences and the machine of the bridges.
+    [string] $WindowsEnvironment = 'UCRT64'
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'NativePackageContracts.psm1') -Force
@@ -39,7 +41,10 @@ $productVersion = $metadata.Version
 $bridgeMetadata = $null
 $tsduckRevision = $null
 $expectedTsduckRevision = Get-PinnedTsduckRevision
+$windows = $null
 if ($IsWindows) {
+    $windows = Get-WindowsEnvironment $WindowsEnvironment
+    if ($windows.Rid -cne $Rid) { throw "The $WindowsEnvironment environment builds $($windows.Rid), not $Rid" }
     if (-not $TsduckForkRoot) { throw 'TSDuck fork producer checkout is required' }
     $TsduckForkRoot = (Resolve-Path -LiteralPath $TsduckForkRoot).Path
     Assert-NativeCheckout $TsduckForkRoot $expectedTsduckRevision
@@ -100,7 +105,7 @@ try {
             if ($name -ceq 'qvn_tsduck_bridge.dll') {
                 Assert-NativeBridgeFile $path $BridgeBuild $name
             } else {
-                Assert-SameNativeFile $path (Join-Path $TsduckForkRoot "bin/Release-x64/$name") $name
+                Assert-SameNativeFile $path (Join-Path $TsduckForkRoot "bin/Release-$($windows.MsvcPlatform)/$name") $name
             }
             Add-PackageFile $path $name $true
         }
@@ -151,10 +156,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ELF dependencies' }
         return @{Requirements=$requirements;Dependencies=@(Resolve-ElfDependencies $requirements $paths $Rid $Executable)}
     }
+    if ($IsWindows) {
+        # The tool the build itself read imports with: GNU objdump under GCC, LLVM's under clang.
+        $objdump = (Select-String -LiteralPath $cache -Pattern '^CMAKE_OBJDUMP:FILEPATH=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
+        if (-not $objdump -or -not (Test-Path -LiteralPath $objdump -PathType Leaf)) { throw 'The host build names no objdump' }
+    }
     while ($pendingBinaries.Count -gt 0) {
         $binary = $pendingBinaries.Dequeue()
         if ($IsWindows) {
-            $dependencies = & objdump -p $binary 2>&1
+            $dependencies = & $objdump -p $binary 2>&1
             if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $binary" }
             foreach ($line in $dependencies) {
                 if ($line -notmatch 'DLL Name:\s*(\S+)') { continue }
@@ -314,7 +324,7 @@ try {
     }
     $closureNotices = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in $runtimeNames) {
-        $notice = if ($IsWindows) {Resolve-WindowsRuntimeNotice $name} else {Resolve-UnixRuntimeNotice $name}
+        $notice = if ($IsWindows) {Resolve-WindowsRuntimeNotice $name $windows.LicencePrefix} else {Resolve-UnixRuntimeNotice $name}
         if (-not $files.ContainsKey($notice)) { throw "Missing runtime licence notice: $name -> $notice" }
         $closureNotices.Add($name, $notice)
     }

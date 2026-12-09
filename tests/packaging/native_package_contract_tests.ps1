@@ -194,6 +194,20 @@ try {
     Refuses {Resolve-NativeRuntime '../outside.dll' @($one)} 'runtime traversal'
     Require ((Resolve-WindowsRuntimeNotice 'libstdc++-6.dll') -eq 'licenses/ucrt-libgcc/COPYING.RUNTIME') 'GNU notice mapping absent'; $cases++
     Refuses {Resolve-WindowsRuntimeNotice 'unknown.dll'} 'unlicensed runtime'
+    foreach ($notice in @(@('libc++.dll','clangarm64','licenses/clangarm64-libcxx/LICENSE'), @('libunwind.dll','clangarm64','licenses/clangarm64-libunwind/LICENSE'),
+            @('libwinpthread-1.dll','clangarm64','licenses/clangarm64-libwinpthread/COPYING'), @('libcrypto-4-arm64.dll','clangarm64','licenses/clangarm64-openssl/LICENSE'),
+            @('libz-1.dll','clang64','licenses/clang64-zlib/LICENSE'), @('zlib1.dll','clangarm64','licenses/msvc-zlib/copyright'))) {
+        Require ((Resolve-WindowsRuntimeNotice $notice[0] $notice[1]) -ceq $notice[2]) "Notice of $($notice[0]) under $($notice[1])"; $cases++
+    }
+    Refuses {Resolve-WindowsRuntimeNotice 'libc++.dll' '../ucrt'} 'licence prefix leaving the licence folder' 'Invalid licence prefix'
+
+    foreach ($row in @(@('UCRT64','win-x64','gcc','x64','x64-windows','Release-Win64','libgcc'), @('CLANG64','win-x64','clang','x64','x64-windows','Release-Win64','libcxx'),
+            @('CLANGARM64','win-arm64','clang','ARM64','arm64-windows','Release-Arm64','libcxx'))) {
+        $environment = Get-WindowsEnvironment $row[0]
+        Require ($environment.Rid -ceq $row[1] -and $environment.Preset -ceq $row[2] -and $environment.MsvcPlatform -ceq $row[3] -and
+            $environment.VcpkgTriplet -ceq $row[4] -and $environment.TsduckLibrary -ceq $row[5] -and $environment.RuntimeLicences.Contains($row[6])) "Facts of the $($row[0]) environment"; $cases++
+    }
+    foreach ($unknown in 'ucrt64','MINGW64','') { Refuses {Get-WindowsEnvironment $unknown} "unknown MSYS2 environment '$unknown'" 'Unsupported MSYS2 environment' }
 
     $producer = Join-Path $fixture 'producer'
     $producerBridge = Join-Path $producer 'src/adapters/tsduck/qvn_tsduck_bridge.dll'
@@ -227,6 +241,19 @@ try {
         Assert-SameNativeFile (Join-Path $sdkStage "bin/$component.dll") (Join-Path $sdkFork "bin/Release-x64/$component.dll") "$component runtime in bin"
     }
     $cases++
+    # An Arm64 host reads the fork's ARM64 output into the folder the installer names Arm64.
+    New-Item -ItemType Directory -Path (Join-Path $sdkFork 'bin/Release-ARM64') | Out-Null
+    foreach ($component in 'tscore','tsduck') {
+        Set-Content -LiteralPath (Join-Path $sdkFork "bin/Release-ARM64/$component.lib") 'arm64 import library'
+        Set-Content -LiteralPath (Join-Path $sdkFork "bin/Release-ARM64/$component.dll") "$component arm64 fixture"
+    }
+    $armStage = Join-Path $fixture 'sdk-stage-arm64'
+    & (Join-Path (Split-Path $Module -Parent) 'ci/stage-tsduck-sdk.ps1') -ForkRoot $sdkFork -Output $armStage -Environment CLANGARM64
+    foreach ($component in 'tscore','tsduck') {
+        Assert-SameNativeFile (Join-Path $armStage "lib/Release-Arm64/$component.dll") (Join-Path $sdkFork "bin/Release-ARM64/$component.dll") "$component Arm64 runtime beside import library"
+        Assert-SameNativeFile (Join-Path $armStage "bin/$component.dll") (Join-Path $sdkFork "bin/Release-ARM64/$component.dll") "$component Arm64 runtime in bin"
+    }
+    Require (-not (Test-Path -LiteralPath (Join-Path $armStage 'lib/Release-Win64'))) 'An Arm64 SDK holds no x64 library folder'; $cases++
 
     $versions = @('Version definition section', 'Name: GLIBC_2.99', 'Version needs section', 'Name: GLIBC_2.34', 'Name: GLIBC_2.35')
     Require ((Get-GlibcRequirement $versions) -eq [version]'2.35') 'glibc definitions mistaken for needs'; $cases++
