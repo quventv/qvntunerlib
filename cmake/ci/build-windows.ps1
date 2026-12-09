@@ -26,6 +26,13 @@ $WorkRoot = (Resolve-Path -LiteralPath $WorkRoot).Path
 
 . (Join-Path $PSScriptRoot 'windows-dependencies.ps1') -WorkRoot $WorkRoot
 $msvc = Join-Path $WorkRoot 'msvc'
+# A kept build tree configured from another checkout is refused by CMake, so it starts again.
+foreach ($tree in @($msvc, (Join-Path $WorkRoot 'gcc'))) {
+    $cache = Join-Path $tree 'CMakeCache.txt'
+    if (-not (Test-Path -LiteralPath $cache -PathType Leaf)) { continue }
+    $configured = (Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$' | Select-Object -First 1).Matches.Groups[1].Value
+    if (-not $configured -or [IO.Path]::GetFullPath($configured) -ne [IO.Path]::GetFullPath($root)) { Remove-Item -LiteralPath $tree -Recurse -Force }
+}
 Push-Location $root
 try {
     cmake --preset msvc -B $msvc -DCMAKE_BUILD_TYPE=Release "-DQVN_SOURCE_COMMIT=$SourceCommit" "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-x64/tsp.exe"
