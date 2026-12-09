@@ -90,7 +90,8 @@ public:
 #endif
 #if defined(_WIN32)
         u_long mode = 1;
-        if (::ioctlsocket(socket_, FIONBIO, &mode) != 0) {
+        // FIONBIO is an unsigned code that the long parameter receives with its bits unchanged.
+        if (::ioctlsocket(socket_, static_cast<long>(FIONBIO), &mode) != 0) {
             return false;
         }
         const int size = static_cast<int>(sizeof(address));
