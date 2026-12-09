@@ -9,6 +9,9 @@ revision=${1:?Expected full source revision}
 [[ "$QVN_CONTAINER_BASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ "$QVN_CONTAINER_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
 . /src/cmake/ci/jammy-build-contract.sh
+. /src/cmake/ci/build-jobs.sh
+jobs=$(qvn_build_jobs)
+export VCPKG_MAX_CONCURRENCY="$jobs"
 rid=$(qvn_rid_for_machine "$(uname -m)")
 qvn_assert_clean_checkout /src "$revision"
 work=$(qvn_prepare_revision_work /work "$revision")
@@ -36,8 +39,8 @@ cmake --preset gcc -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
     -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" \
     '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
-cmake --build "$work/build" --parallel 2
-ctest --test-dir "$work/build" --output-on-failure --timeout 90 -j 2
+cmake --build "$work/build" --parallel "$jobs"
+ctest --test-dir "$work/build" --output-on-failure --timeout 90 -j "$jobs"
 qvn_assert_clean_checkout /src "$revision"
 pwsh -NoProfile -File /src/cmake/ci/package-linux.ps1 -Rid "$rid" -Build "$work/build" \
     -Output "/work/payloads/$revision" -SourceCommit "$revision" \

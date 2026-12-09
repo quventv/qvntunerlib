@@ -7,6 +7,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Added
 - Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta.
 
+### Changed
+- Build in the Ubuntu 22.04 builder with one job per core, as far as available memory allows, instead of two, and build every Windows part on every core without leaving build processes behind.
+
 ### Fixed
 - Build the macOS package for the architecture of the builder in every compiler it starts, with qvnusbdvb 0.1.3, and refuse a file of the payload built for another one.
 - Run the macOS tests against the configuration files of the pinned TSDuck producer instead of a copy installed on the builder.

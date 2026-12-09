@@ -32,11 +32,14 @@ RUN set -eux; \
     mkdir -p /opt/ninja; unzip -q /tmp/ninja.zip -d /opt/ninja; chmod +x /opt/ninja/ninja; rm /tmp/ninja.zip
 
 ENV PATH="/opt/cmake/bin:/opt/ninja:/opt/pwsh:${PATH}"
-ENV CC=gcc-16 CXX=g++-16 VCPKG_MAX_CONCURRENCY=2 LC_ALL=C.UTF-8 TSDUCK=/usr
+ENV CC=gcc-16 CXX=g++-16 LC_ALL=C.UTF-8 TSDUCK=/usr
 ENV QVN_CONTAINER_BASE_DIGEST=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 COPY tsduck-revision /opt/tsduck-pinned-revision
+COPY build-jobs.sh /opt/qvn-build-jobs.sh
 RUN set -eux; \
+    . /opt/qvn-build-jobs.sh; \
+    jobs=$(qvn_build_jobs); \
     revision=$(tr -d '[:space:]' < /opt/tsduck-pinned-revision); \
     git clone --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git /tmp/tsduck; \
     git -C /tmp/tsduck checkout --detach "$revision"; \
@@ -45,7 +48,7 @@ RUN set -eux; \
     # The GCC 16 snapshot reports a false array-bounds warning inside libstdc++'s shared_ptr; TSDuck builds with -Werror.
     # From the environment, since TSDuck's makefiles append their include folders to this variable.
     export CXXFLAGS_EXTRA=-Wno-error=array-bounds; \
-    make -j2 CC=gcc-16 CXX=g++-16 NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOCURL=1 NOPCSC=1 NOOPENSSL=1 NOZLIB=1 NOSRT=1 NORIST=1 NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1; \
+    make -j"$jobs" CC=gcc-16 CXX=g++-16 NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOCURL=1 NOPCSC=1 NOOPENSSL=1 NOZLIB=1 NOSRT=1 NORIST=1 NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1; \
     # NODOC: the HTML guides need asciidoctor, and the licences are installed without them.
     make install NODOC=1 CC=gcc-16 CXX=g++-16 NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOCURL=1 NOPCSC=1 NOOPENSSL=1 NOZLIB=1 NOSRT=1 NORIST=1 NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1; \
     git rev-parse HEAD > /opt/tsduck-revision; ldconfig; cd /; rm -rf /tmp/tsduck

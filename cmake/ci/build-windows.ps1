@@ -37,7 +37,7 @@ Push-Location $root
 try {
     cmake --preset msvc -B $msvc -DCMAKE_BUILD_TYPE=Release "-DQVN_SOURCE_COMMIT=$SourceCommit" "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-x64/tsp.exe"
     if ($LASTEXITCODE -ne 0) { throw 'MSVC configure failed' }
-    cmake --build $msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel 4
+    cmake --build $msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel
     if ($LASTEXITCODE -ne 0) { throw 'MSVC bridge build failed' }
 }
 finally { Pop-Location }
@@ -59,7 +59,7 @@ cmake --preset gcc -B "$QVN_GCC_BUILD" -DCMAKE_BUILD_TYPE=Release \
   -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$QVN_MSVC_BUILD/vcpkg_installed/x64-windows" \
   -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-x64/tsp.exe" \
   -DQVN_SOURCE_COMMIT="$QVN_SOURCE_COMMIT"
-cmake --build "$QVN_GCC_BUILD" --parallel 4
+cmake --build "$QVN_GCC_BUILD" --parallel
 pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$QVN_GCC_BUILD"
 pwsh.exe -NoProfile -File "$(cygpath -m cmake/ci/package-windows.ps1)" -GccBuild "$QVN_GCC_BUILD" -MsvcBuild "$QVN_MSVC_BUILD" \
   -RuntimeBin "$(cygpath -w "$MSYSTEM_PREFIX/bin")" -Output "$QVN_OUTPUT" -SourceCommit "$QVN_SOURCE_COMMIT"

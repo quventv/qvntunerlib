@@ -41,4 +41,7 @@ qvn_sync_pinned_checkout "$repo" "$kept" "$newer" 2>/dev/null
 [[ "$(git -C "$kept" rev-parse HEAD)" == "$newer" && -f "$kept/cache/tool" && ! -e "$kept/stray.txt" ]]
 if qvn_sync_pinned_checkout "$repo" "$kept" "$other" >/dev/null 2>&1; then exit 1; fi
 if qvn_sync_pinned_checkout "$repo" "$kept" 'not-a-revision' >/dev/null 2>&1; then exit 1; fi
-echo 'Jammy builder contracts: 14 cases passed'
+. "$(dirname "$1")/build-jobs.sh"
+jobs=$(qvn_build_jobs)
+[[ "$jobs" =~ ^[1-9][0-9]*$ && "$jobs" -le "$(nproc)" ]]
+echo 'Jammy builder contracts: 15 cases passed'

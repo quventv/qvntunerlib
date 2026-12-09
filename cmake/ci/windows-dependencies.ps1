@@ -30,7 +30,7 @@ function Sync-PinnedCheckout {
 $fork = Join-Path $WorkRoot 'tsduck-fork'
 Sync-PinnedCheckout 'https://github.com/quventv/tsduck.git' $fork $revision
 $env:PreferredToolArchitecture = 'x64'
-& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount:2 /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
+& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount /nodeReuse:false /property:Configuration=Release /property:Platform=x64 '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck producer build failed' }
 Assert-NativeCheckout $fork $revision
 $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'
