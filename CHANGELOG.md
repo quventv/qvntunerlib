@@ -8,6 +8,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Run the Windows tests and those of the manual workflows on every core instead of two.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 
+### Fixed
+- Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
+
 ## [0.5.4] - 2026-12-09
 
 ### Added
