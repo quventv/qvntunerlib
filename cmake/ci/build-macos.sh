@@ -7,6 +7,7 @@
 # system the payload claims; everything it carries is built here or by vcpkg for that system.
 # QVN_SIGNING_IDENTITY names a Developer ID Application identity of the keychain and
 # QVN_NOTARY_PROFILE a stored notarytool profile. Without them the payload is signed ad hoc.
+# QVN_BUILD_CACHE may name a folder kept between runs for OpenSSL, TSDuck and the driver, each built once per version.
 set -euo pipefail
 
 revision=${1:?Expected full source revision}
@@ -36,42 +37,69 @@ mkdir -p "$work"
 [[ -z "$(ls -A "$work")" ]]
 work=$(cd "$work" && pwd)
 jobs=$(sysctl -n hw.ncpu)
+cache=${QVN_BUILD_CACHE:-}
+if [[ -n "$cache" ]]; then mkdir -p "$cache" && cache=$(cd "$cache" && pwd); fi
 
-git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git "$work/tsduck"
-git -C "$work/tsduck" checkout --quiet --detach "$producer"
-[[ "$(git -C "$work/tsduck" rev-parse HEAD)" == "$producer" ]]
-git -C "$work/tsduck" rev-parse HEAD > "$work/tsduck-revision"
+# Prints the folder an input lives in: the work folder, or the kept cache, where older keys of its kind go.
+qvn_input_folder() {
+    local kind=$1 key=$2
+    if [[ -z "$cache" ]]; then printf '%s\n' "$work/$kind"; return; fi
+    find "$cache" -mindepth 1 -maxdepth 1 -name "$kind-*" ! -name "$kind-$key" ! -name "$kind-$key.complete" -exec rm -rf {} +
+    printf '%s\n' "$cache/$kind-$key"
+}
 
-git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/qvnusbdvblib.git "$work/qvnusbdvb"
-git -C "$work/qvnusbdvb" checkout --quiet --detach "$driver"
-bash "$work/qvnusbdvb/cmake/build-macos.sh" "$driver" "$work/driver-work"
+# A marker beside each input, written last, so an interrupted build is started again rather than read.
+driver_root=$(qvn_input_folder driver "$driver-$arch-$MACOSX_DEPLOYMENT_TARGET")
+if [[ ! -f "$driver_root.complete" ]]; then
+    rm -rf "$driver_root" "$work/qvnusbdvb"
+    git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/qvnusbdvblib.git "$work/qvnusbdvb"
+    git -C "$work/qvnusbdvb" checkout --quiet --detach "$driver"
+    bash "$work/qvnusbdvb/cmake/build-macos.sh" "$driver" "$driver_root"
+    # Only the finished program and its notices are read again.
+    find "$driver_root" -mindepth 1 -maxdepth 1 ! -name driver -exec rm -rf {} +
+    touch "$driver_root.complete"
+fi
 
-mkdir -p "$work/openssl-source"
-curl -fsSL -o "$work/openssl-source/openssl.tar.gz" \
-    "https://github.com/openssl/openssl/releases/download/openssl-$openssl/openssl-$openssl.tar.gz"
-echo "$openssl_sha256  $work/openssl-source/openssl.tar.gz" | shasum -a 256 -c -
-tar -xzf "$work/openssl-source/openssl.tar.gz" -C "$work/openssl-source"
-# The prefix is this work folder, a path someone else may create on a user's Mac: OpenSSL is built to
-# configure and load nothing from it.
-(cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$arch-cc" shared no-tests no-docs no-dso no-autoload-config \
-    --prefix="$work/openssl" --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
-cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$work/openssl/LICENSE.txt"
+openssl_prefix=$(qvn_input_folder openssl "$openssl-$arch-$MACOSX_DEPLOYMENT_TARGET")
+if [[ ! -f "$openssl_prefix.complete" ]]; then
+    rm -rf "$openssl_prefix" "$work/openssl-source"
+    mkdir -p "$work/openssl-source"
+    curl -fsSL -o "$work/openssl-source/openssl.tar.gz" \
+        "https://github.com/openssl/openssl/releases/download/openssl-$openssl/openssl-$openssl.tar.gz"
+    echo "$openssl_sha256  $work/openssl-source/openssl.tar.gz" | shasum -a 256 -c -
+    tar -xzf "$work/openssl-source/openssl.tar.gz" -C "$work/openssl-source"
+    # The prefix is a builder's folder, a path someone else may create on a user's Mac: OpenSSL is built to
+    # configure and load nothing from it.
+    (cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$arch-cc" shared no-tests no-docs no-dso no-autoload-config \
+        --prefix="$openssl_prefix" --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
+    cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$openssl_prefix/LICENSE.txt"
+    touch "$openssl_prefix.complete"
+fi
 
-# The options of the Linux producer without NOCURL and NOOPENSSL, which do not compile on macOS: curl
-# is the system's, and OpenSSL travels in the payload.
-# SYSPREFIX is named because TSDuck would otherwise install below the Homebrew of the builder.
-flags=(NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOPCSC=1 NOZLIB=1 NOSRT=1 NORIST=1
-       NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1 NODOXYGEN=1 NOGITHUB=1 SYSPREFIX=/usr/local
-       ALTDEVROOT="$work/openssl" CC="/usr/bin/cc -arch $arch" CXX="/usr/bin/c++ -arch $arch")
-for library in libtscore libtsduck; do
-    make -j"$jobs" -C "$work/tsduck/src/$library" "${flags[@]}"
-    make NOTEST=true -C "$work/tsduck/src/$library" install-tools install-devel SYSROOT="$work/prefix" "${flags[@]}"
-done
-export TSDUCK="$work/prefix/usr/local"
-# CMake would fall back to an installed TSDuck rather than fail on an empty prefix.
-[[ -f "$TSDUCK/lib/libtsduck.dylib" && -f "$TSDUCK/lib/libtscore.dylib" ]]
-mkdir -p "$TSDUCK/share/doc/tsduck"
-cp "$work/tsduck/LICENSE.txt" "$work/tsduck/OTHERS.txt" "$TSDUCK/share/doc/tsduck/"
+tsduck_root=$(qvn_input_folder tsduck-prefix "$producer-$arch-$MACOSX_DEPLOYMENT_TARGET-openssl-$openssl")
+if [[ ! -f "$tsduck_root.complete" ]]; then
+    rm -rf "$tsduck_root" "$work/tsduck"
+    git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git "$work/tsduck"
+    git -C "$work/tsduck" checkout --quiet --detach "$producer"
+    [[ "$(git -C "$work/tsduck" rev-parse HEAD)" == "$producer" ]]
+    # The options of the Linux producer without NOCURL and NOOPENSSL, which do not compile on macOS: curl
+    # is the system's, and OpenSSL travels in the payload.
+    # SYSPREFIX is named because TSDuck would otherwise install below the Homebrew of the builder.
+    flags=(NODEKTEC=1 NODTAPI=1 NOHIDES=1 NOVATEK=1 NOPCSC=1 NOZLIB=1 NOSRT=1 NORIST=1
+           NOJAVA=1 NOPYTHON=1 NOEDITLINE=1 NOHWACCEL=1 NODOXYGEN=1 NOGITHUB=1 SYSPREFIX=/usr/local
+           ALTDEVROOT="$openssl_prefix" CC="/usr/bin/cc -arch $arch" CXX="/usr/bin/c++ -arch $arch")
+    for library in libtscore libtsduck; do
+        make -j"$jobs" -C "$work/tsduck/src/$library" "${flags[@]}"
+        make NOTEST=true -C "$work/tsduck/src/$library" install-tools install-devel SYSROOT="$tsduck_root" "${flags[@]}"
+    done
+    # CMake would fall back to an installed TSDuck rather than fail on an empty prefix.
+    [[ -f "$tsduck_root/usr/local/lib/libtsduck.dylib" && -f "$tsduck_root/usr/local/lib/libtscore.dylib" ]]
+    mkdir -p "$tsduck_root/usr/local/share/doc/tsduck"
+    cp "$work/tsduck/LICENSE.txt" "$work/tsduck/OTHERS.txt" "$tsduck_root/usr/local/share/doc/tsduck/"
+    touch "$tsduck_root.complete"
+fi
+export TSDUCK="$tsduck_root/usr/local"
+printf '%s\n' "$producer" > "$work/tsduck-revision"
 
 # AppleClang builds the host and the TSDuck bridge together against the system's C++ library; a GCC runtime
 # would claim the builder's own system. The HTTP library would otherwise link whatever compression libraries
@@ -91,9 +119,9 @@ TSPLUGINS_PATH="$TSDUCK/share/tsduck" ctest --test-dir "$work/host" --output-on-
 
 pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$work/host" \
     -BridgeBuild "$work/host" -Output "$work/payload" -SourceCommit "$revision" \
-    -TsduckRevisionFile "$work/tsduck-revision" -OpenSslPrefix "$work/openssl" \
+    -TsduckRevisionFile "$work/tsduck-revision" -OpenSslPrefix "$openssl_prefix" \
     -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
     -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}" \
-    -HostedDriver "$work/driver-work/driver"
+    -HostedDriver "$driver_root/driver"
 # A compiler that ignores the requested architecture would label foreign code with the name of this payload.
 bash "$root/cmake/ci/require-macos-architecture.sh" "$arch" "$work/payload"

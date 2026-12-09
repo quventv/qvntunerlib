@@ -102,6 +102,9 @@ Packaging refuses a file that requires more, and a linker report of a newer obje
 The architecture comes once from `uname -m`, and every compiler of the producer starts with it, since the Xcode
 compiler has no x86_64 slice and would build arm64 under Rosetta; the producer stops on any Mach-O file of the
 payload built for another one.
+With `QVN_BUILD_CACHE` naming a folder kept between runs, OpenSSL, the TSDuck prefix and the driver are built there once
+for their version, architecture and oldest supported system, each marked complete only when finished; another key of
+the same kind is removed, and the host is built afresh in the work folder.
 
 | Part of the payload | Source |
 |---|---|
