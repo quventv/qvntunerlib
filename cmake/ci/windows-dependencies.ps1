@@ -6,14 +6,19 @@ Import-Module (Join-Path $PSScriptRoot '../NativePackageContracts.psm1') -Force
 $revision = Get-PinnedTsduckRevision
 
 function Sync-PinnedCheckout {
-    param([string] $Url, [string] $Path, [string] $Revision)
+    param([string] $Url, [string] $Path, [string] $Revision, [switch] $Complete)
+    # A complete clone holds every object, so nothing is fetched while the checkout is read.
+    if ($Complete -and (Test-Path -LiteralPath (Join-Path $Path '.git')) -and (git -C $Path config --get remote.origin.promisor) -eq 'true') {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    }
+    $filter = $Complete ? @() : @('--filter=blob:none')
     if (-not (Test-Path -LiteralPath (Join-Path $Path '.git'))) {
-        git clone --filter=blob:none --no-checkout $Url $Path
+        git clone @filter --no-checkout $Url $Path
         if ($LASTEXITCODE -ne 0) { throw "Clone of $Url failed" }
     }
     git -C $Path cat-file -e "$Revision^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0) {
-        git -C $Path fetch --filter=blob:none origin $Revision
+        git -C $Path fetch @filter origin $Revision
         if ($LASTEXITCODE -ne 0) { throw "Fetch of $Revision from $Url failed" }
     }
     git -C $Path checkout --force --detach $Revision
@@ -36,7 +41,8 @@ $baseline = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../vcpkg.json
 if ($baseline -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid vcpkg baseline' }
 $env:VCPKG_ROOT = Join-Path $WorkRoot 'vcpkg'
 $before = (Test-Path -LiteralPath (Join-Path $env:VCPKG_ROOT '.git')) ? (git -C $env:VCPKG_ROOT rev-parse HEAD 2>$null) : $null
-Sync-PinnedCheckout 'https://github.com/microsoft/vcpkg.git' $env:VCPKG_ROOT $baseline
+# vcpkg on Windows fails to fetch the port files a blobless clone lacks ("Could not resolve host").
+Sync-PinnedCheckout 'https://github.com/microsoft/vcpkg.git' $env:VCPKG_ROOT $baseline -Complete
 if ($before -cne $baseline -or -not (Test-Path -LiteralPath (Join-Path $env:VCPKG_ROOT 'vcpkg.exe') -PathType Leaf)) {
     & (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics
     if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
