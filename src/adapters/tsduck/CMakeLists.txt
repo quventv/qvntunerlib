@@ -79,9 +79,12 @@ if(WIN32)
         "${_tsduck_root}/bin/tsduck.*.names" "${_tsduck_root}/bin/tsduck.*.xml")
     set(QVN_TSDUCK_CONFIGURATION ${_tsduck_configuration} CACHE INTERNAL "The names and models TSDuck reads beside its library")
     set(TSDuck_RUNTIME_DIR "${TSDuck_RUNTIME_DIR}" CACHE INTERNAL "The folder of TSDuck's libraries")
+    # TSDuck relinks without rewriting an unchanged import library, so the bridge may not relink: every build compares the copy.
     foreach(_target qvn_tuner_probe qvn_tsduck_bridge)
-        add_custom_command(TARGET ${_target} POST_BUILD
+        add_custom_target(${_target}_tsduck_libraries
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${_target}>
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll"
-                ${_tsduck_configuration} $<TARGET_FILE_DIR:${_target}>)
+                ${_tsduck_configuration} $<TARGET_FILE_DIR:${_target}> VERBATIM)
+        add_dependencies(${_target} ${_target}_tsduck_libraries)
     endforeach()
 endif()
