@@ -20,6 +20,7 @@ add_library(qvn_delivery STATIC
     native_api_frontend.cpp
     system_recording_lease_ids.cpp
     recording_lease_documents.cpp
+    scan_request_documents.cpp
     udp_socket.cpp)
 if(WIN32)
     target_link_libraries(qvn_delivery PUBLIC ws2_32 PRIVATE bcrypt)
