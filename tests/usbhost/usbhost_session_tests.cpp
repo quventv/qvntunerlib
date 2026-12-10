@@ -307,3 +307,76 @@ TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol r
     CHECK(inventory.error() == application::TunerError::failed);
     peer.join();
 }
+
+#if !defined(_WIN32)
+
+#include <csignal>
+#include <sys/time.h>
+
+namespace {
+
+extern "C" void note_alarm(int) {}
+
+/// @brief Delivers SIGALRM to the process every millisecond, with no restart of the calls it interrupts.
+class AlarmEveryMillisecond final {
+public:
+    AlarmEveryMillisecond()
+    {
+        struct sigaction action{};
+        action.sa_handler = note_alarm;
+        sigemptyset(&action.sa_mask);
+        sigaction(SIGALRM, &action, &previous_);
+        const itimerval every{{0, 1000}, {0, 1000}};
+        setitimer(ITIMER_REAL, &every, nullptr);
+    }
+    ~AlarmEveryMillisecond()
+    {
+        const itimerval never{};
+        setitimer(ITIMER_REAL, &never, nullptr);
+        sigaction(SIGALRM, &previous_, nullptr);
+    }
+    AlarmEveryMillisecond(const AlarmEveryMillisecond&) = delete;
+    AlarmEveryMillisecond& operator=(const AlarmEveryMillisecond&) = delete;
+
+private:
+    struct sigaction previous_{};
+};
+
+} // namespace
+
+TEST_CASE("A signal that interrupts the wait for the USB bridge does not end the exchange")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        sigset_t alarm;
+        sigemptyset(&alarm);
+        sigaddset(&alarm, SIGALRM);
+        pthread_sigmask(SIG_BLOCK, &alarm, nullptr);
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        std::this_thread::sleep_for(100ms);
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        std::this_thread::sleep_for(100ms);
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        std::this_thread::sleep_for(100ms);
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    adapters::UsbHostSession bridge(peer.path(), 0, 2s);
+    {
+        const AlarmEveryMillisecond alarm;
+        CHECK(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    }
+    bridge.stop();
+    peer.join();
+}
+
+#endif
