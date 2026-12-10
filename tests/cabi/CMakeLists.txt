@@ -37,6 +37,7 @@ if(WIN32)
     add_custom_command(TARGET qvn_cabi_shared_smoke POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvntuner_shared> $<TARGET_FILE_DIR:qvn_cabi_shared_smoke>)
 endif()
+qvn_stage_windows_runtime(qvn_cabi_shared_smoke)
 add_test(NAME cabi_shared_smoke COMMAND qvn_cabi_shared_smoke)
 set_tests_properties(cabi_shared_smoke PROPERTIES TIMEOUT 90)
 

@@ -30,8 +30,8 @@ public:
 
 TEST_CASE("An operation that answers is not touched", "[cabi][boundary]")
 {
-    CHECK(Boundary().run("probe", [] { return QVN_STATUS_TUNER_BUSY; }) == QVN_STATUS_TUNER_BUSY);
-    CHECK(Boundary().run("probe", [] { return QVN_STATUS_OK; }) == QVN_STATUS_OK);
+    CHECK(Boundary().run("probe", []() -> qvn_status { return QVN_STATUS_TUNER_BUSY; }) == QVN_STATUS_TUNER_BUSY);
+    CHECK(Boundary().run("probe", []() -> qvn_status { return QVN_STATUS_OK; }) == QVN_STATUS_OK);
 }
 
 TEST_CASE("Running out of memory is a status of its own and writes no line", "[cabi][boundary]")

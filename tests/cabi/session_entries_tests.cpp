@@ -10,7 +10,6 @@
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
-using qvn::cabi::testing::handle_of;
 using qvn::cabi::testing::open_handle;
 using qvn::cabi::testing::three_channels;
 

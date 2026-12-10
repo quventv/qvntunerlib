@@ -6,6 +6,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/session.hpp"
@@ -32,7 +33,7 @@ public:
     [[nodiscard]] qvn_status run(std::string_view site, Operation&& operation) const noexcept
     {
         try {
-            return operation();
+            return std::forward<Operation>(operation)();
         } catch (const std::bad_alloc&) {
             return QVN_STATUS_OUT_OF_MEMORY;
         } catch (const std::exception& error) {
