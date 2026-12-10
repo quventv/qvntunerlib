@@ -310,3 +310,84 @@ TEST_CASE("An unavailable signal event provider ends only the affected HTTP resp
     REQUIRE(healthy);
     CHECK(healthy->status == 200);
 }
+
+namespace {
+
+/// @brief Serves one read route and one route that changes state.
+class ProbeGroup final : public qvn::delivery::RouteGroup {
+public:
+    void mount(httplib::Server& server, const qvn::delivery::BearerToken& token) override
+    {
+        server.Get("/api/v1/probe", [](const httplib::Request&, httplib::Response& response) { response.set_content("read", "text/plain"); });
+        server.Post("/api/v1/probe", [&token](const httplib::Request& request, httplib::Response& response) {
+            response.status = token.carried_by(request) ? httplib::StatusCode::NoContent_204 : httplib::StatusCode::Unauthorized_401;
+        });
+    }
+    std::optional<std::string_view> log_route(const httplib::Request& request) const override
+    {
+        return request.path == "/api/v1/probe" ? std::optional<std::string_view>("/api/v1/probe") : std::nullopt;
+    }
+};
+
+} // namespace
+
+TEST_CASE("A route group is served beside the native routes, asks for the token and is logged by its own name", "[delivery][api][group]")
+{
+    std::ostringstream lines;
+    auto logger = std::make_shared<spdlog::logger>("groups", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    logger->set_level(spdlog::level::trace);
+    qvn::testing::SettableGuide guide;
+    qvn::testing::SettableLineup lineup;
+    qvn::testing::ScriptedScans scans;
+    qvn::application::SignalBoard signal{1};
+    qvn::testing::SettableDevices devices;
+    qvn::application::DisabledRecordingLeases recordings;
+    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, logger, std::chrono::milliseconds(5), {},
+        {std::make_shared<ProbeGroup>()});
+    httplib::Client client("127.0.0.1", api.start("127.0.0.1", 0).value());
+
+    const auto read = client.Get("/api/v1/probe");
+    const auto refused = client.Post("/api/v1/probe");
+    const auto twice = client.Post("/api/v1/probe", httplib::Headers{{"Authorization", std::string("Bearer ") + secret},
+        {"Authorization", std::string("Bearer ") + secret}}, "", "text/plain");
+    const auto changed = client.Post("/api/v1/probe", httplib::Headers{{"Authorization", std::string("Bearer ") + secret}}, "", "text/plain");
+    const auto health = client.Get("/api/v1/health");
+    api.stop();
+
+    REQUIRE(read);
+    CHECK(read->body == "read");
+    REQUIRE(refused);
+    CHECK(refused->status == 401);
+    REQUIRE(twice);
+    CHECK(twice->status == 401);
+    REQUIRE(changed);
+    CHECK(changed->status == 204);
+    REQUIRE(health);
+    CHECK(health->status == 200);
+    CHECK(lines.str().find("/api/v1/probe") != std::string::npos);
+    CHECK(lines.str().find("<unmatched>") == std::string::npos);
+}
+
+TEST_CASE("A null route group is refused when the frontend is made", "[delivery][api][group]")
+{
+    qvn::testing::SettableGuide guide;
+    qvn::testing::SettableLineup lineup;
+    qvn::testing::ScriptedScans scans;
+    qvn::application::SignalBoard signal{1};
+    qvn::testing::SettableDevices devices;
+    qvn::application::DisabledRecordingLeases recordings;
+
+    CHECK_THROWS_AS(NativeApiFrontend(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<spdlog::logger>("null"),
+        std::chrono::milliseconds(5), {}, {nullptr}), std::invalid_argument);
+}
+
+TEST_CASE("A token that was never configured is carried by no request", "[delivery][api][group]")
+{
+    httplib::Request request;
+    request.headers.emplace("Authorization", "Bearer ");
+
+    CHECK_FALSE(qvn::delivery::BearerToken("").configured());
+    CHECK_FALSE(qvn::delivery::BearerToken("").carried_by(request));
+    CHECK(qvn::delivery::BearerToken(secret).configured());
+    CHECK_FALSE(qvn::delivery::BearerToken(secret).carried_by(request));
+}

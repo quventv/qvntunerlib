@@ -1,5 +1,10 @@
-name: Native manual verification
+name: Native verification
+# Also every Monday at 03:17 UTC and on every version tag, with the longer fuzzing on a tag.
 on:
+  schedule:
+    - cron: '17 3 * * 1'
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       fuzz_seconds:
@@ -121,15 +126,16 @@ jobs:
       - name: Build and run local-input fuzz harnesses
         shell: pwsh
         env:
-          QVN_FUZZ_SECONDS: ${{ inputs.fuzz_seconds }}
+          QVN_FUZZ_SECONDS: ${{ inputs.fuzz_seconds || (github.ref_type == 'tag' && '300') || '15' }}
         run: |
           $ErrorActionPreference = 'Stop'
           cmake --preset msvc-fuzz -B build/ci-fuzz -DQVN_SENTRY=OFF -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/ci-fuzz --target discovery_fuzz hdhomerun_http_fuzz native_http_fuzz host_options_fuzz event_fuzz --parallel ([Environment]::ProcessorCount)
+          $harnesses = @('discovery_fuzz','hdhomerun_http_fuzz','native_http_fuzz','host_options_fuzz','event_fuzz')
+          cmake --build build/ci-fuzz --target @harnesses --parallel ([Environment]::ProcessorCount)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           . ./cmake/NoNativeDialogs.ps1
-          foreach ($name in @('discovery_fuzz','hdhomerun_http_fuzz','native_http_fuzz','host_options_fuzz','event_fuzz')) {
+          foreach ($name in $harnesses) {
               $corpus = "build/ci-fuzz/corpus/$name"
               New-Item -ItemType Directory -Path $corpus -Force | Out-Null
               if (Test-Path "tests/fuzz/corpus/$name") { Copy-Item "tests/fuzz/corpus/$name/*" $corpus }

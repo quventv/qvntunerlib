@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "application/device_inventory.hpp"
 #include "application/guide_source.hpp"
@@ -14,6 +15,7 @@
 #include "application/recording_leases.hpp"
 #include "application/signal_board.hpp"
 #include "delivery/delivery_frontend.hpp"
+#include "delivery/route_group.hpp"
 
 namespace qvn::delivery {
 
@@ -28,6 +30,8 @@ public:
     static constexpr std::chrono::seconds default_signal_pace{1};
     /// @brief Reads the host's cumulative logger failures.
     using LogFailures = std::function<std::uint64_t()>;
+    /// @brief The route groups of other areas, mounted beside the routes of this class.
+    using RouteGroups = std::vector<std::shared_ptr<RouteGroup>>;
 
     /// @brief Initializes the frontend.
     /// @param guide The guide served; it outlives this object.
@@ -40,10 +44,13 @@ public:
     /// @param logger The logger requests are written to.
     /// @param signal_pace The time between two events of the signal stream.
     /// @param log_failures The optional reader of the host's logger failure count.
+    /// @param groups The route groups of other areas; none may be null.
+    /// @exception std::invalid_argument A group is null.
     NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, application::ScanControl& scans, application::RecordingLeases& recordings,
         std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
         std::shared_ptr<spdlog::logger> logger,
-        std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {});
+        std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
+        RouteGroups groups = {});
 
     ~NativeApiFrontend() override;
 
@@ -60,18 +67,18 @@ protected:
 private:
     [[nodiscard]] bool permits_recordings(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool permits_scan(const httplib::Request& request, httplib::Response& response) const;
-    [[nodiscard]] bool carries_token(const httplib::Request& request) const;
     [[nodiscard]] std::string signal_document() const;
 
     const application::GuideSource& guide_;
     const application::LineupSource& lineup_;
     application::ScanControl& scans_;
     application::RecordingLeases& recordings_;
-    std::string token_;
+    BearerToken token_;
     const application::SignalReadings& signal_;
     const application::DeviceInventory& devices_;
     std::chrono::milliseconds signal_pace_;
     LogFailures log_failures_;
+    RouteGroups groups_;
 };
 
 } // namespace qvn::delivery

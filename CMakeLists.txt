@@ -51,6 +51,8 @@ else()
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No source is a module: the scan for them costs a pass per file and flags other tools do not read.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # C dependencies built by AppleClang call routines of its runtime, which GCC does not link.
 if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -97,6 +99,7 @@ if(BUILD_TESTING)
     find_package(Catch2 3 CONFIG REQUIRED)
     include(Catch)
     include(QvnTests)
+    add_subdirectory(tests/architecture)
     add_subdirectory(tests/domain)
     add_subdirectory(tests/application)
     add_subdirectory(tests/delivery)

@@ -1,0 +1,10 @@
+# Includes against the direction of the layers that are still to remove. The list only shrinks.
+# The SAT>IP bridge is built from the frontend, and the frontend proxy reads the bridge wire of the adapters.
+adapters/satip/satip_c.cpp -> delivery/satip_frontend.hpp
+delivery/satip_frontend.cpp -> adapters/satip/live555_environment.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/native_carrier_wire.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/native_handle.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/native_signal_wire.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/satip/satip_bridge.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/satip/satip_packet_batch.hpp
+delivery/satip_frontend_proxy.cpp -> adapters/satip/satip_status.hpp

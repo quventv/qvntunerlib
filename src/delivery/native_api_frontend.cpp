@@ -5,6 +5,7 @@
 #include <format>
 #include <spdlog/spdlog.h>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -17,7 +18,6 @@ namespace qvn::delivery {
 namespace {
 
 constexpr const char* json = "application/json";
-constexpr std::string_view bearer = "Bearer ";
 
 std::string described(const application::ScanStatus& status)
 {
@@ -63,10 +63,11 @@ std::string refused(std::string_view code)
 NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup,
     application::ScanControl& scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
     std::shared_ptr<spdlog::logger> logger,
-    std::chrono::milliseconds signal_pace, LogFailures log_failures)
+    std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
     : HttpDeliveryFrontend(std::move(logger)), guide_(guide), lineup_(lineup), scans_(scans), recordings_(recordings), token_(std::move(token)), signal_(signal),
-      devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures))
+      devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
 {
+    if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
 }
 
 NativeApiFrontend::~NativeApiFrontend()
@@ -82,11 +83,16 @@ std::string_view NativeApiFrontend::log_route(const httplib::Request& request) c
     if (request.path.starts_with("/api/v1/recordings/leases/")) {
         return "/api/v1/recordings/leases/<id>";
     }
-    return std::ranges::contains(routes, std::string_view(request.path)) ? std::string_view(request.path) : "<unmatched>";
+    if (std::ranges::contains(routes, std::string_view(request.path))) { return request.path; }
+    for (const auto& group : groups_) {
+        if (const auto route = group->log_route(request)) { return *route; }
+    }
+    return "<unmatched>";
 }
 
 void NativeApiFrontend::mount(httplib::Server& server)
 {
+    for (const auto& group : groups_) { group->mount(server, token_); }
     server.Get("/api/v1/guide.xml", [this](const httplib::Request&, httplib::Response& response) {
         const std::string document = guide_.document();
         diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "The guide was served: {} bytes.", document.size()); });
@@ -250,10 +256,10 @@ void NativeApiFrontend::mount(httplib::Server& server)
 
 bool NativeApiFrontend::permits_scan(const httplib::Request& request, httplib::Response& response) const
 {
-    if (carries_token(request)) { return true; }
+    if (token_.carried_by(request)) { return true; }
     diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "A scan control request without the token was refused."); });
-    response.status = token_.empty() ? httplib::StatusCode::Forbidden_403 : httplib::StatusCode::Unauthorized_401;
-    response.set_content(refused(token_.empty() ? "scan.disabled" : "token.invalid"), json);
+    response.status = !token_.configured() ? httplib::StatusCode::Forbidden_403 : httplib::StatusCode::Unauthorized_401;
+    response.set_content(refused(!token_.configured() ? "scan.disabled" : "token.invalid"), json);
     return false;
 }
 
@@ -289,34 +295,17 @@ std::string NativeApiFrontend::signal_document() const
 bool NativeApiFrontend::permits_recordings(const httplib::Request& request, httplib::Response& response) const
 {
     response.set_header("Cache-Control", "no-store");
-    if (token_.empty() || !recordings_.available()) {
+    if (!token_.configured() || !recordings_.available()) {
         response.status = httplib::StatusCode::Forbidden_403;
         response.set_content(refused("recording.disabled"), json);
         return false;
     }
-    if (!carries_token(request)) {
+    if (!token_.carried_by(request)) {
         response.status = httplib::StatusCode::Unauthorized_401;
         response.set_content(refused("token.invalid"), json);
         return false;
     }
     return true;
-}
-
-bool NativeApiFrontend::carries_token(const httplib::Request& request) const
-{
-    if (request.get_header_value_count("Authorization") != 1) {
-        return false;
-    }
-    const std::string sent = request.get_header_value("Authorization");
-    if (token_.empty() || sent.size() != bearer.size() + token_.size() || !sent.starts_with(bearer)) {
-        return false;
-    }
-    // Compare every character without an early exit.
-    unsigned difference = 0;
-    for (std::size_t at = 0; at < token_.size(); ++at) {
-        difference |= static_cast<unsigned>(sent[bearer.size() + at] ^ token_[at]);
-    }
-    return difference == 0;
 }
 
 } // namespace qvn::delivery

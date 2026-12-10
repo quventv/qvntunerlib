@@ -65,13 +65,14 @@ A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`,
 |---|---|
 | `http://127.0.0.1:5004/discover.json` | HDHomeRun device description |
 | `http://127.0.0.1:5004/lineup.json` | Channel line-up |
+| `http://127.0.0.1:5004/lineup_status.json` | Progress of a running scan |
 | `http://127.0.0.1:5004/auto/v<channel>` | Transport stream of a channel |
 | `http://127.0.0.1:5005/api/v1/guide.xml` | XMLTV guide |
 | `http://127.0.0.1:5005/api/v1/` | Health, line-up, devices, scan, signal and recording leases |
 
 The HTTP interface is specified in [docs/native-api.md](docs/native-api.md).
 
-Viewers of channels on the same multiplex share one tuner, and a recording lease has priority over a viewer.
+Viewers of channels on the same multiplex share one tuner, and a recording lease has priority over a viewer. A stream that has delivered nothing for thirty seconds ends, so a carrier that went silent does not hold the tuner. Trials on a real device are recorded in [docs/hardware-trials.md](docs/hardware-trials.md).
 
 ## Network access
 
@@ -113,7 +114,7 @@ On macOS, TSDuck is built first with AppleClang behind the same C interface; see
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts and publish nothing: `native-ci.yml` builds, tests and packages the four Windows and Linux identifiers on every push to `master` and every pull request, and `native-manual.yml`, started by hand, adds the Linux arm64 distribution compiler, macOS, the sanitizers, fuzzing and CodeQL.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts and publish nothing: `native-ci.yml` builds, tests and packages the four Windows and Linux identifiers on every push to `master` and every pull request, and `native-manual.yml` adds the Linux arm64 distribution compiler, macOS, the sanitizers, the fuzz harnesses and CodeQL every Monday, on every version tag and on request.
 
 ## Source layout
 

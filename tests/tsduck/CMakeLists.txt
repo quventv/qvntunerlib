@@ -105,6 +105,21 @@ if(WIN32 OR APPLE)
     target_compile_definitions(qvn_tsduck_old_minor_tests PRIVATE QVN_TD_OLD_MINOR)
     add_dependencies(qvn_tsduck_old_minor_tests qvn_tsduck_old_minor_bridge)
 
+    # A bridge that acts out a script proves the proxy without a tuner.
+    add_executable(qvn_tsduck_scripted_tests scripted_proxy_tests.cpp ../support/no_dialogs.cpp)
+    target_link_libraries(qvn_tsduck_scripted_tests PRIVATE qvn::tsduck Catch2::Catch2WithMain spdlog::spdlog)
+    qvn_target_warnings(qvn_tsduck_scripted_tests)
+    set_target_properties(qvn_tsduck_scripted_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripted")
+    qvn_stage_windows_runtime(qvn_tsduck_scripted_tests)
+    add_library(qvn_tsduck_scripted_bridge SHARED scripted_bridge.cpp)
+    target_include_directories(qvn_tsduck_scripted_bridge PRIVATE ${PROJECT_SOURCE_DIR}/src)
+    target_compile_definitions(qvn_tsduck_scripted_bridge PRIVATE QVN_TD_EXPORT)
+    qvn_target_warnings(qvn_tsduck_scripted_bridge)
+    set_target_properties(qvn_tsduck_scripted_bridge PROPERTIES PREFIX "${_fake_prefix}" OUTPUT_NAME qvn_tsduck_bridge
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripted" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripted"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scripted")
+    add_dependencies(qvn_tsduck_scripted_tests qvn_tsduck_scripted_bridge)
+    catch_discover_tests(qvn_tsduck_scripted_tests PROPERTIES TIMEOUT 90 DISCOVERY_MODE PRE_TEST)
     if(TARGET qvn_tsduck_bridge)
         add_executable(qvn_tsduck_abi_tests abi_tests.cpp ../support/no_dialogs.cpp)
         target_link_libraries(qvn_tsduck_abi_tests PRIVATE qvn_tsduck_bridge qvn::application Catch2::Catch2WithMain)

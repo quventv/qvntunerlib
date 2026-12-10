@@ -208,6 +208,16 @@ public:
         duck.setDefaultPDS(ts::PDS_EACEM);
     }
 
+    /// @brief Gives a carrier up after a refusal.
+    /// @param reason The refusal.
+    /// @return The refusal given. A carrier without signal leaves the device open for the next one, which spares
+    /// the seconds a driver takes to build its graph again; any other refusal closes the device.
+    [[nodiscard]] TunerError given_up(TunerError reason)
+    {
+        if (reason != TunerError::no_signal) { tuner.close(true); }
+        return reason;
+    }
+
     const TsduckPlatform& platform;
     std::string device;
     std::chrono::milliseconds lock_wait;
@@ -258,9 +268,7 @@ std::expected<void, TunerError> TsduckSession::tune_carrier(const domain::Multip
     state.tuner.setSignalTimeoutSilent(false);
     ts::ModulationArgs args = Modulation().of(multiplex);
     if (!state.tuner.tune(args)) {
-        const auto error = state.report.reason();
-        state.tuner.close(true);
-        return std::unexpected(error);
+        return std::unexpected(state.given_up(state.report.reason()));
     }
     return {};
 }
@@ -295,9 +303,7 @@ std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(co
     std::shared_ptr<ts::PAT> pat;
     scanner->getPAT(pat);
     if (!pat) {
-        const auto reason = state.report.last().empty() ? TunerError::no_signal : state.report.reason();
-        state.tuner.close(true);
-        return std::unexpected(reason);
+        return std::unexpected(state.given_up(state.report.last().empty() ? TunerError::no_signal : state.report.reason()));
     }
     return scanner;
 }

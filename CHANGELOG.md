@@ -17,7 +17,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 - End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
 - Answer at most fifty HDHomeRun discovery requests a second.
+- Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
 - Keep the TSDuck build and the vcpkg packages between runs of the workflow, and replace the run of an earlier push with the newer one.
+- Run the sanitizers, the fuzzing, macOS and CodeQL every Monday, on every version tag and on request.
+- Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed

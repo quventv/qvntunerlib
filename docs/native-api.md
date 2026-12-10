@@ -25,6 +25,6 @@ Scan `band` is `[{"frequency":<hertz>,"channels":<count-or-null>}]` in carrier g
 
 HTTP: 2 s read and keep-alive deadlines; 10 s write deadline. Each frontend has 8 to 32 workers and a queue of 64; an SSE connection or streamed channel holds one worker.
 
-Channels are streamed by the HDHomeRun frontend (`/auto/v<number>`, `video/mp2t`; 404 unknown channel, 503 with `X-HDHomeRun-Error: 805 All Tuners In Use`; 503 JSON `tuner.plp_required` or `tuner.plp_unsupported` for a pipe refusal; 409 JSON `tuner.cancelled` when an opening was cancelled).
+Channels are streamed by the HDHomeRun frontend (`/auto/v<number>`, `video/mp2t`; 404 unknown channel, 503 with `X-HDHomeRun-Error: 805 All Tuners In Use`; 503 JSON `tuner.plp_required` or `tuner.plp_unsupported` for a pipe refusal; 409 JSON `tuner.cancelled` when an opening was cancelled). A stream that has delivered nothing for thirty seconds ends. While a scan runs, `lineup_status.json` answers `{"ScanInProgress":1,"Progress":<percent>,"Found":<services>}`.
 
 A change to this table is a change of contract: it moves with `tests/contract/*Cases.json`, which Quven reads too, and a breaking one raises the version.

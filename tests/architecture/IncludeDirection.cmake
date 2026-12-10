@@ -1,0 +1,56 @@
+# Refuses an include that crosses the layers against their direction.
+#
+# Run as a script with SOURCE_ROOT, the folder of the layers, and KNOWN, the list of crossings still to remove.
+# A crossing the list lacks fails, and so does a line of the list that no source holds any more.
+cmake_minimum_required(VERSION 3.31)
+
+# One row per layer: the layers its sources may include.
+set(allowed_domain domain)
+set(allowed_application domain application)
+set(allowed_adapters domain application adapters)
+set(allowed_delivery domain application delivery)
+set(allowed_host domain application adapters delivery host)
+set(layers domain application adapters delivery host)
+
+file(GLOB folders RELATIVE "${SOURCE_ROOT}" "${SOURCE_ROOT}/*")
+foreach(folder IN LISTS folders)
+    if(IS_DIRECTORY "${SOURCE_ROOT}/${folder}" AND NOT folder IN_LIST layers)
+        message(FATAL_ERROR "The layer '${folder}' has no row in the direction table.")
+    endif()
+endforeach()
+
+string(JOIN "|" any_layer ${layers})
+set(crossings)
+foreach(layer IN LISTS layers)
+    file(GLOB_RECURSE sources RELATIVE "${SOURCE_ROOT}"
+        "${SOURCE_ROOT}/${layer}/*.cpp" "${SOURCE_ROOT}/${layer}/*.hpp" "${SOURCE_ROOT}/${layer}/*.h")
+    foreach(source IN LISTS sources)
+        file(STRINGS "${SOURCE_ROOT}/${source}" includes REGEX "^[ \t]*#[ \t]*include[ \t]+\"(${any_layer})/")
+        foreach(line IN LISTS includes)
+            string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" included "${line}")
+            string(REGEX REPLACE "/.*$" "" included_layer "${included}")
+            if(NOT included_layer IN_LIST allowed_${layer})
+                list(APPEND crossings "${source} -> ${included}")
+            endif()
+        endforeach()
+    endforeach()
+endforeach()
+
+file(STRINGS "${KNOWN}" known REGEX "^[^#]")
+set(failures)
+foreach(crossing IN LISTS crossings)
+    if(NOT crossing IN_LIST known)
+        list(APPEND failures "against the direction: ${crossing}")
+    endif()
+endforeach()
+foreach(entry IN LISTS known)
+    if(NOT entry IN_LIST crossings)
+        list(APPEND failures "listed but gone, remove the line: ${entry}")
+    endif()
+endforeach()
+if(failures)
+    list(JOIN failures "\n  " report)
+    message(FATAL_ERROR "The include direction of the layers is broken:\n  ${report}")
+endif()
+list(LENGTH crossings count)
+message(STATUS "The layers keep their direction; ${count} known crossings remain.")
