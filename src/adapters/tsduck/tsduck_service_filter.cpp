@@ -3,6 +3,8 @@
 #include <set>
 
 #include "tsBinaryTable.h"
+#include "tsDescriptor.h"
+#include "tsDescriptorList.h"
 #include "tsDuckContext.h"
 #include "tsOneShotPacketizer.h"
 #include "tsPAT.h"
@@ -12,6 +14,15 @@
 #include "tsTableHandlerInterface.h"
 
 namespace qvn::adapters {
+
+namespace {
+
+/// @brief The tag of the conditional access descriptor.
+constexpr std::uint8_t conditional_access_tag = 0x09;
+/// @brief The smallest payload of that descriptor, in bytes: system identifier and PID.
+constexpr std::size_t conditional_access_size = 4;
+
+} // namespace
 
 class TsduckServiceFilter::Tables final : private ts::TableHandlerInterface {
 public:
@@ -88,11 +99,25 @@ private:
             return;
         }
         streams_.clear();
+        keep_messages_of(map.descs);
         for (const auto& [pid, stream] : map.streams) {
             streams_.insert(pid);
+            keep_messages_of(stream.descs);
         }
         if (map.pcr_pid != ts::PID_NULL) {
             streams_.insert(map.pcr_pid);
+        }
+    }
+
+    /// @brief Keeps the PIDs named by the conditional access descriptors of a loop.
+    /// @param descriptors The loop.
+    void keep_messages_of(const ts::DescriptorList& descriptors)
+    {
+        for (std::size_t at = 0; at < descriptors.count(); ++at) {
+            const ts::Descriptor& each = descriptors[at];
+            if (each.tag() != conditional_access_tag || each.payloadSize() < conditional_access_size) { continue; }
+            const auto pid = static_cast<ts::PID>(((each.payload()[2] & 0x1F) << 8) | each.payload()[3]);
+            if (pid != ts::PID_NULL) { streams_.insert(pid); }
         }
     }
 

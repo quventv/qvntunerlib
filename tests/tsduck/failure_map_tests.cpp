@@ -1,3 +1,6 @@
+#include <array>
+#include <string_view>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/tsduck/tsduck_failure.hpp"
@@ -32,4 +35,26 @@ TEST_CASE("Only a device that is not found has left; whatever else is not found 
     // Reversed, the words name no lost device.
     static_assert(tuner_error_from_report("PMT not found on device 2") == TunerError::failed);
     SUCCEED();
+}
+
+TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand for", "[tsduck][failure]")
+{
+    struct Written {
+        std::string_view text;
+        TunerError error;
+    };
+    // Texts of the pinned TSDuck.
+    constexpr std::array pinned{
+        Written{"cannot start DirectShow graph: The device is in use.", TunerError::busy},
+        Written{"no input DVB signal after 8 seconds", TunerError::no_signal},
+        Written{"receive timeout on /dev/dvb/adapter0/frontend0", TunerError::no_signal},
+        Written{"receive timeout on WinTV-soloHD DVBT Tuner", TunerError::no_signal},
+        Written{"receive timeout on", TunerError::no_signal},
+        Written{"cannot start DirectShow graph", TunerError::busy},
+    };
+
+    for (const auto& each : pinned) {
+        INFO(each.text);
+        CHECK(tuner_error_from_report(each.text) == each.error);
+    }
 }

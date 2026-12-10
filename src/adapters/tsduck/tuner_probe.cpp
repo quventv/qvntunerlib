@@ -118,7 +118,7 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
             continue;
         }
         for (std::size_t at = 0; at < got->size(); at += domain::transport_packet_size) {
-            lost_sync += (*got)[at] != 0x47 ? 1 : 0;
+            lost_sync += (*got)[at] != domain::transport_sync_byte ? 1 : 0;
         }
         total += got->size();
     }

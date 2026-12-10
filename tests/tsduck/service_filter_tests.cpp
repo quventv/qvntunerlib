@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -39,6 +40,21 @@ public:
         for (const ts::PID pid : streams) {
             table.streams[pid].stream_type = 0x1B;
         }
+        append(table, map_pid);
+    }
+
+    /// @brief Writes a programme map whose program and first stream each name a message PID.
+    void protected_map(std::uint16_t service, ts::PID map_pid, ts::PID clock, ts::PID stream, ts::PID program_messages, ts::PID stream_messages)
+    {
+        ts::PMT table(1, true, service, clock);
+        table.streams[stream].stream_type = 0x1B;
+        const auto descriptor = [](ts::PID pid) {
+            return std::array<std::uint8_t, 6>{0x09, 0x04, 0x06, 0x04, static_cast<std::uint8_t>(0xE0 | (pid >> 8)), static_cast<std::uint8_t>(pid & 0xFF)};
+        };
+        const auto program = descriptor(program_messages);
+        const auto each_stream = descriptor(stream_messages);
+        table.descs.add(program.data(), program.size());
+        table.streams[stream].descs.add(each_stream.data(), each_stream.size());
         append(table, map_pid);
     }
 
@@ -257,4 +273,25 @@ TEST_CASE("A multiplex fed one packet at a time gives the same stream as fed who
 
     CHECK(kept_whole == kept_piecewise);
     CHECK_FALSE(kept_whole.empty());
+}
+TEST_CASE("The PIDs of entitlement control messages that the map names pass with the service", "[tsduck][filter]")
+{
+    Multiplex multiplex;
+    multiplex.programmes({{1551, 0x100}, {1552, 0x200}});
+    multiplex.protected_map(1551, 0x100, 0x101, 0x101, 0x150, 0x151);
+    multiplex.protected_map(1552, 0x200, 0x201, 0x201, 0x250, 0x251);
+    multiplex.payload(0x150, 1);
+    multiplex.payload(0x151, 2);
+    multiplex.payload(0x250, 3);
+    multiplex.payload(0x251, 4);
+    TsduckServiceFilter filter{ServiceId(1551)};
+    std::vector<std::uint8_t> kept;
+
+    filter.filter(multiplex.bytes, kept);
+
+    const Kept read(kept);
+    CHECK(std::ranges::count(read.marks, 1) == 1);
+    CHECK(std::ranges::count(read.marks, 2) == 1);
+    CHECK(std::ranges::count(read.marks, 3) == 0);
+    CHECK(std::ranges::count(read.marks, 4) == 0);
 }

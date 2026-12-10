@@ -51,11 +51,12 @@ ServiceProgrammes::ServiceProgrammes(ts::DuckContext& duck, application::Diagnos
 void ServiceProgrammes::feed(const ts::TSPacket& packet)
 {
     demux_.feedPacket(packet);
+    if (still_ < quiet_packets) { ++still_; }
 }
 
 bool ServiceProgrammes::complete() const noexcept
 {
-    return listed_ && std::ranges::all_of(*listed_, [this](std::uint16_t service) { return programmes_.contains(service); });
+    return listed_ && (still_ >= quiet_packets || std::ranges::all_of(*listed_, [this](std::uint16_t service) { return programmes_.contains(service); }));
 }
 
 void ServiceProgrammes::handleTable(ts::SectionDemux&, const ts::BinaryTable& table)
@@ -83,6 +84,7 @@ void ServiceProgrammes::take_association(const ts::BinaryTable& table)
     for (const ts::PID pid : wanted) { demux_.addPID(pid); }
     std::set<std::uint16_t> services;
     for (const auto& [service, pid] : listed) { services.insert(service); }
+    if (listed_ != services) { still_ = 0; }
     listed_ = std::move(services);
     pids_ = std::move(listed);
 }
@@ -94,6 +96,7 @@ void ServiceProgrammes::take_map(const ts::BinaryTable& table)
         diagnostics_.trace("service.table", "A programme map that was not valid was passed over.");
         return;
     }
+    if (!programmes_.contains(map->service_id)) { still_ = 0; }
     programmes_[map->service_id] = std::move(map);
 }
 

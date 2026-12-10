@@ -35,8 +35,11 @@ std::optional<domain::Polarisation> polarisation(ts::Polarization value)
     case ts::POL_VERTICAL: return domain::Polarisation::vertical;
     case ts::POL_LEFT: return domain::Polarisation::left;
     case ts::POL_RIGHT: return domain::Polarisation::right;
-    default: return std::nullopt;
+    case ts::POL_NONE:
+    case ts::POL_AUTO: return std::nullopt;
     }
+    // A value from a newer TSDuck names nothing here.
+    return std::nullopt;
 }
 
 Carrier described_carrier(const ts::ModulationArgs& args)

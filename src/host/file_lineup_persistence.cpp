@@ -422,7 +422,8 @@ std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::sp
         auto document = write_channels(channels, generation, limits_);
         // Apply the same invariants before writing and restoring.
         static_cast<void>(read_snapshot(document, limits_));
-        const auto contents = document.dump();
+        // Bytes that are not UTF-8 are replaced, like the guide's.
+        const auto contents = document.dump(-1, ' ', false, Json::error_handler_t::replace);
         if (contents.size() > limits_.bytes) { throw std::invalid_argument("snapshot oversized"); }
         SnapshotFiles().make_folder(path_);
         return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
