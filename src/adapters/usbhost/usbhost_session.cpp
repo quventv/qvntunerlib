@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "application/hex_text.hpp"
+#include "domain/transport_packet.hpp"
 
 #if defined(_WIN32)
 #include <winsock2.h>
@@ -39,7 +40,7 @@ constexpr std::string_view site = "usbhost.bridge";
 constexpr int bridge_protocol = 3;
 using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
-constexpr std::size_t packet_size = 188;
+constexpr std::size_t packet_size = domain::transport_packet_size;
 constexpr auto control_wait = 2s;
 
 #if defined(_WIN32)

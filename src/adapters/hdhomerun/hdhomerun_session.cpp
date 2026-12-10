@@ -8,6 +8,7 @@
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
+#include "domain/transport_packet.hpp"
 
 namespace qvn::adapters {
 
@@ -43,11 +44,8 @@ private:
 using DeviceHandle = std::unique_ptr<hdhomerun_device_t, decltype(&hdhomerun_device_destroy)>;
 using DiscoveryHandle = std::unique_ptr<hdhomerun_discover_t, decltype(&hdhomerun_discover_destroy)>;
 
-/// @brief The size of a transport packet.
-constexpr std::size_t packet_size = 188;
-
 /// @brief How many bytes one read of the stream asks for: 512 packets.
-constexpr std::size_t stream_batch_bytes = packet_size * 512;
+constexpr std::size_t stream_batch_bytes = domain::transport_packet_size * 512;
 
 DeviceHandle make_device(const std::string& source)
 {
@@ -158,7 +156,7 @@ std::span<const std::uint8_t> HdHomeRunSession::packets()
     }
     std::size_t size = 0;
     const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), stream_batch_bytes, &size);
-    return bytes && size % packet_size == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
+    return bytes && size % domain::transport_packet_size == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
 }
 
 std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()

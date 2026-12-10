@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "domain/transport_packet.hpp"
+
 namespace qvn::application::teletext {
 
 /// @brief Cuts a byte stream into the 188 byte packets of an MPEG transport stream, finding its sync again after a loss.
@@ -15,7 +17,7 @@ namespace qvn::application::teletext {
 class TransportAligner final {
 public:
     /// @brief The size of a transport packet.
-    static constexpr std::size_t packet_size = 188;
+    static constexpr std::size_t packet_size = domain::transport_packet_size;
 
     /// @brief Takes in bytes and hands over every packet they complete.
     /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
@@ -64,7 +66,7 @@ public:
     [[nodiscard]] std::uint64_t skipped_bytes() const noexcept { return skipped_; }
 
 private:
-    static constexpr std::uint8_t sync_byte = 0x47;
+    static constexpr std::uint8_t sync_byte = domain::transport_sync_byte;
 
     std::vector<std::uint8_t> held_;
     std::uint64_t skipped_ = 0;
