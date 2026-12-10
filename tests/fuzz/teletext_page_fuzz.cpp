@@ -1,0 +1,41 @@
+/// @file Fuzzes the assembly and rendering of teletext pages.
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+
+#include "application/teletext/page_assembler.hpp"
+
+namespace {
+
+class PageCounter final : public qvn::application::teletext::TeletextPageSink {
+public:
+    void page(const qvn::application::teletext::TeletextPage& completed) override
+    {
+        for (std::size_t row = 0; row < qvn::application::teletext::TeletextPage::rows; ++row) {
+            for (const auto& cell : completed.row(row)) {
+                if (cell.character > 0x10FFFF) { std::abort(); }
+            }
+        }
+        if (completed.header().magazine < 1 || completed.header().magazine > 8) { std::abort(); }
+    }
+};
+
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
+{
+    using namespace qvn::application::teletext;
+    PageCounter sink;
+    TeletextAssemblyStats assembly;
+    TeletextRenderStats rendering;
+    TeletextPageAssembler assembler(sink, assembly, rendering);
+    constexpr std::size_t unit = 2 + TeletextPacket::data_size;
+    for (std::size_t at = 0; at + unit <= size; at += unit) {
+        TeletextPacket packet{.magazine = static_cast<std::uint8_t>(1 + (data[at] & 7U)), .row = static_cast<std::uint8_t>(data[at + 1] & 31U),
+            .subtitle = false, .data = {}, .pts = std::nullopt};
+        for (std::size_t each = 0; each < TeletextPacket::data_size; ++each) { packet.data[each] = data[at + 2 + each]; }
+        assembler.packet(packet);
+    }
+    assembler.flush();
+    return 0;
+}

@@ -1,0 +1,145 @@
+#include "application/teletext/pes_reader.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+
+namespace qvn::application::teletext {
+
+namespace {
+
+constexpr std::uint8_t sync_byte = 0x47;
+constexpr std::uint16_t pid_mask = 0x1FFF;
+constexpr std::uint8_t private_stream_1 = 0xBD;
+constexpr std::size_t pes_prefix_size = 6;
+constexpr std::size_t pes_fixed_header_size = 9;
+constexpr std::size_t pts_size = 5;
+
+/// @brief Reads a presentation time stamp of 33 bits from its five bytes (ISO/IEC 13818-1, clause 2.4.3.7).
+/// @param bytes The five bytes: marker 0010 (0011 when a decoding time stamp follows), bits 32 to 30, a marker bit, bits 29 to 15, a marker bit, bits 14 to 0, a marker bit.
+/// @return The time stamp, or nothing when a marker is wrong.
+std::optional<std::uint64_t> read_pts(std::span<const std::uint8_t> bytes) noexcept
+{
+    if (bytes.size() < pts_size || (bytes[0] & 0xE1U) != 0x21U || (bytes[2] & 1U) == 0 || (bytes[4] & 1U) == 0) { return std::nullopt; }
+    const std::uint64_t high = (std::uint64_t{bytes[0]} >> 1U) & 7U;
+    const std::uint64_t middle = std::uint64_t{bytes[2]} >> 1U;
+    const std::uint64_t low = std::uint64_t{bytes[4]} >> 1U;
+    return (high << 30) | (std::uint64_t{bytes[1]} << 22) | (middle << 15) | (std::uint64_t{bytes[3]} << 7) | low;
+}
+
+} // namespace
+
+TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink, TeletextReadStats& stats)
+    : pid_(pid), stats_(stats), units_(sink, stats)
+{
+    if (pid > pid_mask) { throw std::invalid_argument("teletext PID"); }
+}
+
+void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
+{
+    ++stats_.transport_packets;
+    if (packet.size() != transport_size || packet[0] != sync_byte) {
+        ++stats_.malformed_transport_packets;
+        return;
+    }
+    if (((static_cast<std::uint16_t>(packet[1] & 0x1FU) << 8) | packet[2]) != pid_) {
+        ++stats_.foreign_transport_packets;
+        return;
+    }
+    if ((packet[1] & 0x80U) != 0) {
+        ++stats_.errored_transport_packets;
+        drop();
+        last_counter_.reset();
+        return;
+    }
+    const bool starts = (packet[1] & 0x40U) != 0;
+    const unsigned control = (packet[3] >> 4) & 3U;
+    const std::uint8_t counter = packet[3] & 0x0FU;
+    if (control == 0) {
+        ++stats_.malformed_transport_packets;
+        return;
+    }
+    std::size_t payload_at = 4;
+    if ((control & 2U) != 0) { payload_at = 5 + std::size_t{packet[4]}; }
+    if (payload_at > transport_size) {
+        ++stats_.malformed_transport_packets;
+        drop();
+        return;
+    }
+    if ((control & 1U) == 0) { return; }
+    const bool announced = (control & 2U) != 0 && packet[4] > 0 && (packet[5] & 0x80U) != 0;
+    if (last_counter_.has_value() && !announced) {
+        if (counter == *last_counter_) { return; }
+        if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
+            ++stats_.continuity_gaps;
+            drop();
+        }
+    }
+    last_counter_ = counter;
+    const auto payload = packet.subspan(payload_at);
+    if (starts) {
+        finish();
+        collecting_ = true;
+    }
+    if (collecting_) { append(payload); }
+}
+
+void TeletextPesReader::flush()
+{
+    finish();
+}
+
+void TeletextPesReader::append(std::span<const std::uint8_t> payload)
+{
+    if (pes_.size() + payload.size() > max_pes_size) {
+        ++stats_.rejected_pes_packets;
+        drop();
+        return;
+    }
+    pes_.insert(pes_.end(), payload.begin(), payload.end());
+    complete_if_stated();
+}
+
+void TeletextPesReader::complete_if_stated()
+{
+    if (pes_.size() < pes_prefix_size) { return; }
+    const std::size_t stated = (std::size_t{pes_[4]} << 8) | pes_[5];
+    if (stated != 0 && pes_.size() >= pes_prefix_size + stated) {
+        pes_.resize(pes_prefix_size + stated);
+        finish();
+    }
+}
+
+void TeletextPesReader::finish()
+{
+    if (!collecting_) { return; }
+    process(pes_);
+    drop();
+}
+
+void TeletextPesReader::drop() noexcept
+{
+    pes_.clear();
+    collecting_ = false;
+}
+
+void TeletextPesReader::process(std::span<const std::uint8_t> pes)
+{
+    if (pes.size() < pes_fixed_header_size || pes[0] != 0 || pes[1] != 0 || pes[2] != 1 || pes[3] != private_stream_1 ||
+        (pes[6] & 0xC0U) != 0x80) {
+        ++stats_.rejected_pes_packets;
+        return;
+    }
+    const std::size_t stated = (std::size_t{pes[4]} << 8) | pes[5];
+    if (stated != 0 && pes.size() < pes_prefix_size + stated) { ++stats_.truncated_pes_packets; }
+    const std::size_t data_at = pes_fixed_header_size + pes[8];
+    if (data_at > pes.size()) {
+        ++stats_.rejected_pes_packets;
+        return;
+    }
+    std::optional<std::uint64_t> pts;
+    if ((pes[7] & 0x80U) != 0 && pes[8] >= pts_size) { pts = read_pts(pes.subspan(pes_fixed_header_size)); }
+    ++stats_.pes_packets;
+    units_.read(pes.subspan(data_at), pts);
+}
+
+} // namespace qvn::application::teletext

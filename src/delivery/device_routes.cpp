@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "application/decimal_text.hpp"
+#include "application/handled_exception.hpp"
 #include "delivery/device_passport_documents.hpp"
 #include "delivery/json_text.hpp"
 
@@ -57,15 +58,15 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
     try {
         devices = devices_.list();
     } catch (...) {
-        SPDLOG_LOGGER_ERROR(logger_, "Tuner enumeration for a passport could not complete.");
+        diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "Tuner enumeration for a passport could not complete: {}.", application::HandledException().text()); });
     }
     if (!devices) {
-        SPDLOG_LOGGER_WARN(logger_, "The passport of tuner {} was not read: inventory {}.", *ordinal, application::code_of(devices.error()));
+        diagnostic_.run([&] { SPDLOG_LOGGER_WARN(logger_, "The passport of tuner {} was not read: inventory {}.", *ordinal, application::code_of(devices.error())); });
         refuse(response, httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));
         return;
     }
     if (*ordinal >= devices->size()) {
-        SPDLOG_LOGGER_DEBUG(logger_, "Tuner {} was asked for a passport but the inventory lists {}.", *ordinal, devices->size());
+        diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Tuner {} was asked for a passport but the inventory lists {}.", *ordinal, devices->size()); });
         refuse(response, httplib::StatusCode::NotFound_404, "device.unknown");
         return;
     }
@@ -73,14 +74,14 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
     try {
         passport = probe_.probe((*devices)[*ordinal], *ordinal);
     } catch (...) {
-        SPDLOG_LOGGER_ERROR(logger_, "The passport of tuner {} could not complete.", *ordinal);
+        diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "The passport of tuner {} could not complete: {}.", *ordinal, application::HandledException().text()); });
     }
     if (!passport) {
-        SPDLOG_LOGGER_WARN(logger_, "The passport of tuner {} was not read: {}.", *ordinal, application::code_of(passport.error()));
+        diagnostic_.run([&] { SPDLOG_LOGGER_WARN(logger_, "The passport of tuner {} was not read: {}.", *ordinal, application::code_of(passport.error())); });
         refuse(response, httplib::StatusCode::ServiceUnavailable_503, application::code_of(passport.error()));
         return;
     }
-    SPDLOG_LOGGER_DEBUG(logger_, "The passport of tuner {} was served.", *ordinal);
+    diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "The passport of tuner {} was served.", *ordinal); });
     response.set_content(DevicePassportDocuments().describe(*passport, QVN_VERSION), json);
 }
 
