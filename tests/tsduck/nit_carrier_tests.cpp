@@ -29,6 +29,7 @@
 #include "tsT2DeliverySystemDescriptor.h"
 #include "tsTerrestrialDeliverySystemDescriptor.h"
 #include "tsTSPacket.h"
+#include "../support/scratch_path.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -131,8 +132,7 @@ void announce(ts::DuckContext& duck, ts::NIT& nit, uint16_t stream, uint8_t pipe
 class EmulatedTuner final {
 public:
     explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true)
-        : base_(std::filesystem::temp_directory_path() /
-            ("qvn-t2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
+        : base_(qvn::testing::ScratchPath("qvn-t2").path()),
           xml_(base_), recording_(base_)
     {
         xml_ += ".xml";

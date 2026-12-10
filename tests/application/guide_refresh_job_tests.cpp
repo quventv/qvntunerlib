@@ -1,10 +1,13 @@
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -114,6 +117,96 @@ public:
 
 private:
     Record& record_;
+};
+
+/// @brief Takes every line and stops the thread that writes one chosen site until the case lets it go.
+class PausingDiagnostics final : public Diagnostics {
+public:
+    /// @brief Names the site to stop at.
+    /// @param site The site whose line is held.
+    explicit PausingDiagnostics(std::string site) : site_(std::move(site)) {}
+
+    /// @inheritdoc
+    [[nodiscard]] bool enabled(DiagnosticLevel) const noexcept override { return true; }
+
+    /// @brief Waits until a thread is inside the held line.
+    /// @param limit The longest wait in real time.
+    /// @return True when a thread is inside.
+    [[nodiscard]] bool until_inside(std::chrono::milliseconds limit) const
+    {
+        std::unique_lock lock(mutex_);
+        return entered_.wait_for(lock, limit, [&] { return inside_; });
+    }
+
+    /// @brief Lets the held line be written.
+    void release()
+    {
+        { const std::scoped_lock lock(mutex_); released_ = true; }
+        open_.notify_all();
+    }
+
+protected:
+    /// @inheritdoc
+    void write(DiagnosticLevel, std::string_view site, std::string_view) noexcept override
+    {
+        if (site != site_) { return; }
+        std::unique_lock lock(mutex_);
+        inside_ = true;
+        entered_.notify_all();
+        open_.wait(lock, [&] { return released_; });
+    }
+
+private:
+    const std::string site_;
+    mutable std::mutex mutex_;
+    mutable std::condition_variable entered_;
+    std::condition_variable open_;
+    bool inside_ = false;
+    bool released_ = false;
+};
+
+/// @brief A refresh whose summary line can be held, to look at its state while the line is being written.
+struct HeldSummary {
+    HeldSummary() : source(1), tuners(record), reception(record), store(16, telemetry),
+        job(source, tuners, reception, store, diagnostics, clock, GuideRefreshJob::Timing{30ms, 100ms, 5ms}), letting_go{diagnostics} {}
+
+    /// @brief Moves the clock on until the job is inside its summary line, for at most five seconds of real time.
+    /// @return True when it is.
+    bool until_summary()
+    {
+        for (int at = 0; at < 5000 && !diagnostics.until_inside(1ms); ++at) { clock.advance(1s); }
+        return diagnostics.until_inside(0ms);
+    }
+
+    /// @brief Lets the summary line be written and waits for the job to end, for at most five seconds of real time.
+    /// @return True when the job ended.
+    bool finish()
+    {
+        diagnostics.release();
+        for (int at = 0; at < 5000; ++at) {
+            if (!job.status().running) { return true; }
+            clock.advance(1s);
+            std::this_thread::sleep_for(1ms);
+        }
+        return false;
+    }
+
+    /// @brief Releases the held line when the case ends, so that a failed case cannot leave the job stopped inside it.
+    struct LettingGo {
+        PausingDiagnostics& held;
+        ~LettingGo() { held.release(); }
+    };
+
+    Record record;
+    FixedCarriers source;
+    FakeTuners tuners;
+    FakeReception reception;
+    qvn::testing::RecordingTelemetry telemetry;
+    PausingDiagnostics diagnostics{"guide.refresh_end"};
+    qvn::testing::ManualSteadyClock clock;
+    GuideStore store;
+    GuideRefreshJob job;
+    LettingGo letting_go;
 };
 
 struct Fixture {
@@ -465,4 +558,46 @@ TEST_CASE("Every refusal and outcome has a code", "[application][guide][refresh]
     CHECK(code_of(GuideRefreshOutcome::completed) == "completed");
     CHECK(code_of(GuideRefreshOutcome::interrupted) == "interrupted");
     CHECK(code_of(GuideRefreshOutcome::failed) == "failed");
+}
+TEST_CASE("A refresh that read its carriers is not finished while its summary line is being written", "[application][guide][refresh][ordering]")
+{
+    HeldSummary held;
+    REQUIRE(held.job.start());
+
+    REQUIRE(held.until_summary());
+
+    CHECK(held.job.status().running);
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::none);
+    REQUIRE(held.finish());
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::completed);
+    CHECK(held.job.status().visited == 1);
+}
+
+TEST_CASE("A refresh that was stopped is not finished while its summary line is being written", "[application][guide][refresh][ordering]")
+{
+    HeldSummary held;
+    REQUIRE(held.job.start());
+    REQUIRE(held.clock.until_paused(1));
+
+    held.job.request_stop();
+
+    REQUIRE(held.until_summary());
+    CHECK(held.job.status().running);
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::none);
+    REQUIRE(held.finish());
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::interrupted);
+}
+
+TEST_CASE("A refresh that failed is not finished while its summary line is being written", "[application][guide][refresh][ordering]")
+{
+    HeldSummary held;
+    held.record.throw_on_reserve = true;
+    REQUIRE(held.job.start());
+
+    REQUIRE(held.until_summary());
+
+    CHECK(held.job.status().running);
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::none);
+    REQUIRE(held.finish());
+    CHECK(held.job.status().outcome == GuideRefreshOutcome::failed);
 }

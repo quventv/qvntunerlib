@@ -95,8 +95,9 @@ void GuideRefreshJob::run(const std::stop_token& stop, const std::vector<std::sh
         outcome = GuideRefreshOutcome::failed;
         diagnostics_.error("guide.refresh_failed", "A guide refresh failed: {}.", HandledException().text());
     }
-    finish(outcome);
+    // Finished is published after the end is written.
     summarize(outcome);
+    finish(outcome);
 }
 
 GuideRefreshJob::Visit GuideRefreshJob::visit(const std::stop_token& stop, const domain::Multiplex& carrier)
