@@ -21,7 +21,7 @@ using Json = nlohmann::json;
 using application::GuideEvent;
 
 /// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
-constexpr std::size_t maximum_bytes = 64 * 1024 * 1024;
+constexpr std::size_t maximum_bytes = std::size_t{64} * 1024 * 1024;
 /// @brief The most events a snapshot holds, the capacity of the guide store of the host.
 constexpr std::size_t maximum_events = 200'000;
 /// @brief The longest text of a title or a description, far above what a broadcast event carries.
@@ -51,7 +51,7 @@ constexpr std::uint64_t largest_word = 65'535;
 [[nodiscard]] std::string text_value(const Json& value)
 {
     auto text = value.get<std::string>();
-    if (text.size() > maximum_text || text.find('\0') != std::string::npos) { throw std::invalid_argument("text outside snapshot bound"); }
+    if (text.size() > maximum_text || text.contains('\0')) { throw std::invalid_argument("text outside snapshot bound"); }
     return text;
 }
 
@@ -194,8 +194,8 @@ constexpr std::uint64_t largest_word = 65'535;
 
 } // namespace
 
-FileGuidePersistence::FileGuidePersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
-    : path_(std::move(directory) / "guide.json"), log_(std::move(logger), "Guide"), writer_(std::move(writer))
+FileGuidePersistence::FileGuidePersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
+    : path_(directory / "guide.json"), log_(std::move(logger), "Guide"), writer_(std::move(writer))
 {
 }
 

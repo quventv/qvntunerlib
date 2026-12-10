@@ -29,7 +29,7 @@ namespace {
 using Json = nlohmann::json;
 using Channel = application::Channel;
 /// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
-constexpr std::size_t maximum_bytes = 16 * 1024 * 1024;
+constexpr std::size_t maximum_bytes = std::size_t{16} * 1024 * 1024;
 /// @brief The most channels a snapshot holds, above the line-up of any one reception area.
 constexpr std::size_t maximum_channels = 10000;
 /// @brief The longest name of a channel or a provider, in bytes.
@@ -142,7 +142,7 @@ private:
 [[nodiscard]] std::string read_text(const Json& value, std::size_t longest, std::string_view what)
 {
     auto text = value.get<std::string>();
-    if (text.size() > longest || text.find('\0') != std::string::npos) { throw std::invalid_argument(std::string(what) + " outside snapshot bound"); }
+    if (text.size() > longest || text.contains('\0')) { throw std::invalid_argument(std::string(what) + " outside snapshot bound"); }
     return text;
 }
 
@@ -299,7 +299,7 @@ struct Snapshot {
             throw std::invalid_argument("duplicate or zero assigned channel number or identity");
         }
         auto name = entry.at("name").get<std::string>();
-        if (name.size() > maximum_name || name.find('\0') != std::string::npos) {
+        if (name.size() > maximum_name || name.contains('\0')) {
             throw std::invalid_argument("snapshot channel name outside bound");
         }
         std::optional<domain::Lcn> lcn;
@@ -357,8 +357,8 @@ struct Snapshot {
 
 } // namespace
 
-FileLineupPersistence::FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
-    : path_(std::move(directory) / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer))
+FileLineupPersistence::FileLineupPersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
+    : path_(directory / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer))
 {
 }
 

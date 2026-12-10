@@ -31,7 +31,7 @@ std::string HdHomeRunDocuments::lineup(const DeviceIdentity& device, std::span<c
             document += ',';
         }
         document += std::format("{{\"GuideNumber\":\"{}\",\"GuideName\":{}", given.number, JsonText().quoted(name));
-        for (const auto& member : ServiceDocuments().hdhomerun(service.details)) { document +=   + member; }
+        for (const auto& member : ServiceDocuments().hdhomerun(service.details)) { document += ',' + member; }
         document += std::format(",\"URL\":{}}}", JsonText().quoted(std::format("{}/auto/v{}", device.base_url, given.number)));
     }
     document += ']';

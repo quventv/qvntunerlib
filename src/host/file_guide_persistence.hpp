@@ -26,7 +26,7 @@ public:
     /// @param logger Receives named storage refusals without file paths or programme titles.
     /// @param writer Optional replacement implementation; otherwise uses the platform atomic file.
     /// @exception std::invalid_argument The logger is null.
-    FileGuidePersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer = {});
+    FileGuidePersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer = {});
 
     /// @inheritdoc
     [[nodiscard]] std::vector<application::GuideEvent> load() noexcept override;

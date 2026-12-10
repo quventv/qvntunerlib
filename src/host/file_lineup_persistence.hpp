@@ -25,7 +25,7 @@ public:
     /// @param directory The host's data directory.
     /// @param logger Receives named storage refusals without file paths or channel names.
     /// @param writer Optional replacement implementation; otherwise uses the platform atomic file.
-    FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer = {});
+    FileLineupPersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer = {});
 
     /// @inheritdoc
     [[nodiscard]] std::vector<application::Channel> load() noexcept override;

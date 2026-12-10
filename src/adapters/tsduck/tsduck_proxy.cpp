@@ -89,6 +89,7 @@ public:
     {
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
+// NOLINTNEXTLINE(bugprone-macro-parentheses): the name is assigned and named in decltype.
 #define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_td_" #name);
         QVN_TD_PROCEDURES(QVN_RESOLVE)
 #undef QVN_RESOLVE
@@ -428,7 +429,7 @@ public:
         }, [&] { return bridge().diagnostic(handle_.get()); });
         return services;
     }
-    std::shared_ptr<const domain::Multiplex> actual_carrier() const override
+    [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().actual_carrier(handle_.get(), &output, on_carrier);
@@ -439,7 +440,7 @@ public:
         return output.value.empty() ? nullptr : std::move(output.value.front());
     }
 
-    std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const override
+    [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().discoveries(handle_.get(), &output, on_carrier);
