@@ -16,10 +16,12 @@
 #include "application/lineup.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/multiplex_sharing.hpp"
+#include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
 #include "application/scan_use_case.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuned_channel_streams.hpp"
+#include "application/wall_clock.hpp"
 #include "qvntuner/session.hpp"
 #include "session/roles.hpp"
 #include "session/scan_pause.hpp"
@@ -78,6 +80,8 @@ struct qvntuner::Session::State {
     qvn::application::MultiplexSharing sharing;
     qvn::application::GuideStore events;
     qvn::application::SignalBoard signal;
+    qvn::application::SystemWallClock wall;
+    qvn::application::NetworkClock network{wall, *diagnostics};
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
     qvn::application::LineupGuide guide;

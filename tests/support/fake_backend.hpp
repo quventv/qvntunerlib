@@ -200,7 +200,7 @@ public:
         return tuners_;
     }
     std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
-    std::unique_ptr<application::ReceptionFactory> reception(application::GuideStore&, application::SignalBoard&) const override
+    std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts&) const override
     {
         raise(state_->reception_fault);
         return std::make_unique<FakeFactory>(state_);

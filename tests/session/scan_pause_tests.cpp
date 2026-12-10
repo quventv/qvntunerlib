@@ -68,7 +68,7 @@ TEST_CASE("A wait ends when the clock has moved the whole length, and not before
     Waiter waiter(pause);
 
     clock.advance(3999ms);
-    std::this_thread::sleep_for(60ms);
+    REQUIRE(clock.until_paused(2));
     CHECK_FALSE(waiter.ended());
 
     clock.advance(1ms);
@@ -81,7 +81,7 @@ TEST_CASE("A wake ends the wait at once, however far the clock is from its end",
     ManualSteadyClock clock;
     ScanPause pause(1h, clock);
     Waiter waiter(pause);
-    std::this_thread::sleep_for(30ms);
+    REQUIRE(clock.until_paused(1));
     REQUIRE_FALSE(waiter.ended());
 
     pause.wake();
@@ -96,7 +96,7 @@ TEST_CASE("A wake that came before the wait began does not end it", "[session][p
     pause.wake();
     Waiter waiter(pause);
 
-    std::this_thread::sleep_for(60ms);
+    REQUIRE(clock.until_paused(1));
     CHECK_FALSE(waiter.ended());
     clock.advance(4s);
     CHECK(within_two_seconds([&] { return waiter.ended(); }));

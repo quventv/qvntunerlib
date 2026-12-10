@@ -1,23 +1,21 @@
 #pragma once
 
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <mutex>
+#include <stop_token>
+#include <vector>
 
 #include "application/steady_clock.hpp"
 
 namespace qvn::session {
 
 /// @brief Lets a scan wait before it asks a busy tuner again, and lets a stop cut the wait short.
-/// @details The end of a wait is read from the monotonic clock of the application, not from the clock of the condition
-/// variable, so a test that moves a manual clock ends a wait without sleeping. The wait wakes at most every `poll` to read it.
+/// @details The wait is a pause of the monotonic clock of the application, which a manual clock ends when it is moved and a
+/// system clock ends after the step, so a test that moves a clock ends a wait without sleeping. A wake is a request to stop
+/// that each wait under way carries.
 class ScanPause final {
 public:
-    /// @brief The longest the wait sleeps before it reads the clock again.
-    static constexpr std::chrono::milliseconds poll{10};
-
     /// @brief Makes the pause.
     /// @param length How long a wait lasts when nothing wakes it.
     /// @param clock The clock the end of a wait is read from; it outlives the pause.
@@ -38,12 +36,14 @@ public:
     [[nodiscard]] std::size_t waiting() const;
 
 private:
+    /// @brief Takes a wait out of the pause when its scope ends, however it ends.
+    class Leave;
+
     std::chrono::milliseconds length_;
     const application::SteadyClock& clock_;
     mutable std::mutex mutex_;
-    std::condition_variable woken_;
-    std::uint64_t generation_ = 0;
-    std::size_t waiting_ = 0;
+    // Each wait owns its stop source.
+    std::vector<std::stop_source*> under_way_;
 };
 
 } // namespace qvn::session

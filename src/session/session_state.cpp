@@ -23,7 +23,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       sharing(backend->tuners(), options.lock_wait),
       events(most_guide_events, *telemetry),
       signal(backend->tuners()),
-      receptions(backend->reception(events, signal)),
+      receptions(backend->reception({.events = events, .signal = signal, .time = network, .clock = wall, .diagnostics = *diagnostics})),
       inventory(backend->inventory()),
       guide(lineup, events),
       rescan(numbering, std::ref(pause)),

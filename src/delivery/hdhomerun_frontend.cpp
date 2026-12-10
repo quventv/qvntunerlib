@@ -7,6 +7,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include "application/channel_number.hpp"
 #include "delivery/deadline_stream.hpp"
 #include "delivery/recording_lease_documents.hpp"
 
@@ -76,10 +77,9 @@ bool valid_authority(std::string_view host)
 /// @return The number, or nothing for text that is not one or for zero.
 std::optional<std::uint32_t> channel_number_of(const std::string& digits)
 {
-    std::uint32_t number = 0;
-    const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), number);
-    if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || number == 0) { return std::nullopt; }
-    return number;
+    const auto number = application::ChannelNumber::from_text(digits);
+    if (!number) { return std::nullopt; }
+    return number->value();
 }
 } // namespace
 
