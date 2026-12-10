@@ -570,10 +570,11 @@ TEST_CASE("Unknown extreme SAT>IP wire statuses are refused before enum conversi
     qvn::testing::RecordingDiagnostics diagnostics;
     const auto smallest = (std::numeric_limits<std::int32_t>::min)();
     const auto largest = (std::numeric_limits<std::int32_t>::max)();
-    CHECK(adapters::SatIpStatus().tuner(smallest, diagnostics) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().tuner(largest, diagnostics) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().channel(smallest) == application::ChannelOpenError::failed);
-    CHECK(adapters::SatIpStatus().stream(largest) == application::StreamEnd::source_ended);
+    const adapters::SatIpStatus status;
+    CHECK(status.tuner(smallest, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(largest, diagnostics) == application::TunerError::failed);
+    CHECK(status.channel(smallest) == application::ChannelOpenError::failed);
+    CHECK(status.stream(largest) == application::StreamEnd::source_ended);
     const auto log = text_of(diagnostics);
     const auto first = log.find("Unknown SAT>IP ABI status");
     REQUIRE(first != log.npos);
@@ -763,4 +764,74 @@ TEST_CASE("A port is shared only on request, never on port zero, and a group nee
     CHECK_FALSE(socket.bind_shared("not an address", 1900));
     CHECK_FALSE(socket.join_group("not an address", "127.0.0.1"));
     CHECK_FALSE(socket.join_group("239.255.255.250", "not an address"));
+}
+
+TEST_CASE("An announcement on a loopback address does not start", "[satip][ssdp]")
+{
+    const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>());
+
+    CHECK_FALSE(announcement.started());
+}
+
+namespace {
+
+/// @brief Finds a UDP port nobody holds right now.
+std::uint16_t free_udp_port()
+{
+    delivery::UdpSocket probe;
+    const auto port = probe.bind("127.0.0.1", 0);
+    REQUIRE(port);
+    return *port;
+}
+
+/// @brief Sends searches to a port for a while and gives the first answer, or nothing.
+std::string answer_to_search(std::uint16_t port, int attempts)
+{
+    const auto searched = delivery::UdpAddresses().address("127.0.0.1", port);
+    REQUIRE(searched);
+    delivery::UdpSocket client;
+    REQUIRE(client.valid());
+    REQUIRE(client.bind("127.0.0.1", 0));
+    const auto text = search("ssdp:all");
+    const std::span bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    for (int attempt = 0; attempt < attempts; ++attempt) {
+        REQUIRE(client.send(bytes, *searched));
+        sockaddr_in sender{};
+        if (const auto datagram = client.receive(100, sender)) { return std::string(datagram->begin(), datagram->end()); }
+    }
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("An announcement answers a search sent to the port of its group, with the description and the device", "[satip][ssdp]")
+{
+    const auto port = free_udp_port();
+    const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(), delivery::SsdpGroup{"239.255.77.77", port, true, true});
+    if (!announcement.started()) { SKIP("This machine does not carry multicast datagrams on its loopback interface."); }
+
+    const auto answer = answer_to_search(port, 20);
+
+    REQUIRE_FALSE(answer.empty());
+    CHECK(answer.starts_with("HTTP/1.1 200 OK"));
+    CHECK(answer.contains("LOCATION: http://127.0.0.1:5004/satip.xml"));
+    CHECK(answer.contains(device_uuid));
+}
+
+TEST_CASE("Where the group cannot be joined the announcement serves searches only when its group says so", "[satip][ssdp]")
+{
+    // A unicast address is no group; the join fails.
+    const auto port = free_udp_port();
+    const auto warned = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const delivery::SatIpAnnouncement refusing(uk_device(), "127.0.0.1", 5004, warned, delivery::SsdpGroup{"127.0.0.1", port, true, false});
+    if (!refusing.started()) { SKIP("This machine does not send a datagram to its own loopback address."); }
+    CHECK(answer_to_search(port, 5).empty());
+    CHECK(warned->count(qvn::application::DiagnosticLevel::warning, "satip.announcement") == 1);
+    CHECK(warned->last_message("satip.announcement").starts_with("The SSDP group 127.0.0.1 was not joined"));
+
+    const auto other = free_udp_port();
+    const delivery::SatIpAnnouncement serving(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(),
+        delivery::SsdpGroup{"127.0.0.1", other, true, true});
+    REQUIRE(serving.started());
+    CHECK(answer_to_search(other, 20).starts_with("HTTP/1.1 200 OK"));
 }

@@ -2,6 +2,7 @@
 
 #include "delivery/udp_socket.hpp"
 #include "application/carrier_plan.hpp"
+#include "application/diagnostics.hpp"
 #include "application/rate_window.hpp"
 
 #include <chrono>
@@ -62,15 +63,34 @@ private:
     std::string capabilities_;
 };
 
+/// @brief The multicast address SSDP uses.
+inline constexpr std::string_view ssdp_address = "239.255.255.250";
+/// @brief The port SSDP uses.
+inline constexpr std::uint16_t ssdp_port = 1900;
+
+/// @brief Group and port a device is announced on.
+struct SsdpGroup {
+    /// @brief The multicast address, in dotted form.
+    std::string address{ssdp_address};
+    /// @brief Port of notifications and searches.
+    std::uint16_t port = ssdp_port;
+    /// @brief Whether a loopback host may announce.
+    bool on_loopback = false;
+    /// @brief Whether searches are answered when the group was not joined.
+    bool serve_without_membership = false;
+};
+
 /// @brief Announces the opted-in SAT>IP device on the local network.
 class SatIpAnnouncement final {
 public:
-    /// @brief Starts multicast announcements when the wildcard or LAN interface has a route, and answers the searches of
-    /// clients on the same network, up to twenty a second.
+    /// @brief Announces the device and answers searches, up to twenty a second.
     /// @param device The description to announce.
-    /// @param host The configured listen address; a loopback address announces nothing.
+    /// @param host Listen address; loopback announces only when the group allows it.
     /// @param http_port The port that serves the description.
-    SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port);
+    /// @param diagnostics Takes the join warning; must not be null.
+    /// @param group Group and port; SSDP by default.
+    SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port,
+        std::shared_ptr<application::Diagnostics> diagnostics, SsdpGroup group = {});
     ~SatIpAnnouncement();
     SatIpAnnouncement(const SatIpAnnouncement&) = delete;
     SatIpAnnouncement& operator=(const SatIpAnnouncement&) = delete;
@@ -81,6 +101,7 @@ private:
     void listen_and_announce(const std::stop_token& stop);
     void answer(const std::vector<std::uint8_t>& datagram, const sockaddr_in& sender);
 
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     SatIpDeviceDescription device_;
     UdpSocket socket_;
     UdpSocket search_socket_;
