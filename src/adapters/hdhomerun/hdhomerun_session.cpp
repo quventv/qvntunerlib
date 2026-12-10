@@ -8,6 +8,7 @@
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
+#include "domain/transport_packet.hpp"
 
 namespace qvn::adapters {
 
@@ -148,8 +149,8 @@ std::span<const std::uint8_t> HdHomeRunSession::packets()
         return {};
     }
     std::size_t size = 0;
-    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), 188 * 512, &size);
-    return bytes && size % 188 == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
+    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), domain::transport_packet_size * 512, &size);
+    return bytes && size % domain::transport_packet_size == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
 }
 
 std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()

@@ -67,6 +67,10 @@ struct RefreshClaim {
 
 class MultiplexSharing;
 
+/// @brief Names the claims that hold a whole tuner and are released with their revocation observed.
+template <typename Claim>
+concept WholeTunerClaim = std::same_as<Claim, ScanClaim> || std::same_as<Claim, RefreshClaim>;
+
 /// @brief Holds one share of a tuner; the sharing instance must outlive its leases.
 /// @tparam Claim The purpose the share was taken for.
 template <typename Claim>
@@ -211,7 +215,7 @@ private:
 
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Purpose purpose);
 
-    template <typename Claim>
+    template <WholeTunerClaim Claim>
     [[nodiscard]] bool release_observing_revocation(Lease<Claim>& lease) noexcept
     {
         if (lease.owner_ != this || !lease.share_) {

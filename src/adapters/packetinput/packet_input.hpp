@@ -15,6 +15,7 @@
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/packetinput/packet_batch.hpp"
+#include "domain/transport_packet.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
 #include "application/signal_board.hpp"
@@ -79,7 +80,7 @@ public:
         if (!tuned_) {
             return std::unexpected(application::TunerError::failed);
         }
-        constexpr auto max_bytes = PacketBatch::packet_size * 100'000;
+        constexpr auto max_bytes = domain::transport_packet_size * 100'000;
         using Clock = std::chrono::steady_clock;
         const auto until = Clock::now() + timing_.scan_window;
         auto next_decode = Clock::now() + timing_.decode_interval;

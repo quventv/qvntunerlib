@@ -12,6 +12,8 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
+#include "domain/transport_packet.hpp"
+
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <afunix.h>
@@ -31,7 +33,6 @@ using Clock = std::chrono::steady_clock;
 using application::TunerError;
 using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
-constexpr std::size_t packet_size = 188;
 constexpr auto control_wait = 2s;
 
 #if defined(_WIN32)
@@ -173,7 +174,7 @@ public:
         pending_.erase(0, returned_);
         returned_ = 0;
         static_cast<void>(fill(Clock::now()));
-        returned_ = pending_.size() / packet_size * packet_size;
+        returned_ = pending_.size() / domain::transport_packet_size * domain::transport_packet_size;
         return {reinterpret_cast<const std::uint8_t*>(pending_.data()), returned_};
     }
 

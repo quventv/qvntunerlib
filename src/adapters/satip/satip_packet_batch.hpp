@@ -1,6 +1,7 @@
 #pragma once
 
 #include "adapters/satip/satip_c.h"
+#include "domain/transport_packet.hpp"
 
 #include <vector>
 #include <cstddef>
@@ -17,7 +18,7 @@ public:
     static void QVN_SI_CALL receive(void* context, const std::uint8_t* bytes, std::uint64_t size) noexcept
     {
         auto& self = *static_cast<SatIpPacketBatch*>(context);
-        if (self.received_ || !bytes || size == 0 || size > maximum || size % 188 != 0) {
+        if (self.received_ || !bytes || size == 0 || size > maximum || size % domain::transport_packet_size != 0) {
             self.failed_ = true;
             return;
         }

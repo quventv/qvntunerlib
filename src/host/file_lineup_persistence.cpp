@@ -172,12 +172,20 @@ struct Snapshot {
     return {{"version", version}, {"scanGeneration", generation}, {"channels", std::move(entries)}};
 }
 
+/// How old an unfinished snapshot file must be to be taken for a leftover of an earlier run.
+constexpr std::chrono::seconds leftover_age{60};
+
 } // namespace
 
 FileLineupPersistence::FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
     : path_(std::move(directory) / "lineup.json"), logger_(std::move(logger)), writer_(std::move(writer))
 {
     if (!logger_) { throw std::invalid_argument("lineup snapshot logger"); }
+    try {
+        if (const auto removed = AtomicSnapshotFile(path_).remove_leftovers(leftover_age); removed != 0) {
+            SPDLOG_LOGGER_INFO(logger_, "Removed {} unfinished lineup snapshot files of an earlier run.", removed);
+        }
+    } catch (...) { note_handled(); }
 }
 
 void FileLineupPersistence::warn_once(std::string_view reason) noexcept

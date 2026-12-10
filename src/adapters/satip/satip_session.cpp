@@ -15,6 +15,7 @@
 #include <spdlog/spdlog.h>
 
 #include "adapters/packetinput/packet_batch.hpp"
+#include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_signal.hpp"
 
@@ -288,7 +289,7 @@ private:
     MediumOwner<SatIpClient> client_;
     MediumOwner<MediaSession> session_;
     FramedSource* source_{};
-    std::array<std::uint8_t, 188 * 512> buffer_{};
+    std::array<std::uint8_t, domain::transport_packet_size * 512> buffer_{};
     std::size_t frame_size_ = 0;
     bool frame_ready_ = false;
     bool setup_ = false;

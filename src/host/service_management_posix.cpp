@@ -3,12 +3,15 @@
 
 #include "application/handled_exception.hpp"
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -59,9 +62,37 @@ constexpr std::string_view marker = "# qvntuner managed service";
     return root / "systemd/user" / service_name;
 }
 
+/// @brief Finds the service manager's command among the folders a system installs it in; the search path is never read.
+/// @return The absolute path, or nothing when the system has none.
+[[nodiscard]] std::optional<std::string_view> systemctl_path()
+{
+    constexpr std::array<std::string_view, 4> locations{"/usr/bin/systemctl", "/bin/systemctl", "/usr/sbin/systemctl", "/sbin/systemctl"};
+    const auto found = std::ranges::find_if(locations, [](std::string_view candidate) { return access(std::string(candidate).c_str(), X_OK) == 0; });
+    return found == locations.end() ? std::nullopt : std::optional<std::string_view>(*found);
+}
+
+/// @brief Writes every byte, going on after an interrupted or partial write.
+/// @param file The open file.
+/// @param bytes The bytes.
+/// @return `true` if all were written.
+[[nodiscard]] bool write_all(int file, std::string_view bytes) noexcept
+{
+    while (!bytes.empty()) {
+        const auto written = write(file, bytes.data(), bytes.size());
+        if (written < 0 && errno == EINTR) { continue; }
+        if (written <= 0) { return false; }
+        bytes.remove_prefix(static_cast<std::size_t>(written));
+    }
+    return true;
+}
+
 [[nodiscard]] std::expected<void, std::string> manager(bool user, std::span<const std::string_view> options)
 {
-    std::vector<std::string> arguments{"/usr/bin/systemctl"};
+    const auto command = systemctl_path();
+    if (!command) {
+        return std::unexpected("systemctl was not found; systemd is required");
+    }
+    std::vector<std::string> arguments{std::string(*command)};
     if (user) {
         arguments.emplace_back("--user");
     }
@@ -192,8 +223,7 @@ std::expected<void, std::string> PlatformService::install([[maybe_unused]] const
     if (file < 0) {
         return std::unexpected("systemd unit creation refused: " + std::string(std::strerror(errno)));
     }
-    const auto written = write(file, unit.data(), unit.size());
-    const bool complete = written == static_cast<ssize_t>(unit.size()) && fsync(file) == 0;
+    const bool complete = write_all(file, unit) && fsync(file) == 0;
     const bool closed = close(file) == 0;
     if (!complete || !closed) {
         static_cast<void>(unlink(path->c_str()));

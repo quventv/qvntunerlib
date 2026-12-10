@@ -4,6 +4,7 @@
 #include "delivery/satip_transport.hpp"
 #include "delivery/satip_reception_report.hpp"
 #include "delivery/udp_socket.hpp"
+#include "domain/transport_packet.hpp"
 
 #include <BasicUsageEnvironment.hh>
 #include <GroupsockHelper.hh>
@@ -24,8 +25,7 @@ namespace qvn::delivery {
 namespace {
 
 using namespace std::chrono_literals;
-constexpr std::size_t packet_size = 188;
-constexpr std::size_t frame_size = 7 * packet_size;
+constexpr std::size_t frame_size = 7 * domain::transport_packet_size;
 
 class TransportSource final : public FramedSource {
 public:
@@ -61,16 +61,16 @@ private:
                 auto bytes = stream_->read(0ms);
                 closing = !bytes && bytes.error() != application::StreamEnd::idle;
                 if (bytes) {
-                    if (bytes->size() % packet_size != 0) { throw std::logic_error("Incomplete transport packets"); }
-                    for (std::size_t at = 0; at + packet_size <= bytes->size(); at += packet_size) {
-                        const auto packet = std::span<const std::uint8_t, packet_size>(bytes->data() + at, packet_size);
+                    if (bytes->size() % domain::transport_packet_size != 0) { throw std::logic_error("Incomplete transport packets"); }
+                    for (std::size_t at = 0; at + domain::transport_packet_size <= bytes->size(); at += domain::transport_packet_size) {
+                        const auto packet = std::span<const std::uint8_t, domain::transport_packet_size>(bytes->data() + at, domain::transport_packet_size);
                         if (pids_.keeps(packet)) { kept_.insert(kept_.end(), packet.begin(), packet.end()); }
                     }
                 }
             }
             if (!closing) {
-                if (fMaxSize < packet_size) { throw std::logic_error("Insufficient RTP packet capacity"); }
-                const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / packet_size * packet_size;
+                if (fMaxSize < domain::transport_packet_size) { throw std::logic_error("Insufficient RTP packet capacity"); }
+                const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / domain::transport_packet_size * domain::transport_packet_size;
                 if (length == 0) {
                     nextTask() = envir().taskScheduler().scheduleDelayedTask(5000, scheduled, this);
                     return;

@@ -27,6 +27,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
+- Remove at start the unfinished snapshot files that an interrupted run left beside the line-up, which stayed there for good.
+- Find `systemctl` in the folders a Linux distribution installs it in, not in one fixed place, and write the whole service unit when the system takes it in parts.
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
 - Package a second Windows build of the same revision, which took an earlier copy of the TSDuck libraries.
 - Run the HDHomeRun device tests alone, as their protocol port can be taken by another test on Windows.

@@ -60,7 +60,7 @@ std::optional<SatIpPids> SatIpPids::read(std::string_view text)
 
 bool SatIpPids::keeps(std::span<const std::uint8_t, 188> packet) const noexcept
 {
-    return packet[0] == 0x47 && selected_.test(static_cast<std::size_t>((packet[1] & 0x1Fu) * 256u + packet[2]));
+    return packet[0] == domain::transport_sync_byte && selected_.test(static_cast<std::size_t>((packet[1] & 0x1Fu) * 256u + packet[2]));
 }
 
 std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -26,6 +28,13 @@ public:
     /// @param contents The complete replacement bytes.
     /// @return Success or a storage refusal; a failed pre-replacement write leaves the old file intact.
     [[nodiscard]] std::expected<void, SnapshotWriteFailure> replace(std::string_view contents) const;
+
+    /// @brief Removes the temporary files that an interrupted replacement left beside the destination.
+    /// @param age The shortest time since a file was last written for it to be a leftover; a younger one may belong
+    /// to a replacement of another process that is still running.
+    /// @return The number of files removed. A file or a folder that cannot be read or removed is skipped.
+    /// @exception std::bad_alloc Memory for a file name ran out.
+    [[nodiscard]] std::size_t remove_leftovers(std::chrono::seconds age) const;
 
 private:
     std::filesystem::path path_;

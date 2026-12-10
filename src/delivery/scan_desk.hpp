@@ -22,6 +22,8 @@ public:
 
     /// @brief Makes a desk that scans only the plan the device is configured with.
     /// @param control The scans started and described; it must outlive the desk.
+    /// @details The constructor is not explicit: a control that cannot choose a plan is a desk already, and a call
+    /// site without plan choice passes the control as it did before the desk existed.
     ScanDesk(application::ScanControl& control) noexcept : control_(control) {}
 
     /// @brief Makes a desk that can also scan a plan a request names.

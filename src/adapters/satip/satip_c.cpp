@@ -217,7 +217,7 @@ int32_t QVN_SI_CALL qvn_si_client_packets(qvn_si_client* client, qvn_si_packets_
         if (!packets) { return client->error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request"); }
         const auto bytes = client->session.packets();
         if (bytes.empty()) { return static_cast<std::int32_t>(QVN_SI_IDLE); }
-        if (bytes.size() % 188 != 0 || bytes.size() > SatIpPacketBatch::maximum) {
+        if (bytes.size() % domain::transport_packet_size != 0 || bytes.size() > SatIpPacketBatch::maximum) {
             return client->error.fail(QVN_SI_FAILED, "bridge.invalid_batch");
         }
         packets(context, bytes.data(), bytes.size());
