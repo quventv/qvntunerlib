@@ -29,6 +29,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     }
     if (events_.size() >= capacity_) {
         lock.unlock();
+        capacity_refusals_.fetch_add(1, std::memory_order_relaxed);
         if (!capacity_reported_.test_and_set()) {
             warn("guide.capacity", "Guide event capacity reached.");
         }

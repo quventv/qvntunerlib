@@ -424,6 +424,23 @@ TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more
     CHECK(refuses.load().empty());
 }
 
+TEST_CASE("A snapshot above the limit of bytes is refused with a warning and the number of events it left out", "[host][guide][persistence][bounds]")
+{
+    const Fixture fixture;
+    auto narrow = small_limits();
+    narrow.bytes = 300;
+    host::FileGuidePersistence strict(fixture.directory, fixture.logger, {}, narrow);
+    const std::vector<GuideEvent> events{event(1, std::string(200, 't')), event(2, std::string(200, 't')), event(3, std::string(200, 't'))};
+
+    const auto saved = strict.save(events, noon);
+
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(saved.error() == application::GuideSaveFailure::too_large);
+    CHECK(fixture.messages.str().find("is above its limit of bytes and was not written") != std::string::npos);
+    CHECK(fixture.messages.str().find("2 of 3 events did not fit the limit of bytes") != std::string::npos);
+    CHECK_FALSE(fs::exists(fixture.file()));
+}
+
 TEST_CASE("The folder of the snapshot is made when the first snapshot is written, not before", "[host][guide][persistence]")
 {
     const qvn::testing::ScratchPath folder("qvn-guide-lazy");

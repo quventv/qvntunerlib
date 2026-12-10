@@ -25,6 +25,14 @@ struct GuideSnapshotLimits {
     std::size_t entries = 256;
 };
 
+/// @brief The text of a snapshot with the events it leaves out.
+struct GuideSnapshotText {
+    /// @brief The text.
+    std::string text;
+    /// @brief The events not written because the text passed the limit of bytes.
+    std::size_t omitted;
+};
+
 /// @brief Turns the events of the guide into the text of a snapshot and back, within the limits it is given, and touches no file.
 /// @details The reading takes the text as it is and refuses what is malformed or outside the contract; the store of files reads
 /// the file and gives the text to this, and a harness that tries the format gives it any bytes.
@@ -50,10 +58,16 @@ public:
     /// @brief Writes the events of a snapshot.
     /// @param events The events.
     /// @param saved The instant of the saving.
-    /// @return The text of the snapshot; once it passes the limit of bytes it stops growing, so that a caller refuses it and a hostile
-    /// guide does not build a text of its own size.
+    /// @return The text, which stops growing once it passes the limit of bytes.
     /// @exception std::invalid_argument There are more events than the limits allow.
     [[nodiscard]] std::string written(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const;
+
+    /// @brief Writes the events of a snapshot and counts those left out.
+    /// @param events The events.
+    /// @param saved The instant of the saving.
+    /// @return The text of `written` and the number of events it leaves out.
+    /// @exception std::invalid_argument There are more events than the limits allow.
+    [[nodiscard]] GuideSnapshotText counted(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const;
 
 private:
     const GuideSnapshotLimits& limits_;

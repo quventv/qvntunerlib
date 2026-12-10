@@ -48,6 +48,9 @@ public:
     {
         for (const auto& event : events()) { each(event); }
     }
+    /// @brief Gets the revision of the events.
+    /// @return A number that changes with the events, or nothing when the source does not track them.
+    [[nodiscard]] virtual std::optional<std::uint64_t> content_revision() const noexcept { return std::nullopt; }
     /// @brief Reports an invalid event observed while assembling the guide.
     /// @details Never throws: a reporter that fails leaves the guide as it was.
     virtual void report_invalid() const noexcept = 0;
@@ -81,6 +84,9 @@ public:
     /// @inheritdoc
     void report_invalid() const noexcept override;
 
+    /// @inheritdoc
+    [[nodiscard]] std::optional<std::uint64_t> content_revision() const noexcept override { return revision(); }
+
     /// @brief Gets how many reports the telemetry refused by throwing.
     /// @return A count that only grows.
     [[nodiscard]] std::uint64_t refused_reports() const noexcept { return refused_reports_.load(std::memory_order_relaxed); }
@@ -92,6 +98,10 @@ public:
     /// @brief Gets the most events the store keeps at once.
     /// @return The capacity the store was made with.
     [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
+
+    /// @brief Gets the events refused because the store was full.
+    /// @return The count since the store was made.
+    [[nodiscard]] std::uint64_t capacity_refusals() const noexcept { return capacity_refusals_.load(std::memory_order_relaxed); }
 
     /// @brief Gets how many times an event was stored or replaced.
     /// @return A count that only grows; two equal readings mean no event was stored between them.
@@ -111,6 +121,7 @@ private:
     mutable std::atomic_flag invalid_reported_{};
     mutable std::atomic<std::uint64_t> refused_reports_{0};
     std::atomic_flag capacity_reported_{};
+    std::atomic<std::uint64_t> capacity_refusals_{0};
     mutable std::mutex mutex_;
     std::atomic<std::uint64_t> revision_{0};
     std::map<Key, GuideEvent> events_;

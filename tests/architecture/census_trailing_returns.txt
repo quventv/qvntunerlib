@@ -2,11 +2,11 @@
 1 src/application/band_plan_error.hpp
 1 src/application/carrier_grammar.hpp
 1 src/application/multiplex_key.hpp
-1 src/application/multiplex_sharing.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
-1 src/application/packet_fan_out.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
-2 src/application/scan_control.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+1 src/application/multiplex_sharing.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
+1 src/application/packet_fan_out.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
+2 src/application/scan_control.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
 1 src/application/signal_board.hpp
 1 src/application/tuner.hpp
-1 src/delivery/delivery_frontend.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
-1 src/delivery/lineup_origin_text.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
-1 src/delivery/scan_request_documents.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+1 src/delivery/delivery_frontend.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
+1 src/delivery/lineup_origin_text.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
+1 src/delivery/scan_request_documents.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.

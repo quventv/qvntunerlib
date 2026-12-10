@@ -92,3 +92,41 @@ TEST_CASE("A refresh that is refused is not asked again and the refusal is writt
     CHECK(fixture.refresh.starts == 1);
     CHECK(fixture.diagnostics.last_message("guide.first_refresh_refused") == "The first guide refresh was not started: guide.refresh_empty_lineup.");
 }
+TEST_CASE("A refusal for want of a worker is asked again at the next poll, and a start ends the asking", "[host][guide][first-refresh]")
+{
+    Fixture fixture(FirstRefresh::wanted);
+    fixture.refresh.refusal = GuideRefreshStartError::worker_unavailable;
+    fixture.scans.running = false;
+
+    fixture.first.poll();
+    fixture.refresh.refusal.reset();
+    fixture.first.poll();
+    fixture.first.poll();
+
+    CHECK(fixture.refresh.starts == 2);
+    CHECK(fixture.diagnostics.count(application::DiagnosticLevel::info, "guide.first_refresh_refused") == 1);
+    CHECK(fixture.diagnostics.count(application::DiagnosticLevel::info, "guide.first_refresh") == 1);
+}
+
+TEST_CASE("A refusal that keeps coming for want of a worker is asked a bounded number of times", "[host][guide][first-refresh]")
+{
+    Fixture fixture(FirstRefresh::wanted);
+    fixture.refresh.refusal = GuideRefreshStartError::worker_unavailable;
+    fixture.scans.running = false;
+
+    for (unsigned poll = 0; poll < 3 * host::FirstGuideRefresh::most_attempts; ++poll) { fixture.first.poll(); }
+
+    CHECK(fixture.refresh.starts == static_cast<int>(host::FirstGuideRefresh::most_attempts));
+}
+
+TEST_CASE("A refresh already running ends the asking at once", "[host][guide][first-refresh]")
+{
+    Fixture fixture(FirstRefresh::wanted);
+    fixture.refresh.refusal = GuideRefreshStartError::already_running;
+    fixture.scans.running = false;
+
+    fixture.first.poll();
+    fixture.first.poll();
+
+    CHECK(fixture.refresh.starts == 1);
+}

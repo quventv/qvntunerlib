@@ -14,12 +14,13 @@ enum class FirstRefresh {
     wanted,
 };
 
-/// @brief Starts one guide refresh when the first scan of a host that restored an empty guide has ended.
-/// @details The refresh is the one `POST /api/v1/guide/refresh` starts, which gives its tuner to a viewer or a recording the moment
-/// one asks. It is started once, whatever the scan found, and never again by this object. The host calls `poll` while it
-/// waits for its stop.
+/// @brief Starts one guide refresh after the first scan of a host that restored an empty guide.
+/// @details Asks again at the next poll, up to `most_attempts` times, when the worker could not be created; any other refusal ends the wait.
 class FirstGuideRefresh final {
 public:
+    /// @brief The most starts asked for after a refusal that may pass.
+    static constexpr unsigned most_attempts = 5;
+
     /// @brief Makes the object.
     /// @param scans Tells whether the scan still runs; it outlives this object.
     /// @param refresh Starts the refresh; it outlives this object.
@@ -32,8 +33,6 @@ public:
     }
 
     /// @brief Starts the refresh when it is wanted and the scan is not running; does nothing otherwise.
-    /// @details The refresh starts at the first call after the scan ends, so it is late by at most the step of the wait the host
-    /// calls this in: 200 milliseconds in `main`, the step it also stops on.
     void poll();
 
 private:
@@ -41,6 +40,7 @@ private:
     application::GuideRefreshControl& refresh_;
     application::Diagnostics& diagnostics_;
     bool waiting_;
+    unsigned refused_ = 0;
 };
 
 } // namespace qvn::host

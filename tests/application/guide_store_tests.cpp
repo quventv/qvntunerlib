@@ -355,3 +355,67 @@ TEST_CASE("The channels on the air read from a store are those read from a copy 
         CHECK(from_store[at].next == from_copy[at].next);
     }
 }
+
+TEST_CASE("Every event a full store refuses is counted, though the warning is written once", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(1, telemetry);
+    REQUIRE(store.put(event(1, 1, noon, 1h), noon) == GuidePutResult::stored);
+    CHECK(store.capacity_refusals() == 0);
+
+    for (std::uint16_t id = 2; id < 5; ++id) { CHECK(store.put(event(1, id, noon, 1h), noon) == GuidePutResult::capacity_full); }
+
+    CHECK(store.capacity_refusals() == 3);
+    CHECK(telemetry.count == 1);
+}
+
+TEST_CASE("The guide document is built again only when the line-up or an event changed", "[application][guide][cache]")
+{
+    /// @brief An event source that counts its reads and may report a revision.
+    class CountingEvents final : public GuideEventSource {
+    public:
+        CountingEvents(const GuideStore& store, bool tells) : store_(store), tells_(tells) {}
+        [[nodiscard]] std::vector<GuideEvent> events() const override
+        {
+            ++reads;
+            return store_.events();
+        }
+        [[nodiscard]] std::optional<std::uint64_t> content_revision() const noexcept override
+        {
+            return tells_ ? store_.content_revision() : std::nullopt;
+        }
+        void report_invalid() const noexcept override { store_.report_invalid(); }
+        mutable unsigned reads = 0;
+
+    private:
+        const GuideStore& store_;
+        bool tells_;
+    };
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1551, 1, noon, 1h, "First"), noon) == GuidePutResult::stored);
+    qvn::testing::SettableLineup lineup;
+    lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "One"}, 1}};
+    const CountingEvents telling(store, true);
+    const CountingEvents silent(store, false);
+    const LineupGuide guide(lineup, telling);
+    const LineupGuide unsure(lineup, silent);
+
+    const auto first = guide.document();
+    const auto again = guide.document();
+    CHECK(again == first);
+    CHECK(telling.reads == 1);
+
+    REQUIRE(store.put(event(1551, 2, noon + 1h, 1h, "Second"), noon) == GuidePutResult::stored);
+    const auto grown = guide.document();
+    CHECK_THAT(grown, ContainsSubstring("<title>Second</title>"));
+    CHECK(telling.reads == 2);
+
+    lineup.listed.push_back(NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Two"}, 2});
+    CHECK_THAT(guide.document(), ContainsSubstring("<channel id=\"2\">"));
+    CHECK(telling.reads == 3);
+
+    static_cast<void>(unsure.document());
+    static_cast<void>(unsure.document());
+    CHECK(silent.reads == 2);
+}

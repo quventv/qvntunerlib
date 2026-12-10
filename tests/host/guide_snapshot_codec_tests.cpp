@@ -182,3 +182,18 @@ TEST_CASE("An object that stands anywhere but in the list of events is not an ev
     CHECK_FALSE(rig.codec.restored(R"({"events":[],"extra":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
     CHECK(rig.codec.restored(R"({"events":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
 }
+TEST_CASE("The counted form says how many events the text left out for the limit of bytes", "[host][guide][codec][bounds]")
+{
+    Rig rig;
+    const std::vector events{event(1), event(2), event(3)};
+
+    const auto whole = rig.codec.counted(events, noon);
+    CHECK(whole.omitted == 0);
+    CHECK(whole.text == rig.codec.written(events, noon));
+
+    rig.limits.bytes = 100;
+    const auto cut = rig.codec.counted(events, noon);
+    CHECK(cut.omitted == 2);
+    CHECK(cut.text.size() > rig.limits.bytes);
+    CHECK(cut.text == rig.codec.written(events, noon));
+}

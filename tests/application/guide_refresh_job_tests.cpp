@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -60,6 +61,8 @@ struct Record {
     std::atomic<bool> throw_on_reserve{false};
     std::atomic<int> throw_at{0};
     std::atomic<int> streams_made{0};
+    /// @brief Runs when a stream is stopped.
+    std::function<void()> on_stop;
 };
 
 class FakeLease final : public GuideTunerLease {
@@ -98,7 +101,11 @@ public:
         record_.started.push_back(multiplex.frequency().hertz());
         return {};
     }
-    void stop() noexcept override { ++record_.stopped; }
+    void stop() noexcept override
+    {
+        ++record_.stopped;
+        if (record_.on_stop) { record_.on_stop(); }
+    }
 
 private:
     Record& record_;
@@ -600,4 +607,32 @@ TEST_CASE("A refresh that failed is not finished while its summary line is being
     CHECK(held.job.status().outcome == GuideRefreshOutcome::none);
     REQUIRE(held.finish());
     CHECK(held.job.status().outcome == GuideRefreshOutcome::failed);
+}
+TEST_CASE("A stop that comes after the last carrier was read leaves the refresh completed", "[application][guide][refresh]")
+{
+    Fixture fixture(2);
+    std::atomic<int> stops{0};
+    fixture.record.on_stop = [&] {
+        if (++stops == 2) { fixture.job.request_stop(); }
+    };
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.visited == 2);
+    CHECK(status.outcome == GuideRefreshOutcome::completed);
+}
+
+TEST_CASE("A stop that comes while carriers remain ends the refresh as interrupted", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+    fixture.record.on_stop = [&] { fixture.job.request_stop(); };
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.visited == 1);
+    CHECK(status.outcome == GuideRefreshOutcome::interrupted);
 }

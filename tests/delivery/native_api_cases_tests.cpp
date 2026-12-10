@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include "application/silent_diagnostics.hpp"
+#include "delivery/lineup_origin_text.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/service_routes.hpp"
 #include "domain/service_vocabulary.hpp"
@@ -403,4 +404,13 @@ TEST_CASE("A throwing inventory is unavailable and an unknown origin never repor
     REQUIRE(health);
     CHECK(health->status == 503);
     CHECK(health->body == R"({"code":"lineup.unknown"})");
+}
+
+TEST_CASE("Each origin of the line-up has its wire name and a value outside the enumeration has none", "[delivery][api][health]")
+{
+    using qvn::delivery::code_of;
+    CHECK(code_of(LineupOrigin::empty) == "empty");
+    CHECK(code_of(LineupOrigin::restored) == "restored");
+    CHECK(code_of(LineupOrigin::scanned) == "scanned");
+    CHECK_FALSE(code_of(static_cast<LineupOrigin>(-1)).has_value());
 }
