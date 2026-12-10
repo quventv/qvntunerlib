@@ -20,6 +20,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     const auto kept = events_.find(key);
     if (kept != events_.end()) {
         kept->second = std::move(event);
+        revision_.fetch_add(1, std::memory_order_release);
         return GuidePutResult::stored;
     }
     if (events_.size() >= capacity_) {
@@ -33,6 +34,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
         return GuidePutResult::capacity_full;
     }
     events_.emplace(key, std::move(event));
+    revision_.fetch_add(1, std::memory_order_release);
     return GuidePutResult::stored;
 }
 

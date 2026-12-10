@@ -21,6 +21,8 @@
 #include "application/multiplex_key.hpp"
 #include "domain/service_vocabulary.hpp"
 #include "host/atomic_snapshot_file.hpp"
+#include "host/bounded_json.hpp"
+#include "host/snapshot_files.hpp"
 
 namespace qvn::host {
 namespace {
@@ -359,59 +361,17 @@ void FileLineupPersistence::note_handled() noexcept
     try { note_cause(application::HandledException().text()); } catch (...) {}
 }
 
-bool FileLineupPersistence::reject_file() noexcept
-{
-    try {
-        std::error_code error;
-        for (unsigned attempt = 0; attempt < 100; ++attempt) {
-            auto rejected = path_;
-            rejected += attempt == 0 ? ".rejected" : ".rejected." + std::to_string(attempt);
-            if (!std::filesystem::exists(std::filesystem::symlink_status(rejected, error))
-                && (error == std::errc::no_such_file_or_directory || !error)) {
-                error.clear();
-                std::filesystem::rename(path_, rejected, error);
-                return !error;
-            }
-            if (error) { return false; }
-        }
-    } catch (...) {}
-    return false;
-}
-
 std::vector<Channel> FileLineupPersistence::load() noexcept
 {
     try {
         const std::scoped_lock lock(mutex_);
-        std::error_code error;
-        if (!std::filesystem::exists(path_, error)) {
-            if (error) { warn_once("cannot be inspected"); }
-            return {};
-        }
-        if (!std::filesystem::is_regular_file(path_, error) || error) {
-            warn_once("is not a readable regular file");
-            return {};
-        }
-        std::ifstream input(path_, std::ios::binary);
-        if (!input) { warn_once("cannot be opened"); return {}; }
-        std::string contents(maximum_bytes + 1, '\0');
-        input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
-        contents.resize(static_cast<std::size_t>(input.gcount()));
-        const bool read_failed = input.bad() || (!input.eof() && input.fail());
-        input.close();
-        if (read_failed) { warn_once("cannot be read"); return {}; }
+        const auto read = SnapshotFiles().read(path_, maximum_bytes);
+        if (!read) { warn_once(code_of(read.error())); return {}; }
+        if (!*read) { return {}; }
+        const std::string& contents = **read;
         try {
             if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-            std::map<int, std::set<std::string>> object_keys;
-            auto bounded = [&object_keys](int depth, Json::parse_event_t event, Json& parsed) {
-                if (depth > 8) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
-                if (event == Json::parse_event_t::object_start) { object_keys[depth + 1].clear(); }
-                if (event == Json::parse_event_t::key && !object_keys[depth].insert(parsed.get<std::string>()).second) {
-                    throw std::invalid_argument("duplicate snapshot key");
-                }
-                if (event == Json::parse_event_t::object_end) { object_keys.erase(depth + 1); }
-                return true;
-            };
-            auto snapshot = read_snapshot(Json::parse(contents, bounded));
+            auto snapshot = read_snapshot(BoundedJson().parse(contents));
             generation_.store((std::max)(generation_.load(), snapshot.generation));
             return std::move(snapshot.channels);
         } catch (const Json::exception&) {
@@ -420,7 +380,7 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
         } catch (const std::invalid_argument& refused) {
             note_cause(refused.what());
         }
-        warn_once(reject_file() ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
+        warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
     } catch (...) {
         // An operational failure does not make the stored contents malformed.
         note_handled();

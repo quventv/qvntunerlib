@@ -1,5 +1,6 @@
 #include "application/guide_assembler.hpp"
 #include "application/xml_text.hpp"
+#include "domain/event_vocabulary.hpp"
 
 #include <algorithm>
 #include <array>
@@ -46,10 +47,6 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
     return kept;
 }
 
-// The main genres of the content descriptor, from level one 1 to 10.
-constexpr std::array<std::string_view, 10> genres{"Movie/Drama", "News/Current affairs", "Show/Game show", "Sports", "Children's/Youth programmes",
-    "Music/Ballet/Dance", "Arts/Culture", "Social/Political issues/Economics", "Education/Science/Factual topics", "Leisure hobbies"};
-
 std::string programme(const GuideEvent& event, std::string_view channel)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
@@ -58,15 +55,17 @@ std::string programme(const GuideEvent& event, std::string_view channel)
     if (!described.empty()) {
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
     }
+    const domain::EventVocabulary words;
     std::array<bool, 16> named{};
     for (const auto& nibble : event.details.content) {
-        if (nibble.level1 >= 1 && nibble.level1 <= genres.size() && !std::exchange(named[nibble.level1], true)) {
-            written += std::format("    <category>{}</category>\n", XmlText().escaped(genres[nibble.level1 - 1]));
+        const auto genre = words.genre(nibble.level1);
+        if (genre && !std::exchange(named[nibble.level1], true)) {
+            written += std::format("    <category>{}</category>\n", XmlText().escaped(*genre));
         }
     }
     for (const auto& rating : event.details.ratings) {
-        if (rating.rating >= 1 && rating.rating <= 15) {
-            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country), rating.rating + 3);
+        if (const auto age = words.minimum_age(rating.rating)) {
+            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country), *age);
         }
     }
     written += "  </programme>\n";

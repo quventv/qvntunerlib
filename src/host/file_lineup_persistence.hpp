@@ -42,7 +42,6 @@ private:
     void note_cause(std::string_view cause) noexcept;
     // Inside a handler only: notes the exception being handled.
     void note_handled() noexcept;
-    [[nodiscard]] bool reject_file() noexcept;
 
     std::filesystem::path path_;
     std::shared_ptr<spdlog::logger> logger_;

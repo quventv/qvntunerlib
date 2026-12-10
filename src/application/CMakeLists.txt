@@ -7,6 +7,8 @@ add_library(qvn_application STATIC
     european_band_plan.cpp
     grid_band_plans.cpp
     guide_assembler.cpp
+    guide_checkpoint.cpp
+    guide_now.cpp
     guide_store.cpp
     lineup.cpp
     lineup_assembler.cpp
