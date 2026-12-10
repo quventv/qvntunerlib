@@ -169,6 +169,23 @@ public:
     /// @return The comparison, or nothing while no time table has been read.
     [[nodiscard]] std::optional<ClockComparison> clock_check() const;
 
+    /// @brief Starts a refresh of the guide that runs on a thread of its own.
+    /// @details The refresh visits each carrier of the line-up in turn and reads its event tables for a while, on a tuner that
+    /// nobody holds. A viewer, a recording or a scan may take the tuner at any moment, and the refresh lets it go within
+    /// `Options::lock_wait`; a carrier for which no tuner came free in time, one that does not lock and one whose reception
+    /// faults are given up and the refresh goes on.
+    /// @return Nothing once the refresh is under way, or `Error::guide_refresh_running`, `Error::guide_refresh_empty_lineup`
+    /// or `Error::guide_refresh_worker_unavailable`.
+    [[nodiscard]] std::expected<void, Error> start_guide_refresh();
+
+    /// @brief Asks the running refresh of the guide to stop, without waiting for it; does nothing when none runs.
+    void stop_guide_refresh();
+
+    /// @brief Tells where the refresh of the guide stands.
+    /// @return The status, read at once without waiting for the tuner. An internal fault is written at error level and reads as
+    /// the status of a refresh that never ran.
+    [[nodiscard]] GuideRefreshStatus guide_refresh_status() const;
+
     /// @brief Reads what each tuner measures now.
     /// @return One entry for each tuner of the backend, in index order; a tuner that is not open has none, and neither has
     /// one whose reading met an internal fault, which is written at error level.

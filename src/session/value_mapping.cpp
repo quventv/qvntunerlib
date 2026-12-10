@@ -1,10 +1,12 @@
 #include "session/value_mapping.hpp"
 
+#include "domain/contract.hpp"
 #include "domain/event_vocabulary.hpp"
 #include "session/error_mapping.hpp"
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace qvn::session {
 
@@ -16,13 +18,170 @@ std::optional<qvntuner::SignalMeasure> measure_of(const std::optional<applicatio
     return qvntuner::SignalMeasure{measure->value, mapping.of(measure->unit)};
 }
 
+/// @brief Maps a stream of a service by the kind it announces, one overload for each kind.
+class StreamVisitor final : public domain::ServiceComponentVisitor<qvntuner::Stream> {
+public:
+    /// @brief Makes the visitor.
+    /// @param mapping The mapping of the enumerations a stream holds; it outlives the visitor.
+    explicit StreamVisitor(const ValueMapping& mapping) noexcept : mapping_(mapping) {}
+
+    /// @inheritdoc
+    qvntuner::Stream visit(const domain::VideoComponent& component) override
+    {
+        return qvntuner::VideoStream{component.pid(), mapping_.of(component.codec())};
+    }
+
+    /// @inheritdoc
+    qvntuner::Stream visit(const domain::AudioComponent& component) override
+    {
+        return qvntuner::AudioStream{component.pid(), mapping_.of(component.codec()), component.language().text(), mapping_.of(component.purpose())};
+    }
+
+    /// @inheritdoc
+    qvntuner::Stream visit(const domain::SubtitleComponent& component) override
+    {
+        return qvntuner::SubtitleStream{component.pid(), component.language().text(), mapping_.of(component.style()), component.composition_page(),
+            component.ancillary_page()};
+    }
+
+    /// @inheritdoc
+    qvntuner::Stream visit(const domain::TeletextComponent& component) override
+    {
+        return qvntuner::TeletextStream{component.pid(), component.language().text(), mapping_.of(component.purpose()), component.page()};
+    }
+
+    /// @inheritdoc
+    qvntuner::Stream visit(const domain::DataComponent& component) override
+    {
+        return qvntuner::DataStream{component.pid(), component.stream_type()};
+    }
+
+private:
+    const ValueMapping& mapping_;
+};
+
 } // namespace
 
 qvntuner::Channel ValueMapping::of(const application::Channel& channel) const
 {
     const auto& service = channel.numbered.service;
     return qvntuner::Channel{channel.numbered.number, service.name, service.original_network, service.transport_stream,
-        service.service.value(), channel.carrier ? channel.carrier->frequency().hertz() : 0};
+        service.service.value(), channel.carrier ? channel.carrier->frequency().hertz() : 0, of(service.details)};
+}
+
+qvntuner::ServiceKind ValueMapping::of(domain::ServiceKind value) const noexcept
+{
+    using Internal = domain::ServiceKind;
+    switch (value) {
+    case Internal::television: return qvntuner::ServiceKind::television;
+    case Internal::radio: return qvntuner::ServiceKind::radio;
+    case Internal::data: return qvntuner::ServiceKind::data;
+    case Internal::unclassified: return qvntuner::ServiceKind::unclassified;
+    }
+    std::unreachable();
+}
+
+qvntuner::VideoCodec ValueMapping::of(domain::VideoCodec value) const noexcept
+{
+    using Internal = domain::VideoCodec;
+    switch (value) {
+    case Internal::mpeg2: return qvntuner::VideoCodec::mpeg2;
+    case Internal::h264: return qvntuner::VideoCodec::h264;
+    case Internal::hevc: return qvntuner::VideoCodec::hevc;
+    case Internal::vvc: return qvntuner::VideoCodec::vvc;
+    case Internal::unrecognised: return qvntuner::VideoCodec::unrecognised;
+    }
+    std::unreachable();
+}
+
+qvntuner::AudioCodec ValueMapping::of(domain::AudioCodec value) const noexcept
+{
+    using Internal = domain::AudioCodec;
+    switch (value) {
+    case Internal::mpeg: return qvntuner::AudioCodec::mpeg;
+    case Internal::aac: return qvntuner::AudioCodec::aac;
+    case Internal::ac3: return qvntuner::AudioCodec::ac3;
+    case Internal::eac3: return qvntuner::AudioCodec::eac3;
+    case Internal::ac4: return qvntuner::AudioCodec::ac4;
+    case Internal::dts: return qvntuner::AudioCodec::dts;
+    case Internal::unrecognised: return qvntuner::AudioCodec::unrecognised;
+    }
+    std::unreachable();
+}
+
+qvntuner::AudioPurpose ValueMapping::of(domain::AudioPurpose value) const noexcept
+{
+    using Internal = domain::AudioPurpose;
+    switch (value) {
+    case Internal::unspecified: return qvntuner::AudioPurpose::unspecified;
+    case Internal::clean_effects: return qvntuner::AudioPurpose::clean_effects;
+    case Internal::hearing_impaired: return qvntuner::AudioPurpose::hearing_impaired;
+    case Internal::visual_commentary: return qvntuner::AudioPurpose::visual_commentary;
+    }
+    std::unreachable();
+}
+
+qvntuner::SubtitleStyle ValueMapping::of(domain::SubtitleStyle value) const noexcept
+{
+    using Internal = domain::SubtitleStyle;
+    switch (value) {
+    case Internal::normal: return qvntuner::SubtitleStyle::normal;
+    case Internal::hard_of_hearing: return qvntuner::SubtitleStyle::hard_of_hearing;
+    }
+    std::unreachable();
+}
+
+qvntuner::TeletextPurpose ValueMapping::of(domain::TeletextPurpose value) const noexcept
+{
+    using Internal = domain::TeletextPurpose;
+    switch (value) {
+    case Internal::initial: return qvntuner::TeletextPurpose::initial;
+    case Internal::subtitles: return qvntuner::TeletextPurpose::subtitles;
+    case Internal::information: return qvntuner::TeletextPurpose::information;
+    case Internal::schedule: return qvntuner::TeletextPurpose::schedule;
+    case Internal::hearing_impaired_subtitles: return qvntuner::TeletextPurpose::hearing_impaired_subtitles;
+    }
+    std::unreachable();
+}
+
+qvntuner::Stream ValueMapping::of(const domain::ServiceComponent& component) const
+{
+    StreamVisitor visitor(*this);
+    return component.accept(visitor);
+}
+
+qvntuner::ServiceDetails ValueMapping::of(const domain::ServiceDetails& details) const
+{
+    qvntuner::ServiceDetails mapped{of(details.kind), details.service_type, details.provider, details.scrambled, details.high_definition, std::nullopt};
+    if (details.components) {
+        std::vector<qvntuner::Stream> streams;
+        streams.reserve(details.components->size());
+        for (const auto& component : *details.components) {
+            QVN_EXPECTS(component != nullptr);
+            streams.push_back(of(*component));
+        }
+        mapped.streams = std::move(streams);
+    }
+    return mapped;
+}
+
+qvntuner::GuideRefreshOutcome ValueMapping::of(application::GuideRefreshOutcome outcome) const noexcept
+{
+    using Internal = application::GuideRefreshOutcome;
+    switch (outcome) {
+    case Internal::none: return qvntuner::GuideRefreshOutcome::none;
+    case Internal::completed: return qvntuner::GuideRefreshOutcome::completed;
+    case Internal::interrupted: return qvntuner::GuideRefreshOutcome::interrupted;
+    case Internal::failed: return qvntuner::GuideRefreshOutcome::failed;
+    }
+    std::unreachable();
+}
+
+qvntuner::GuideRefreshStatus ValueMapping::of(const application::GuideRefreshStatus& status) const
+{
+    qvntuner::GuideRefreshStatus mapped{status.running, status.total, status.visited, status.skipped, status.events, of(status.outcome), std::nullopt};
+    if (status.start_refusal) { mapped.refusal = ErrorMapping().of(*status.start_refusal); }
+    return mapped;
 }
 
 qvntuner::GuideEvent ValueMapping::of(const application::GuideEvent& event) const

@@ -7,13 +7,17 @@
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
 #include "application/guide_now.hpp"
+#include "application/guide_refresh.hpp"
 #include "application/network_clock.hpp"
 #include "application/lineup.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "domain/service_component.hpp"
+#include "domain/service_details.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/service.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::session {
@@ -128,6 +132,57 @@ public:
     /// @param reading The comparison.
     /// @return The public comparison.
     [[nodiscard]] qvntuner::ClockComparison of(const application::ClockReading& reading) const;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::ServiceKind of(domain::ServiceKind value) const noexcept;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::VideoCodec of(domain::VideoCodec value) const noexcept;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::AudioCodec of(domain::AudioCodec value) const noexcept;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::AudioPurpose of(domain::AudioPurpose value) const noexcept;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::SubtitleStyle of(domain::SubtitleStyle value) const noexcept;
+
+    /// @brief Maps a value of the service vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::TeletextPurpose of(domain::TeletextPurpose value) const noexcept;
+
+    /// @brief Maps one stream of a service.
+    /// @param component The stream, of whichever kind.
+    /// @return The public stream of the same kind.
+    [[nodiscard]] qvntuner::Stream of(const domain::ServiceComponent& component) const;
+
+    /// @brief Maps what the tables say of a service.
+    /// @param details The details.
+    /// @return The public details; a field the tables did not give is empty.
+    /// @pre No stream of the service is null.
+    [[nodiscard]] qvntuner::ServiceDetails of(const domain::ServiceDetails& details) const;
+
+    /// @brief Maps how a refresh of the guide ended.
+    /// @param outcome The outcome.
+    /// @return The public outcome.
+    [[nodiscard]] qvntuner::GuideRefreshOutcome of(application::GuideRefreshOutcome outcome) const noexcept;
+
+    /// @brief Maps where a refresh of the guide stands.
+    /// @param status The status.
+    /// @return The public status, with the refusal of the last start as a public error.
+    [[nodiscard]] qvntuner::GuideRefreshStatus of(const application::GuideRefreshStatus& status) const;
 
     /// @brief Maps the end of a stream.
     /// @param end The end.

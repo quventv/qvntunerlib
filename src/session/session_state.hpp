@@ -12,13 +12,16 @@
 #include "application/carrier_plan.hpp"
 #include "application/diagnostics.hpp"
 #include "application/channel_numbering.hpp"
+#include "application/guide_refresh_job.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup.hpp"
+#include "application/lineup_carriers.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
 #include "application/scan_use_case.hpp"
+#include "application/sharing_guide_tuners.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "application/wall_clock.hpp"
@@ -63,6 +66,10 @@ struct qvntuner::Session::State {
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen);
 
+    /// @brief Starts a refresh of the guide and maps the reason it did not start.
+    /// @return Nothing once under way, or the reason it did not start.
+    [[nodiscard]] std::expected<void, Error> start_guide_refresh();
+
     /// @brief Lists the tuners of the machine as the inventory describes them, once, for every function that needs them.
     /// @return The entries, or the reason the inventory could not be read.
     [[nodiscard]] std::expected<std::vector<qvn::application::TunerDevice>, Error> inventory_entries() const;
@@ -90,6 +97,10 @@ struct qvntuner::Session::State {
     qvn::application::ScanUseCase rescan;
     qvn::application::ScanJob scans;
     qvn::application::TunedChannelStreams streams;
+    // Unmade before the reception, the sharing and the store.
+    qvn::application::LineupCarriers carriers{lineup};
+    qvn::application::SharingGuideTuners guide_tuners{sharing};
+    qvn::application::GuideRefreshJob guide_refresh;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
     qvn::session::Roles roles;
 };

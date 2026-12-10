@@ -31,6 +31,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
           qvn::session::BackendTuners(*backend)),
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
+      guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(), .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics}
@@ -64,6 +65,16 @@ std::expected<void, Error> Session::State::start_scan(std::optional<std::shared_
     });
 }
 
+std::expected<void, Error> Session::State::start_guide_refresh()
+{
+    return qvn::session::FaultBoundary(*diagnostics).refusing("guide refresh start", Error::guide_refresh_worker_unavailable, [&]() -> std::expected<void, Error> {
+        diagnostics->debug("session.guide_refresh", "A refresh of the guide was asked.");
+        const auto started = guide_refresh.start();
+        if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
+        return {};
+    });
+}
+
 std::expected<std::vector<qvn::application::TunerDevice>, Error> Session::State::inventory_entries() const
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("device enumeration", Error::tuner_failed, [this]() -> std::expected<std::vector<qvn::application::TunerDevice>, Error> {
@@ -77,6 +88,7 @@ Session::State::~State()
 {
     diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
+    guide_refresh.request_stop();
     pause.wake();
     registry->close_all();
 }

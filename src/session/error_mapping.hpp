@@ -2,6 +2,7 @@
 
 #include "application/band_plan_error.hpp"
 #include "application/channel_streams.hpp"
+#include "application/guide_refresh.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/scan_control.hpp"
 #include "application/tuner.hpp"
@@ -33,6 +34,11 @@ public:
     /// @param error The refusal.
     /// @return The public error with the same code.
     [[nodiscard]] qvntuner::Error of(application::LeaseError error) const noexcept;
+
+    /// @brief Maps the refusal to start a refresh of the guide.
+    /// @param error The refusal.
+    /// @return The public error with the same code.
+    [[nodiscard]] qvntuner::Error of(application::GuideRefreshStartError error) const noexcept;
 
     /// @brief Maps the refusal of a plan or a plan table.
     /// @param error The refusal.

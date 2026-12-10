@@ -18,7 +18,8 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/qvntuner.hpp` | The session, its values, its errors and the version. |
 | `qvntuner/session.hpp` | `Options`, `LogSink`, `Session`, `ChannelStream`. |
 | `qvntuner/types.hpp` | `Channel`, `ScanStatus`, `SignalReading`, `Device` and the enumerations they use. |
-| `qvntuner/guide.hpp` | `GuideEvent`, `GuideRating`, `ChannelGuide` and `ClockComparison`. |
+| `qvntuner/guide.hpp` | `GuideEvent`, `GuideRating`, `ChannelGuide`, `ClockComparison`, `GuideRefreshStatus` and `GuideRefreshOutcome`. |
+| `qvntuner/service.hpp` | `ServiceDetails`, `Stream` with its five stream types, and the enumerations of what a service is and carries. |
 | `qvntuner/passport.hpp` | `Passport` and the enumerations of what a tuner can do. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
 | `qvntuner/version.hpp` | `version()`. |
@@ -44,6 +45,7 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 | What | When its session is destroyed |
 |---|---|
 | A running scan | Stopped. |
+| A running refresh of the guide | Stopped. |
 | An open `ChannelStream` | Ended: `read` gives `StreamEnd::source_ended`. The stream may be read and destroyed after the session. |
 | A `RecordingLease` | Void. Nothing releases it, as its tuner went with the session. |
 | A `Server` over it | Keeps serving: the server holds the state of the session. The scan stops, the streams end and the device closes when the last of the two is gone. |
@@ -54,15 +56,23 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 
 ## Functions that answer empty on a fault
 
-A fault of an internal role is written at error level with its cause. These functions then answer an empty value, which reads the same as an honest empty one: `channels` an empty line-up, `lineup_origin` `empty`, `scan_status` the status of a scan that never ran, `plans` no plan, `signal` an entry with no reading. `guide_xmltv` and `guide_now` are the exceptions: they answer `Error::tuner_failed`, since a caller that replaces its own guide with the answer must not do so on a fault.
+A fault of an internal role is written at error level with its cause. These functions then answer an empty value, which reads the same as an honest empty one: `channels` an empty line-up, `lineup_origin` `empty`, `scan_status` the status of a scan that never ran, `plans` no plan, `signal` an entry with no reading, `guide_refresh_status` the status of a refresh that never ran. `guide_xmltv` and `guide_now` are the exceptions: they answer `Error::tuner_failed`, since a caller that replaces its own guide with the answer must not do so on a fault.
 
 ## The guide as values
 
 `guide_now` answers one `ChannelGuide` for each channel of the line-up, in its order: the event on the air and the one that follows, as `GuideEvent` values with their times in universal time (`std::chrono::sys_seconds`), their texts, the names of their main genres, each once, and the ratings that name an age. An empty list is an empty line-up and an entry with no `now` and no `next` is a channel the guide holds nothing for at this instant; neither is a failure. `clock_check` answers how the clock of the machine stood against the time a multiplex broadcast, or nothing while no time table has been read, and cannot fail; a skew of more than two minutes either way is `suspect`.
 
+## The description of a service
+
+Each `Channel` carries `details`, a `ServiceDetails`: its `kind` (television, radio, data or unclassified), the `service_type` the network announces, the `provider`, whether it is `scrambled`, whether it is `high_definition`, and its `streams`. A field that the tables did not give is empty and not a guess: a channel read before its service description table has no type, and one whose programme map was not read has no list of streams, which is not an empty list. A `Stream` is a `std::variant` of `VideoStream`, `AudioStream`, `SubtitleStream`, `TeletextStream` and `DataStream`, each holding its packet identifier and what its kind says (the codec, the language as three letters, the purpose, the pages). The variant is closed: a new kind of stream comes with a version of the library that says so, and a caller that visits it without a branch for each alternative is told by its compiler. The HTTP interface gives the same fields on `GET /api/v1/channels/<number>`. What the tables carry and where they come from is in [guide.md](guide.md).
+
+## The refresh of the guide
+
+`start_guide_refresh` starts a refresh on a thread of its own and returns at once: the event tables of each carrier of the line-up are read in turn, on a tuner nobody holds, which a viewer, a recording or a scan may take at any moment and the refresh then lets go. It returns `Error::guide_refresh_running` when one is running, `Error::guide_refresh_empty_lineup` when the line-up names no carrier and `Error::guide_refresh_worker_unavailable` when the thread could not be made. `guide_refresh_status` says where it stands (`running`, the carriers `total`, `visited` and `skipped`, the `events` the guide holds, how the last one ended as a `GuideRefreshOutcome`, and the `refusal` of the last start), and `stop_guide_refresh` asks it to stop without waiting. Destroying the session stops it. A session and a host that serves the same line-up each run their own refresh: they share nothing.
+
 ## Options
 
-`Options::lock_wait` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. The entry point that opens a session from options, `Session::open`, comes with the build of the library and is not declared until it exists.
+``Options::lock_wait`` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. The entry point that opens a session from options, `Session::open`, comes with the build of the library and is not declared until it exists.
 
 ## Server options
 

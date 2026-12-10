@@ -796,3 +796,73 @@ TEST_CASE("The roles of a session each answer as the part they stand for", "[ses
     CHECK(roles->guide.document().find("<tv") != std::string::npos);
     CHECK(roles->diagnostics.get() == state->diagnostics.get());
 }
+
+TEST_CASE("A refresh of the guide that was never started says so", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    const auto session = make_session(state, three_channels());
+
+    const auto status = session.guide_refresh_status();
+
+    CHECK_FALSE(status.running);
+    CHECK(status.total == 0);
+    CHECK(status.outcome == qvntuner::GuideRefreshOutcome::none);
+    CHECK_FALSE(status.refusal.has_value());
+}
+
+TEST_CASE("A refresh of the guide over an empty line-up is refused and the refusal is remembered", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    auto session = make_session(state);
+
+    const auto started = session.start_guide_refresh();
+
+    REQUIRE_FALSE(started);
+    CHECK(started.error() == Error::guide_refresh_empty_lineup);
+    CHECK(session.guide_refresh_status().refusal == std::optional<Error>(Error::guide_refresh_empty_lineup));
+}
+
+TEST_CASE("A refresh of the guide runs, is refused a second start, and stops on request", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+
+    REQUIRE(session.start_guide_refresh());
+    const auto again = session.start_guide_refresh();
+
+    CHECK(session.guide_refresh_status().running);
+    CHECK(session.guide_refresh_status().total == 2);
+    REQUIRE_FALSE(again);
+    CHECK(again.error() == Error::guide_refresh_running);
+    session.stop_guide_refresh();
+    CHECK(within_two_seconds([&] { return !session.guide_refresh_status().running; }));
+    CHECK(session.guide_refresh_status().outcome == qvntuner::GuideRefreshOutcome::interrupted);
+}
+
+TEST_CASE("A refresh whose receptions fault gives up each carrier and ends", "[session][facade][guide][faults]")
+{
+    const auto state = new_state();
+    state->stream_fault = testing::Fault::runtime;
+    auto session = make_session(state, three_channels());
+
+    REQUIRE(session.start_guide_refresh());
+
+    REQUIRE(within_two_seconds([&] { return !session.guide_refresh_status().running; }));
+    const auto status = session.guide_refresh_status();
+    CHECK(status.outcome == qvntuner::GuideRefreshOutcome::completed);
+    CHECK(status.visited == 0);
+    CHECK(status.skipped == 2);
+}
+
+TEST_CASE("Destroying a session does not wait for the dwell of a refresh of the guide", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    auto session = std::make_unique<Session>(make_session(state, three_channels()));
+    REQUIRE(session->start_guide_refresh());
+    std::this_thread::sleep_for(200ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    session.reset();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+}

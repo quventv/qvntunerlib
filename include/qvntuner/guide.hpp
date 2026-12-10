@@ -4,10 +4,14 @@
 /// @brief Defines the values of the programme guide the library hands to its callers.
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "qvntuner/error.hpp"
 
 namespace qvntuner {
 
@@ -59,6 +63,50 @@ struct ClockComparison {
     std::chrono::sys_seconds observed;
     /// @brief Whether the clock of the machine is called wrong: the skew passes two minutes on either side.
     bool suspect;
+};
+
+/// @brief Tells how the last refresh of the guide that ended did so.
+enum class GuideRefreshOutcome {
+    /// @brief No refresh has ended since the session opened.
+    none,
+    /// @brief Every carrier was visited or given up for want of a tuner.
+    completed,
+    /// @brief The caller stopped the refresh.
+    interrupted,
+    /// @brief A fault ended the refresh before it had visited every carrier.
+    failed,
+};
+
+/// @brief Gets the code of an outcome in the documents of the HTTP interface.
+/// @param outcome The outcome.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(GuideRefreshOutcome outcome) noexcept
+{
+    switch (outcome) {
+    case GuideRefreshOutcome::none: return "none";
+    case GuideRefreshOutcome::completed: return "completed";
+    case GuideRefreshOutcome::interrupted: return "interrupted";
+    case GuideRefreshOutcome::failed: return "failed";
+    }
+    return "unknown";
+}
+
+/// @brief Tells where a refresh of the guide stands.
+struct GuideRefreshStatus {
+    /// @brief Whether a refresh is running.
+    bool running = false;
+    /// @brief The carriers the running or the last refresh has to visit.
+    std::size_t total = 0;
+    /// @brief The carriers it read the guide of.
+    std::size_t visited = 0;
+    /// @brief The carriers it gave up: no tuner came free in time, the tuner was taken away or would not lock.
+    std::size_t skipped = 0;
+    /// @brief The events the guide holds now.
+    std::size_t events = 0;
+    /// @brief How the last refresh that ended did so.
+    GuideRefreshOutcome outcome = GuideRefreshOutcome::none;
+    /// @brief Why the last attempt to start a refresh was refused; empty when it was accepted or none was made.
+    std::optional<Error> refusal{};
 };
 
 } // namespace qvntuner

@@ -7,6 +7,7 @@
 #include "qvntuner/error.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/service.hpp"
 #include "qvntuner/session.hpp"
 #include "qvntuner/types.hpp"
 #include "qvntuner/version.hpp"
