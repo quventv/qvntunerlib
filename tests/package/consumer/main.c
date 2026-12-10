@@ -27,20 +27,25 @@ int main(void)
 {
     qvn_catalog* catalog = nullptr;
     uint32_t held = 1;
+    fprintf(stderr, "The library is loaded.\n");
     if ((qvn_abi_version() >> 16) != QVN_ABI_MAJOR) {
         fprintf(stderr, "The library has another major version of the interface.\n");
         return 1;
     }
+    fprintf(stderr, "The version of the interface is the one of the header.\n");
     if (qvn_catalog_create(&catalog) != QVN_STATUS_OK) {
         fprintf(stderr, "The catalog could not be made.\n");
         return 1;
     }
+    fprintf(stderr, "The catalog is made.\n");
     if (qvn_catalog_holds(catalog, "no such backend", &held) != QVN_STATUS_OK || held != 0) {
         fprintf(stderr, "A name the catalog does not hold was reported as held.\n");
         qvn_catalog_destroy(catalog);
         return 1;
     }
+    fprintf(stderr, "The name is not held.\n");
     qvn_catalog_destroy(catalog);
+    fprintf(stderr, "The catalog is destroyed.\n");
     for (int round = 0; round < 50; ++round) {
         qvn_catalog* again = nullptr;
         if (qvn_catalog_create(&again) != QVN_STATUS_OK) {

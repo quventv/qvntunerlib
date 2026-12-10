@@ -21,6 +21,11 @@ try {
     $gate = Join-Path $Work 'gate.ts'
     & mkfifo $gate
     if ($LASTEXITCODE -ne 0) { throw 'Cannot create FIFO fixture' }
+    # A guide with a future event keeps the first guide refresh from taking the tuner once the scan ends, so the
+    # signal slot is clear when the scan is, however slowly the host runs.
+    $futureEvent = '{"network":8572,"transport":1,"service":1,"event":7,"starts":4102444800,"lasts":1800,"title":"Titolo","description":"","details":{"extendedDescription":"","content":[],"ratings":[],"components":[]}}'
+    New-Item -ItemType Directory -Path $data | Out-Null
+    [IO.File]::WriteAllText((Join-Path $data 'guide.json'), ('{"version":1,"savedAt":0,"events":[' + $futureEvent + ']}'))
     # Nonblocking writer proves the scan reached its first tuner read.
     Add-Type -TypeDefinition @"
     using System;
@@ -161,8 +166,7 @@ try {
         $childErrors.WaitAsync([TimeSpan]::FromSeconds(2)).GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $Work 'restored-child.log')
     }
     Write-Output 'Restart fixture: restored lineup and generation one before readiness; explicit scan advanced to generation two.'
-    # A guide with a future event keeps the first guide refresh from starting, so the persistence refusal is the only one the host can meet.
-    $futureEvent = '{"network":8572,"transport":1,"service":1,"event":7,"starts":4102444800,"lasts":1800,"title":"Titolo","description":"","details":{"extendedDescription":"","content":[],"ratings":[],"components":[]}}'
+    # The same guide keeps the first guide refresh from starting, so the persistence refusal is the only one the host can meet.
     [IO.File]::WriteAllText((Join-Path $data 'guide.json'), ('{"version":1,"savedAt":0,"events":[' + $futureEvent + ']}'))
     $oldBytes = [IO.File]::ReadAllBytes($persisted)
     if ((& id -u) -ne '0') {
@@ -220,12 +224,13 @@ try {
         $restoredConsole = $null
         try {
             $restoredConsole = Start-ConsoleFixture $data
-            $deadline = [DateTime]::UtcNow.AddSeconds(5)
+            # Health answers before the background scan is asked.
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
             $health = $null
             do {
                 try { $health = Invoke-RestMethod "http://127.0.0.1:$($restoredConsole.Api)/api/v1/health" -TimeoutSec 1 }
                 catch { $health = $null }
-                if ($health -or $restoredConsole.Process.HasExited) { break }
+                if ($health.scanRefusal -or $restoredConsole.Process.HasExited) { break }
                 Start-Sleep -Milliseconds 50
             } while ([DateTime]::UtcNow -lt $deadline)
             if (-not $health -or $health.lineup -ne 'restored' -or $health.scanRefusal -ne 'scan.persistence_refused') {
