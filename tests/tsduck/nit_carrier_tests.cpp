@@ -255,6 +255,30 @@ TEST_CASE("A single T2 pipe locks without selection on the tuner emulator; multi
     }
 }
 
+TEST_CASE("A carrier of a delivery system the tuner lacks is refused whatever its kind, and the tuner stays usable", "[tsduck][nit]")
+{
+    const EmulatedTuner emulation(false);
+    TestPlatform platform;
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    const auto frequency = requested.frequency();
+    const auto satellite = domain::Frequency::from_hertz(11700000000).value();
+    const domain::CableMultiplex cable(frequency, 6900000);
+    const domain::SatelliteMultiplex first(satellite, domain::Polarisation::horizontal, 27500000, domain::SatelliteGeneration::first);
+    const domain::SatelliteMultiplex second(satellite, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::second);
+    const domain::SatelliteMultiplex left(satellite, domain::Polarisation::left, 22000000, domain::SatelliteGeneration::first);
+    const domain::SatelliteMultiplex right(satellite, domain::Polarisation::right, 22000000, domain::SatelliteGeneration::second);
+    const domain::AtscMultiplex atsc(frequency);
+
+    for (const domain::Multiplex* carrier : std::initializer_list<const domain::Multiplex*>{&cable, &first, &second, &left, &right, &atsc}) {
+        const auto refused = tuner.tune(*carrier, nullptr);
+        INFO(tuner.last_failure());
+        CHECK_FALSE(refused);
+    }
+
+    REQUIRE(tuner.tune(requested, nullptr));
+    CHECK(tuner.read_services());
+}
+
 TEST_CASE("The carrier ABI round trip preserves all tuning fields including automatic T2 and pipe zero", "[tsduck][nit]")
 {
     const auto f = domain::Frequency::from_hertz(546000000).value();

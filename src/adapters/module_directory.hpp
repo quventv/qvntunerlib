@@ -1,5 +1,7 @@
 #pragma once
 
+// The fallback branches run only when the loader fails.
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
