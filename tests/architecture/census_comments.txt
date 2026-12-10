@@ -9,7 +9,6 @@
 1 src/adapters/bda/CMakeLists.txt
 1 src/adapters/hdhomerun/CMakeLists.txt
 2 src/adapters/tsduck/CMakeLists.txt
-1 src/adapters/tsduck/ts_file_reception.cpp
 1 src/adapters/usbhost/CMakeLists.txt
 5 src/adapters/usbhost/usbhost_session.cpp
 1 src/delivery/CMakeLists.txt
@@ -24,7 +23,4 @@
 1 tests/hdhomerun/CMakeLists.txt
 1 tests/hdhomerun/fake_hdhomerun.hpp
 2 tests/host/CMakeLists.txt
-1 tests/host/file_lineup_persistence_tests.cpp
 4 tests/tsduck/CMakeLists.txt
-2 tests/tsduck/scripted_bridge.cpp
-2 tests/tsduck/service_filter_tests.cpp

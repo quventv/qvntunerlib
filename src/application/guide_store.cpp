@@ -20,6 +20,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     const auto kept = events_.find(key);
     if (kept != events_.end()) {
         kept->second = std::move(event);
+        revision_.fetch_add(1, std::memory_order_release);
         return GuidePutResult::stored;
     }
     if (events_.size() >= capacity_) {
@@ -28,19 +29,24 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     if (events_.size() >= capacity_) {
         lock.unlock();
         if (!capacity_reported_.test_and_set()) {
-            try { telemetry_.report(TelemetryLevel::warning, "guide.capacity", "Guide event capacity reached."); } catch (...) {}
+            warn("guide.capacity", "Guide event capacity reached.");
         }
         return GuidePutResult::capacity_full;
     }
     events_.emplace(key, std::move(event));
+    revision_.fetch_add(1, std::memory_order_release);
     return GuidePutResult::stored;
 }
 
-void GuideStore::report_invalid() const
+void GuideStore::report_invalid() const noexcept
 {
-    if (!invalid_reported_.test_and_set()) {
-        try { telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused."); } catch (...) {}
-    }
+    if (!invalid_reported_.test_and_set()) { warn("guide.invalid", "Invalid guide event refused."); }
+}
+
+void GuideStore::warn(std::string_view site, std::string_view message) const noexcept
+{
+    try { telemetry_.report(TelemetryLevel::warning, site, message); }
+    catch (...) { refused_reports_.fetch_add(1, std::memory_order_relaxed); }
 }
 
 std::vector<GuideEvent> GuideStore::events() const

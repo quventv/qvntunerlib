@@ -1,0 +1,46 @@
+#include "host/snapshot_files.hpp"
+
+#include <fstream>
+#include <system_error>
+
+namespace qvn::host {
+
+std::expected<std::optional<std::string>, SnapshotReadFailure> SnapshotFiles::read(const std::filesystem::path& path, std::size_t most) const
+{
+    std::error_code error;
+    if (!std::filesystem::exists(path, error)) {
+        if (error) { return std::unexpected(SnapshotReadFailure::inspect); }
+        return std::optional<std::string>{};
+    }
+    if (!std::filesystem::is_regular_file(path, error) || error) { return std::unexpected(SnapshotReadFailure::not_regular); }
+    std::ifstream input(path, std::ios::binary);
+    if (!input) { return std::unexpected(SnapshotReadFailure::open); }
+    std::string contents(most + 1, '\0');
+    input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    contents.resize(static_cast<std::size_t>(input.gcount()));
+    const bool read_failed = input.bad() || (!input.eof() && input.fail());
+    input.close();
+    if (read_failed) { return std::unexpected(SnapshotReadFailure::read); }
+    return std::optional<std::string>(std::move(contents));
+}
+
+bool SnapshotFiles::set_aside(const std::filesystem::path& path) const noexcept
+{
+    try {
+        std::error_code error;
+        for (unsigned attempt = 0; attempt < 100; ++attempt) {
+            auto rejected = path;
+            rejected += attempt == 0 ? ".rejected" : ".rejected." + std::to_string(attempt);
+            if (!std::filesystem::exists(std::filesystem::symlink_status(rejected, error))
+                && (error == std::errc::no_such_file_or_directory || !error)) {
+                error.clear();
+                std::filesystem::rename(path, rejected, error);
+                return !error;
+            }
+            if (error) { return false; }
+        }
+    } catch (...) { return false; }
+    return false;
+}
+
+} // namespace qvn::host

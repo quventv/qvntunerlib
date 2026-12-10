@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string_view>
+#include <utility>
 
 namespace qvn::domain {
 
@@ -23,7 +24,7 @@ enum class ValueError {
     case ValueError::above_range:
         return "value.above_range";
     }
-    return "value.unknown";
+    std::unreachable();
 }
 
 } // namespace qvn::domain

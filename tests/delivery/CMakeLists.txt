@@ -3,8 +3,11 @@ find_package(nlohmann_json CONFIG REQUIRED)
 qvn_add_tests(qvn_delivery_tests
     SOURCES
         deadline_stream_tests.cpp
+        guide_documents_tests.cpp
+        guide_refresh_routes_tests.cpp
         json_reply_tests.cpp
         token_gate_tests.cpp
+        guide_routes_tests.cpp
         device_passport_cases_tests.cpp
         device_passport_documents_tests.cpp
         server_sent_events_tests.cpp
@@ -18,6 +21,8 @@ qvn_add_tests(qvn_delivery_tests
         native_api_frontend_tests.cpp
         recording_lease_frontend_tests.cpp
         scan_request_documents_tests.cpp
+        service_documents_tests.cpp
+        service_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
 target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
 

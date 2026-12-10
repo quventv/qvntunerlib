@@ -58,6 +58,11 @@ public:
     /// @brief Reads a model identifier; malformed paths report one notice.
     [[nodiscard]] std::optional<BdaDeviceId> identify(std::string_view path);
 
+    /// @brief Tells whether the model a path names has a vendor extension of its own.
+    /// @param device_path The driver's device path.
+    /// @return True for a registered model; false for an unknown one, a malformed path and a path with no identifier. Reports no notice.
+    [[nodiscard]] bool registered(std::string_view device_path) const;
+
     /// @brief Selects a model extension or the uncalibrated fallback.
     /// @param device_path The driver's device path, used only for registry lookup.
     /// @param signal The reader of the current driver signal.

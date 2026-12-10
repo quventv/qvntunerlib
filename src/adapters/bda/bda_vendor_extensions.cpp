@@ -39,6 +39,24 @@ std::unique_ptr<application::VendorExtension> solo_hd(BdaVendorExtensions::Signa
     return std::make_unique<BdaUncalibratedExtension>(std::move(signal));
 }
 
+/// @brief Names a model whose driver has a vendor extension of its own.
+struct Registered {
+    BdaDeviceId id;
+    BdaNotice notice;
+    std::unique_ptr<application::VendorExtension> (*open)(BdaVendorExtensions::SignalReader);
+};
+
+constexpr std::array known{Registered{{0x2040, 0x8268}, BdaNotice::uncalibrated_measure, solo_hd}};
+
+/// @brief Finds the registered model of an identifier.
+/// @param id The model, or nothing when the path named none.
+/// @return The entry, or null when the model is not registered.
+const Registered* find_registered(const std::optional<BdaDeviceId>& id)
+{
+    const auto entry = std::ranges::find_if(known, [&id](const Registered& each) { return id == each.id; });
+    return entry == known.end() ? nullptr : &*entry;
+}
+
 bool delimiter(char value)
 {
     return value == '#' || value == '\\' || value == '/' || value == '&';
@@ -99,24 +117,24 @@ std::optional<BdaDeviceId> BdaVendorExtensions::identify(std::string_view path)
     if (send) { send(BdaNotice::malformed_id); }
     return std::nullopt;
 }
+bool BdaVendorExtensions::registered(std::string_view device_path) const
+{
+    const auto read = BdaDeviceId::read(device_path);
+    return read && find_registered(*read) != nullptr;
+}
+
 std::unique_ptr<application::VendorExtension> BdaVendorExtensions::open(std::string_view device_path, SignalReader signal)
 {
-    struct Registered {
-        BdaDeviceId id;
-        BdaNotice notice;
-        std::unique_ptr<application::VendorExtension> (*open)(SignalReader);
-    };
-    constexpr std::array known{Registered{{0x2040, 0x8268}, BdaNotice::uncalibrated_measure, solo_hd}};
     const auto id = identify(device_path);
-    const auto entry = std::ranges::find_if(known, [&id](const Registered& each) { return id == each.id; });
-    const auto kind = entry == known.end() ? BdaNotice::unknown_device : entry->notice;
+    const auto entry = find_registered(id);
+    const auto kind = entry ? entry->notice : BdaNotice::unknown_device;
     NoticeSink send;
     {
         const std::scoped_lock lock(mutex_);
         if (reported_.insert(id).second) { send = notice_; }
     }
     if (send) { send(kind); }
-    if (entry != known.end()) { return entry->open(std::move(signal)); }
+    if (entry) { return entry->open(std::move(signal)); }
     return std::make_unique<BdaUncalibratedExtension>(std::move(signal));
 }
 

@@ -24,12 +24,14 @@
 #include "application/handled_exception.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/lineup_persistence.hpp"
+#include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
 #include "delivery/device_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "application/lineup_assembler.hpp"
 #include "application/tuned_channel_streams.hpp"
+#include "application/wall_clock.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #if defined(QVN_HAS_SATIP_FRONTEND)
@@ -44,6 +46,7 @@
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
+#include "host/logger_diagnostics.hpp"
 #include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
@@ -265,7 +268,11 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::MultiplexSharing sharing(backend.tuners(), options->lock_wait);
     application::GuideStore events(most_guide_events, telemetry);
     application::SignalBoard signal(backend.tuners());
-    const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(events, signal);
+    host::LoggerDiagnostics diagnostics(log, telemetry, log_failures);
+    const application::SystemWallClock wall_clock;
+    application::NetworkClock network_clock(wall_clock, diagnostics);
+    const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(
+        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
     if (!child && !service) {

@@ -60,9 +60,9 @@ std::unique_ptr<application::Tuner> HdHomeRunBackend::tuner(std::size_t index) c
     return std::make_unique<HdHomeRunNetworkTuner>(request_, index);
 }
 
-std::unique_ptr<application::ReceptionFactory> HdHomeRunBackend::reception(application::GuideStore& events, application::SignalBoard& signal) const
+std::unique_ptr<application::ReceptionFactory> HdHomeRunBackend::reception(const application::ReceptionParts& parts) const
 {
-    return std::make_unique<PacketInputReception<HdHomeRunSession>>(request_, events, signal);
+    return std::make_unique<PacketInputReception<HdHomeRunSession>>(request_, parts);
 }
 
 std::unique_ptr<application::DeviceInventory> HdHomeRunBackend::inventory() const

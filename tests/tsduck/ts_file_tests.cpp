@@ -1,3 +1,4 @@
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <algorithm>
 #include <chrono>
@@ -221,7 +222,8 @@ TEST_CASE("A single recording backend refuses an out-of-range reception index", 
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    qvn::adapters::TsFileReception reception("unused", events, signal);
+    const qvn::testing::QuietParts quiet(events, signal);
+    qvn::adapters::TsFileReception reception("unused", quiet.parts());
     CHECK_THROWS_AS(reception.stream(1, packets), std::out_of_range);
     CHECK(reception.stream(0, packets));
 }
@@ -235,7 +237,8 @@ TEST_CASE("A replay publishes the recording again and again until it is stopped,
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    TsFileMultiplexStream stream(recording.path(), packets, events, signal, 0);
+    const qvn::testing::QuietParts quiet(events, signal);
+    TsFileMultiplexStream stream(recording.path(), packets, quiet.parts(), 0);
     const auto reader = packets.subscribe();
 
     const auto began = std::chrono::steady_clock::now();
@@ -263,7 +266,8 @@ TEST_CASE("Stopping a slow recorded replay does not wait for its next packet dea
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    TsFileMultiplexStream stream(recording.path(), packets, events, signal, 0);
+    const qvn::testing::QuietParts quiet(events, signal);
+    TsFileMultiplexStream stream(recording.path(), packets, quiet.parts(), 0);
     const auto reader = packets.subscribe();
 
     REQUIRE(stream.start(any_carrier));
@@ -300,6 +304,7 @@ TEST_CASE("Replay reports normal shutdown and callback failures without throwing
         std::promise<void> received;
         std::atomic_flag announced{};
         auto ready = received.get_future();
+        qvn::application::IgnoredTime ignored;
         qvn::adapters::StreamOutput output{
             [&](std::span<const std::uint8_t>) {
                 if (!announced.test_and_set()) { received.set_value(); }
@@ -308,6 +313,7 @@ TEST_CASE("Replay reports normal shutdown and callback failures without throwing
             [](qvn::application::GuideEvent) {},
             [](const qvn::application::SignalReading&) {},
             [&] { if (end_fails) { throw std::runtime_error("end"); } },
+            ignored,
             diagnostic,
         };
         TsFileMultiplexStream stream(recording.path(), std::move(output));
@@ -360,11 +366,13 @@ TEST_CASE("A replay whose recording shrinks below one packet ends instead of spi
     auto done = ended.get_future();
     std::error_code resized;
     auto diagnostic = std::make_shared<CountStreamDiagnostic>();
+    qvn::application::IgnoredTime ignored;
     qvn::adapters::StreamOutput output{
         [](std::span<const std::uint8_t>) {},
         [](qvn::application::GuideEvent) {},
         [&](const qvn::application::SignalReading&) { std::filesystem::resize_file(recording.path(), 1, resized); },
         [&] { ended.set_value(); },
+        ignored,
         diagnostic,
     };
     TsFileMultiplexStream stream(recording.path(), std::move(output));

@@ -6,15 +6,21 @@ add_library(qvn_application STATIC
     device_passport.cpp
     grid_band_plans.cpp
     guide_assembler.cpp
+    guide_checkpoint.cpp
+    guide_now.cpp
+    guide_refresh_job.cpp
     guide_store.cpp
     lineup.cpp
     lineup_assembler.cpp
+    lineup_carriers.cpp
     lineup_guide.cpp
     multiplex_sharing.cpp
+    network_clock.cpp
     packet_fan_out.cpp
     plan_options.cpp
     scan_job.cpp
     scan_use_case.cpp
+    sharing_guide_tuners.cpp
     teletext/data_unit_reader.cpp
     teletext/page_assembler.cpp
     teletext/page_cache.cpp

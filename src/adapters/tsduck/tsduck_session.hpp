@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/tuner.hpp"
 #include "application/signal_board.hpp"
 
@@ -17,6 +18,7 @@ class TSScanner;
 namespace qvn::adapters {
 
 class TsduckPlatform;
+class ServiceProgrammes;
 
 /// @brief Holds one TSDuck tuner with what it needs around it: the COM thread, the context, the last failure.
 /// @details A session is made, used and destroyed on one thread.
@@ -28,7 +30,7 @@ public:
     TsduckSession(std::string device, std::chrono::milliseconds lock_wait, const TsduckPlatform& platform);
 
     /// @brief Whether the platform requires independent NIT confirmation of a pipe.
-    [[nodiscard]] bool requires_pipe_confirmation() const noexcept;
+    [[nodiscard]] PipeConfirmation pipe_confirmation() const noexcept;
 
     /// @brief Closes the device.
     ~TsduckSession();
@@ -58,11 +60,19 @@ public:
     /// @details Pipe confirmation has its own lock-wait deadline; stop is valid after opening.
     [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex);
 
+    /// @brief Holds what one scan collected from the packets of the multiplex.
+    struct Scanned {
+        /// @brief The scanner with the association, service and network tables.
+        std::unique_ptr<ts::TSScanner> scanner;
+        /// @brief The programme maps that arrived before the scanner completed, whole or not.
+        std::unique_ptr<ServiceProgrammes> programmes;
+    };
+
     /// @brief Tunes and reads tables with one scanner-owned start and stop.
     /// @param multiplex The carrier.
     /// @param observer Optional live measurements from the scanner-owned reception.
-    /// @return The completed scanner, or the tune refusal.
-    [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
+    /// @return The completed scanner with the programme maps seen in the same reception, or the tune refusal.
+    [[nodiscard]] std::expected<Scanned, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
 
     /// @brief Reads calibrated platform signal information, if available.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();

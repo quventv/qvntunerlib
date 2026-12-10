@@ -1,13 +1,17 @@
-// A bridge of the current ABI whose tuner acts out the script its device name carries.
+// A bridge whose tuner acts out its scripted name.
 #include "adapters/tsduck/tsduck_c.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <string_view>
 
 namespace {
+
+/// @brief What the descriptions of services look like when a scripted tuner is asked for them.
+enum class Descriptions { complete, failing, malformed, null_description, unmatched, too_small };
 
 /// @brief What one scripted tuner answers to each call.
 struct Script {
@@ -17,18 +21,24 @@ struct Script {
     int32_t carriers;
     unsigned actual_carriers;
     bool null_service;
+    Descriptions descriptions;
 };
 
 constexpr std::array scripts{
-    Script{"locked", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false},
-    Script{"silent", QVN_TD_NO_SIGNAL, QVN_TD_NO_SIGNAL, QVN_TD_OK, 0, false},
-    Script{"busy", QVN_TD_BUSY, QVN_TD_BUSY, QVN_TD_OK, 0, false},
-    Script{"gone", QVN_TD_GONE, QVN_TD_GONE, QVN_TD_OK, 0, false},
-    Script{"cancelled", QVN_TD_CANCELLED, QVN_TD_CANCELLED, QVN_TD_OK, 0, false},
-    Script{"beyond-the-abi", 99, 99, QVN_TD_OK, 0, false},
-    Script{"unread-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_FAILED, 1, false},
-    Script{"two-actual-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 2, false},
-    Script{"null-service", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, true},
+    Script{"locked", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::complete},
+    Script{"silent", QVN_TD_NO_SIGNAL, QVN_TD_NO_SIGNAL, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"busy", QVN_TD_BUSY, QVN_TD_BUSY, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"gone", QVN_TD_GONE, QVN_TD_GONE, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"cancelled", QVN_TD_CANCELLED, QVN_TD_CANCELLED, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"beyond-the-abi", 99, 99, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"unread-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_FAILED, 1, false, Descriptions::complete},
+    Script{"two-actual-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 2, false, Descriptions::complete},
+    Script{"null-service", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, true, Descriptions::complete},
+    Script{"unread-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::failing},
+    Script{"malformed-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::malformed},
+    Script{"null-description", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::null_description},
+    Script{"unmatched-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::unmatched},
+    Script{"too-small-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::too_small},
 };
 
 constexpr std::string_view diagnostic = "scripted bridge";
@@ -87,6 +97,47 @@ int32_t QVN_TD_CALL qvn_td_services(qvn_td_tuner* tuner, void* context, qvn_td_s
     return QVN_TD_OK;
 }
 
+int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* tuner, void* context, qvn_td_service_details_cb found)
+{
+    if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
+    constexpr qvn_td_component video{sizeof(qvn_td_component), 0x100, QVN_TD_COMPONENT_VIDEO, QVN_TD_VIDEO_H264, 0, 0, 0, 0, 0, {nullptr, 0}};
+    const qvn_td_component picture_and_sound[]{video,
+        {sizeof(qvn_td_component), 0x101, QVN_TD_COMPONENT_AUDIO, QVN_TD_AUDIO_AAC, QVN_TD_AUDIO_VISUAL_COMMENTARY, 0, 0, 0, 0, text_of("ita")},
+        {sizeof(qvn_td_component), 0x102, QVN_TD_COMPONENT_SUBTITLE, 0, QVN_TD_SUBTITLE_HARD_OF_HEARING, 0, 1, 2, 0, text_of("ita")},
+        {sizeof(qvn_td_component), 0x103, QVN_TD_COMPONENT_TELETEXT, 0, QVN_TD_TELETEXT_SUBTITLES, 0, 777, 0, 0, text_of("eng")},
+        {sizeof(qvn_td_component), 0x104, QVN_TD_COMPONENT_DATA, 0x0B, 0, 0, 0, 0, 0, {nullptr, 0}}};
+    const qvn_td_component sound[]{{sizeof(qvn_td_component), 0x201, QVN_TD_COMPONENT_AUDIO, QVN_TD_AUDIO_MPEG, 0, 0, 0, 0, 0, {nullptr, 0}}};
+
+    qvn_td_service_details television{sizeof(qvn_td_service_details),
+        QVN_TD_SERVICE_HAS_TYPE | QVN_TD_SERVICE_SCRAMBLED_KNOWN | QVN_TD_SERVICE_HD_KNOWN | QVN_TD_SERVICE_HD | QVN_TD_SERVICE_PROGRAMME_READ,
+        1, 2, 101, 0x19, QVN_TD_SERVICE_TELEVISION, text_of("Scripted provider"), picture_and_sound, std::size(picture_and_sound), 0, 0,
+        sizeof(qvn_td_component)};
+    qvn_td_service_details radio{sizeof(qvn_td_service_details), QVN_TD_SERVICE_HAS_TYPE | QVN_TD_SERVICE_SCRAMBLED_KNOWN | QVN_TD_SERVICE_SCRAMBLED |
+        QVN_TD_SERVICE_PROGRAMME_READ, 1, 2, 102, 0x02, QVN_TD_SERVICE_RADIO, {nullptr, 0}, sound, std::size(sound), 0, 0, sizeof(qvn_td_component)};
+    switch (tuner->script->descriptions) {
+    case Descriptions::complete:
+        break;
+    case Descriptions::failing:
+        return QVN_TD_FAILED;
+    case Descriptions::malformed:
+        television.kind = 99;
+        break;
+    case Descriptions::null_description:
+        found(context, nullptr);
+        return QVN_TD_OK;
+    case Descriptions::unmatched:
+        television.service = 999;
+        radio.service = 998;
+        break;
+    case Descriptions::too_small:
+        television.size = 8;
+        break;
+    }
+    found(context, &television);
+    found(context, &radio);
+    return QVN_TD_OK;
+}
+
 int32_t QVN_TD_CALL qvn_td_actual_carrier(qvn_td_tuner* tuner, void* context, qvn_td_carrier_cb found)
 {
     if (!tuner || !found) { return QVN_TD_INVALID_REQUEST; }
@@ -125,7 +176,7 @@ int32_t QVN_TD_CALL qvn_td_inventory(int32_t, void* context, qvn_td_device_cb fo
     return QVN_TD_OK;
 }
 
-// Reception and decoding belong to the cases that drive the real bridge.
+// Reception and decoding belong to the real-bridge cases.
 qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text, uint32_t, int32_t, void*, qvn_td_packets_cb, qvn_td_event_cb, qvn_td_signal_cb,
     qvn_td_end_cb)
 {
@@ -141,5 +192,11 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void*, qvn_td_event_
 int32_t QVN_TD_CALL qvn_td_event_reader_read(qvn_td_event_reader*, const uint8_t*, uint64_t) { return QVN_TD_FAILED; }
 void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*) {}
 int32_t QVN_TD_CALL qvn_td_services_read(const uint8_t*, uint64_t, void*, qvn_td_services_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t*, uint64_t, void*, qvn_td_service_details_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream*, void*, qvn_td_event_details_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader*, void*, qvn_td_time_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream*, void*, qvn_td_time_cb) { return QVN_TD_FAILED; }
+int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t, qvn_td_device_topology*, void*, qvn_td_text_cb) { return QVN_TD_GONE; }
 
 } // extern "C"

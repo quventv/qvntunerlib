@@ -1,12 +1,15 @@
 #include "application/guide_assembler.hpp"
 #include "application/xml_text.hpp"
+#include "domain/event_vocabulary.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <map>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace qvn::application {
@@ -48,8 +51,22 @@ std::string programme(const GuideEvent& event, std::string_view channel)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
         instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
-    if (!event.description.empty()) {
-        written += std::format("    <desc>{}</desc>\n", XmlText().escaped(event.description));
+    const std::string& described = event.details.extended_description.empty() ? event.description : event.details.extended_description;
+    if (!described.empty()) {
+        written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
+    }
+    const domain::EventVocabulary words;
+    std::array<bool, 16> named{};
+    for (const auto& nibble : event.details.content) {
+        const auto genre = words.genre(nibble.level1);
+        if (genre && !std::exchange(named[nibble.level1], true)) {
+            written += std::format("    <category>{}</category>\n", XmlText().escaped(*genre));
+        }
+    }
+    for (const auto& rating : event.details.ratings) {
+        if (const auto age = words.minimum_age(rating.rating)) {
+            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country.view()), *age);
+        }
     }
     written += "  </programme>\n";
     return written;

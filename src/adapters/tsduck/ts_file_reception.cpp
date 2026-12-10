@@ -24,12 +24,24 @@ constexpr std::uint64_t clock_rate = 27'000'000;
 constexpr std::size_t pace_sample = 20'000;
 constexpr std::uint64_t maximum_replay_rate = 1'000'000'000;
 
+/// @brief Measures the pace of a recording from its first packets and rewinds it.
+/// @param file The open recording.
+/// @return The bits per second the replay runs at.
+std::uint64_t sampled_pace(std::ifstream& file)
+{
+    std::vector<std::uint8_t> sample(pace_sample * ts::PKT_SIZE);
+    file.read(reinterpret_cast<char*>(sample.data()), static_cast<std::streamsize>(sample.size()));
+    const std::uint64_t pace = TsFileMultiplexStream::pace_of({sample.data(), static_cast<std::size_t>(file.gcount())});
+    file.clear();
+    file.seekg(0);
+    return pace;
+}
+
 } // namespace
 
 TsFileMultiplexStream::TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets,
-    application::GuideStore& events, application::SignalBoard& signal, std::size_t tuner,
-    std::shared_ptr<application::StreamDiagnostic> diagnostic)
-    : TsFileMultiplexStream(std::move(recording), stream_output(packets, events, signal, tuner, std::move(diagnostic)))
+    const application::ReceptionParts& parts, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic)
+    : TsFileMultiplexStream(std::move(recording), stream_output(packets, parts, tuner, std::move(diagnostic)))
 {
 }
 
@@ -72,56 +84,52 @@ std::expected<void, application::TunerError> TsFileMultiplexStream::start(const 
         return locked;
     }
 
-    replaying_ = std::jthread([this](std::stop_token stop) {
-        bool failed = false;
-        try {
-            std::ifstream file(recording_, std::ios::binary);
-            std::vector<std::uint8_t> buffer(pace_sample * ts::PKT_SIZE);
-            file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-            const std::uint64_t pace = pace_of({buffer.data(), static_cast<std::size_t>(file.gcount())});
-            file.clear();
-            file.seekg(0);
-            buffer.resize(packets_per_read * ts::PKT_SIZE);
-
-            TsduckEventReader guide(output_.event);
-            output_.signal(application::SignalReading{true, std::nullopt, std::nullopt});
-            auto due = std::chrono::steady_clock::now();
-            std::mutex delay_mutex;
-            std::condition_variable_any delay;
-            std::unique_lock wait(delay_mutex);
-            bool rewound_without_packets = false;
-            while (!stop.stop_requested()) {
-                file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
-                const std::size_t whole = static_cast<std::size_t>(file.gcount()) / ts::PKT_SIZE * ts::PKT_SIZE;
-                if (whole == 0) {
-                    // Rewind once; a recording with no complete packet cannot make progress.
-                    if (rewound_without_packets || file.bad()) { break; }
-                    rewound_without_packets = true;
-                    file.clear();
-                    if (!file.seekg(0)) {
-                        break;
-                    }
-                    continue;
-                }
-
-                rewound_without_packets = false;
-                const std::span<const std::uint8_t> read(buffer.data(), whole);
-                guide.read(read);
-                output_.packets(read);
-                due = std::max(due, std::chrono::steady_clock::now());
-                due += std::chrono::microseconds(whole * 8 * 1'000'000 / pace);
-                delay.wait_until(wait, stop, due, [] { return false; });
-            }
-        } catch (...) { failed = true; }
-        try { output_.end(); } catch (...) { failed = true; }
-        if (output_.diagnostic) {
-            if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed); }
-            else { output_.diagnostic->ended(); }
-        }
-    });
+    replaying_ = std::jthread([this](std::stop_token stop) { run(stop); });
     return {};
 }
 
+void TsFileMultiplexStream::run(std::stop_token stop)
+{
+    bool failed = false;
+    try { replay(stop); } catch (...) { failed = true; }
+    try { output_.end(); } catch (...) { failed = true; }
+    if (!output_.diagnostic) { return; }
+    if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed); }
+    else { output_.diagnostic->ended(); }
+}
+
+void TsFileMultiplexStream::replay(const std::stop_token& stop)
+{
+    std::ifstream file(recording_, std::ios::binary);
+    const std::uint64_t pace = sampled_pace(file);
+    std::vector<std::uint8_t> buffer(packets_per_read * ts::PKT_SIZE);
+    TsduckEventReader guide(output_.event, output_.time);
+    output_.signal(application::SignalReading{true, std::nullopt, std::nullopt});
+    auto due = std::chrono::steady_clock::now();
+    std::mutex delay_mutex;
+    std::condition_variable_any delay;
+    std::unique_lock wait(delay_mutex);
+    bool rewound_without_packets = false;
+    while (!stop.stop_requested()) {
+        file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
+        const std::size_t whole = static_cast<std::size_t>(file.gcount()) / ts::PKT_SIZE * ts::PKT_SIZE;
+        if (whole == 0) {
+            // Rewind once; without a whole packet there is no progress.
+            if (rewound_without_packets || file.bad()) { return; }
+            rewound_without_packets = true;
+            file.clear();
+            if (!file.seekg(0)) { return; }
+            continue;
+        }
+        rewound_without_packets = false;
+        const std::span<const std::uint8_t> read(buffer.data(), whole);
+        guide.read(read);
+        output_.packets(read);
+        due = std::max(due, std::chrono::steady_clock::now());
+        due += std::chrono::microseconds(whole * 8 * 1'000'000 / pace);
+        delay.wait_until(wait, stop, due, [] { return false; });
+    }
+}
 void TsFileMultiplexStream::stop() noexcept
 {
     if (replaying_.joinable()) {
@@ -130,16 +138,16 @@ void TsFileMultiplexStream::stop() noexcept
     }
 }
 
-TsFileReception::TsFileReception(std::filesystem::path recording, application::GuideStore& events, application::SignalBoard& signal,
+TsFileReception::TsFileReception(std::filesystem::path recording, const application::ReceptionParts& parts,
     std::shared_ptr<application::StreamDiagnostic> diagnostic)
-    : recording_(std::move(recording)), events_(events), signal_(signal), diagnostic_(std::move(diagnostic))
+    : recording_(std::move(recording)), parts_(parts), diagnostic_(std::move(diagnostic))
 {
 }
 
 std::unique_ptr<application::MultiplexStream> TsFileReception::stream(std::size_t tuner, application::PacketFanOut& packets)
 {
     if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TsFileMultiplexStream>(recording_, packets, events_, signal_, tuner, diagnostic_);
+    return std::make_unique<TsFileMultiplexStream>(recording_, packets, parts_, tuner, diagnostic_);
 }
 
 std::unique_ptr<application::ServiceFilter> TsFileReception::filter(domain::ServiceId service)

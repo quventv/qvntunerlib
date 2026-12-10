@@ -1,4 +1,6 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "adapters/bda/bda_driver.hpp"
+#include "adapters/bda/bda_topology.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 
 #include "tsCOM.h"
@@ -34,7 +36,21 @@ public:
         return std::make_unique<ComThreadContext>(report);
     }
 
-    bool requires_pipe_confirmation() const noexcept override { return true; }
+    std::optional<DeviceTopology> topology(std::string_view path) const override
+    {
+        const auto read = BdaTopologyReader().read(path);
+        if (!read) { return std::nullopt; }
+        DeviceTopology topology{read->demodulator_nodes, read->signal_statistics};
+        if (auto driver = BdaDriverReader().read(path)) {
+            topology.driver_provider = std::move(driver->provider);
+            topology.driver_version = std::move(driver->version);
+            topology.family = std::move(driver->family);
+        }
+        topology.vendor_extension = registry_.registered(path);
+        return topology;
+    }
+
+    PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::required; }
     bool supports_quality() const noexcept override { return QualityState<ts::SignalState>; }
 
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const override

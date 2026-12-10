@@ -14,6 +14,7 @@
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/scan_request_documents.hpp"
+#include "delivery/service_documents.hpp"
 #include "delivery/server_sent_events.hpp"
 #include "delivery/usb_identifier_text.hpp"
 
@@ -172,9 +173,7 @@ void NativeApiFrontend::serve_lineup(httplib::Response& response) const
         if (document.size() > 1) {
             document += ',';
         }
-        document += std::format(R"({{"number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{}}})",
-            listed.number, JsonText().quoted(listed.service.name), listed.service.original_network,
-            listed.service.transport_stream, listed.service.service.value());
+        document += ServiceDocuments().entry(listed);
     }
     document += ']';
     JsonReply(response).document(document);

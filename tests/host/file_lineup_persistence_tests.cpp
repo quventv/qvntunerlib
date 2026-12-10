@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 
@@ -168,7 +169,7 @@ TEST_CASE("A filesystem refusal returns a named error for the caller without thr
 {
     SnapshotFixture fixture;
     const std::vector channels{channel(1, 1, terrestrial())};
-    // A directory at the destination refuses atomic replacement on every platform.
+    // A directory at the destination refuses atomic replacement everywhere.
     REQUIRE(fs::create_directory(fixture.file()));
     const auto refused = fixture.store.save(channels);
     REQUIRE_FALSE(refused.has_value());
@@ -280,7 +281,7 @@ TEST_CASE("Version two snapshots refuse absent, fractional or out of range gener
 
 TEST_CASE("A published but unflushed generation is refused and never reused", "[host][lineup][generation]")
 {
-    SnapshotFixture fixture;
+    const SnapshotFixture fixture{};
     bool flush_failed = true;
     host::FileLineupPersistence store(fixture.directory, fixture.logger,
         [&](const std::filesystem::path& path, std::string_view bytes) -> std::expected<void, host::SnapshotWriteFailure> {
@@ -326,8 +327,13 @@ TEST_CASE("A failed writer callback does not terminate a save or reserve an unpu
 
 namespace {
 
-const std::string terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
-const std::string valid_entry = R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)" + terrestrial_carrier + "}";
+constexpr std::string_view terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
+
+/// @brief Writes the entry the hostile cases start from.
+std::string valid_entry()
+{
+    return std::string(R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)") + std::string(terrestrial_carrier) + "}";
+}
 
 std::string snapshot_of(std::string_view entries)
 {
@@ -340,7 +346,7 @@ std::string snapshot_of(std::string_view entries)
 /// @return The altered entry.
 std::string altered(std::string_view field, std::string_view replacement)
 {
-    std::string entry = valid_entry;
+    std::string entry = valid_entry();
     const auto at = entry.find(field);
     REQUIRE(at != std::string::npos);
     REQUIRE(entry.find(field, at + 1) == std::string::npos);
@@ -368,7 +374,7 @@ TEST_CASE("One field outside its contract refuses the whole snapshot and keeps i
 {
     SnapshotFixture fixture;
     const std::vector<std::pair<std::string_view, std::string>> accepted{
-        {"the reference entry", valid_entry},
+        {"the reference entry", valid_entry()},
         {"second generation with the last pipe", altered(R"("generation":1,"plp":null)", R"("generation":2,"plp":255)")},
         {"cable", altered(terrestrial_carrier, R"({"delivery":"cable","frequency":546000000,"symbolRate":6900000})")},
         {"satellite", altered(terrestrial_carrier, R"({"delivery":"satellite","frequency":11700000000,"symbolRate":27500000,"polarisation":"v","generation":1})")},
@@ -384,7 +390,7 @@ TEST_CASE("One field outside its contract refuses the whole snapshot and keeps i
     const std::vector<std::pair<std::string_view, std::string>> refused{
         {"zero number", altered(R"("number":1)", R"("number":0)")},
         {"number beyond 32 bits", altered(R"("number":1)", R"("number":4294967296)")},
-        {"repeated identity under another number", valid_entry + "," + altered(R"("number":1)", R"("number":2)")},
+        {"repeated identity under another number", valid_entry() + "," + altered(R"("number":1)", R"("number":2)")},
         {"network beyond 16 bits", altered(R"("network":12)", R"("network":65536)")},
         {"negative transport", altered(R"("transport":34)", R"("transport":-1)")},
         {"fractional service", altered(R"("service":1)", R"("service":1.5)")},
@@ -447,4 +453,346 @@ TEST_CASE("A line-up that would not restore is refused before it replaces the sn
     }
     CHECK(fixture.store.load().size() == 1);
     CHECK(fixture.messages.str().empty());
+}
+
+namespace {
+
+/// @brief Gives a service every kind of component and every optional fact.
+application::Channel described_channel()
+{
+    using namespace domain;
+    auto described = channel(1, 1, terrestrial());
+    auto& details = described.numbered.service.details;
+    details.service_type = 0x19;
+    details.kind = ServiceKind::television;
+    details.provider = "Rai";
+    details.scrambled = false;
+    details.high_definition = true;
+    auto& components = details.components.emplace();
+    components.push_back(std::make_shared<const VideoComponent>(256, VideoCodec::h264));
+    components.push_back(std::make_shared<const AudioComponent>(257, AudioCodec::aac, "ita", AudioPurpose::visual_commentary));
+    components.push_back(std::make_shared<const SubtitleComponent>(258, "fra", SubtitleStyle::hard_of_hearing, 4, 5));
+    components.push_back(std::make_shared<const TeletextComponent>(259, "deu", TeletextPurpose::subtitles, 777));
+    components.push_back(std::make_shared<const DataComponent>(260, 11));
+    return described;
+}
+
+/// @brief Names a component in one line.
+class ComponentLine final : public domain::ServiceComponentVisitor<std::string> {
+public:
+    std::string visit(const domain::VideoComponent& component) override { return "video " + n(component.pid()) + " " + n(static_cast<int>(component.codec())); }
+    std::string visit(const domain::AudioComponent& component) override
+    {
+        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose()));
+    }
+    std::string visit(const domain::SubtitleComponent& component) override
+    {
+        return "subtitle " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.style())) + " " +
+            n(component.composition_page()) + " " + n(component.ancillary_page());
+    }
+    std::string visit(const domain::TeletextComponent& component) override
+    {
+        return "teletext " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
+    }
+    std::string visit(const domain::DataComponent& component) override { return "data " + n(component.pid()) + " " + n(component.stream_type()); }
+
+private:
+    static std::string n(int value) { return std::to_string(value); }
+};
+
+std::vector<std::string> lines_of(const domain::ServiceDetails& details)
+{
+    std::vector<std::string> lines;
+    ComponentLine visitor;
+    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { lines.push_back(component->accept(visitor)); }
+    return lines;
+}
+
+} // namespace
+
+TEST_CASE("The kind, provider, flags and every stream of a service survive a restart", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    const auto sent = described_channel();
+    REQUIRE(fixture.store.save(std::vector{sent}).has_value());
+
+    host::FileLineupPersistence reopened(fixture.directory, fixture.logger);
+    const auto restored = reopened.load();
+
+    REQUIRE(restored.size() == 1);
+    const auto& details = restored[0].numbered.service.details;
+    CHECK(details.service_type == 0x19);
+    CHECK(details.kind == domain::ServiceKind::television);
+    CHECK(details.provider == "Rai");
+    CHECK(details.scrambled == false);
+    CHECK(details.high_definition == true);
+    CHECK(details.components.has_value());
+    CHECK(lines_of(details) == lines_of(sent.numbered.service.details));
+    CHECK(fixture.messages.str().empty());
+}
+
+TEST_CASE("A service with nothing known about it restores as nothing known", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    REQUIRE(fixture.store.save(std::vector{channel(1, 1, terrestrial())}).has_value());
+
+    const auto restored = fixture.store.load();
+
+    REQUIRE(restored.size() == 1);
+    const auto& details = restored[0].numbered.service.details;
+    CHECK_FALSE(details.service_type.has_value());
+    CHECK(details.kind == domain::ServiceKind::unclassified);
+    CHECK(details.provider.empty());
+    CHECK_FALSE(details.scrambled.has_value());
+    CHECK_FALSE(details.high_definition.has_value());
+    CHECK_FALSE(details.components.has_value());
+}
+
+TEST_CASE("Every component a snapshot may name has a reader that restores it", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    const auto sent = described_channel();
+    REQUIRE(fixture.store.save(std::vector{sent}).has_value());
+    const auto text = fixture.bytes();
+
+    for (const char* kind : {"video", "audio", "subtitle", "teletext"}) {
+        CAPTURE(kind);
+        CHECK(text.find(std::string("\"kind\":\"") + kind + "\"") != std::string::npos);
+    }
+    CHECK(text.find("\"streamType\":11") != std::string::npos);
+    CHECK(fixture.store.load().size() == 1);
+}
+
+TEST_CASE("A snapshot of version two or one restores its services without a description", "[host][persistence][details]")
+{
+    const std::string entry = R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":{"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null}})";
+    for (const std::string& document : {R"({"version":2,"scanGeneration":5,"channels":[)" + entry + "]}", R"({"version":1,"channels":[)" + entry + "]}"}) {
+        CAPTURE(document.substr(0, 20));
+        SnapshotFixture fixture;
+        fixture.write(document);
+
+        const auto restored = fixture.store.load();
+
+        REQUIRE(restored.size() == 1);
+        CHECK(restored[0].numbered.service.name == "A");
+        CHECK(restored[0].numbered.service.details.kind == domain::ServiceKind::unclassified);
+        CHECK_FALSE(restored[0].numbered.service.details.components.has_value());
+        CHECK(fs::exists(fixture.file()));
+    }
+}
+
+TEST_CASE("A version three snapshot with one description field outside its contract is refused whole", "[host][persistence][details][hostile]")
+{
+    SnapshotFixture source;
+    REQUIRE(source.store.save(std::vector{described_channel()}).has_value());
+    const auto valid = source.bytes();
+    REQUIRE(valid.find("\"version\":3") != std::string::npos);
+    struct Spoil {
+        const char* from;
+        const char* to;
+    };
+    const Spoil spoils[]{
+        {"\"details\":", "\"detail\":"},
+        {"\"kind\":\"television\"", "\"kind\":\"holovision\""},
+        {"\"kind\":\"video\"", "\"kind\":\"hologram\""},
+        {"\"codec\":\"h264\"", "\"codec\":\"h265\""},
+        {"\"codec\":\"aac\"", "\"codec\":\"vorbis\""},
+        {"\"purpose\":\"visual_commentary\"", "\"purpose\":\"loud\""},
+        {"\"purpose\":\"subtitles\"", "\"purpose\":\"jokes\""},
+        {"\"style\":\"hard_of_hearing\"", "\"style\":\"bold\""},
+        {"\"language\":\"ita\"", "\"language\":\"ITA\""},
+        {"\"language\":\"ita\"", "\"language\":\"italiano\""},
+        {"\"page\":777", "\"page\":99"},
+        {"\"page\":777", "\"page\":900"},
+        {"\"pid\":257", "\"pid\":8192"},
+        {"\"pid\":257", "\"pid\":-1"},
+        {"\"serviceType\":25", "\"serviceType\":256"},
+        {"\"streamType\":11", "\"streamType\":-1"},
+        {"\"scrambled\":false", "\"scrambled\":\"no\""},
+        {"\"highDefinition\":true", "\"highDefinition\":1"},
+        {"\"components\":[", "\"components\":7,\"x\":["},
+        {"\"components\":[", "\"components\":\"none\",\"x\":["},
+        {"\"provider\":\"Rai\"", "\"provider\":\"Ra\\u0000i\""},
+        {"\"compositionPage\":4", "\"compositionPage\":4.5"},
+    };
+    for (const auto& spoil : spoils) {
+        CAPTURE(spoil.from);
+        CAPTURE(spoil.to);
+        auto text = valid;
+        const auto at = text.find(spoil.from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, std::string_view(spoil.from).size(), spoil.to);
+        SnapshotFixture fixture;
+        fixture.write(text);
+
+        CHECK(fixture.store.load().empty());
+        CHECK_FALSE(fs::exists(fixture.file()));
+        CHECK(fs::exists(fixture.directory / "lineup.json.rejected"));
+    }
+}
+
+TEST_CASE("A description with more components than the bound allows is refused whole", "[host][persistence][details][hostile]")
+{
+    SnapshotFixture source;
+    REQUIRE(source.store.save(std::vector{described_channel()}).has_value());
+    auto text = source.bytes();
+    const auto open = text.find("\"components\":[");
+    REQUIRE(open != std::string::npos);
+    const auto close = text.find("],\"highDefinition\"", open);
+    REQUIRE(close != std::string::npos);
+    std::string components;
+    for (int at = 0; at < 4097; ++at) { components += std::string(at == 0 ? "" : ",") + R"({"kind":"data","pid":100,"streamType":1})"; }
+    text.replace(open + 14, close - open - 14, components);
+    SnapshotFixture fixture;
+    fixture.write(text);
+
+    CHECK(fixture.store.load().empty());
+    CHECK(fs::exists(fixture.directory / "lineup.json.rejected"));
+}
+
+TEST_CASE("A description of the most components still restores", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    auto crowded = channel(1, 1, terrestrial());
+    auto& crowd = crowded.numbered.service.details.components.emplace();
+    for (int at = 0; at < 4096; ++at) { crowd.push_back(std::make_shared<const domain::DataComponent>(static_cast<std::uint16_t>(at), 5)); }
+    REQUIRE(fixture.store.save(std::vector{crowded}).has_value());
+
+    const auto restored = fixture.store.load();
+
+    REQUIRE(restored.size() == 1);
+    REQUIRE(restored[0].numbered.service.details.components.has_value());
+    CHECK(qvn::testing::present(restored[0].numbered.service.details.components).size() == 4096);
+}
+
+TEST_CASE("A description with more components than the bound is refused before it replaces the snapshot", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    REQUIRE(fixture.store.save(std::vector{channel(1, 1, terrestrial())}).has_value());
+    const auto old = fixture.bytes();
+    auto crowded = channel(2, 2, terrestrial());
+    auto& crowd = crowded.numbered.service.details.components.emplace();
+    for (int at = 0; at < 4097; ++at) { crowd.push_back(std::make_shared<const domain::DataComponent>(1, 5)); }
+
+    const auto refused = fixture.store.save(std::vector{crowded});
+
+    CHECK_FALSE(refused.has_value());
+    CHECK(fixture.bytes() == old);
+}
+
+TEST_CASE("A description with an absent component is refused before it replaces the snapshot", "[host][persistence][details]")
+{
+    SnapshotFixture fixture;
+    auto broken = channel(1, 1, terrestrial());
+    broken.numbered.service.details.components.emplace().push_back(nullptr);
+
+    CHECK_FALSE(fixture.store.save(std::vector{broken}).has_value());
+    CHECK_FALSE(fs::exists(fixture.file()));
+}
+TEST_CASE("A channel name of the longest length restores and one byte more refuses the snapshot whole", "[host][persistence][bounds]")
+{
+    constexpr std::size_t longest = 4096;
+    for (const auto length : {longest, longest + 1}) {
+        SnapshotFixture fixture;
+        fixture.write(snapshot_of(altered(R"("name":"A")", R"("name":")" + std::string(length, 'n') + R"(")")));
+
+        const auto restored = fixture.store.load();
+
+        CHECK(restored.size() == (length == longest ? 1u : 0u));
+        CHECK(fs::exists(fixture.directory / "lineup.json.rejected") == (length != longest));
+    }
+}
+
+TEST_CASE("A line-up of more channels than the bound is refused before it is written", "[host][persistence][bounds]")
+{
+    SnapshotFixture fixture;
+    std::vector<application::Channel> channels;
+    const auto carrier = terrestrial();
+    for (std::uint32_t at = 1; at <= 10'001; ++at) { channels.push_back(channel(static_cast<std::uint16_t>(at), at, carrier)); }
+
+    CHECK_FALSE(fixture.store.save(channels).has_value());
+    CHECK_FALSE(fs::exists(fixture.file()));
+}
+namespace {
+
+/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
+host::LineupSnapshotLimits small_limits()
+{
+    host::LineupSnapshotLimits limits;
+    limits.bytes = std::size_t{1024} * 1024;
+    limits.channels = 3;
+    limits.name = 16;
+    limits.components = 2;
+    return limits;
+}
+
+} // namespace
+
+TEST_CASE("The limits of the line-up store are the ones its documentation states", "[host][persistence][bounds]")
+{
+    const host::LineupSnapshotLimits limits;
+
+    CHECK(limits.bytes == 16u * 1024 * 1024);
+    CHECK(limits.channels == 10'000);
+    CHECK(limits.name == 4096);
+    CHECK(limits.components == 4096);
+}
+
+TEST_CASE("The number of channels holds at its limit and refuses one more", "[host][persistence][bounds]")
+{
+    for (const std::uint32_t count : {3u, 4u}) {
+        const SnapshotFixture fixture{};
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+        std::vector<application::Channel> channels;
+        const auto carrier = terrestrial();
+        for (std::uint32_t at = 1; at <= count; ++at) { channels.push_back(channel(static_cast<std::uint16_t>(at), at, carrier)); }
+
+        CHECK(strict.save(channels).has_value() == (count == 3));
+        if (count == 3) { CHECK(strict.load().size() == 3); }
+    }
+}
+
+TEST_CASE("A name and a provider hold at their limit and refuse one more byte", "[host][persistence][bounds]")
+{
+    for (const std::size_t length : {std::size_t{16}, std::size_t{17}}) {
+        const SnapshotFixture fixture{};
+        auto named = channel(1, 1, terrestrial());
+        named.numbered.service.name = std::string(length, 'n');
+        named.numbered.service.details.provider = std::string(length, 'p');
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.save(std::vector{named}).has_value() == (length == 16));
+    }
+}
+
+TEST_CASE("The streams of a service hold at their limit and refuse one more", "[host][persistence][bounds]")
+{
+    for (const int count : {2, 3}) {
+        const SnapshotFixture fixture{};
+        auto crowded = channel(1, 1, terrestrial());
+        auto& crowd = crowded.numbered.service.details.components.emplace();
+        for (int at = 0; at < count; ++at) { crowd.push_back(std::make_shared<const domain::DataComponent>(static_cast<std::uint16_t>(at), 5)); }
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.save(std::vector{crowded}).has_value() == (count == 2));
+    }
+}
+
+TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more", "[host][persistence][bounds]")
+{
+    SnapshotFixture fixture;
+    const std::vector channels{channel(1, 1, terrestrial())};
+    REQUIRE(fixture.store.save(channels).has_value());
+    const auto size = static_cast<std::size_t>(fs::file_size(fixture.file()));
+    auto exact = small_limits();
+    exact.bytes = size;
+    auto short_by_one = small_limits();
+    short_by_one.bytes = size - 1;
+
+    host::FileLineupPersistence holds(fixture.directory, fixture.logger, {}, exact);
+    host::FileLineupPersistence refuses(fixture.directory, fixture.logger, {}, short_by_one);
+
+    CHECK(holds.load().size() == 1);
+    CHECK_FALSE(refuses.save(channels).has_value());
+    CHECK(refuses.load().empty());
 }

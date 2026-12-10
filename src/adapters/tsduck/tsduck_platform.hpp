@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
+#include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/vendor_extension.hpp"
 
 namespace ts { class Tuner; class Report; }
@@ -19,6 +21,25 @@ struct TsduckDeviceIdentity {
     std::uint16_t vendor;
     /// @brief The USB product.
     std::uint16_t product;
+};
+
+/// @brief What a platform reads of a tuner device without opening its graph.
+struct DeviceTopology {
+    /// @brief The demodulator nodes of the device's tuner filter.
+    std::uint16_t demodulator_nodes = 0;
+    /// @brief Whether a node of the filter offers the interface that reads signal statistics.
+    bool signal_statistics = false;
+    /// @brief The provider the driver package names, empty when the platform did not read it.
+    std::string driver_provider{};
+    /// @brief The version of the driver package, empty when the platform did not read it.
+    std::string driver_version{};
+    /// @brief Whether the model has a vendor extension of its own.
+    bool vendor_extension = false;
+    /// @brief Names the device that the filter stands on; filters with the same non-empty name belong to one receiver.
+    std::string family{};
+    /// @brief The number of the receiver that several filters belong to, from 1, or zero for a filter on its own.
+    /// @details The inventory sets it from the families of the devices it lists.
+    std::uint16_t group = 0;
 };
 
 /// @brief Retains thread-local platform initialization for the lifetime of a tuner.
@@ -51,10 +72,20 @@ public:
     [[nodiscard]] virtual std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report& report) const = 0;
 
     /// @brief Whether a pipe selection needs independent NIT confirmation.
-    [[nodiscard]] virtual bool requires_pipe_confirmation() const noexcept = 0;
+    [[nodiscard]] virtual PipeConfirmation pipe_confirmation() const noexcept = 0;
 
     /// @brief Whether this SDK can report a separate signal quality measure.
     [[nodiscard]] virtual bool supports_quality() const noexcept = 0;
+
+    /// @brief Reads the topology of a device through the platform's own interfaces, without writing a property.
+    /// @param path The device selector the inventory gave.
+    /// @return The topology, or nothing when the platform reads none or the device would not answer; the calling thread
+    /// must have been entered.
+    [[nodiscard]] virtual std::optional<DeviceTopology> topology(std::string_view path) const
+    {
+        static_cast<void>(path);
+        return std::nullopt;
+    }
 
     /// @brief Makes the signal role of the currently open tuner.
     [[nodiscard]] virtual std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const = 0;
