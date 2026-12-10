@@ -11,7 +11,7 @@ std::expected<ChannelGrid, BandPlanError> ChannelGrid::make(std::span<const Chan
             block.channels > max_channels - channels.size()) {
             return std::unexpected(BandPlanError::range);
         }
-        // Bounding the first channel keeps the sum below from wrapping.
+        // A bounded first channel keeps the sum from wrapping.
         if (block.first_hertz > domain::Frequency::highest_hertz) { return std::unexpected(BandPlanError::range); }
         for (std::uint32_t at = 0; at < block.channels; ++at) {
             const auto frequency = domain::Frequency::from_hertz(block.first_hertz + std::uint64_t(at) * block.width_hertz);

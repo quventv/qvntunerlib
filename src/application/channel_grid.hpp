@@ -22,6 +22,9 @@ struct ChannelBlock {
     std::uint32_t channels;
 
     /// @brief Compares two blocks field by field.
+    /// @param left The first block.
+    /// @param right The second block.
+    /// @return `true` if every field is equal; otherwise, `false`.
     [[nodiscard]] friend bool operator==(const ChannelBlock&, const ChannelBlock&) noexcept = default;
 };
 
@@ -52,6 +55,7 @@ public:
     [[nodiscard]] static std::expected<ChannelGrid, BandPlanError> make(std::span<const ChannelBlock> blocks);
 
     /// @brief Gets the channels, block by block, lowest first within a block.
+    /// @return The channels, valid while the grid lives.
     [[nodiscard]] std::span<const GridChannel> channels() const noexcept { return channels_; }
 
 private:

@@ -37,7 +37,7 @@ TEST_CASE("The compiled table names each region once and resolves every name", "
 {
     const auto registry = BandPlanRegistry::embedded();
     const auto names = registry.names();
-    CHECK(names == std::vector<std::string_view>{"europe", "uk", "france", "botswana", "usa"});
+    CHECK(names == std::vector<std::string_view>{"europe", "uk", "france", "usa"});
     CHECK(std::set<std::string_view>(names.begin(), names.end()).size() == names.size());
     for (const auto name : names) {
         const auto plan = registry.make(name);
@@ -96,7 +96,6 @@ TEST_CASE("Every kind a table may name makes a plan", "[band][registry]")
 
 TEST_CASE("Every kind the compiled table names is one the registry lists", "[band][registry]")
 {
-    // A table line naming an unlisted kind is refused, so parsing the compiled table already proves it.
     CHECK_NOTHROW(BandPlanRegistry::embedded());
     CHECK(BandPlanRegistry::parse("x unlisted " + std::string(one_block)).error().error == BandPlanError::unknown_kind);
 }

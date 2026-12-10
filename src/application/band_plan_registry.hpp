@@ -37,6 +37,7 @@ public:
     [[nodiscard]] static BandPlanRegistry embedded();
 
     /// @brief Gets the kinds a table line may name.
+    /// @return The kind names, with static storage.
     [[nodiscard]] static std::vector<std::string_view> kinds();
 
     /// @brief Gets the plan names in table order.

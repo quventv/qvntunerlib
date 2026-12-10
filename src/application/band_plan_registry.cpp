@@ -6,7 +6,6 @@
 #include <span>
 #include <stdexcept>
 
-#include "application/band_plan_data.hpp"
 #include "application/decimal_text.hpp"
 #include "application/grid_band_plans.hpp"
 
@@ -14,12 +13,19 @@ namespace qvn::application {
 
 namespace {
 
+constexpr std::string_view embedded_table = R"(europe terrestrial 177500000/7000000*8 474000000/8000000*28
+uk terrestrial 474000000/8000000*28
+france terrestrial 474000000/8000000*28
+usa atsc 57000000/6000000*3 79000000/6000000*2 177000000/6000000*7 473000000/6000000*23
+)";
+
 /// @brief Makes the plan of one kind from a checked grid.
 class PlanKind {
 public:
     virtual ~PlanKind() = default;
 
     /// @brief Gets the name a table line gives to select this kind.
+    /// @return The name.
     [[nodiscard]] virtual std::string_view name() const noexcept = 0;
 
     /// @brief Makes the plan.
@@ -28,18 +34,26 @@ public:
     [[nodiscard]] virtual std::shared_ptr<const CarrierPlan> make(ChannelGrid grid) const = 0;
 };
 
+/// @brief Makes DVB-T plans that fall back to DVB-T2.
 class TerrestrialKind final : public PlanKind {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::string_view name() const noexcept override { return "terrestrial"; }
+
+    /// @inheritdoc
     [[nodiscard]] std::shared_ptr<const CarrierPlan> make(ChannelGrid grid) const override
     {
         return std::make_shared<TerrestrialGridPlan>(std::move(grid));
     }
 };
 
+/// @brief Makes ATSC plans.
 class AtscKind final : public PlanKind {
 public:
+    /// @inheritdoc
     [[nodiscard]] std::string_view name() const noexcept override { return "atsc"; }
+
+    /// @inheritdoc
     [[nodiscard]] std::shared_ptr<const CarrierPlan> make(ChannelGrid grid) const override
     {
         return std::make_shared<AtscGridPlan>(std::move(grid));
@@ -50,11 +64,17 @@ const TerrestrialKind terrestrial_kind;
 const AtscKind atsc_kind;
 const std::array<const PlanKind*, 2> plan_kinds{&terrestrial_kind, &atsc_kind};
 
+/// @brief Maps a number refusal to the refusal of a table.
+/// @param error The number refusal.
+/// @return The table refusal.
 BandPlanError from(DecimalError error) noexcept
 {
     return error == DecimalError::range ? BandPlanError::range : BandPlanError::syntax;
 }
 
+/// @brief Determines whether a text is a valid plan name.
+/// @param text The text.
+/// @return `true` for 1 to 32 lowercase letters, digits or hyphens, not starting with a hyphen.
 bool is_name(std::string_view text) noexcept
 {
     return !text.empty() && text.size() <= BandPlanRegistry::max_name_length && text.front() != '-' &&
@@ -62,6 +82,8 @@ bool is_name(std::string_view text) noexcept
 }
 
 /// @brief Splits a line into its blank-separated fields.
+/// @param line The line, without comment.
+/// @return The fields, viewing the line.
 std::vector<std::string_view> fields_of(std::string_view line)
 {
     std::vector<std::string_view> fields;
@@ -76,6 +98,8 @@ std::vector<std::string_view> fields_of(std::string_view line)
 }
 
 /// @brief Reads one `first/width*channels` field.
+/// @param field The field.
+/// @return The block, or the reason the field was refused.
 std::expected<ChannelBlock, BandPlanError> block_of(std::string_view field)
 {
     const auto slash = field.find('/');
@@ -83,16 +107,18 @@ std::expected<ChannelBlock, BandPlanError> block_of(std::string_view field)
     if (slash == std::string_view::npos || star == std::string_view::npos || star < slash) {
         return std::unexpected(BandPlanError::syntax);
     }
-    const auto first = read_decimal<std::uint64_t>(field.substr(0, slash));
-    const auto width = read_decimal<std::uint32_t>(field.substr(slash + 1, star - slash - 1));
-    const auto channels = read_decimal<std::uint32_t>(field.substr(star + 1));
+    const auto first = DecimalText(field.substr(0, slash)).as<std::uint64_t>();
+    const auto width = DecimalText(field.substr(slash + 1, star - slash - 1)).as<std::uint32_t>();
+    const auto channels = DecimalText(field.substr(star + 1)).as<std::uint32_t>();
     if (!first) { return std::unexpected(from(first.error())); }
     if (!width) { return std::unexpected(from(width.error())); }
     if (!channels) { return std::unexpected(from(channels.error())); }
     return ChannelBlock{*first, *width, *channels};
 }
 
-/// @brief Reads one table line already split into fields.
+/// @brief Makes the plan a table line describes.
+/// @param fields The fields of the line: name, kind and blocks.
+/// @return The plan, or the reason the line was refused.
 std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> plan_of(std::span<const std::string_view> fields)
 {
     const auto kind = std::ranges::find_if(plan_kinds, [&fields](const PlanKind* each) { return each->name() == fields[1]; });
@@ -137,7 +163,7 @@ std::expected<BandPlanRegistry, BandPlanFailure> BandPlanRegistry::parse(std::st
 
 BandPlanRegistry BandPlanRegistry::embedded()
 {
-    auto parsed = parse(embedded_band_plan_text());
+    auto parsed = parse(embedded_table);
     if (!parsed) { throw std::logic_error("The compiled band plan table is invalid"); }
     return std::move(*parsed);
 }

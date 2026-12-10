@@ -1,5 +1,4 @@
 add_library(qvn_application STATIC
-    band_plan_data.cpp
     band_plan_registry.cpp
     carrier_grammar.cpp
     channel_grid.cpp

@@ -16,7 +16,7 @@ namespace {
 template <std::integral Integer>
 std::expected<Integer, CarrierError> integer(std::string_view text)
 {
-    const auto parsed = read_decimal<Integer>(text);
+    const auto parsed = DecimalText(text).as<Integer>();
     if (!parsed) {
         return std::unexpected(parsed.error() == DecimalError::range ? CarrierError::range : CarrierError::syntax);
     }

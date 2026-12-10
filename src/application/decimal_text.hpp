@@ -16,25 +16,35 @@ enum class DecimalError {
     range,
 };
 
-/// @brief Reads a whole text as one non-negative decimal number.
-/// @tparam Integer The type of the number.
-/// @param text The digits, with no sign, space or suffix.
-/// @return The number, or the reason the text was refused.
-template <std::integral Integer>
-[[nodiscard]] std::expected<Integer, DecimalError> read_decimal(std::string_view text) noexcept
-{
-    if (text.empty() || text.front() < '0' || text.front() > '9') {
-        return std::unexpected(DecimalError::syntax);
+/// @brief Views a text that should hold one non-negative decimal number.
+class DecimalText final {
+public:
+    /// @brief Makes a view of a text.
+    /// @param text The digits, with no sign, space or suffix; it must outlive the view.
+    explicit constexpr DecimalText(std::string_view text) noexcept : text_(text) {}
+
+    /// @brief Reads the whole text as a number.
+    /// @tparam Integer The type of the number.
+    /// @return The number, or the reason the text was refused.
+    template <std::integral Integer>
+    [[nodiscard]] std::expected<Integer, DecimalError> as() const noexcept
+    {
+        if (text_.empty() || text_.front() < '0' || text_.front() > '9') {
+            return std::unexpected(DecimalError::syntax);
+        }
+        Integer parsed{};
+        const auto [last, error] = std::from_chars(text_.data(), text_.data() + text_.size(), parsed);
+        if (error == std::errc::result_out_of_range) {
+            return std::unexpected(DecimalError::range);
+        }
+        if (error != std::errc{} || last != text_.data() + text_.size()) {
+            return std::unexpected(DecimalError::syntax);
+        }
+        return parsed;
     }
-    Integer parsed{};
-    const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (error == std::errc::result_out_of_range) {
-        return std::unexpected(DecimalError::range);
-    }
-    if (error != std::errc{} || last != text.data() + text.size()) {
-        return std::unexpected(DecimalError::syntax);
-    }
-    return parsed;
-}
+
+private:
+    std::string_view text_;
+};
 
 } // namespace qvn::application

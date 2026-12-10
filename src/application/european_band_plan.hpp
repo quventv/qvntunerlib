@@ -7,6 +7,8 @@
 namespace qvn::application {
 
 /// @brief Provides the current European terrestrial VHF III and UHF broadcast channels.
+/// @details Delegates to the `europe` entry of the compiled band plan table. It stays for the callers that exist;
+/// a caller that selects a plan by name uses `BandPlanRegistry`.
 class EuropeanBandPlan final : public CarrierPlan {
 public:
     /// @brief Makes the plan from the compiled table entry `europe`.
