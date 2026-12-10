@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "scratch_path.hpp"
 #include "host/service_management.hpp"
 
 using qvn::host::ServiceAction;
@@ -125,8 +126,7 @@ TEST_CASE("Service argument quoting handles literal quotes, backslashes and mana
 TEST_CASE("A systemd environment file must be private without changing its mode", "[host][services]")
 {
     namespace fs = std::filesystem;
-    const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
-    const auto folder = fs::temp_directory_path() / ("qvn-env-" + std::to_string(nonce));
+    const auto folder = qvn::testing::ScratchPath("qvn-env").path();
     REQUIRE(fs::create_directory(folder));
     const auto definition = ServiceDefinition::make("/usr/bin/qvntuner", folder / "config.ini");
     REQUIRE(definition.has_value());

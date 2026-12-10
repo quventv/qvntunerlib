@@ -14,6 +14,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 
+#include "scratch_path.hpp"
 #include "application/multiplex_key.hpp"
 #include "host/file_lineup_persistence.hpp"
 
@@ -28,7 +29,7 @@ namespace fs = std::filesystem;
 
 class SnapshotFixture final {
 public:
-    SnapshotFixture() : directory(fs::temp_directory_path() / ("qvn-lineup-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
+    SnapshotFixture() : directory(qvn::testing::ScratchPath("qvn-lineup").path()),
         logger(std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages))), store(directory, logger)
     {
         if (!fs::create_directory(directory)) { throw std::runtime_error("cannot create snapshot fixture directory"); }

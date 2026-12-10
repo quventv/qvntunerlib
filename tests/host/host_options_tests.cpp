@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "scratch_path.hpp"
 #include "host/host_options.hpp"
 #include "application/multiplex_key.hpp"
 #include "refusal.hpp"
@@ -382,7 +383,7 @@ TEST_CASE("A plan file takes the place of the compiled table, whole", "[host][op
 
 TEST_CASE("A plan file is read from disk within its limit and refused when it is no regular file", "[host][options][plan]")
 {
-    const auto folder = std::filesystem::temp_directory_path() / ("qvn-plan-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto folder = qvn::testing::ScratchPath("qvn-plan").path();
     std::filesystem::create_directories(folder);
     const auto file = (folder / "plans.txt").string();
     { std::ofstream(file, std::ios::binary) << "north terrestrial 474000000/8000000*4\n"; }

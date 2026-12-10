@@ -36,10 +36,11 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
     endif()
 
     include(Catch)
-    catch_discover_tests(qvn_tsduck_tests PROPERTIES TIMEOUT 60 DISCOVERY_MODE PRE_TEST)
+    # The label selects the cases that need TSDuck itself, the only ones a bridge compiler runs.
+    catch_discover_tests(qvn_tsduck_tests PROPERTIES TIMEOUT 60 LABELS tsduck DISCOVERY_MODE PRE_TEST)
     add_test(NAME tuner_probe_argument_validation COMMAND ${CMAKE_COMMAND}
         -DPROBE=$<TARGET_FILE:qvn_tuner_probe> -P ${CMAKE_CURRENT_SOURCE_DIR}/probe_arguments.cmake)
-    set_tests_properties(tuner_probe_argument_validation PROPERTIES TIMEOUT 45)
+    set_tests_properties(tuner_probe_argument_validation PROPERTIES TIMEOUT 45 LABELS tsduck)
 endif()
 
 if(WIN32 OR APPLE)
