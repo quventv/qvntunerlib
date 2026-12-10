@@ -27,3 +27,14 @@ TEST_CASE("An unavailable probe with no refusal named says the tuner failed", "[
     REQUIRE_FALSE(passport.has_value());
     CHECK(passport.error() == TunerError::failed);
 }
+
+TEST_CASE("An unsupported probe says so and refuses every device as failed", "[passport][unavailable]")
+{
+    const UnsupportedDeviceProbe probe;
+
+    const auto passport = probe.probe(TunerDevice{"Any device", "", {"DVB-T"}, 0x2040, 0x8268}, 3);
+
+    CHECK(probe.support() == PassportSupport::unsupported);
+    REQUIRE_FALSE(passport.has_value());
+    CHECK(passport.error() == TunerError::failed);
+}
