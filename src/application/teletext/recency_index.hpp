@@ -62,6 +62,13 @@ public:
     /// @return The count.
     [[nodiscard]] std::size_t size() const noexcept { return stamps_.size(); }
 
+    /// @brief Forgets every key; the stamps go on from where they were.
+    void clear() noexcept
+    {
+        order_.clear();
+        stamps_.clear();
+    }
+
 private:
     std::map<std::uint64_t, Key> order_;
     std::map<Key, std::uint64_t> stamps_;

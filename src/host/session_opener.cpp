@@ -24,6 +24,7 @@
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
 #include "domain/contract.hpp"
+#include "host/owned_cached_probe.hpp"
 #include "host/owned_quirked_probe.hpp"
 #include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
@@ -97,11 +98,12 @@ struct LinePort {
     LoggerDiagnostics diagnostics;
 };
 
-/// @brief Makes the probe of the platform, with the quirks of the host laid over it when it holds a table.
+/// @brief Makes the probe of the platform behind a cache, with the quirks of the host laid over it when it holds a table.
 std::unique_ptr<application::DeviceCapabilityProbe> probe_of(const std::shared_ptr<application::Diagnostics>& diagnostics, const qvntuner::Options& options,
-    const std::shared_ptr<const application::DeviceQuirkTable>& quirks)
+    const std::shared_ptr<const application::DeviceQuirkTable>& quirks, const std::shared_ptr<const application::SteadyClock>& clock)
 {
-    auto platform = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait});
+    std::unique_ptr<application::DeviceCapabilityProbe> platform = std::make_unique<OwnedCachedProbe>(
+        PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait}), clock, application::CachedDeviceProbe::default_lifetime);
     if (!quirks) { return platform; }
     return std::make_unique<OwnedQuirkedProbe>(std::move(platform), application::DeviceQuirkTable(*quirks));
 }
@@ -143,6 +145,7 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
             persistence = std::make_unique<FileLineupPersistence>(options.data_folder, parts.log);
         }
         const auto failures = parts.failures;
+        const auto clock = std::make_shared<const application::SystemSteadyClock>();
         session::SessionDependencies dependencies{
             .backend = session::NotNull<std::unique_ptr<application::TunerBackend>>(std::move(*backend)),
             .persistence = session::NotNull<std::unique_ptr<application::LineupPersistence>>(std::move(persistence)),
@@ -150,9 +153,9 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
             .ids = session::NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<delivery::SystemRecordingLeaseIds>()),
             .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(parts.plans),
             .diagnostics = session::NotNull<std::shared_ptr<application::Diagnostics>>(diagnostics),
-            .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
+            .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(clock),
             .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
-            .probe = probe_of(diagnostics, options, parts.quirks),
+            .probe = probe_of(diagnostics, options, parts.quirks, clock),
             .guide_dwell = parts.guide_dwell,
             .log_failures = [failures]() noexcept { return static_cast<std::uint64_t>(failures->value()); }};
         if (parts.carrier_plan) { return access.assemble(std::move(dependencies), options, parts.carrier_plan); }

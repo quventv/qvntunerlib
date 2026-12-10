@@ -160,6 +160,27 @@ TEST_CASE("Nothing in, nothing out", "[teletext][aligner]")
     CHECK(aligner.skipped_bytes() == 0);
 }
 
+TEST_CASE("However a stream is cut into reads the aligner hands over the same packets", "[teletext][aligner]")
+{
+    const Bytes stream = joined({Bytes{0x00, 0x11, 0x22, 0x47, 0x33}, packet(1), packet(2), Bytes{0x00, 0x00, 0x00}, packet(3), packet(4), Bytes{0x47, 0x01}});
+    TransportAligner reference;
+    Taken expected;
+    reference.feed(stream, expected);
+    reference.finish(expected);
+    const std::size_t step = GENERATE(std::size_t{1}, std::size_t{2}, std::size_t{7}, std::size_t{100}, std::size_t{187}, std::size_t{188},
+        std::size_t{189}, std::size_t{190}, std::size_t{376}, std::size_t{377});
+
+    TransportAligner aligner;
+    Taken taken;
+    for (std::size_t at = 0; at < stream.size(); at += step) {
+        aligner.feed(std::span<const std::uint8_t>(stream).subspan(at, (std::min)(step, stream.size() - at)), taken);
+    }
+    aligner.finish(taken);
+
+    CHECK(taken.packets == expected.packets);
+    CHECK(aligner.skipped_bytes() == reference.skipped_bytes());
+}
+
 namespace {
 
 constexpr std::uint16_t teletext_pid = 0x0150;

@@ -1,6 +1,7 @@
 qvn_add_tests(qvn_application_tests
     SOURCES
         band_plan_registry_tests.cpp
+        cached_device_probe_tests.cpp
         carrier_grammar_tests.cpp
         channel_grid_tests.cpp
         channel_number_tests.cpp

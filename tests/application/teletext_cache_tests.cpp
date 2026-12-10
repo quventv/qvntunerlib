@@ -32,6 +32,24 @@ TeletextPageKey key_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t
     return {magazine, number, subcode};
 }
 
+/// @brief Gets the key of the page stored at a count; the counts below 1023 are all different and none is the key the cases name apart.
+TeletextPageKey key_at(std::size_t count)
+{
+    return key_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count / 8 % 128), 0);
+}
+
+/// @brief Stores the pages of the counts from `first` up to `last`, the lowest count the oldest.
+void store(TeletextPageCache& cache, std::size_t first, std::size_t last)
+{
+    for (std::size_t count = first; count < last; ++count) {
+        const auto key = key_at(count);
+        cache.page(page_of(key.magazine, key.page, key.subcode));
+    }
+}
+
+constexpr std::uint8_t kept_magazine = 8;
+constexpr std::uint8_t kept_page = 0x7F;
+
 /// @brief Reads the character a cached page shows at row 1, column 0.
 char32_t mark_of(const std::optional<TeletextPage>& page)
 {
@@ -103,67 +121,60 @@ TEST_CASE("Past its limit the cache drops the page stored longest ago", "[telete
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    for (std::uint8_t magazine = 1; magazine <= 8; ++magazine) {
-        for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
-    }
+    store(cache, 0, TeletextPageCache::max_pages);
+    INFO("pages held after filling: " << cache.keys().size() << ", limit: " << TeletextPageCache::max_pages);
     REQUIRE(cache.keys().size() == TeletextPageCache::max_pages);
 
-    cache.page(page_of(1, 0x80));
+    store(cache, TeletextPageCache::max_pages, TeletextPageCache::max_pages + 1);
 
+    INFO("pages held after one more: " << cache.keys().size());
     CHECK(cache.keys().size() == TeletextPageCache::max_pages);
-    CHECK_FALSE(cache.latest(1, 0x00).has_value());
-    CHECK(cache.latest(1, 0x01).has_value());
-    CHECK(cache.latest(1, 0x80).has_value());
+    CHECK_FALSE(cache.find(key_at(0)).has_value());
+    CHECK(cache.find(key_at(1)).has_value());
+    CHECK(cache.find(key_at(TeletextPageCache::max_pages)).has_value());
 }
 
 TEST_CASE("A page stored again is not the oldest", "[teletext][cache]")
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    for (std::uint8_t magazine = 1; magazine <= 8; ++magazine) {
-        for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
-    }
-    cache.page(page_of(1, 0x00, 0, U'z'));
+    store(cache, 0, TeletextPageCache::max_pages);
+    cache.page(page_of(key_at(0).magazine, key_at(0).page, key_at(0).subcode, U'z'));
 
-    cache.page(page_of(1, 0x80));
+    store(cache, TeletextPageCache::max_pages, TeletextPageCache::max_pages + 1);
 
-    CHECK(mark_of(cache.latest(1, 0x00)) == U'z');
-    CHECK_FALSE(cache.latest(1, 0x01).has_value());
+    CHECK(mark_of(cache.find(key_at(0))) == U'z');
+    CHECK_FALSE(cache.find(key_at(1)).has_value());
 }
 
 TEST_CASE("Dropping a page leaves the latest of its number pointing at the sub-page that stays", "[teletext][cache]")
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    cache.page(page_of(1, 0x20, 0, U'a'));
-    cache.page(page_of(1, 0x20, 1, U'b'));
-    for (std::uint8_t magazine = 2; magazine <= 8; ++magazine) {
-        for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
-    }
-    for (std::uint8_t number = 0; number < 127; ++number) {
-        if (number != 0x20) { cache.page(page_of(1, number)); }
-    }
+    cache.page(page_of(kept_magazine, kept_page, 0, U'a'));
+    cache.page(page_of(kept_magazine, kept_page, 1, U'b'));
+    store(cache, 0, TeletextPageCache::max_pages - 2);
+    INFO("pages held after filling: " << cache.keys().size() << ", limit: " << TeletextPageCache::max_pages);
     REQUIRE(cache.keys().size() == TeletextPageCache::max_pages);
 
-    cache.page(page_of(1, 0x90));
+    store(cache, TeletextPageCache::max_pages - 2, TeletextPageCache::max_pages - 1);
 
-    CHECK_FALSE(cache.find(key_of(1, 0x20, 0)).has_value());
-    CHECK(mark_of(cache.latest(1, 0x20)) == U'b');
-    CHECK(qvn::testing::present(cache.latest(1, 0x20)).header().subcode == 1);
+    CHECK_FALSE(cache.find(key_of(kept_magazine, kept_page, 0)).has_value());
+    CHECK(mark_of(cache.latest(kept_magazine, kept_page)) == U'b');
+    CHECK(qvn::testing::present(cache.latest(kept_magazine, kept_page)).header().subcode == 1);
 }
+
 TEST_CASE("Dropping the only page of a number removes the number", "[teletext][cache]")
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    cache.page(page_of(1, 0x20));
-    for (std::uint8_t magazine = 2; magazine <= 8; ++magazine) {
-        for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
-    }
-    for (std::uint8_t number = 0; number < 127; ++number) { cache.page(page_of(1, number == 0x20 ? 0x7F : number)); }
+    cache.page(page_of(kept_magazine, kept_page));
+    store(cache, 0, TeletextPageCache::max_pages - 1);
+    REQUIRE(cache.keys().size() == TeletextPageCache::max_pages);
 
-    cache.page(page_of(1, 0xA0));
+    store(cache, TeletextPageCache::max_pages - 1, TeletextPageCache::max_pages);
 
-    CHECK_FALSE(cache.latest(1, 0x20).has_value());
+    CHECK_FALSE(cache.latest(kept_magazine, kept_page).has_value());
 }
 
 TEST_CASE("Each storing is a numbered change", "[teletext][cache]")
@@ -305,4 +316,40 @@ TEST_CASE("A page evicted from a full cache is written at Debug and a cache that
     cache.close();
     cache.close();
     CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 2);
+}
+
+TEST_CASE("Releasing a cache closes it and gives its pages back", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    cache.page(page_of(1, 0x80));
+    cache.page(page_of(1, 0x81, 2));
+
+    cache.release();
+
+    CHECK(cache.closed());
+    CHECK(cache.keys().empty());
+    CHECK_FALSE(cache.latest(1, 0x80).has_value());
+    CHECK_FALSE(cache.find(key_of(1, 0x81, 2)).has_value());
+    cache.page(page_of(1, 0x82));
+    CHECK(cache.keys().empty());
+    CHECK(cache.sequence() == 2);
+}
+
+TEST_CASE("Releasing a cache wakes the readers that wait", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    std::atomic<bool> woken{true};
+    std::thread waiter([&] { woken = cache.wait_for_change(0, std::chrono::seconds(10)); });
+
+    cache.release();
+    waiter.join();
+
+    CHECK_FALSE(woken.load());
+}
+
+TEST_CASE("The cache holds a bounded number of bytes", "[teletext][cache]")
+{
+    CHECK(TeletextPageCache::max_pages * sizeof(TeletextPage) <= TeletextPageCache::max_bytes);
 }

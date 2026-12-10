@@ -638,3 +638,23 @@ TEST_CASE("An observer that throws is a warning and the end is still told", "[te
 
     CHECK(eventually([&] { return rig.diagnostics.count(DiagnosticLevel::warning, "teletext.session") == 1; }));
 }
+
+TEST_CASE("A session that ended as idle gives its pages back", "[teletext][sessions]")
+{
+    Rig rig;
+    const TeletextPageCache* cache = nullptr;
+    {
+        auto lease = rig.sessions.acquire(7);
+        REQUIRE(lease.has_value());
+        rig.streams.state_of(7)->push(testing::service_stream(pid));
+        REQUIRE(lease.value()->cache().wait_for_change(0, 5s));
+        cache = &lease.value()->cache();
+        REQUIRE_FALSE(cache->keys().empty());
+    }
+
+    rig.clock.advance(1500ms);
+
+    REQUIRE(rig.reports.wait_for_count(1));
+    CHECK(cache->closed());
+    CHECK(cache->keys().empty());
+}

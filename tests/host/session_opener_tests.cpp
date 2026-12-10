@@ -15,6 +15,7 @@
 #include "../support/discard.hpp"
 #include "../support/present.hpp"
 #include "fake_backend.hpp"
+#include "host/owned_cached_probe.hpp"
 #include "host/owned_quirked_probe.hpp"
 #include "host/session_opener.hpp"
 #include "precondition_trap.hpp"
@@ -296,6 +297,7 @@ TEST_CASE("A host with no quirks and no plan of its own gets the platform probe 
     const auto first = parts.plans->make(parts.plans->names().front());
     REQUIRE(first);
     CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(roles.probe) == nullptr);
+    CHECK(dynamic_cast<const host::OwnedCachedProbe*>(roles.probe) != nullptr);
     CHECK(roles.log_failures() == 0);
     CHECK(roles.carrier_plan.groups().size() == (*first)->groups().size());
 }
