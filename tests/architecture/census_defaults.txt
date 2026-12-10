@@ -1,0 +1,7 @@
+# Labels default: that stay, as "<count> <file> <reason>". A count only goes down.
+1 src/adapters/linuxdvb/kernel_calls.hpp the kernel names more errno values than the library maps; the rest are one failure.
+1 src/adapters/linuxdvb/kernel_frontend.cpp the kernel header may add scales; an unknown one reads as not available.
+2 src/adapters/native_carrier_wire.hpp a C wire value out of range is refused by throwing, never mapped.
+1 src/adapters/tsduck/nit_carrier_reader.cpp the TSDuck enumeration has values the domain does not model; they read as none.
+1 src/application/teletext/page_renderer.cpp control codes the renderer ignores by design; the reason is in its details.
+1 src/application/xml_text.hpp characters with no escape pass through; the next test covers each special one.
