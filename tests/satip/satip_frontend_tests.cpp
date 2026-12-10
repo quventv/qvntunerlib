@@ -781,7 +781,7 @@ std::uint16_t free_udp_port()
     delivery::UdpSocket probe;
     const auto port = probe.bind("127.0.0.1", 0);
     REQUIRE(port);
-    return *port;
+    return qvn::testing::present(port);
 }
 
 /// @brief Sends searches to a port for a while and gives the first answer, or nothing.
@@ -795,7 +795,7 @@ std::string answer_to_search(std::uint16_t port, int attempts)
     const auto text = search("ssdp:all");
     const std::span bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
     for (int attempt = 0; attempt < attempts; ++attempt) {
-        REQUIRE(client.send(bytes, *searched));
+        REQUIRE(client.send(bytes, qvn::testing::present(searched)));
         sockaddr_in sender{};
         if (const auto datagram = client.receive(100, sender)) { return std::string(datagram->begin(), datagram->end()); }
     }
@@ -834,4 +834,30 @@ TEST_CASE("Where the group cannot be joined the announcement serves searches onl
         delivery::SsdpGroup{"127.0.0.1", other, true, true});
     REQUIRE(serving.started());
     CHECK(answer_to_search(other, 20).starts_with("HTTP/1.1 200 OK"));
+}
+
+TEST_CASE("The description frontend names its one route in the log and a request for anything else by no name of its own", "[satip][server]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const auto plan = application::BandPlanRegistry::embedded().make("uk");
+    REQUIRE(plan);
+    const auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, **plan, 1);
+    REQUIRE(device);
+    delivery::SatIpDescriptionFrontend description(qvn::testing::present(device), diagnostics);
+    const auto port = description.start("127.0.0.1", 0);
+    REQUIRE(port);
+    httplib::Client client("127.0.0.1", qvn::testing::present(port));
+
+    const auto known = client.Get("/satip.xml");
+    const auto other = client.Get("/private/secret-name?token=abc");
+    description.stop();
+
+    REQUIRE(known);
+    CHECK(known->status == 200);
+    REQUIRE(other);
+    CHECK(other->status == 404);
+    const auto log = text_of(*diagnostics);
+    CHECK(log.contains("SAT>IP description GET /satip.xml -> 200"));
+    CHECK(log.contains("SAT>IP description GET <unmatched> -> 404"));
+    CHECK_FALSE(log.contains("secret-name"));
 }
