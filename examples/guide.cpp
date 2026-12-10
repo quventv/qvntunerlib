@@ -7,7 +7,21 @@
 
 int main(int argc, char** argv)
 {
-    const ExampleArguments arguments(argc, argv);
-    std::cout << arguments.open().guide_xmltv() << '\n';
+    const auto arguments = ExampleArguments::read(argc, argv);
+    if (!arguments) {
+        std::cerr << arguments.error() << '\n';
+        return exit_usage;
+    }
+    const auto session = arguments->open();
+    if (!session) {
+        std::cerr << session.error() << '\n';
+        return exit_failure;
+    }
+    const auto guide = session->guide_xmltv();
+    if (!guide) {
+        std::cerr << "The guide could not be written: " << qvntuner::code_of(guide.error()) << '\n';
+        return exit_guide;
+    }
+    std::cout << *guide << '\n';
     return 0;
 }

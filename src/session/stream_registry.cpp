@@ -39,7 +39,7 @@ std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::rea
 std::expected<void, application::StreamEnd> OpenStream::fill(std::chrono::milliseconds wait)
 {
     carried_ = 0;
-    const auto attempt = FaultBoundary(log_).attempting("channel stream read", [&] { return inner_->read_into(carry_, wait); });
+    const auto attempt = FaultBoundary(*diagnostics_).attempting("channel stream read", [&] { return inner_->read_into(carry_, wait); });
     if (!attempt) {
         drop_inner();
         return std::unexpected(application::StreamEnd::source_ended);

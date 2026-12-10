@@ -95,7 +95,8 @@ TEST_CASE("A restored line-up is listed in the order of its numbers with the ide
     CHECK(channels[2].number == 40);
     CHECK(channels[2].frequency_hz == 682'000'000);
     CHECK(session.lineup_origin() == qvntuner::LineupOrigin::restored);
-    CHECK(session.guide_xmltv().find("<tv") != std::string::npos);
+    REQUIRE(session.guide_xmltv());
+    CHECK(session.guide_xmltv()->find("<tv") != std::string::npos);
 }
 
 TEST_CASE("A session with nothing restored has an empty line-up, no reading and a device list", "[session][facade]")
@@ -311,14 +312,15 @@ TEST_CASE("The roles of a session are lent while it lives and follow it when it 
 {
     const auto state = new_state();
     auto session = make_session(state, three_channels());
-    const auto* before = qvntuner::SessionAccess().roles_of(session);
-    REQUIRE(before);
+    const auto held = qvntuner::SessionAccess().hold(session);
+    REQUIRE(held);
+    const auto* before = held->roles;
     CHECK(before->lineup.snapshot().size() == 3);
 
     auto moved = std::move(session);
 
-    CHECK(qvntuner::SessionAccess().roles_of(moved) == before);
-    CHECK(qvntuner::SessionAccess().roles_of(session) == nullptr);
+    CHECK(qvntuner::SessionAccess().hold(moved)->roles == before);
+    CHECK_FALSE(qvntuner::SessionAccess().hold(session).has_value());
     CHECK(before->backend.tuners() == 1);
 }
 
@@ -512,6 +514,35 @@ TEST_CASE("Many threads using one session at once break nothing", "[session][fac
     CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
     CHECK(session.channels().size() >= 3);
 }
+TEST_CASE("A session writes its opening and its closing at info level and a scan request at debug level", "[session][facade][diagnostics]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = new_state();
+    {
+        auto session = make_session(state, three_channels());
+        CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.opened") == 1);
+        CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.closing") == 0);
+        static_cast<void>(session.start_scan());
+        static_cast<void>(session.start_scan("one"));
+        CHECK(state->diagnostics->count(DiagnosticLevel::debug, "session.scan") == 2);
+    }
+
+    CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.closing") == 1);
+    CHECK(state->diagnostics->count(DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("A fault inside the session is written once as an error line with its site", "[session][facade][diagnostics]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    state->reception_fault = testing::Fault::runtime;
+
+    CHECK_FALSE(session.open_channel(3));
+
+    CHECK(state->diagnostics->count(DiagnosticLevel::error, "session.fault") == 1);
+}
+
 TEST_CASE("A required part of a session cannot be null", "[session][facade][preconditions]")
 {
     const testing::PreconditionTrap trap;
@@ -568,8 +599,9 @@ TEST_CASE("The roles of a session each answer as the part they stand for", "[ses
 {
     const auto state = new_state();
     auto session = make_session(state, three_channels(), 2);
-    const auto* roles = qvntuner::SessionAccess().roles_of(session);
-    REQUIRE(roles);
+    const auto held = qvntuner::SessionAccess().hold(session);
+    REQUIRE(held);
+    const auto* roles = held->roles;
 
     CHECK(roles->lineup.snapshot().size() == 3);
     CHECK(static_cast<const application::ScanStatusSource*>(&roles->scan_control) == &roles->scan_status);
@@ -586,4 +618,5 @@ TEST_CASE("The roles of a session each answer as the part they stand for", "[ses
     CHECK(roles->carrier_plan.groups().size() == 1);
     CHECK(roles->guide.document().find("<tv") != std::string::npos);
     CHECK(roles->log != nullptr);
+    CHECK(&roles->diagnostics == state->diagnostics.get());
 }

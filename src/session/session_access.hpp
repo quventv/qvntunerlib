@@ -3,6 +3,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <string>
 
 #include "application/channel_streams.hpp"
 #include "application/recording_leases.hpp"
@@ -51,11 +52,24 @@ public:
     /// @return The hold, or nothing for a session that was moved from.
     [[nodiscard]] std::optional<Hold> hold(const Session& session) const noexcept;
 
-    /// @brief Lends the roles of a session.
-    /// @param session The session.
-    /// @return The roles, valid for as long as the session state lives, which a move of the session keeps; or null
-    /// for a session that was moved from.
-    [[nodiscard]] const qvn::session::Roles* roles_of(const Session& session) const noexcept;
+    /// @brief Gives the tuner of a recording back to the session that holds it, if that session is still there.
+    /// @details It holds the session only weakly, so a lease that outlives its session gives back nothing and reports no error.
+    class LeaseReturn final {
+    public:
+        /// @brief Makes the return of a lease.
+        /// @param session The session that holds the recording.
+        /// @param id The identifier of the lease.
+        LeaseReturn(const Session& session, std::string id);
+
+        /// @brief Gives the tuner back.
+        /// @return Nothing, also when the session is gone or the lease was already given back, or the reason the tuner could not
+        /// be given back.
+        [[nodiscard]] std::expected<void, Error> operator()() const;
+
+    private:
+        std::weak_ptr<Session::State> session_;
+        std::string id_;
+    };
 };
 
 } // namespace qvntuner

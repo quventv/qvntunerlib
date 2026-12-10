@@ -19,6 +19,13 @@ public:
     /// @param secret The secret; empty when the host configured none.
     explicit BearerToken(std::string secret) noexcept : secret_(std::move(secret)) {}
 
+    /// @brief The fewest characters a secret may have.
+    static constexpr std::size_t shortest_secret = 16;
+
+    /// @brief Determines whether the secret may be used.
+    /// @return `true` if no secret is set, which refuses every request that needs one, or if it has at least `shortest_secret` characters.
+    [[nodiscard]] bool acceptable() const noexcept { return secret_.empty() || secret_.size() >= shortest_secret; }
+
     /// @brief Determines whether the host configured a secret.
     /// @return `true` if a secret is set; otherwise, `false`.
     [[nodiscard]] bool configured() const noexcept { return !secret_.empty(); }

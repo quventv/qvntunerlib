@@ -11,9 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include <spdlog/logger.h>
-
 #include "application/channel_streams.hpp"
+#include "application/diagnostics.hpp"
 
 namespace qvn::session {
 
@@ -25,9 +24,9 @@ class OpenStream final {
 public:
     /// @brief Makes the holder.
     /// @param inner The stream; releasing it gives the tuner back.
-    /// @param log Receives the cause of a read that threw.
-    OpenStream(std::unique_ptr<application::ChannelStream> inner, std::shared_ptr<spdlog::logger> log) noexcept
-        : inner_(std::move(inner)), log_(std::move(log))
+    /// @param diagnostics Receives the cause of a read that threw.
+    OpenStream(std::unique_ptr<application::ChannelStream> inner, std::shared_ptr<application::Diagnostics> diagnostics) noexcept
+        : inner_(std::move(inner)), diagnostics_(std::move(diagnostics))
     {
     }
 
@@ -56,7 +55,7 @@ private:
     std::mutex read_mutex_;
     std::mutex inner_mutex_;
     std::unique_ptr<application::ChannelStream> inner_;
-    std::shared_ptr<spdlog::logger> log_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     std::vector<std::uint8_t> carry_;
     std::size_t carried_ = 0;
 };

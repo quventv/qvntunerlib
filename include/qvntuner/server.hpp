@@ -23,6 +23,13 @@ struct SatIpOptions {
     std::uint16_t description_port = 8555;
 };
 
+/// @brief Holds what the answers to discovery requests on the network are made from.
+struct DiscoveryOptions {
+    /// @brief The IPv4 address the answers are received on; the address of every interface takes the requests of the network,
+    /// and a loopback address keeps them on this machine.
+    std::string address = "0.0.0.0";
+};
+
 /// @brief Holds what the network frontends of a session are made from.
 struct ServerOptions {
     /// @brief The IPv4 address every frontend listens on.
@@ -37,8 +44,8 @@ struct ServerOptions {
     std::string name = "Quven tuner";
     /// @brief The identifier HDHomeRun clients keep the device by.
     std::uint32_t device_id = 0x10AB12CD;
-    /// @brief Whether discovery requests on the network are answered.
-    bool discovery = false;
+    /// @brief The answers to discovery requests, given when this holds a value.
+    std::optional<DiscoveryOptions> discovery{};
     /// @brief The SAT>IP frontend, served when this holds a value.
     std::optional<SatIpOptions> satip{};
 };
@@ -53,8 +60,8 @@ public:
     /// @param session The session the frontends serve.
     /// @param options What the frontends are made from.
     /// @return The server, or `Error::invalid_option` for a session that was moved from, a token of fewer than sixteen
-    /// characters, one port asked for two frontends, a backend of more than 255 tuners, or SAT>IP asked of a build that does not
-    /// hold it; `Error::listen_failed` for a frontend that cannot listen, or when a frontend threw.
+    /// characters, one port asked for two frontends, a backend with no tuner or with more than 255, or SAT>IP asked of a
+    /// build that does not hold it; `Error::listen_failed` for a frontend that cannot listen, or when a frontend threw.
     [[nodiscard]] static std::expected<Server, Error> start(Session& session, const ServerOptions& options);
 
     /// @brief Takes over the frontends of another server, which is left empty and may only be destroyed or assigned to.

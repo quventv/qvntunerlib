@@ -57,7 +57,7 @@ using namespace qvn;
 constexpr std::chrono::seconds busy_wait{4};
 constexpr std::size_t viewer_backlog_bytes = 8 * 1024 * 1024;
 constexpr std::size_t most_guide_events = 200000;
-constexpr std::size_t shortest_token = 16;
+constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
 
 static_assert(std::atomic_bool::is_always_lock_free);
 std::atomic_bool stop_asked = false;

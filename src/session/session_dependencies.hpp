@@ -6,6 +6,7 @@
 
 #include "application/band_plan_registry.hpp"
 #include "application/device_capability_probe.hpp"
+#include "application/diagnostics.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/telemetry.hpp"
@@ -28,7 +29,9 @@ struct SessionDependencies {
     NotNull<std::unique_ptr<application::RecordingLeaseIds>> ids;
     /// @brief The plans a scan may ask.
     NotNull<std::shared_ptr<const application::BandPlanRegistry>> plans;
-    /// @brief Receives the lines of the library.
+    /// @brief Receives the lines the session and the server write about their own life and their faults.
+    NotNull<std::shared_ptr<application::Diagnostics>> diagnostics;
+    /// @brief Receives the lines of the frontends, which write to a logger until they take the diagnostics port.
     NotNull<std::shared_ptr<spdlog::logger>> log;
     /// @brief Reads what a tuner can do; none where the platform has no probe.
     std::unique_ptr<application::DeviceCapabilityProbe> probe{};

@@ -8,6 +8,7 @@
 #include "application/carrier_plan.hpp"
 #include "application/channel_streams.hpp"
 #include "application/device_capability_probe.hpp"
+#include "application/diagnostics.hpp"
 #include "application/device_inventory.hpp"
 #include "application/guide_source.hpp"
 #include "application/lineup.hpp"
@@ -51,7 +52,9 @@ struct Roles {
     const application::CarrierPlan& carrier_plan;
     /// @brief The backend, for the number of its tuners.
     const application::TunerBackend& backend;
-    /// @brief The logger of the session.
+    /// @brief The port the session and the server write their lines to.
+    application::Diagnostics& diagnostics;
+    /// @brief The logger of the session, for the frontends that write to a logger.
     const std::shared_ptr<spdlog::logger>& log;
 };
 

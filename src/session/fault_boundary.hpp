@@ -2,13 +2,11 @@
 
 #include <concepts>
 #include <expected>
-#include <memory>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-#include <spdlog/logger.h>
-
+#include "application/diagnostics.hpp"
 #include "qvntuner/error.hpp"
 
 namespace qvn::session {
@@ -24,12 +22,13 @@ struct Faulted {};
 /// @details The public interface promises that only `std::bad_alloc` can leave a function. Every function that calls a
 /// role that can throw runs the call through a boundary, which logs the cause and answers in one of three forms: with an
 /// error of the interface (`refusing`), with a value that stands for a fault (`falling_back`), or with `Faulted` for a caller
-/// that has to act on the fault itself (`attempting`). The boundary holds its logger by value.
+/// that has to act on the fault itself (`attempting`). The boundary holds the diagnostics port by reference: it is made for
+/// one call, or lives in an object that owns the port, and is never kept longer than the port.
 class FaultBoundary final {
 public:
     /// @brief Makes the boundary of a session.
-    /// @param log The logger of the session.
-    explicit FaultBoundary(std::shared_ptr<spdlog::logger> log) noexcept : log_(std::move(log)) {}
+    /// @param diagnostics The port that receives the cause of a fault; it outlives the boundary.
+    explicit FaultBoundary(application::Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
 
     /// @brief Runs an operation whose result carries a public error.
     /// @tparam Operation A callable with no arguments that returns an `std::expected` of the public error.
@@ -87,13 +86,13 @@ public:
         }
     }
 
-    /// @brief Logs the cause of the exception being handled; a log that cannot be written changes nothing.
-    /// @param site What the operation did, for the log.
+    /// @brief Writes the cause of the exception being handled as an error line.
+    /// @param site What the operation did, for the line.
     /// @details Called inside a handler only: the handled exception supplies the cause.
     void note_unhandled(std::string_view site) const noexcept;
 
 private:
-    std::shared_ptr<spdlog::logger> log_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::session

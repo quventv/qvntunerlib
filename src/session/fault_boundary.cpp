@@ -1,6 +1,6 @@
 #include "session/fault_boundary.hpp"
 
-#include <spdlog/spdlog.h>
+#include <string>
 
 #include "application/handled_exception.hpp"
 
@@ -9,9 +9,10 @@ namespace qvn::session {
 void FaultBoundary::note_unhandled(std::string_view site) const noexcept
 {
     try {
-        SPDLOG_LOGGER_ERROR(log_, "The {} threw: {}.", site, application::HandledException().text());
+        const std::string cause = application::HandledException().text();
+        diagnostics_.error("session.fault", "The {} threw: {}.", site, cause);
     } catch (...) {
-        // The outcome does not wait for its diagnostic.
+        diagnostics_.error("session.fault", "The {} threw and the cause could not be read.", site);
     }
 }
 

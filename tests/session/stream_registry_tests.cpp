@@ -10,9 +10,9 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/logger.h>
 
 #include "precondition_trap.hpp"
+#include "recording_diagnostics.hpp"
 #include "session/stream_registry.hpp"
 
 using namespace std::chrono_literals;
@@ -36,7 +36,7 @@ private:
 
 std::shared_ptr<OpenStream> held(int& alive)
 {
-    return std::make_shared<OpenStream>(std::make_unique<CountedStream>(alive), std::make_shared<spdlog::logger>("registry-test"));
+    return std::make_shared<OpenStream>(std::make_unique<CountedStream>(alive), std::make_shared<qvn::testing::RecordingDiagnostics>());
 }
 
 /// @brief A stream that gives the packets it was given in one read, then waits until it is interrupted.
@@ -84,7 +84,7 @@ private:
 
 std::shared_ptr<OpenStream> scripted(std::size_t packets, bool throws = false)
 {
-    return std::make_shared<OpenStream>(std::make_unique<ScriptedStream>(packets, throws), std::make_shared<spdlog::logger>("registry-test"));
+    return std::make_shared<OpenStream>(std::make_unique<ScriptedStream>(packets, throws), std::make_shared<qvn::testing::RecordingDiagnostics>());
 }
 
 } // namespace

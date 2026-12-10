@@ -1,6 +1,7 @@
 /// Records a channel to a file for a number of seconds.
 ///
 /// stream_to_file [--backend <name>] [--source <device>] [--data <folder>] <channel> <file> <seconds>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -12,29 +13,55 @@
 
 int main(int argc, char** argv)
 {
-    const ExampleArguments arguments(argc, argv);
-    if (arguments.rest.size() != 3) {
-        std::cerr << "usage: stream_to_file <channel> <file> <seconds>\n";
-        return 2;
+    const auto arguments = ExampleArguments::read(argc, argv);
+    if (!arguments) {
+        std::cerr << arguments.error() << '\n';
+        return exit_usage;
     }
-    auto session = arguments.open();
-    auto stream = session.open_channel(static_cast<std::uint32_t>(std::stoul(arguments.rest[0])));
+    const auto channel = arguments->number(0, "channel");
+    const auto seconds = arguments->number(2, "number of seconds");
+    if (!channel || !seconds || arguments->rest.size() != 3) {
+        std::cerr << (!channel ? channel.error() : !seconds ? seconds.error() : std::string("Three arguments are needed.")) << '\n'
+                  << "usage: stream_to_file <channel> <file> <seconds>\n";
+        return exit_usage;
+    }
+    auto session = arguments->open();
+    if (!session) {
+        std::cerr << session.error() << '\n';
+        return exit_failure;
+    }
+    auto stream = session->open_channel(*channel);
     if (!stream) {
         std::cerr << "The channel did not open: " << qvntuner::code_of(stream.error()) << '\n';
-        return 1;
+        return exit_failure;
     }
-    std::ofstream file(arguments.rest[1], std::ios::binary);
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(std::stoul(arguments.rest[2]));
+    std::ofstream file(arguments->rest[1], std::ios::binary);
+    if (!file) {
+        std::cerr << "The file " << arguments->rest[1] << " could not be opened for writing.\n";
+        return exit_failure;
+    }
+    // One buffer serves every read: once the library has grown its own, a read allocates nothing.
+    std::array<std::uint8_t, 188 * 64> buffer{};
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;
     while (std::chrono::steady_clock::now() < until) {
-        const auto bytes = stream->read(std::chrono::seconds(1));
-        if (bytes) {
-            file.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
-            written += bytes->size();
-        } else if (bytes.error() != qvntuner::StreamEnd::idle) {
+        const auto count = stream->read(buffer, std::chrono::seconds(1));
+        if (count) {
+            file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(*count));
+            if (!file) {
+                std::cerr << "The file could not be written after " << written << " bytes.\n";
+                return exit_failure;
+            }
+            written += *count;
+        } else if (count.error() != qvntuner::StreamEnd::idle) {
             std::cerr << "The channel ended.\n";
             break;
         }
+    }
+    file.close();
+    if (!file) {
+        std::cerr << "The file could not be closed.\n";
+        return exit_failure;
     }
     std::cout << written << " bytes written\n";
     return 0;

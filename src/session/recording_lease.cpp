@@ -1,5 +1,3 @@
-#include <spdlog/spdlog.h>
-
 #include <utility>
 
 #include "domain/contract.hpp"
@@ -24,7 +22,7 @@ RecordingLease& RecordingLease::operator=(RecordingLease&& other) noexcept
 RecordingLease::~RecordingLease()
 {
     if (const auto released = release_held(); !released && state_) {
-        SPDLOG_LOGGER_DEBUG(state_->log, "A recording lease could not be given back when it was destroyed.");
+        state_->diagnostics->debug("session.recording", "A recording lease could not be given back when it was destroyed.");
     }
 }
 
@@ -56,7 +54,7 @@ std::expected<void, Error> RecordingLease::release_held() noexcept
 {
     if (!state_ || !state_->releaser) { return {}; }
     const auto give_back = std::exchange(state_->releaser, nullptr);
-    return qvn::session::FaultBoundary(state_->log).refusing("recording release", Error::tuner_failed, give_back);
+    return qvn::session::FaultBoundary(*state_->diagnostics).refusing("recording release", Error::tuner_failed, give_back);
 }
 
 } // namespace qvntuner

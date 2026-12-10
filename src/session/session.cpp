@@ -25,7 +25,7 @@ Session::~Session() = default;
 std::vector<Channel> Session::channels() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).falling_back("line-up read", std::vector<Channel>{}, [this] {
+    return FaultBoundary(*state_->diagnostics).falling_back("line-up read", std::vector<Channel>{}, [this] {
         std::vector<Channel> listed;
         for (const auto& channel : state_->lineup.snapshot()) { listed.push_back(ValueMapping().of(channel)); }
         std::ranges::sort(listed, {}, &Channel::number);
@@ -36,7 +36,7 @@ std::vector<Channel> Session::channels() const
 LineupOrigin Session::lineup_origin() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).falling_back("line-up origin read", LineupOrigin::empty,
+    return FaultBoundary(*state_->diagnostics).falling_back("line-up origin read", LineupOrigin::empty,
         [this] { return ValueMapping().of(state_->lineup.origin()); });
 }
 
@@ -56,13 +56,13 @@ void Session::stop_scan()
 ScanStatus Session::scan_status() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).falling_back("scan status read", ScanStatus{}, [this] { return ValueMapping().of(state_->scans.status()); });
+    return FaultBoundary(*state_->diagnostics).falling_back("scan status read", ScanStatus{}, [this] { return ValueMapping().of(state_->scans.status()); });
 }
 
 std::vector<std::string> Session::plans() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).falling_back("plan listing", std::vector<std::string>{}, [this] {
+    return FaultBoundary(*state_->diagnostics).falling_back("plan listing", std::vector<std::string>{}, [this] {
         const auto names = state_->plans->names();
         return std::vector<std::string>(names.begin(), names.end());
     });
@@ -71,14 +71,14 @@ std::vector<std::string> Session::plans() const
 std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number)
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).refusing("channel opening", Error::tuner_failed,
+    return FaultBoundary(*state_->diagnostics).refusing("channel opening", Error::tuner_failed,
         [&] { return SessionAccess().stream_of(*this, state_->streams.open(number)); });
 }
 
 std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t channel)
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).refusing("recording claim", Error::tuner_failed, [&]() -> std::expected<RecordingLease, Error> {
+    return FaultBoundary(*state_->diagnostics).refusing("recording claim", Error::tuner_failed, [&]() -> std::expected<RecordingLease, Error> {
         auto lease = state_->streams.take(channel);
         if (!lease) { return std::unexpected(ErrorMapping().of(lease.error())); }
         return SessionAccess().lease_of(*this, *lease);
@@ -88,20 +88,21 @@ std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t chann
 std::expected<ChannelStream, Error> Session::open_recording(const RecordingLease& lease)
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).refusing("recording opening", Error::tuner_failed,
+    return FaultBoundary(*state_->diagnostics).refusing("recording opening", Error::tuner_failed,
         [&] { return SessionAccess().stream_of(*this, state_->streams.open(lease.channel(), lease.id())); });
 }
 
-std::string Session::guide_xmltv() const
+std::expected<std::string, Error> Session::guide_xmltv() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(state_->log).falling_back("guide writing", std::string{}, [this] { return state_->guide.document(); });
+    return FaultBoundary(*state_->diagnostics).refusing("guide writing", Error::tuner_failed,
+        [this]() -> std::expected<std::string, Error> { return state_->guide.document(); });
 }
 
 std::vector<std::optional<SignalReading>> Session::signal() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    const FaultBoundary boundary(state_->log);
+    const FaultBoundary boundary(*state_->diagnostics);
     std::vector<std::optional<SignalReading>> readings;
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
         readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
@@ -128,7 +129,7 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
     if (ordinal >= entries->size()) { return std::unexpected(Error::unknown_device); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
-    return FaultBoundary(state_->log).refusing("passport read", Error::tuner_failed, [&]() -> std::expected<Passport, Error> {
+    return FaultBoundary(*state_->diagnostics).refusing("passport read", Error::tuner_failed, [&]() -> std::expected<Passport, Error> {
         const auto read = probe->probe((*entries)[ordinal], ordinal);
         if (!read) { return std::unexpected(ErrorMapping().of(read.error())); }
         return ValueMapping().of(*read);

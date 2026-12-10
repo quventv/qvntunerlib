@@ -11,7 +11,8 @@
 namespace qvntuner {
 
 Session::State::State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan)
-    : log(std::move(dependencies.log).take()),
+    : diagnostics(std::move(dependencies.diagnostics).take()),
+      log(std::move(dependencies.log).take()),
       backend(std::move(dependencies.backend).take()),
       persistence(std::move(dependencies.persistence).take()),
       telemetry(std::move(dependencies.telemetry).take()),
@@ -31,19 +32,22 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(), .plans = *plans,
-          .carrier_plan = *default_plan, .backend = *backend, .log = log}
+          .carrier_plan = *default_plan, .backend = *backend, .diagnostics = *diagnostics, .log = log}
 {
     lineup.replace_restored(persistence->load());
+    diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
 
 std::expected<void, Error> Session::State::start_configured_scan()
 {
+    diagnostics->debug("session.scan", "A scan of the configured plan was asked.");
     return start_scan(std::nullopt);
 }
 
 std::expected<void, Error> Session::State::start_named_scan(std::string_view name)
 {
-    return qvn::session::FaultBoundary(log).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
+    return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
+        diagnostics->debug("session.scan", "A scan of a named plan was asked.");
         auto chosen = plans->make(name);
         if (!chosen) { return std::unexpected(qvn::session::ErrorMapping().of(chosen.error())); }
         return start_scan(std::move(*chosen));
@@ -52,7 +56,7 @@ std::expected<void, Error> Session::State::start_named_scan(std::string_view nam
 
 std::expected<void, Error> Session::State::start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen)
 {
-    return qvn::session::FaultBoundary(log).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
+    return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
         const auto started = chosen ? scans.start(std::move(*chosen)) : scans.start();
         if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
         return {};
@@ -61,7 +65,7 @@ std::expected<void, Error> Session::State::start_scan(std::optional<std::shared_
 
 std::expected<std::vector<qvn::application::TunerDevice>, Error> Session::State::inventory_entries() const
 {
-    return qvn::session::FaultBoundary(log).refusing("device enumeration", Error::tuner_failed, [this]() -> std::expected<std::vector<qvn::application::TunerDevice>, Error> {
+    return qvn::session::FaultBoundary(*diagnostics).refusing("device enumeration", Error::tuner_failed, [this]() -> std::expected<std::vector<qvn::application::TunerDevice>, Error> {
         auto listed = inventory->list();
         if (!listed) { return std::unexpected(qvn::session::ErrorMapping().of(listed.error())); }
         return std::move(*listed);
@@ -70,6 +74,7 @@ std::expected<std::vector<qvn::application::TunerDevice>, Error> Session::State:
 
 Session::State::~State()
 {
+    diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
     pause.wake();
     registry->close_all();

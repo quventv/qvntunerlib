@@ -108,11 +108,11 @@ public:
     ~Session();
 
     /// @brief Lists the channels of the line-up, in the order of their numbers.
-    /// @return A copy of the line-up as it stands.
+    /// @return A copy of the line-up as it stands. An internal fault is written at error level and reads as an empty line-up.
     [[nodiscard]] std::vector<Channel> channels() const;
 
     /// @brief Tells how the line-up came to be.
-    /// @return The origin.
+    /// @return The origin. An internal fault is written at error level and reads as `LineupOrigin::empty`.
     [[nodiscard]] LineupOrigin lineup_origin() const;
 
     /// @brief Starts a scan that runs on a thread of its own.
@@ -127,11 +127,12 @@ public:
     void stop_scan();
 
     /// @brief Tells where the scan stands.
-    /// @return The status, read at once without waiting for the tuner.
+    /// @return The status, read at once without waiting for the tuner. An internal fault is written at error level and reads as
+    /// the status of a scan that never ran.
     [[nodiscard]] ScanStatus scan_status() const;
 
     /// @brief Lists the plans a scan may ask.
-    /// @return The names, in the order of the plan table.
+    /// @return The names, in the order of the plan table. An internal fault is written at error level and reads as no plan.
     [[nodiscard]] std::vector<std::string> plans() const;
 
     /// @brief Opens a channel for one viewer.
@@ -153,11 +154,13 @@ public:
     [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease);
 
     /// @brief Writes the guide as an XMLTV document in UTF-8, whose channel identifiers are the numbers of the line-up.
-    /// @return The document.
-    [[nodiscard]] std::string guide_xmltv() const;
+    /// @return The document, or `Error::tuner_failed` when an internal fault stopped the writing, which is not an empty guide:
+    /// a caller that replaces its own guide with the answer must not do so on an error.
+    [[nodiscard]] std::expected<std::string, Error> guide_xmltv() const;
 
     /// @brief Reads what each tuner measures now.
-    /// @return One entry for each tuner of the backend, in index order; a tuner that is not open has none.
+    /// @return One entry for each tuner of the backend, in index order; a tuner that is not open has none, and neither has
+    /// one whose reading met an internal fault, which is written at error level.
     [[nodiscard]] std::vector<std::optional<SignalReading>> signal() const;
 
     /// @brief Lists the tuners of the machine, as the system has them now.

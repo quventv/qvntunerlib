@@ -4,7 +4,6 @@
 #include <string_view>
 #include <utility>
 
-#include <spdlog/spdlog.h>
 
 #include "session/channel_stream_state.hpp"
 #include "session/error_mapping.hpp"
@@ -32,8 +31,8 @@ constexpr bool lock_wait_in_range(std::chrono::milliseconds wait) noexcept
 std::expected<Session, Error> SessionAccess::assemble(qvn::session::SessionDependencies dependencies, const Options& options) const
 {
     if (!lock_wait_in_range(options.lock_wait)) { return std::unexpected(Error::invalid_option); }
-    const auto log = dependencies.log.pointer();
-    return qvn::session::FaultBoundary(log).refusing("session assembly", Error::backend_unavailable, [&]() -> std::expected<Session, Error> {
+    const auto diagnostics = dependencies.diagnostics.pointer();
+    return qvn::session::FaultBoundary(*diagnostics).refusing("session assembly", Error::backend_unavailable, [&]() -> std::expected<Session, Error> {
         const auto names = dependencies.plans->names();
         if (names.empty()) { return std::unexpected(Error::invalid_plan_table); }
         const std::string_view wanted = options.plan.empty() ? names.front() : std::string_view(options.plan);
@@ -47,34 +46,32 @@ std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& sess
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const
 {
     if (!opened) { return std::unexpected(qvn::session::ErrorMapping().of(opened.error())); }
-    auto stream = std::make_shared<qvn::session::OpenStream>(std::move(*opened), session.state_->log);
+    auto stream = std::make_shared<qvn::session::OpenStream>(std::move(*opened), session.state_->diagnostics);
     session.state_->registry->add(stream);
     return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->registry));
 }
 
-RecordingLease SessionAccess::lease_of(const Session& session, const qvn::application::RecordingLease& lease) const
+SessionAccess::LeaseReturn::LeaseReturn(const Session& session, std::string id) : session_(session.state_), id_(std::move(id)) {}
+
+std::expected<void, Error> SessionAccess::LeaseReturn::operator()() const
 {
-    auto give_back = [weak = std::weak_ptr<Session::State>(session.state_), id = lease.id]() -> std::expected<void, Error> {
-        const auto state = weak.lock();
-        if (!state) { return {}; }
-        const auto released = state->streams.release(id);
-        if (released) { return {}; }
-        if (released.error() != qvn::application::ChannelOpenError::lease_unknown) { return std::unexpected(qvn::session::ErrorMapping().of(released.error())); }
-        SPDLOG_LOGGER_DEBUG(state->log, "A recording lease was gone when it was released.");
-        return {};
-    };
-    return RecordingLease(std::make_unique<RecordingLease::State>(lease.id, lease.channel, lease.tuner, std::move(give_back), session.state_->log));
+    const auto state = session_.lock();
+    if (!state) { return {}; }
+    const auto released = state->streams.release(id_);
+    if (released) { return {}; }
+    if (released.error() != qvn::application::ChannelOpenError::lease_unknown) { return std::unexpected(qvn::session::ErrorMapping().of(released.error())); }
+    state->diagnostics->debug("session.recording", "A recording lease was gone when it was released.");
+    return {};
 }
 
+RecordingLease SessionAccess::lease_of(const Session& session, const qvn::application::RecordingLease& lease) const
+{
+    return RecordingLease(std::make_unique<RecordingLease::State>(lease.id, lease.channel, lease.tuner, LeaseReturn(session, lease.id), session.state_->diagnostics));
+}
 std::optional<SessionAccess::Hold> SessionAccess::hold(const Session& session) const noexcept
 {
     if (!session.state_) { return std::nullopt; }
     return Hold{session.state_, &session.state_->roles};
-}
-
-const qvn::session::Roles* SessionAccess::roles_of(const Session& session) const noexcept
-{
-    return session.state_ ? &session.state_->roles : nullptr;
 }
 
 } // namespace qvntuner

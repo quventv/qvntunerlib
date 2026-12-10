@@ -168,6 +168,24 @@ TEST_CASE("The passport of a device is served where the session has a probe and 
     CHECK(present->body.find(R"("schema":1)") != std::string::npos);
 }
 
+TEST_CASE("Discovery listens on the address of its options and the server writes the ports it serves", "[server]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto options = loopback();
+    options.discovery = DiscoveryOptions{"127.0.0.1"};
+
+    {
+        auto started = Server::start(session, options);
+        REQUIRE(started);
+        CHECK(state->diagnostics->count(DiagnosticLevel::info, "server.native") == 1);
+        CHECK(state->diagnostics->count(DiagnosticLevel::info, "server.hdhomerun") == 1);
+    }
+
+    CHECK(state->diagnostics->count(DiagnosticLevel::info, "server.stopped") == 1);
+}
+
 TEST_CASE("A server that was moved from may only be destroyed or assigned to", "[server]")
 {
     const testing::PreconditionTrap trap;

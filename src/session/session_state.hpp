@@ -11,6 +11,7 @@
 #include <spdlog/logger.h>
 
 #include "application/carrier_plan.hpp"
+#include "application/diagnostics.hpp"
 #include "application/channel_numbering.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup.hpp"
@@ -65,6 +66,7 @@ struct qvntuner::Session::State {
     /// @return The entries, or the reason the inventory could not be read.
     [[nodiscard]] std::expected<std::vector<qvn::application::TunerDevice>, Error> inventory_entries() const;
 
+    std::shared_ptr<qvn::application::Diagnostics> diagnostics;
     std::shared_ptr<spdlog::logger> log;
     std::unique_ptr<qvn::application::TunerBackend> backend;
     std::unique_ptr<qvn::application::LineupPersistence> persistence;

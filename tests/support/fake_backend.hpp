@@ -20,6 +20,7 @@
 
 #include "application/lineup_persistence.hpp"
 #include "device_passport_fixtures.hpp"
+#include "recording_diagnostics.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/telemetry.hpp"
 #include "application/tuner_backend.hpp"
@@ -51,6 +52,8 @@ inline void raise(Fault fault)
 
 /// @brief Holds what a fake backend and the receptions it makes share with the case that drives them.
 struct FakeBackendState {
+    /// @brief The lines the session and the server wrote, for the case to read.
+    std::shared_ptr<RecordingDiagnostics> diagnostics = std::make_shared<RecordingDiagnostics>();
     /// @brief The fault of the backend when it is asked for its tuners.
     std::atomic<Fault> tuners_fault{Fault::none};
     /// @brief The fault of the backend when it is asked for its reception.
@@ -285,6 +288,7 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
         .ids = NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<CountingIds>(state)),
         .plans = NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
             std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value())),
+        .diagnostics = NotNull<std::shared_ptr<application::Diagnostics>>(state->diagnostics),
         .log = NotNull<std::shared_ptr<spdlog::logger>>(std::make_shared<spdlog::logger>("session-test"))};
 }
 /// @brief Opens a session over dependencies, and stops the case when that fails.
