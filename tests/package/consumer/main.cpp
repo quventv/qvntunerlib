@@ -12,8 +12,6 @@
 
 namespace {
 
-/// @brief The status that tells ctest the case did not run, not that it passed.
-constexpr int skipped = 77;
 constexpr std::size_t packet_size = 188;
 constexpr int packets = 64;
 
@@ -52,8 +50,8 @@ int main(int argc, char** argv)
     options.source = recording.string();
     auto session = catalog.open(options);
     if (!session) {
-        std::cout << "This machine reads no recording: " << qvntuner::code_of(session.error()) << "; the server was not started.\n";
-        return skipped;
+        std::cerr << "The catalog opened no session on a recording: " << qvntuner::code_of(session.error()) << '\n';
+        return 1;
     }
     qvntuner::ServerOptions served;
     served.listen = "127.0.0.1";

@@ -20,5 +20,3 @@ foreach(program IN ITEMS consumer_cxx consumer_c)
     endif()
     add_test(NAME ${program} COMMAND ${program} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
-# The server runs where a recording is read.
-set_tests_properties(consumer_cxx PROPERTIES SKIP_RETURN_CODE 77)
