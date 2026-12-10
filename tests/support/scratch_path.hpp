@@ -3,23 +3,84 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <mutex>
 #include <random>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 namespace qvn::testing {
 
+/// @brief Holds the paths a run named and removes what stands at them when it is destroyed.
+/// @details A folder is removed with what it holds, whether it is empty or not, and a read-only folder is made writable first.
+class ScratchPaths final {
+public:
+    /// @brief Makes a holder with no path.
+    ScratchPaths() = default;
+
+    /// @brief Removes every path the holder took.
+    ~ScratchPaths() { remove(); }
+
+    /// @brief Deleted.
+    /// @param other The holder.
+    ScratchPaths(const ScratchPaths& other) = delete;
+    /// @brief Deleted.
+    /// @param other The holder.
+    /// @return This holder.
+    ScratchPaths& operator=(const ScratchPaths& other) = delete;
+
+    /// @brief Gets the holder of the process, which removes its paths when the process ends.
+    /// @return The holder.
+    [[nodiscard]] static ScratchPaths& of_process()
+    {
+        static ScratchPaths held;
+        return held;
+    }
+
+    /// @brief Takes a path to remove.
+    /// @param path The path; it need not exist yet.
+    void add(std::filesystem::path path)
+    {
+        const std::lock_guard lock(mutex_);
+        paths_.push_back(std::move(path));
+    }
+
+    /// @brief Removes what stands at every path taken and forgets them.
+    void remove()
+    {
+        std::vector<std::filesystem::path> taken;
+        {
+            const std::lock_guard lock(mutex_);
+            taken.swap(paths_);
+        }
+        for (const auto& path : taken) {
+            std::error_code ignored;
+            std::filesystem::permissions(path, std::filesystem::perms::owner_all, std::filesystem::perm_options::add, ignored);
+            std::filesystem::remove_all(path, ignored);
+        }
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<std::filesystem::path> paths_;
+};
+
 /// @brief Names a path under the temporary folder that no other case, thread or process takes.
 /// @details The name joins a random number of the process, a count of the paths the process named and the clock,
-/// since a clock alone repeats between test processes that start together.
+/// since a clock alone repeats between test processes that start together. What stands at the path is removed when
+/// the holder is destroyed, which for the holder of the process is the end of the process.
 class ScratchPath final {
 public:
     /// @brief Names a path; nothing is created.
     /// @param stem The start of the name, telling the suite it belongs to.
     /// @param extension The end of the name, with its dot, or empty.
-    explicit ScratchPath(std::string_view stem, std::string_view extension = {})
+    /// @param holder Removes what stands at the path when it is destroyed.
+    explicit ScratchPath(std::string_view stem, std::string_view extension = {}, ScratchPaths& holder = ScratchPaths::of_process())
         : path_(std::filesystem::temp_directory_path() / name(stem, extension))
     {
+        holder.add(path_);
     }
 
     /// @brief Gets the path.
