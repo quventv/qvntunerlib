@@ -34,7 +34,7 @@ target_link_libraries(qvn_cabi_shared_smoke PRIVATE qvntuner_shared)
 set_target_properties(qvn_cabi_shared_smoke PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke)
 qvn_target_warnings(qvn_cabi_shared_smoke)
-add_test(NAME cabi_shared_smoke COMMAND qvn_cabi_shared_smoke)
+add_test(NAME cabi_shared_smoke COMMAND qvn_cabi_shared_smoke WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke)
 set_tests_properties(cabi_shared_smoke PROPERTIES TIMEOUT 90)
 if(WIN32)
     # The program stands apart; the bridge stays beside the library.
