@@ -1,6 +1,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -53,8 +54,25 @@ TEST_CASE("A length may run to ninety-nine hours and a time of day only to twent
     const Bytes long_one{0x99, 0x59, 0x59};
     const Bytes hours{0x24, 0x00, 0x00};
 
-    CHECK(DvbTime().time_of_day(long_one, 100) == 99h + 59min + 59s);
-    CHECK_FALSE(DvbTime().time_of_day(hours, 24).has_value());
-    CHECK(DvbTime().time_of_day(hours, 100) == 24h);
-    CHECK_FALSE(DvbTime().time_of_day(Bytes{0x00, 0x00, 0x7A}, 100).has_value());
+    CHECK(DvbTime().length(long_one) == 99h + 59min + 59s);
+    CHECK_FALSE(DvbTime().time_of_day(hours).has_value());
+    CHECK(DvbTime().length(hours) == 24h);
+    CHECK_FALSE(DvbTime().length(Bytes{0x00, 0x00, 0x7A}).has_value());
+    CHECK(DvbTime().time_of_day(Bytes{0x23, 0x59, 0x59}) == 23h + 59min + 59s);
+}
+
+TEST_CASE("Too few bytes refuse a time, a length and an instant instead of reading past them", "[tsduck][time]")
+{
+    const Bytes five{0xEF, 0xC5, 0x20, 0x30, 0x15};
+    for (std::size_t size : {0u, 1u, 2u}) {
+        CAPTURE(size);
+        CHECK_FALSE(DvbTime().time_of_day(std::span(five).subspan(2, size)).has_value());
+        CHECK_FALSE(DvbTime().length(std::span(five).subspan(2, size)).has_value());
+    }
+    for (std::size_t size : {0u, 1u, 2u, 3u, 4u}) {
+        CAPTURE(size);
+        CHECK_FALSE(DvbTime().instant(std::span(five).first(size)).has_value());
+    }
+    CHECK(DvbTime().time_of_day(std::span(five).subspan(2, 3)) == 20h + 30min + 15s);
+    CHECK(DvbTime().instant(five).has_value());
 }

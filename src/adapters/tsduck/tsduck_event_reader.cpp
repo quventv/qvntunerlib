@@ -24,7 +24,6 @@ constexpr std::uint8_t last_event_table = 0x6F;
 constexpr ts::PID time_pid = 0x0014;
 constexpr std::uint8_t time_and_date_table = 0x70;
 constexpr std::uint8_t time_offset_table = 0x73;
-constexpr std::size_t time_size = 5;
 constexpr std::size_t event_header = 12;
 
 [[nodiscard]] std::uint16_t word(const std::uint8_t* at)
@@ -89,8 +88,8 @@ private:
                 return;
             }
 
-            const auto start = DvbTime().instant({event + 2, time_size});
-            const auto length = DvbTime().time_of_day({event + 7, 3}, 100);
+            const auto start = DvbTime().instant({event + 2, DvbTime::instant_size});
+            const auto length = DvbTime().length({event + 7, DvbTime::clock_size});
             if (start && length) {
                 application::GuideEvent read{original_network, transport_stream, domain::ServiceId(service), word(event), *start, *length, {}, {}};
                 read_descriptors({payload + at, descriptors}, read);
@@ -105,8 +104,8 @@ private:
     void read_time(const ts::Section& section) const
     {
         const std::uint8_t table = section.tableId();
-        if (!time_ || !section.isValid() || (table != time_and_date_table && table != time_offset_table) || section.payloadSize() < time_size) { return; }
-        if (const auto utc = DvbTime().instant({section.payload(), time_size})) { time_->observe(*utc); }
+        if (!time_ || !section.isValid() || (table != time_and_date_table && table != time_offset_table) || section.payloadSize() < DvbTime::instant_size) { return; }
+        if (const auto utc = DvbTime().instant({section.payload(), DvbTime::instant_size})) { time_->observe(*utc); }
     }
 
     /// @brief Reads the descriptors of one event into it.
