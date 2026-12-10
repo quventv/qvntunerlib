@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <set>
 #include <span>
 #include <vector>
 
 #include "application/carrier_plan.hpp"
+#include "application/multiplex_key.hpp"
 #include "application/scan_control.hpp"
 #include "application/tuner.hpp"
 
@@ -117,6 +121,17 @@ public:
         const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}, ScanSignalObserver* observer = nullptr) const;
 
 private:
+    /// @brief What the carriers of one group came to: an issue, the carriers the air named, and why the scan halted.
+    struct GroupOutcome {
+        std::optional<ScanIssue> issue;
+        std::vector<std::shared_ptr<const domain::Multiplex>> discovered;
+        std::optional<TunerError> halted;
+    };
+
+    /// @brief Asks the alternatives of a group in order, until one locks or the scan has to halt.
+    [[nodiscard]] GroupOutcome scan_group(Tuner& tuner, const CarrierDiscovery* discovery, const CarrierAlternatives& group,
+        ScanCheckpoint& checkpoint, std::set<MultiplexKey>& known, const std::function<bool()>& stop, ScanSignalObserver* observer) const;
+
     [[nodiscard]] std::expected<void, TunerError> tune(Tuner& tuner, const domain::Multiplex& carrier,
         const std::function<bool()>& stop, ScanSignalObserver* observer) const;
 

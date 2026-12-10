@@ -38,12 +38,12 @@ ScanReport ScanUseCase::scan(Tuner& tuner, std::span<const domain::Multiplex* co
     return scan_groups(tuner, groups, checkpoint, on_progress, stop, observer);
 }
 
-ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint,
-    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop, ScanSignalObserver* observer) const
+namespace {
+
+/// @brief Collects the identity of every carrier the scan has asked or may ask, so that one is not added twice.
+std::set<MultiplexKey> known_carriers(const std::vector<CarrierAlternatives>& groups, const ScanCheckpoint& checkpoint)
 {
-    ScanReport report;
     MultiplexKeyReader reader;
-    const auto* discovery = dynamic_cast<const CarrierDiscovery*>(&tuner);
     std::set<MultiplexKey> known;
     for (const auto& group : groups) {
         for (const auto& candidate : group.candidates()) { known.insert(reader.read(*candidate)); }
@@ -53,74 +53,101 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
         if (carrier) { known.insert(reader.read(*carrier)); }
     }
     for (const auto& issue : checkpoint.issues) { known.insert(issue.multiplex); }
-    std::optional<TunerError> halted;
-    while (checkpoint.next_group < groups.size()) {
-        if (stop && stop()) { halted = TunerError::cancelled; break; }
-        std::optional<ScanIssue> issue;
-        std::vector<std::shared_ptr<const domain::Multiplex>> discovered;
-        for (const auto& candidate : groups[checkpoint.next_group].candidates()) {
-            if (stop && stop()) { halted = TunerError::cancelled; break; }
-            const auto locked = tune(tuner, *candidate, stop, observer);
-            if (stop && stop()) { halted = TunerError::cancelled; break; }
-            if (!locked) {
-                if (locked.error() == TunerError::cancelled) { halted = TunerError::cancelled; break; }
-                issue = ScanIssue{reader.read(*candidate), locked.error()};
-                if (halts_scan(locked.error())) { halted = locked.error(); break; }
-                continue;
-            }
-            auto services = tuner.read_services();
-            if (stop && stop()) { halted = TunerError::cancelled; break; }
-            if (!services && (services.error() == TunerError::cancelled || services.error() == TunerError::gone)) {
-                halted = services.error();
-                if (*halted == TunerError::gone) { issue = ScanIssue{reader.read(*candidate), *halted}; }
-                break;
-            }
-            const bool has_evidence = services || services.error() == TunerError::plp_required || services.error() == TunerError::plp_unsupported;
-            auto actual = discovery && has_evidence ? discovery->actual_carrier() : nullptr;
-            if (actual && actual->frequency() != candidate->frequency()) {
-                issue = ScanIssue{reader.read(*candidate), TunerError::failed};
-                break;
-            }
-            const auto selected = actual ? actual : candidate;
-            const auto key = reader.read(*selected);
-            known.insert(key);
-            if (services) {
-                issue.reset();
-                checkpoint.locked_carriers.push_back(selected);
-                for (auto& service : *services) {
-                    service.carrier = key;
-                    checkpoint.found.push_back(std::move(service));
-                }
-            } else {
-                issue = ScanIssue{key, services.error()};
-            }
-            if (discovery && has_evidence) {
-                discovered = discovery->discovered_carriers();
+    return known;
+}
+
+/// @brief Adds the carriers the air named as groups of their own, up to the limit, once each.
+void append_discovered(std::vector<std::shared_ptr<const domain::Multiplex>>& discovered, std::set<MultiplexKey>& known,
+    std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint, ScanReport& report)
+{
+    MultiplexKeyReader reader;
+    for (auto& candidate : discovered) {
+        if (!candidate || known.contains(reader.read(*candidate))) { continue; }
+        if (checkpoint.discovered_groups == ScanUseCase::max_discovered_groups) {
+            if (!checkpoint.discovery_limited) {
+                report.discovery_truncated = true;
+                checkpoint.discovery_limited = true;
             }
             break;
         }
+        known.insert(reader.read(*candidate));
+        groups.emplace_back(std::move(candidate));
+        ++checkpoint.discovered_groups;
+    }
+}
+
+} // namespace
+
+ScanUseCase::GroupOutcome ScanUseCase::scan_group(Tuner& tuner, const CarrierDiscovery* discovery, const CarrierAlternatives& group,
+    ScanCheckpoint& checkpoint, std::set<MultiplexKey>& known, const std::function<bool()>& stop, ScanSignalObserver* observer) const
+{
+    GroupOutcome outcome;
+    MultiplexKeyReader reader;
+    for (const auto& candidate : group.candidates()) {
+        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        const auto locked = tune(tuner, *candidate, stop, observer);
+        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        if (!locked) {
+            if (locked.error() == TunerError::cancelled) { outcome.halted = TunerError::cancelled; break; }
+            outcome.issue = ScanIssue{reader.read(*candidate), locked.error()};
+            if (halts_scan(locked.error())) { outcome.halted = locked.error(); break; }
+            continue;
+        }
+        auto services = tuner.read_services();
+        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        if (!services && (services.error() == TunerError::cancelled || services.error() == TunerError::gone)) {
+            outcome.halted = services.error();
+            if (*outcome.halted == TunerError::gone) { outcome.issue = ScanIssue{reader.read(*candidate), *outcome.halted}; }
+            break;
+        }
+        const bool has_evidence = services || services.error() == TunerError::plp_required || services.error() == TunerError::plp_unsupported;
+        auto actual = discovery && has_evidence ? discovery->actual_carrier() : nullptr;
+        if (actual && actual->frequency() != candidate->frequency()) {
+            outcome.issue = ScanIssue{reader.read(*candidate), TunerError::failed};
+            break;
+        }
+        const auto selected = actual ? actual : candidate;
+        const auto key = reader.read(*selected);
+        known.insert(key);
+        if (services) {
+            outcome.issue.reset();
+            checkpoint.locked_carriers.push_back(selected);
+            for (auto& service : *services) {
+                service.carrier = key;
+                checkpoint.found.push_back(std::move(service));
+            }
+        } else {
+            outcome.issue = ScanIssue{key, services.error()};
+        }
+        if (discovery && has_evidence) {
+            outcome.discovered = discovery->discovered_carriers();
+        }
+        break;
+    }
+    return outcome;
+}
+
+ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint,
+    const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop, ScanSignalObserver* observer) const
+{
+    ScanReport report;
+    MultiplexKeyReader reader;
+    const auto* discovery = dynamic_cast<const CarrierDiscovery*>(&tuner);
+    auto known = known_carriers(groups, checkpoint);
+    std::optional<TunerError> halted;
+    while (checkpoint.next_group < groups.size()) {
+        if (stop && stop()) { halted = TunerError::cancelled; break; }
+        auto outcome = scan_group(tuner, discovery, groups[checkpoint.next_group], checkpoint, known, stop, observer);
+        halted = outcome.halted;
         if (halted) {
-            if (halts_scan(*halted) && issue) { checkpoint.pending_issue = issue; }
+            if (halts_scan(*halted) && outcome.issue) { checkpoint.pending_issue = outcome.issue; }
             if (on_progress) { on_progress({checkpoint.next_group, groups.size(), checkpoint.found.size()}); }
             break;
         }
         checkpoint.pending_issue.reset();
-        if (issue) { checkpoint.issues.push_back(*issue); }
+        if (outcome.issue) { checkpoint.issues.push_back(*outcome.issue); }
         ++checkpoint.next_group;
-
-        for (auto& candidate : discovered) {
-            if (!candidate || known.contains(reader.read(*candidate))) { continue; }
-            if (checkpoint.discovered_groups == max_discovered_groups) {
-                if (!checkpoint.discovery_limited) {
-                    report.discovery_truncated = true;
-                    checkpoint.discovery_limited = true;
-                }
-                break;
-            }
-            known.insert(reader.read(*candidate));
-            groups.emplace_back(std::move(candidate));
-            ++checkpoint.discovered_groups;
-        }
+        append_discovered(outcome.discovered, known, groups, checkpoint, report);
         if (on_progress) { on_progress({checkpoint.next_group, groups.size(), checkpoint.found.size()}); }
     }
 
@@ -138,7 +165,6 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
     }
     return report;
 }
-
 std::expected<void, TunerError> ScanUseCase::tune(Tuner& tuner, const domain::Multiplex& carrier,
     const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {
