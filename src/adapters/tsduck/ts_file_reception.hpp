@@ -22,11 +22,10 @@ public:
     /// @brief Initializes a stream over a file.
     /// @param recording The transport stream of one multiplex.
     /// @param packets The fan-out the packets are published to; it outlives this object.
-    /// @param events Event store; must outlive this object.
-    /// @param signal Signal board; must outlive this object.
+    /// @param sinks What the replay feeds; each member must outlive this object.
     /// @param tuner The index the board knows this tuner by.
-    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, application::GuideStore& events,
-        application::SignalBoard& signal, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
+    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, const application::ReceptionSinks& sinks,
+        std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes a replay with callbacks that receive its output.
     TsFileMultiplexStream(std::filesystem::path recording, StreamOutput output);
@@ -57,9 +56,8 @@ class TsFileReception final : public application::ReceptionFactory {
 public:
     /// @brief Initializes the factory.
     /// @param recording The transport stream of one multiplex.
-    /// @param events Event store; must outlive this object.
-    /// @param signal The board of the tuners; it outlives this object.
-    TsFileReception(std::filesystem::path recording, application::GuideStore& events, application::SignalBoard& signal,
+    /// @param sinks What the receptions feed; each member must outlive this object.
+    TsFileReception(std::filesystem::path recording, const application::ReceptionSinks& sinks,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     [[nodiscard]] std::unique_ptr<application::MultiplexStream> stream(std::size_t tuner, application::PacketFanOut& packets) override;
@@ -68,8 +66,7 @@ public:
 
 private:
     std::filesystem::path recording_;
-    application::GuideStore& events_;
-    application::SignalBoard& signal_;
+    application::ReceptionSinks sinks_;
     std::shared_ptr<application::StreamDiagnostic> diagnostic_;
 };
 

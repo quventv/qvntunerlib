@@ -80,7 +80,10 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
     const auto reader = packets.subscribe();
     application::GuideStore events(4096, telemetry);
     application::SignalBoard signal(1);
-    adapters::TsduckMultiplexStream source(device, std::chrono::seconds(8), packets, events, signal, 0, platform, std::move(diagnostic));
+    application::IgnoredTime time;
+    const application::SystemWallClock wall_clock;
+    adapters::TsduckMultiplexStream source(device, std::chrono::seconds(8), packets,
+        {.events = events, .signal = signal, .time = time, .clock = wall_clock}, 0, platform, std::move(diagnostic));
     const domain::TerrestrialMultiplex multiplex(frequency, 8'000'000u, std::nullopt);
     if (const auto started = source.start(multiplex); !started) {
         std::cout << "not started: " << application::code_of(started.error()) << '\n';

@@ -20,12 +20,11 @@ public:
     /// @brief Makes the factory of some devices.
     /// @param devices The devices as TSDuck names them, one per tuner index.
     /// @param lock_wait The longest wait for a lock.
-    /// @param events Event store; must outlive this object.
-    /// @param signal Signal board; must outlive this object.
+    /// @param sinks What the receptions feed; each member must outlive this object.
     /// @param platform The shared platform; null is refused.
     /// @param diagnostic The optional stream outcome sink.
-    TsduckReception(std::vector<std::string> devices, std::chrono::milliseconds lock_wait, application::GuideStore& events,
-        application::SignalBoard& signal, std::shared_ptr<const TsduckPlatform> platform,
+    TsduckReception(std::vector<std::string> devices, std::chrono::milliseconds lock_wait,
+        const application::ReceptionSinks& sinks, std::shared_ptr<const TsduckPlatform> platform,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes the stream of one tuner.
@@ -43,8 +42,7 @@ public:
 private:
     std::vector<std::string> devices_;
     std::chrono::milliseconds lock_wait_;
-    application::GuideStore& events_;
-    application::SignalBoard& signal_;
+    application::ReceptionSinks sinks_;
     std::shared_ptr<const TsduckPlatform> platform_;
     std::shared_ptr<application::StreamDiagnostic> diagnostic_;
 };

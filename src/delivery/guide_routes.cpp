@@ -33,7 +33,7 @@ void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
     });
     server.Get("/api/v1/guide/clock", [this](const httplib::Request&, httplib::Response& response) {
         const auto reading = network_.read();
-        SPDLOG_LOGGER_DEBUG(logger_, "The clock comparison was served: known {}, suspect {}.", reading.known, reading.suspect);
+        SPDLOG_LOGGER_DEBUG(logger_, "The clock comparison was served: known {}, suspect {}.", reading.has_value(), reading && reading->suspect());
         response.set_header("Cache-Control", "no-store");
         response.set_content(GuideDocuments().clock(reading), json);
     });

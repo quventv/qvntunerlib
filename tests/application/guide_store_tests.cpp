@@ -222,7 +222,7 @@ TEST_CASE("A lineup guide skips invalid events and shares the store's once-only 
             events.insert(events.end(), extra_.begin(), extra_.end());
             return events;
         }
-        void report_invalid() const override { store_.report_invalid(); }
+        void report_invalid() const noexcept override { store_.report_invalid(); }
     private:
         const GuideStore& store_;
         std::vector<GuideEvent> extra_;
@@ -296,6 +296,7 @@ TEST_CASE("Unavailable telemetry cannot change guide refusal outcomes or valid d
     CHECK(store.put(event(1, 1, noon, 1h, "Kept"), noon) == GuidePutResult::stored);
     CHECK(store.put(event(1, 2, noon, 0s), noon) == GuidePutResult::invalid);
     CHECK(store.put(event(1, 2, noon, 1h), noon) == GuidePutResult::capacity_full);
+    CHECK(store.refused_reports() == 2);
     REQUIRE(store.events().size() == 1);
     CHECK(store.events().front().title == "Kept");
 }

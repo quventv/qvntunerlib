@@ -24,7 +24,7 @@ public:
     /// @param reading The last comparison.
     /// @return `{"known","skewSeconds","observed","suspect","toleranceSeconds"}`; `skewSeconds` is the broadcast time minus the local time and
     /// `observed` the local instant in Unix seconds, both `null` while `known` is false.
-    [[nodiscard]] std::string clock(const application::ClockReading& reading) const;
+    [[nodiscard]] std::string clock(const std::optional<application::ClockReading>& reading) const;
 
     /// @brief Writes where a guide refresh stands.
     /// @param status The status.

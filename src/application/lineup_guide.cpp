@@ -17,9 +17,7 @@ std::string LineupGuide::document() const
     auto events = events_.events();
     const GuideAssembler assembler;
     const auto invalid = [](const GuideEvent& event) { return !event.has_xmltv_time(); };
-    if (std::erase_if(events, invalid) != 0) {
-        try { events_.report_invalid(); } catch (...) {}
-    }
+    if (std::erase_if(events, invalid) != 0) { events_.report_invalid(); }
     auto document = assembler.assemble(events, channels);
     if (document) { return std::move(*document); }
     auto channels_only = assembler.assemble({}, channels);

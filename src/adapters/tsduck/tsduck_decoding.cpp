@@ -16,11 +16,9 @@ std::unique_ptr<application::ServiceFilter> TsduckDecoding::filter(domain::Servi
     return std::make_unique<TsduckServiceFilter>(service);
 }
 
-std::unique_ptr<application::EventReading> TsduckDecoding::events(application::GuideStore& events) const
+std::unique_ptr<application::EventReading> TsduckDecoding::events(const application::ReceptionSinks& sinks) const
 {
-    return std::make_unique<TsduckEventReader>(events, [] {
-        return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-    });
+    return std::make_unique<TsduckEventReader>(sinks);
 }
 
 std::expected<std::vector<application::ScannedService>, application::TunerError>

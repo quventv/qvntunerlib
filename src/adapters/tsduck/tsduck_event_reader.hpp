@@ -7,22 +7,26 @@
 #include <span>
 
 #include "application/multiplex_decoding.hpp"
-#include "application/network_time.hpp"
+#include "application/reception_sinks.hpp"
+#include "application/time_observer.hpp"
 
 namespace qvn::adapters {
 
 /// @brief Reads the events a multiplex announces into a guide store.
 class TsduckEventReader final : public application::EventReading {
 public:
-    /// @brief Initializes a reader.
-    /// @param events The store the events are kept in; it outlives this object.
-    /// @param clock Answers the present instant, in universal time.
-    TsduckEventReader(application::GuideStore& events, std::function<std::chrono::sys_seconds()> clock);
+    /// @brief Initializes a reader that keeps the events in the store of the sinks and hands them the instants of the time tables.
+    /// @param sinks The store, the time observer and the clock; each outlives this object.
+    explicit TsduckEventReader(const application::ReceptionSinks& sinks);
 
-    /// @brief Makes a reader that hands decoded events to its consumer.
+    /// @brief Makes a reader that hands decoded events to its consumer and leaves the time tables unread.
     /// @param accept Receives each event.
-    /// @param time Receives the instant of each time and date table and time offset table, or null to leave them unread.
-    explicit TsduckEventReader(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time = {});
+    explicit TsduckEventReader(std::function<void(application::GuideEvent)> accept);
+
+    /// @brief Makes a reader that hands decoded events and the instants of the time tables to their consumers.
+    /// @param accept Receives each event.
+    /// @param time Takes the instant of each time and date table and time offset table; it outlives this object.
+    TsduckEventReader(std::function<void(application::GuideEvent)> accept, application::TimeObserver& time);
 
     ~TsduckEventReader() override;
 

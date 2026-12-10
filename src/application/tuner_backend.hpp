@@ -11,6 +11,7 @@
 #include "application/multiplex_decoding.hpp"
 #include "application/reception.hpp"
 #include "application/signal_board.hpp"
+#include "application/reception_sinks.hpp"
 #include "application/stream_diagnostic.hpp"
 #include "application/tuner.hpp"
 
@@ -45,10 +46,9 @@ public:
     [[nodiscard]] virtual std::unique_ptr<Tuner> tuner(std::size_t index) const = 0;
 
     /// @brief Creates multiplex streaming and filtering.
-    /// @param events Event store; must outlive the factory.
-    /// @param signal Signal board; must outlive the factory.
+    /// @param sinks What the reception feeds; each member must outlive the factory.
     /// @return The factory.
-    [[nodiscard]] virtual std::unique_ptr<ReceptionFactory> reception(GuideStore& events, SignalBoard& signal) const = 0;
+    [[nodiscard]] virtual std::unique_ptr<ReceptionFactory> reception(const ReceptionSinks& sinks) const = 0;
 
     /// @brief Makes what lists the tuners of the backend.
     /// @return The inventory.

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/network_clock.hpp"
 #include "delivery/guide_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
@@ -33,16 +34,18 @@ public:
         const std::scoped_lock lock(mutex);
         return held;
     }
-    void report_invalid() const override {}
+    void report_invalid() const noexcept override {}
 
     mutable std::mutex mutex;
     std::vector<GuideEvent> held;
 };
 
-/// @brief Takes every report and keeps none.
-class SilentTelemetry final : public application::Telemetry {
+/// @brief Tells the instant a case sets.
+class SetWallClock final : public application::WallClock {
 public:
-    void report(application::TelemetryLevel, std::string_view, std::string_view) override {}
+    [[nodiscard]] std::chrono::sys_seconds now() const override { return at.load(); }
+
+    std::atomic<std::chrono::sys_seconds> at{noon};
 };
 
 struct Served {
@@ -63,8 +66,9 @@ struct Served {
     }
 
     std::atomic<std::chrono::sys_seconds> clock{noon};
-    SilentTelemetry telemetry;
-    application::NetworkClock network{telemetry};
+    SetWallClock wall;
+    testing::RecordingDiagnostics diagnostics;
+    application::NetworkClock network{wall, diagnostics};
     testing::SettableGuide guide;
     testing::SettableLineup lineup;
     SettableEvents events;
@@ -144,8 +148,9 @@ TEST_CASE("The guide routes need a clock and a logger", "[delivery][guide][now]"
     testing::SettableLineup lineup;
     SettableEvents events;
 
-    SilentTelemetry telemetry;
-    const application::NetworkClock network(telemetry);
+    SetWallClock wall;
+    testing::RecordingDiagnostics diagnostics;
+    const application::NetworkClock network(wall, diagnostics);
 
     CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, {}, std::make_shared<spdlog::logger>("test")), std::invalid_argument);
     CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, [] { return noon; }, nullptr), std::invalid_argument);
@@ -155,8 +160,9 @@ TEST_CASE("The guide route is logged by its own name and no other path is its", 
 {
     testing::SettableLineup lineup;
     SettableEvents events;
-    SilentTelemetry telemetry;
-    const application::NetworkClock network(telemetry);
+    SetWallClock wall;
+    testing::RecordingDiagnostics diagnostics;
+    const application::NetworkClock network(wall, diagnostics);
     const delivery::GuideRoutes routes(lineup, events, network, [] { return noon; }, std::make_shared<spdlog::logger>("test"));
     httplib::Request now;
     now.path = "/api/v1/guide/now";
@@ -186,9 +192,10 @@ TEST_CASE("The clock comparison says nothing known before a time table was read"
 TEST_CASE("The clock comparison reports the skew, when it was seen and whether it is beyond the tolerance", "[delivery][guide][clock]")
 {
     Served served;
-    served.network.observe(noon + 45s, noon);
+    served.network.observe(noon + 45s);
     const auto narrow = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
-    served.network.observe(noon - 3h, noon + 1min);
+    served.wall.at = noon + 1min;
+    served.network.observe(noon - 3h);
     const auto wide = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
 
     REQUIRE(narrow);

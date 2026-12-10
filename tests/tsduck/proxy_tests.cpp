@@ -1,3 +1,4 @@
+#include "../support/quiet_sinks.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
@@ -190,7 +191,8 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(100, telemetry);
     application::SignalBoard signal(1);
-    auto factory = backend.reception(events, signal);
+    const qvn::testing::QuietSinks quiet(events, signal);
+    auto factory = backend.reception(quiet.sinks());
     auto stream = factory->stream(0, packets);
     auto reader = packets.subscribe();
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);

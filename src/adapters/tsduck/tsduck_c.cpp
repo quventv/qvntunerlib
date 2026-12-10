@@ -48,9 +48,18 @@ struct DetailsReceiver {
 };
 
 /// @brief Holds where the instants of time tables go; the reading thread and the call that sets it share one.
-struct TimeReceiver {
+struct TimeReceiver final : application::TimeObserver {
     void* context = nullptr;
     qvn_td_time_cb callback = nullptr;
+
+    /// @brief Hands the instant to the registered callback, if any.
+    /// @param network The instant a time table announced.
+    void observe(std::chrono::sys_seconds network) noexcept override
+    {
+        if (!callback) { return; }
+        const qvn_td_network_time wire{sizeof(qvn_td_network_time), 0, network.time_since_epoch().count()};
+        callback(context, &wire);
+    }
 };
 
 struct qvn_td_stream {
@@ -301,13 +310,6 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
-void send_time(const TimeReceiver& receiver, application::NetworkTime time)
-{
-    if (!receiver.callback) { return; }
-    const qvn_td_network_time wire{sizeof(qvn_td_network_time), 0, time.utc.time_since_epoch().count()};
-    receiver.callback(receiver.context, &wire);
-}
-
 // The details of an event go first, so that the receiver holds them when the event itself arrives.
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
@@ -483,9 +485,9 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
                 signal(context, &value);
             },
             [=] { end(context); },
+            *time,
             bridge_composition.diagnostic
         };
-        output.time = [=](application::NetworkTime announced) { send_time(*time, announced); };
         auto named = text(source);
         std::unique_ptr<application::MultiplexStream> stream;
         if (source_kind == QVN_TD_SOURCE_RECORDING) { stream = std::make_unique<adapters::TsFileMultiplexStream>(file_path(named), std::move(output)); }
@@ -540,7 +542,7 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void* context, qvn_t
         const auto time = std::make_shared<TimeReceiver>();
         return new qvn_td_event_reader{adapters::TsduckEventReader([=](application::GuideEvent event) {
             event_to(event, context, callback, *details);
-        }, [=](application::NetworkTime announced) { send_time(*time, announced); }), {}, details, time};
+        }, *time), {}, details, time};
     });
 }
 

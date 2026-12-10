@@ -36,12 +36,19 @@ constexpr std::size_t event_header = 12;
 
 class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
-    Sections(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time)
-        : accept_(std::move(accept)), time_(std::move(time)), demux_(duck_, nullptr, this),
+    explicit Sections(std::function<void(application::GuideEvent)> accept)
+        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); })
     {
         demux_.addPID(event_information_pid);
-        if (time_) { demux_.addPID(time_pid); }
+    }
+
+    /// @brief Starts reading the time tables.
+    /// @param time Takes the instant of each table; it outlives this object.
+    void listen_to(application::TimeObserver& time)
+    {
+        time_ = &time;
+        demux_.addPID(time_pid);
     }
 
     void read(std::span<const std::uint8_t> packets)
@@ -99,7 +106,7 @@ private:
     {
         const std::uint8_t table = section.tableId();
         if (!time_ || !section.isValid() || (table != time_and_date_table && table != time_offset_table) || section.payloadSize() < time_size) { return; }
-        if (const auto utc = DvbTime().instant({section.payload(), time_size})) { time_(application::NetworkTime{*utc}); }
+        if (const auto utc = DvbTime().instant({section.payload(), time_size})) { time_->observe(*utc); }
     }
 
     /// @brief Reads the descriptors of one event into it.
@@ -127,22 +134,28 @@ private:
     }
 
     std::function<void(application::GuideEvent)> accept_;
-    std::function<void(application::NetworkTime)> time_;
+    application::TimeObserver* time_ = nullptr;
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     EventDescriptorReader descriptors_;
 };
 
-TsduckEventReader::TsduckEventReader(application::GuideStore& events, std::function<std::chrono::sys_seconds()> clock)
-    : TsduckEventReader([&events, clock](application::GuideEvent event) {
-        static_cast<void>(events.put(std::move(event), clock()));
-    }, [&events, clock](application::NetworkTime time) { events.network_clock().observe(time.utc, clock()); })
+TsduckEventReader::TsduckEventReader(const application::ReceptionSinks& sinks)
+    : TsduckEventReader([&events = sinks.events, &clock = sinks.clock](application::GuideEvent event) {
+        static_cast<void>(events.put(std::move(event), clock.now()));
+    }, sinks.time)
 {
 }
 
-TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time)
-    : sections_(std::make_unique<Sections>(std::move(accept), std::move(time)))
+TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept)
+    : sections_(std::make_unique<Sections>(std::move(accept)))
 {
+}
+
+TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept, application::TimeObserver& time)
+    : TsduckEventReader(std::move(accept))
+{
+    sections_->listen_to(time);
 }
 
 TsduckEventReader::~TsduckEventReader() = default;

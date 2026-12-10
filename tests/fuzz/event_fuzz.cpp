@@ -1,3 +1,4 @@
+#include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
 /// @file Fuzzes event sections with valid checksums.
 #include <algorithm>
@@ -9,6 +10,7 @@
 
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "application/guide_assembler.hpp"
+#include "application/network_clock.hpp"
 #include "tsDuckContext.h"
 #include "tsOneShotPacketizer.h"
 #include "tsSection.h"
@@ -28,7 +30,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     qvn::testing::RecordingTelemetry telemetry;
 
     qvn::application::GuideStore store(64, telemetry);
-    qvn::adapters::TsduckEventReader reader(store, [] { return std::chrono::sys_seconds{}; });
+    qvn::application::SignalBoard board(1);
+    const qvn::application::CallableWallClock clock([] { return std::chrono::sys_seconds{}; });
+    qvn::testing::RecordingDiagnostics diagnostics;
+    qvn::application::NetworkClock network(clock, diagnostics);
+    qvn::adapters::TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = clock});
     for (const ts::TSPacket& packet : packets) {
         reader.read({packet.b, ts::PKT_SIZE});
     }
@@ -43,7 +49,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             reader.read({packet.b, ts::PKT_SIZE});
         }
     }
-    static_cast<void>(store.network_clock().read());
+    static_cast<void>(network.read());
     // Whatever was kept is written out, text and instants included.
     const auto events = store.events();
     static_cast<void>(qvn::application::GuideAssembler().assemble(events));

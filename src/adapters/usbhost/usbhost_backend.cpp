@@ -45,9 +45,9 @@ std::unique_ptr<application::Tuner> UsbHostBackend::tuner(std::size_t index) con
     return std::make_unique<UsbHostTuner>(request_, index);
 }
 
-std::unique_ptr<application::ReceptionFactory> UsbHostBackend::reception(application::GuideStore& events, application::SignalBoard& signal) const
+std::unique_ptr<application::ReceptionFactory> UsbHostBackend::reception(const application::ReceptionSinks& sinks) const
 {
-    return std::make_unique<PacketInputReception<UsbHostSession>>(request_, events, signal);
+    return std::make_unique<PacketInputReception<UsbHostSession>>(request_, sinks);
 }
 
 std::unique_ptr<application::DeviceInventory> UsbHostBackend::inventory() const

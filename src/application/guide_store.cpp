@@ -4,7 +4,7 @@
 
 namespace qvn::application {
 
-GuideStore::GuideStore(std::size_t capacity, Telemetry& telemetry) : capacity_(capacity), telemetry_(telemetry), network_clock_(telemetry) {}
+GuideStore::GuideStore(std::size_t capacity, Telemetry& telemetry) : capacity_(capacity), telemetry_(telemetry) {}
 
 GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
 {
@@ -29,7 +29,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     if (events_.size() >= capacity_) {
         lock.unlock();
         if (!capacity_reported_.test_and_set()) {
-            try { telemetry_.report(TelemetryLevel::warning, "guide.capacity", "Guide event capacity reached."); } catch (...) {}
+            warn("guide.capacity", "Guide event capacity reached.");
         }
         return GuidePutResult::capacity_full;
     }
@@ -38,11 +38,15 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     return GuidePutResult::stored;
 }
 
-void GuideStore::report_invalid() const
+void GuideStore::report_invalid() const noexcept
 {
-    if (!invalid_reported_.test_and_set()) {
-        try { telemetry_.report(TelemetryLevel::warning, "guide.invalid", "Invalid guide event refused."); } catch (...) {}
-    }
+    if (!invalid_reported_.test_and_set()) { warn("guide.invalid", "Invalid guide event refused."); }
+}
+
+void GuideStore::warn(std::string_view site, std::string_view message) const noexcept
+{
+    try { telemetry_.report(TelemetryLevel::warning, site, message); }
+    catch (...) { refused_reports_.fetch_add(1, std::memory_order_relaxed); }
 }
 
 std::vector<GuideEvent> GuideStore::events() const

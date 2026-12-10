@@ -1,3 +1,4 @@
+#include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <chrono>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "adapters/tsduck/tsduck_event_reader.hpp"
+#include "application/network_clock.hpp"
 #include "tsDuckContext.h"
 #include "tsOneShotPacketizer.h"
 #include "tsSection.h"
@@ -98,13 +100,45 @@ private:
     std::map<ts::PID, std::uint8_t> continuity_;
 };
 
+/// @brief Keeps the instants it is given.
+class SeenTimes final : public qvn::application::TimeObserver {
+public:
+    void observe(std::chrono::sys_seconds network) noexcept override { seen.push_back(network); }
+
+    std::vector<std::chrono::sys_seconds> seen;
+};
+
+/// @brief Tells the instant it is built with.
+class FixedClock final : public qvn::application::WallClock {
+public:
+    explicit FixedClock(std::chrono::sys_seconds at) noexcept : at_(at) {}
+    [[nodiscard]] std::chrono::sys_seconds now() const override { return at_; }
+
+private:
+    std::chrono::sys_seconds at_;
+};
+
+/// @brief Holds the store, the board, the observer and the clock a reader feeds and reads.
+struct Rig {
+    explicit Rig(std::size_t capacity = 64) : store(capacity, telemetry), clock(noon) {}
+
+    /// @brief Gets the sinks over the members.
+    /// @return The sinks, valid as long as this object.
+    [[nodiscard]] qvn::application::ReceptionSinks sinks() { return {.events = store, .signal = board, .time = time, .clock = clock}; }
+
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store;
+    qvn::application::SignalBoard board{1};
+    SeenTimes time;
+    FixedClock clock;
+};
+
 std::vector<GuideEvent> read(const Bytes& packets, std::size_t capacity = 64)
 {
-    qvn::testing::RecordingTelemetry telemetry;
-    GuideStore store(capacity, telemetry);
-    TsduckEventReader reader(store, [] { return noon; });
+    Rig rig(capacity);
+    TsduckEventReader reader(rig.sinks());
     reader.read(packets);
-    return store.events();
+    return rig.store.events();
 }
 
 } // namespace
@@ -177,15 +211,13 @@ TEST_CASE("A section whose checksum is wrong is passed over and the next whole o
     air.bytes[40] ^= 0x01;
     air.section(0x4E, 2, {event(2, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("Intero")))});
 
-    qvn::testing::RecordingTelemetry telemetry;
-
-    GuideStore store(8, telemetry);
-    TsduckEventReader reader(store, [] { return noon; });
+    Rig rig(8);
+    TsduckEventReader reader(rig.sinks());
     reader.read(std::span(air.bytes).first(broken));
-    CHECK(store.size() == 0);
+    CHECK(rig.store.size() == 0);
     reader.read(std::span(air.bytes).subspan(broken));
 
-    const auto events = store.events();
+    const auto events = rig.store.events();
     REQUIRE(events.size() == 1);
     CHECK(events[0].title == "Intero");
 }
@@ -403,36 +435,36 @@ Bytes time_packet(std::uint8_t table, std::initializer_list<std::uint8_t> payloa
 
 TEST_CASE("A time and date table gives the instant the multiplex announces", "[tsduck][guide][time]")
 {
-    std::vector<qvn::application::NetworkTime> seen;
-    TsduckEventReader reader([](GuideEvent) {}, [&seen](qvn::application::NetworkTime time) { seen.push_back(time); });
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
 
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
 
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].utc == noon);
+    REQUIRE(times.seen.size() == 1);
+    CHECK(times.seen[0] == noon);
 }
 
 TEST_CASE("A time offset table gives its instant too", "[tsduck][guide][time]")
 {
-    std::vector<qvn::application::NetworkTime> seen;
-    TsduckEventReader reader([](GuideEvent) {}, [&seen](qvn::application::NetworkTime time) { seen.push_back(time); });
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
 
     reader.read(time_packet(0x73, {0xEF, 0xC5, 0x12, 0x30, 0x45}, true));
 
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].utc == noon + 30min + 45s);
+    REQUIRE(times.seen.size() == 1);
+    CHECK(times.seen[0] == noon + 30min + 45s);
 }
 
 TEST_CASE("A time table that is short, of another kind or with an impossible time is passed over", "[tsduck][guide][time]")
 {
-    unsigned seen = 0;
-    TsduckEventReader reader([](GuideEvent) {}, [&seen](qvn::application::NetworkTime) { ++seen; });
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
 
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12}, false));
     reader.read(time_packet(0x71, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x25, 0x00, 0x00}, false));
 
-    CHECK(seen == 0);
+    CHECK(times.seen.empty());
 }
 
 TEST_CASE("A reader built without a time receiver leaves the time tables alone and still reads events", "[tsduck][guide][time]")
@@ -449,16 +481,32 @@ TEST_CASE("A reader built without a time receiver leaves the time tables alone a
     CHECK(events.size() == 1);
 }
 
-TEST_CASE("A reader bound to a store compares the local clock with the time table", "[tsduck][guide][time]")
+TEST_CASE("A reader bound to sinks hands the instant of a time table to their observer", "[tsduck][guide][time]")
 {
-    qvn::testing::RecordingTelemetry telemetry;
-    GuideStore store(8, telemetry);
-    TsduckEventReader reader(store, [] { return noon + 5h; });
+    Rig rig;
+    TsduckEventReader reader(rig.sinks());
 
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
 
-    const auto reading = store.network_clock().read();
-    CHECK(reading.known);
-    CHECK(reading.skew == -5h);
-    CHECK(reading.suspect);
+    REQUIRE(rig.time.seen.size() == 1);
+    CHECK(rig.time.seen[0] == noon);
+}
+
+TEST_CASE("A time table read through the sinks reaches the network clock, which finds the local clock wrong", "[tsduck][guide][time]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const FixedClock local(noon + 5h);
+    qvn::application::NetworkClock network(local, diagnostics);
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    qvn::application::SignalBoard board(1);
+    TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = local});
+
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+
+    const auto reading = network.read();
+    REQUIRE(reading);
+    CHECK(reading->skew == -5h);
+    CHECK(reading->suspect());
+    CHECK(diagnostics.count(qvn::application::DiagnosticLevel::warning, "clock.skew") == 1);
 }

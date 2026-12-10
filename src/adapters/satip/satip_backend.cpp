@@ -45,9 +45,9 @@ std::unique_ptr<application::Tuner> SatIpBackend::tuner(std::size_t index) const
     return std::make_unique<SatIpTuner>(request_, index);
 }
 
-std::unique_ptr<application::ReceptionFactory> SatIpBackend::reception(application::GuideStore& events, application::SignalBoard& signal) const
+std::unique_ptr<application::ReceptionFactory> SatIpBackend::reception(const application::ReceptionSinks& sinks) const
 {
-    return std::make_unique<PacketInputReception<SatIpSession>>(request_, events, signal);
+    return std::make_unique<PacketInputReception<SatIpSession>>(request_, sinks);
 }
 
 std::unique_ptr<application::DeviceInventory> SatIpBackend::inventory() const
