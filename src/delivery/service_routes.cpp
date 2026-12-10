@@ -1,19 +1,20 @@
 #include "delivery/service_routes.hpp"
 
-#include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "application/decimal_text.hpp"
+#include "delivery/json_reply.hpp"
 #include "delivery/service_documents.hpp"
 
 namespace qvn::delivery {
 
 namespace {
 
-constexpr const char* json = "application/json";
+/// @brief The path of one channel, with its number as the only segment after the prefix.
+constexpr std::string_view channel_pattern = R"(/api/v1/channels/([^/]+))";
 constexpr std::string_view prefix = "/api/v1/channels/";
 
 /// @brief Reads the channel number a path ends with.
@@ -21,13 +22,9 @@ constexpr std::string_view prefix = "/api/v1/channels/";
 /// @return The number, or nothing when the text is not a number from 1 to 4294967295 written in digits alone.
 std::optional<std::uint32_t> number_of(std::string_view text)
 {
-    if (text.empty() || text.size() > 10 || !std::ranges::all_of(text, [](char each) { return each >= '0' && each <= '9'; })) {
-        return std::nullopt;
-    }
-    std::uint32_t number = 0;
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), number);
-    if (parsed.ec != std::errc{} || number == 0) { return std::nullopt; }
-    return number;
+    const auto number = application::DecimalText(text).as<std::uint32_t>();
+    if (!number || *number == 0) { return std::nullopt; }
+    return *number;
 }
 
 } // namespace
@@ -40,23 +37,21 @@ ServiceRoutes::ServiceRoutes(const application::LineupSource& lineup, std::share
 
 void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)
 {
-    server.Get(R"(/api/v1/channels/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
+    server.Get(std::string(channel_pattern), [this](const httplib::Request& request, httplib::Response& response) {
         const auto number = number_of(request.matches[1].str());
         if (!number) {
             SPDLOG_LOGGER_DEBUG(logger_, "A channel request named no valid number.");
-            response.status = httplib::StatusCode::BadRequest_400;
-            response.set_content(R"({"code":"channel.invalid"})", json);
+            JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
             return;
         }
         for (const auto& listed : lineup_.services()) {
             if (listed.number == *number) {
-                response.set_content(ServiceDocuments().channel(listed), json);
+                JsonReply(response).document(ServiceDocuments().channel(listed));
                 return;
             }
         }
         SPDLOG_LOGGER_DEBUG(logger_, "A channel request named a number the line-up does not hold.");
-        response.status = httplib::StatusCode::NotFound_404;
-        response.set_content(R"({"code":"channel.unknown"})", json);
+        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "channel.unknown");
     });
 }
 

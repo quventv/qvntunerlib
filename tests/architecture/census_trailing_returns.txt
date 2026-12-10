@@ -11,3 +11,4 @@
 1 src/application/tuner.hpp
 1 src/delivery/delivery_frontend.hpp
 1 src/delivery/scan_request_documents.hpp
+1 src/delivery/lineup_origin_text.hpp

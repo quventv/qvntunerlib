@@ -30,8 +30,9 @@ std::string HdHomeRunDocuments::lineup(const DeviceIdentity& device, std::span<c
         if (document.size() > 1) {
             document += ',';
         }
-        document += std::format("{{\"GuideNumber\":\"{}\",\"GuideName\":{}{},\"URL\":{}}}", given.number, JsonText().quoted(name),
-            ServiceDocuments().hdhomerun(service.details), JsonText().quoted(std::format("{}/auto/v{}", device.base_url, given.number)));
+        document += std::format("{{\"GuideNumber\":\"{}\",\"GuideName\":{}", given.number, JsonText().quoted(name));
+        for (const auto& member : ServiceDocuments().hdhomerun(service.details)) { document +=   + member; }
+        document += std::format(",\"URL\":{}}}", JsonText().quoted(std::format("{}/auto/v{}", device.base_url, given.number)));
     }
     document += ']';
     return document;

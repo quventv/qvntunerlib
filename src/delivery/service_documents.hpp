@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "application/channel_numbering.hpp"
 #include "domain/service_details.hpp"
@@ -22,8 +23,9 @@ public:
 
     /// @brief Writes the members an HDHomeRun line-up entry gains from a description.
     /// @param details The description.
-    /// @return Members each led by a comma, in the order `VideoCodec`, `AudioCodec`, `HD`, `DRM`; a fact the description lacks is left out.
-    [[nodiscard]] std::string hdhomerun(const domain::ServiceDetails& details) const;
+    /// @return The members, each as `"Name":value`, in the order `VideoCodec`, `AudioCodec`, `HD`, `DRM`; a fact the description lacks is left
+    /// out. Whoever writes the entry puts the commas.
+    [[nodiscard]] std::vector<std::string> hdhomerun(const domain::ServiceDetails& details) const;
 
 private:
     [[nodiscard]] std::string members(const application::NumberedService& listed) const;

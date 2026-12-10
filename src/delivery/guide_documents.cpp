@@ -39,7 +39,7 @@ std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held
 
 std::string GuideDocuments::event(const std::optional<application::GuideEvent>& held) const
 {
-    if (!held) { return "null"; }
+    if (!held) { return std::string(JsonText::null); }
     return std::format(R"({{"event":{},"start":{},"stop":{},"title":{},"description":{},"extendedDescription":{},"genres":{},"ratings":{}}})",
         held->event, held->starts.time_since_epoch().count(), (held->starts + held->lasts).time_since_epoch().count(), JsonText().quoted(held->title),
         JsonText().quoted(held->description), JsonText().quoted(held->details.extended_description), genres(held->details.content),
@@ -62,15 +62,16 @@ std::string GuideDocuments::refresh(const application::GuideRefreshStatus& statu
 {
     return std::format(R"({{"running":{},"total":{},"visited":{},"skipped":{},"events":{},"outcome":"{}","refusal":{}}})", status.running, status.total,
         status.visited, status.skipped, status.events, application::code_of(status.outcome),
-        status.start_refusal ? JsonText().quoted(application::code_of(*status.start_refusal)) : std::string("null"));
+        status.start_refusal ? JsonText().quoted(application::code_of(*status.start_refusal)) : std::string(JsonText::null));
 }
 
 std::string GuideDocuments::clock(const std::optional<application::ClockReading>& reading) const
 {
-    const auto skew = reading ? std::to_string(reading->skew.count()) : std::string("null");
-    const auto observed = reading ? std::to_string(reading->observed.time_since_epoch().count()) : std::string("null");
-    return std::format(R"({{"known":{},"skewSeconds":{},"observed":{},"suspect":{},"toleranceSeconds":{}}})", reading.has_value(), skew, observed,
-        reading && reading->suspect(), application::ClockReading::tolerance.count());
+    const JsonText text;
+    const auto skew = text.number(reading ? std::optional<std::int64_t>(reading->skew.count()) : std::nullopt);
+    const auto observed = text.number(reading ? std::optional<std::int64_t>(reading->observed.time_since_epoch().count()) : std::nullopt);
+    return std::format(R"({{"known":{},"skewSeconds":{},"observed":{},"suspect":{},"toleranceSeconds":{}}})", text.flag(reading.has_value()), skew, observed,
+        text.flag(reading && reading->suspect()), application::ClockReading::tolerance.count());
 }
 
 } // namespace qvn::delivery

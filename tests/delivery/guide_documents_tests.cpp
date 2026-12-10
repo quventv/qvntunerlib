@@ -49,14 +49,15 @@ TEST_CASE("A level that names no genre is left out, at the edges of the byte too
 TEST_CASE("A rating that names no age is left out and the others keep their order", "[delivery][guide][documents]")
 {
     domain::EventDetails details;
-    details.ratings = {{"ITA", 11}, {"DEU", 0}, {"FRA", 16}};
+    details.ratings = {{"ITA", 11}, {"DEU", 0}, {"FRA", 16}, {"ESP", 15}};
 
     const auto document = now_with(details);
 
     CHECK(document[0]["now"]["ratings"].size() == 2);
     CHECK(document[0]["now"]["ratings"][0]["country"] == "ITA");
     CHECK(document[0]["now"]["ratings"][0]["age"] == 14);
-    CHECK(document[0]["now"]["ratings"][1]["country"] == "FRA");
+    CHECK(document[0]["now"]["ratings"][1]["country"] == "ESP");
+    CHECK(document[0]["now"]["ratings"][1]["age"] == 18);
 }
 
 TEST_CASE("An event with no details has empty lists, and an absent event is null", "[delivery][guide][documents]")

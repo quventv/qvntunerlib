@@ -4,7 +4,6 @@
 3 adapters/satip/satip_session_proxy.cpp
 4 adapters/satip/satip_session.cpp
 1 adapters/satip/satip_status.hpp
-2 adapters/tsduck/tuner_probe.cpp
 2 adapters/usbhost/usbhost_session.cpp
 1 application/scan_job.cpp
 8 delivery/delivery_frontend.cpp

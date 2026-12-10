@@ -145,7 +145,10 @@ template <std::integral Number>
 [[nodiscard]] std::optional<domain::Frequency> frequency_of(std::string_view text)
 {
     const auto hertz = number_of<std::uint64_t>(text);
-    return hertz ? domain::Frequency::from_hertz(*hertz) : std::nullopt;
+    if (!hertz) { return std::nullopt; }
+    const auto frequency = domain::Frequency::from_hertz(*hertz);
+    if (!frequency) { return std::nullopt; }
+    return *frequency;
 }
 
 /// @brief Runs `--stream <device> <hertz> <seconds>`.
