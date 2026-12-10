@@ -15,8 +15,8 @@ namespace qvn::host {
 class SessionOpener final {
 public:
     /// @brief Makes the opener of a catalogue.
-    /// @param catalogue The backends; the opener keeps its own copy.
-    explicit SessionOpener(session::BackendCatalogue catalogue) noexcept : catalogue_(std::move(catalogue)) {}
+    /// @param backends The backends; the opener keeps its own copy.
+    explicit SessionOpener(session::BackendCatalogue backends) noexcept : catalogue_(std::move(backends)) {}
 
     /// @brief Gets the catalogue the opener opens from.
     /// @return The catalogue.

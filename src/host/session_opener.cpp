@@ -36,7 +36,7 @@ namespace {
 /// @brief Carries the lines of the library to the sink of the caller.
 class LogSinkRelay final : public spdlog::sinks::base_sink<std::mutex> {
 public:
-    explicit LogSinkRelay(std::shared_ptr<qvntuner::LogSink> sink) noexcept : sink_(std::move(sink)) {}
+    explicit LogSinkRelay(std::shared_ptr<qvntuner::LogSink> target) noexcept : sink_(std::move(target)) {}
 
 private:
     [[nodiscard]] static qvntuner::LogSink::Level level_of(spdlog::level::level_enum level) noexcept

@@ -4,7 +4,7 @@
 #include <optional>
 #include <vector>
 
-#include "../delivery/device_passport_fixtures.hpp"
+#include "../support/device_passport_fixtures.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
 

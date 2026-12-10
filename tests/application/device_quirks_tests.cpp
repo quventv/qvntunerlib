@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "../delivery/device_passport_fixtures.hpp"
+#include "../support/device_passport_fixtures.hpp"
 #include "application/device_quirks.hpp"
 #include "../support/present.hpp"
 

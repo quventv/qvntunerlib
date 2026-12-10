@@ -99,6 +99,7 @@ TEST_CASE("Every name the catalogue holds is made, and every name it does not ho
         const auto made = catalogue.make(name, request());
         REQUIRE_FALSE(made);
         CHECK(qvntuner::code_of(qvn::session::ErrorMapping().of(made.error())) == "backend.unknown");
-        CHECK(std::ranges::find(catalogue.names(), std::string(name)) == catalogue.names().end());
+        const auto held = catalogue.names();
+        CHECK(std::ranges::find(held, std::string(name)) == held.end());
     }
 }
