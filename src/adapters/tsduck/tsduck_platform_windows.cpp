@@ -50,7 +50,7 @@ public:
         return topology;
     }
 
-    bool requires_pipe_confirmation() const noexcept override { return true; }
+    PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::required; }
     bool supports_quality() const noexcept override { return QualityState<ts::SignalState>; }
 
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const override

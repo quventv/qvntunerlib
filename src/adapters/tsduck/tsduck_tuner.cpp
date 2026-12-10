@@ -56,7 +56,7 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
     if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = 1; }
     actual_ = carrier_from_wire(wire);
     const auto selected = wire.plp == -1 ? std::nullopt : std::optional(domain::Plp::from(wire.plp).value());
-    if (const auto verified = verify_pipe(selected, announced, session_->requires_pipe_confirmation()); !verified) {
+    if (const auto verified = verify_pipe(selected, announced, session_->pipe_confirmation()); !verified) {
         return std::unexpected(verified.error());
     }
 

@@ -127,7 +127,7 @@ class TopologyPlatform final : public adapters::TsduckPlatform {
 public:
     std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
-    bool requires_pipe_confirmation() const noexcept override { return false; }
+    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
     std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
@@ -172,7 +172,7 @@ class FamilyPlatform final : public adapters::TsduckPlatform {
 public:
     std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
-    bool requires_pipe_confirmation() const noexcept override { return false; }
+    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
     std::optional<adapters::DeviceTopology> topology(std::string_view path) const override

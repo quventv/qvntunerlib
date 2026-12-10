@@ -237,9 +237,9 @@ TsduckSession::TsduckSession(std::string device, std::chrono::milliseconds lock_
 {
 }
 
-bool TsduckSession::requires_pipe_confirmation() const noexcept
+PipeConfirmation TsduckSession::pipe_confirmation() const noexcept
 {
-    return state_->platform.requires_pipe_confirmation();
+    return state_->platform.pipe_confirmation();
 }
 
 TsduckSession::~TsduckSession()
@@ -334,7 +334,7 @@ std::expected<void, TunerError> TsduckSession::verify_reception(const domain::Mu
     if (wire.delivery != QVN_NATIVE_TERRESTRIAL || wire.plp == -1) { return {}; }
     const auto announced = NitCarrierReader().read_live(state_->duck, state_->tuner, multiplex, state_->lock_wait);
     if (!announced) { return std::unexpected(announced.error()); }
-    return verify_pipe(domain::Plp::from(wire.plp).value(), *announced, state_->platform.requires_pipe_confirmation());
+    return verify_pipe(domain::Plp::from(wire.plp).value(), *announced, state_->platform.pipe_confirmation());
 }
 
 std::optional<application::SignalReading> TsduckSession::read_signal()

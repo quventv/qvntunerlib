@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/tuner.hpp"
 #include "application/signal_board.hpp"
 
@@ -29,7 +30,7 @@ public:
     TsduckSession(std::string device, std::chrono::milliseconds lock_wait, const TsduckPlatform& platform);
 
     /// @brief Whether the platform requires independent NIT confirmation of a pipe.
-    [[nodiscard]] bool requires_pipe_confirmation() const noexcept;
+    [[nodiscard]] PipeConfirmation pipe_confirmation() const noexcept;
 
     /// @brief Closes the device.
     ~TsduckSession();

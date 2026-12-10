@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 
+#include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include <vector>
@@ -67,8 +68,8 @@ private:
 /// @brief Verifies a requested pipe against the announced actual transport.
 /// @param selected The requested pipe, if any.
 /// @param announced The network evidence.
-/// @param require_confirmation Whether an unreported selected pipe is a refusal.
+/// @param confirmation Whether an unreported selected pipe is a refusal.
 [[nodiscard]] std::expected<void, application::TunerError> verify_pipe(std::optional<domain::Plp> selected,
-    const NitCarriers& announced, bool require_confirmation);
+    const NitCarriers& announced, PipeConfirmation confirmation);
 
 } // namespace qvn::adapters

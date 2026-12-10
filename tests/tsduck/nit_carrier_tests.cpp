@@ -94,7 +94,7 @@ public:
     { return underlying_->identify(path); }
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report& report) const override
     { return underlying_->enter_thread(report); }
-    bool requires_pipe_confirmation() const noexcept override { return underlying_->requires_pipe_confirmation(); }
+    adapters::PipeConfirmation pipe_confirmation() const noexcept override { return underlying_->pipe_confirmation(); }
     bool supports_quality() const noexcept override { return true; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override
     { return std::make_unique<MeasuredExtension>(reading_); }
@@ -279,13 +279,13 @@ TEST_CASE("An announced selected pipe is accepted, an ignored or unconfirmed sel
     const auto pipe0 = domain::Plp::from(0).value();
     const auto pipe1 = domain::Plp::from(1).value();
     announced.current_pipe = pipe0;
-    CHECK(adapters::verify_pipe(pipe0, announced, true));
-    CHECK(adapters::verify_pipe(pipe1, announced, true).error() == application::TunerError::plp_unsupported);
+    CHECK(adapters::verify_pipe(pipe0, announced, adapters::PipeConfirmation::required));
+    CHECK(adapters::verify_pipe(pipe1, announced, adapters::PipeConfirmation::required).error() == application::TunerError::plp_unsupported);
     announced.current_pipe.reset();
-    CHECK(adapters::verify_pipe(pipe0, announced, true).error() == application::TunerError::plp_unsupported);
-    CHECK(adapters::verify_pipe(pipe0, announced, false));
+    CHECK(adapters::verify_pipe(pipe0, announced, adapters::PipeConfirmation::required).error() == application::TunerError::plp_unsupported);
+    CHECK(adapters::verify_pipe(pipe0, announced, adapters::PipeConfirmation::not_required));
     announced.multiple_pipes = true;
-    CHECK(adapters::verify_pipe(std::nullopt, announced, true).error() == application::TunerError::plp_required);
+    CHECK(adapters::verify_pipe(std::nullopt, announced, adapters::PipeConfirmation::required).error() == application::TunerError::plp_required);
 }
 
 TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wrong transport as success", "[tsduck][nit]")
@@ -429,7 +429,7 @@ TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
     const auto result = stream.start(honoured);
-    if (platform.value->requires_pipe_confirmation()) {
+    if (platform.value->pipe_confirmation() == adapters::PipeConfirmation::required) {
         REQUIRE_FALSE(result);
         CHECK(result.error() == application::TunerError::plp_unsupported);
     } else {

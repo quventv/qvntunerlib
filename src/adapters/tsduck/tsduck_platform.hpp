@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/vendor_extension.hpp"
 
 namespace ts { class Tuner; class Report; }
@@ -71,7 +72,7 @@ public:
     [[nodiscard]] virtual std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report& report) const = 0;
 
     /// @brief Whether a pipe selection needs independent NIT confirmation.
-    [[nodiscard]] virtual bool requires_pipe_confirmation() const noexcept = 0;
+    [[nodiscard]] virtual PipeConfirmation pipe_confirmation() const noexcept = 0;
 
     /// @brief Whether this SDK can report a separate signal quality measure.
     [[nodiscard]] virtual bool supports_quality() const noexcept = 0;
