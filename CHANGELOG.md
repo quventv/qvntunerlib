@@ -2,13 +2,43 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-10
 
 ### Added
-- Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
-- Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
-- Name the product version as `FirmwareVersion` in `discover.json`.
-- Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
+- Serve `GET /api/v1/devices/<n>/capabilities` for a Windows tuner, from the device topology and without connecting a graph: the driver, the delivery systems the inventory lists, the two standard signal statistics as uncalibrated percentages when the tuner offers them, and the group of tuners that stand on one receiver.
+- Answer `501` with `passport.unsupported` at the same path where the platform reads no passport, where the route was left out before, and `503` with `tuner.failed` where the reader of the platform could not start.
+- Read a table of devices and the delivery systems they list and cannot tune with `--device-quirks`, so that a passport does not offer them; a refused table stops the host and names its line.
+- Tune cable carriers through the USB driver on macOS, and read the signal quality the driver states, with qvnusbdvb 0.2.0, which speaks bridge protocol 3 and lists the delivery systems each device supports.
+- Read the teletext of a channel from its transport stream, in a session opened by the first request, shared by every request for the channel and closed after thirty seconds without a user or ten seconds without a packet.
+- Answer `GET /api/v1/channels/<number>/teletext` with the pages received and their sub-codes, and `GET /api/v1/channels/<number>/teletext/<page>` with the latest transmission of a page or of one sub-code, each row as cells with character, colour and mosaic; a channel that is not a number from 1 to 4294967295 answers `400` with `channel.invalid` on every teletext path, and a channel that carries no teletext answers `404` with `teletext.absent`.
+- Stream the pages stored as they arrive at `GET /api/v1/channels/<number>/teletext/events`, and the subtitle cues of a page at `GET /api/v1/channels/<number>/teletext/subtitles/<page>`, both as `text/event-stream`.
+- Hold an empty answer until a page arrives with `?wait=<milliseconds>`, for at most ten seconds.
+- Limit the work teletext asks of the host to two channels at a time and four streams and four waits at once; a request past a limit answers `503` with `teletext.session_limit`, `teletext.opening` or `teletext.busy`.
+- Build and run the local-input fuzz harnesses on Windows, with the `msvc-fuzz` preset.
+
+### Changed
+- Remove the two workflows of `.github/workflows`: the project is built and verified on its own machines, with the scripts of `cmake/ci` on Windows, in the Linux builder and on macOS, and with the sanitizer and fuzz presets of `CMakePresets.json`.
+- Write the log lines of the device and reception adapters at the level of their cause, from Trace to Error, at most five a minute for each kind of line, with no path, channel name or personal data; warnings and errors are sent to the diagnostics service when it is enabled.
+- Lower the baseline of the static analysis gate again after the fixes of the device and teletext areas.
+
+### Fixed
+- Say `unrecognised`, with the notice `STATISTIC_SCALE_UNKNOWN`, for a signal statistic the Linux kernel reports in a scale this build does not know, where the passport read `not available`.
+- Keep a USB tuner start waiting for a lock while the driver says it has no signal yet, until the lock wait ends, where it failed at the first answer.
+- Let the HDHomeRun device tests wait for the protocol port when another run of the suite holds it.
+
+## [0.7.1] - 2026-12-10
+
+### Changed
+- Lower the baseline of the static analysis gate to the count measured after the fixes of the guide and service areas.
+
+### Fixed
+- Keep the guide in `guide.json` between runs: the host never wrote the file in 0.7.0, so a restart still emptied the guide; it is now written every minute and when the host stops.
+- Mount the routes of the channel card, `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` and `/api/v1/guide/refresh` in the host, which answered 404 in 0.7.0; a test composes the host graph and fails when a route the interface document describes answers 404.
+- Remove at the start the temporary files an interrupted write of the guide left.
+
+## [0.7.0] - 2026-12-10
+
+### Added
 - Read the type, provider, scrambling, picture size and streams of each service from the service and programme tables: video, audio with language and purpose, DVB subtitles, teletext pages and data. The TSDuck bridge carries them from interface version 2.5, which also declares the event details and the device topology read.
 - Keep the kind, provider, scrambling, picture size and streams of each service in `lineup.json`, now version 3. Snapshots of versions 1 and 2 are still read.
 - Answer `GET /api/v1/channels/<number>` with the type, provider, scrambling, picture size and streams of a channel, and add the kind, provider, scrambling and picture size to each entry of `GET /api/v1/lineup`.
@@ -18,34 +48,40 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Refresh the guide on request with `POST /api/v1/guide/refresh`: the event tables of each carrier of the line-up are read in turn on a tuner nobody holds, which a viewer or a recording may take at any moment, and `GET` and `DELETE` of the same path give its progress and stop it.
 - Compare the local clock with the time and date and time offset tables of the multiplex being read, report a clock more than two minutes off, and give the last comparison at `GET /api/v1/guide/clock`.
 - Read the demodulator nodes of a Windows tuner, whether it reports signal statistics, the provider and version of its driver, whether its model has an extension of its own and which filters stand on one receiver, without connecting a graph, for the device topology read.
-- Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again every minute and when the host stops, only when an event was stored. Temporary files an interrupted write left are removed at the start.
-- Mount the routes of the channel card, `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` and `/api/v1/guide/refresh` in the host; a test composes the host graph and fails when a route the interface document describes answers 404.
+- Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again only when an event was stored.
+
+## [0.6.0] - 2026-12-10
+
+### Added
+- Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
+- Name the product version as `FirmwareVersion` in `discover.json`.
+- Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
-- Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
-- Serve `GET /api/v1/devices/<n>/capabilities` for a Windows tuner, from the device topology and without connecting a graph: the driver, the delivery systems the inventory lists, the two standard signal statistics as uncalibrated percentages when the tuner offers them, and the group of tuners that stand on one receiver.
-- Answer `501` with `passport.unsupported` at the same path where the platform reads no passport, where the route was left out before, and `503` with `tuner.failed` where the reader of the platform could not start.
-- Read a table of devices and the delivery systems they list and cannot tune with `--device-quirks`, so that a passport does not offer them; a refused table stops the host and names its line.
-- Tune cable carriers through the USB driver on macOS, and read the signal quality the driver states, with qvnusbdvb 0.2.0, which speaks bridge protocol 3 and lists the delivery systems each device supports.
-- Read the teletext of a channel from its transport stream, in a session opened by the first request, shared by every request for the channel and closed after thirty seconds without a user or ten seconds without a packet.
-- Answer `GET /api/v1/channels/<number>/teletext` with the pages received and their sub-codes, and `GET /api/v1/channels/<number>/teletext/<page>` with the latest transmission of a page or of one sub-code, each row as cells with character, colour and mosaic.
-- Stream the pages stored as they arrive at `GET /api/v1/channels/<number>/teletext/events`, and the subtitle cues of a page at `GET /api/v1/channels/<number>/teletext/subtitles/<page>`, both as `text/event-stream`.
-- Hold an empty answer until a page arrives with `?wait=<milliseconds>`, for at most ten seconds.
-- Limit the work teletext asks of the host to two channels at a time and four streams and four waits at once; a request past a limit answers `503` with `teletext.session_limit`, `teletext.opening` or `teletext.busy`.
+- Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend; the reader builds against the kernel headers of Ubuntu 22.04.
 
 ### Changed
-- Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
-- Name the files that stand in the way when a checkout is not clean enough to package.
-- Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
-- Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
-- Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 - End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
 - Answer at most fifty HDHomeRun discovery requests a second.
 - Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
-- Keep the TSDuck build and the vcpkg packages between runs of the workflow, and replace the run of an earlier push with the newer one.
-- Run the sanitizers, the fuzzing, macOS and CodeQL every Monday, on every version tag and on request.
 - Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
+- Refuse a rise in the findings of the static analysis: `cmake/ci/check-clang-tidy.ps1` counts them and compares the count with a baseline that only goes down.
+
+### Fixed
+- Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
+- Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
+- Ignore the signal of a closed connection on Linux and macOS in the host itself, where it relied on the HTTP library to do so.
+- Name the cause when the host fails under systemd or the Windows service manager.
+
+## [0.5.5] - 2026-12-10
+
+### Changed
+- Build qvntuner for Windows on Arm with clang in MSYS2 CLANGARM64, with the bridges built by MSVC for ARM64. It is not one of the packages, and reception on Arm has not been verified.
+- Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
+- Name the files that stand in the way when a checkout is not clean enough to package.
+- Build and run the tests on every core of the machine in the Windows and macOS builders, instead of a fixed count; the sanitizer tests stay serial.
+- Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
+- Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
-- Write the log lines of the device and reception adapters at the level of their cause, from Trace to Error, at most five a minute for each kind of line, with no path, channel name or personal data; warnings and errors are sent to the diagnostics service when it is enabled.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
@@ -56,26 +92,16 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Say in the log what a scan threw when it fails to start, to receive or to complete.
 - Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
-- Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
-- Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
-- Ignore the signal of a closed connection on Linux and macOS in the host itself, where it relied on the HTTP library to do so.
-- Name the cause when the host fails under systemd or the Windows service manager.
 - Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
-- Say `unrecognised`, with the notice `STATISTIC_SCALE_UNKNOWN`, for a signal statistic the Linux kernel reports in a scale this build does not know, where the passport read `not available`.
-- Build the Linux DVB frontend reader against the kernel headers of Ubuntu 22.04.
-- Answer `400` with `channel.invalid` for a channel that is not a number from 1 to 4294967295 on every teletext path, and `404` with `teletext.absent` for a channel that carries no teletext.
-- Keep a USB tuner start waiting for a lock while the driver says it has no signal yet, until the lock wait ends, where it failed at the first answer.
-
 ## [0.5.4] - 2026-12-09
 
 ### Added
-- Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta.
+- Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta: every compiler the build starts targets the architecture of the builder, with qvnusbdvb 0.1.3, and a file of the payload built for another architecture is refused.
 
 ### Changed
 - Build in the Ubuntu 22.04 builder with one job per core, as far as available memory allows, instead of two, and build every Windows part on every core without leaving build processes behind.
 
 ### Fixed
-- Build the macOS package for the architecture of the builder in every compiler it starts, with qvnusbdvb 0.1.3, and refuse a file of the payload built for another one.
 - Run the macOS tests against the configuration files of the pinned TSDuck producer instead of a copy installed on the builder.
 
 ## [0.5.3] - 2026-12-09
@@ -113,16 +139,18 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Carry in the macOS package `qvnusbdvb`, a separate GPL-2.0 program that drives the DVB USB tuners Linux supports, with its notices and source.
 - Report the signal strength and noise ratio of a USB tuner, and name it with the systems it receives, also while another program uses it.
 - Run the macOS package on macOS 14 and later, with OpenSSL, libusb and every other library it carries built for that system.
+- Build and run the host on macOS through a C interface to TSDuck built with AppleClang, with the loopback and entropy calls compiled against the Apple headers; stop whatever a package probe leaves behind, as on Linux, and no longer abort when a process that loaded the interface exits.
+
+### Changed
+- Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the dependencies of the GCC host.
 
 ### Fixed
 - Report a lost tuner at start only when the tuner left; stopping the host during the first scan logged that error.
 - Ask a busy tuner again before refusing a viewer, so that changing channel on a single tuner succeeds.
 - Stop losing memory and a socket at every HDHomeRun discovery, a leak in libhdhomerun.
-- Stop whatever a native package probe leaves behind on macOS as on Linux.
 - Report a USB bridge that is not running at once; macOS and Windows waited two seconds at every inventory and tune.
 - Flush saved state to the drive itself on macOS, where an ordinary flush stops at its cache.
 - Release the tuner of a channel whose reader stops reading when one write outlasts the write deadline, on every system; macOS kept it for about 25 seconds.
-- Build and run on macOS: reach TSDuck through a C interface built with AppleClang, compile the loopback and entropy calls against the Apple headers, and no longer abort when a process that loaded the interface exits.
 - Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
 - Reject inactive or foreign recording leases when checking whether they are the last tuner holder.
 - Refuse new recording claims and retire inactive claims when the lease clock cannot be read, preserving active readers.
@@ -166,7 +194,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Stage TSDuck DLLs in the SDK library directory expected by the native build, alongside their import libraries.
 - Avoid echoing supplied configuration names and paths, and keep the watched parent handle owned during allocation.
 - Continue delivery to independent log outputs after one fails and keep repeat allowances safe across extreme clock readings.
-- Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the GCC host's current dependencies.
 - Declare that stopping a multiplex stream never throws, as destructors and lease expiry require of every implementation.
 - State that the SAT>IP frontend announces itself and does not answer SSDP searches.
 
@@ -181,7 +208,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Generation-scoped live scan signal observations, with TSDuck ABI 2.4 and SAT>IP ABI 1.1 reporting the bridge revision.
 - Signal quality from the patched TSDuck fork on Windows, recorded in the package provenance.
 - A distinct cancelled outcome for tuning and channel openings (`tuner.cancelled` in the native interface).
-- Pinned Jammy builder for linux-x64 with a glibc 2.35 floor. The linux-x64 payload awaits execution of that builder and ships as 0.5.1. No macOS payload is claimed in this release.
+- Pinned Ubuntu 22.04 builder with a glibc 2.35 floor, prepared for the Linux package; the builder had not been run when this version was published. No Linux or macOS package is part of this release.
 
 ### Fixed
 - SAT>IP transport validation before tuner reservation, full delivery-specific SES1 reports, counters of unknown scale reported as zero, and session cleanup on preemption.
@@ -194,12 +221,14 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Added
 - Durable scan generations, named start refusals, and the cumulative logger failure count.
-- Structured device inventory refusals and stream lifecycle diagnostics.
+- Stream lifecycle diagnostics.
 
 ### Changed
-- Explicit TSDuck platform and vendor extension ownership instead of singleton accessors.
-- Carrier parsing registry and shared ABI status mapping.
+- Carrier parsing registry.
 - Credential-safe native diagnostics and bounded callback lifetimes.
+
+### Fixed
+- Report a failed device inventory as the tuner refusal, 503 with its code, where 0.3.0 gave an empty list.
 
 ## [0.3.0] - 2026-12-07
 
@@ -207,6 +236,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Windows SAT>IP client and server through a versioned MSVC C ABI.
 - Shared carrier and signal representations, and executable-relative bridge loading.
 - Pinned LIVE555 source archive for reproducible builds.
+
+### Changed
+- Explicit TSDuck platform and vendor extension ownership instead of singleton accessors.
+- Shared ABI status mapping.
 
 ## [0.2.0] - 2026-12-07
 
