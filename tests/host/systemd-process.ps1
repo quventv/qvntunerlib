@@ -161,6 +161,9 @@ try {
         $childErrors.WaitAsync([TimeSpan]::FromSeconds(2)).GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $Work 'restored-child.log')
     }
     Write-Output 'Restart fixture: restored lineup and generation one before readiness; explicit scan advanced to generation two.'
+    # A guide with a future event keeps the first guide refresh from starting, so the persistence refusal is the only one the host can meet.
+    $futureEvent = '{"network":8572,"transport":1,"service":1,"event":7,"starts":4102444800,"lasts":1800,"title":"Titolo","description":"","details":{"extendedDescription":"","content":[],"ratings":[],"components":[]}}'
+    [IO.File]::WriteAllText((Join-Path $data 'guide.json'), ('{"version":1,"savedAt":0,"events":[' + $futureEvent + ']}'))
     $oldBytes = [IO.File]::ReadAllBytes($persisted)
     if ((& id -u) -ne '0') {
         $originalMode = [IO.File]::GetUnixFileMode($data)

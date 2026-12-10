@@ -16,9 +16,8 @@ enum class FirstRefresh {
 
 /// @brief Starts one guide refresh when the first scan of a host that restored an empty guide has ended.
 /// @details The refresh is the one `POST /api/v1/guide/refresh` starts, which gives its tuner to a viewer or a recording the moment
-/// one asks. It is started once, whatever the scan found, and never again by this object. A scan that was refused did not run: the
-/// refusal is named in the log and nothing is started, since a refresh would hold the tuner and answer `tuner.busy` to the scan that
-/// is asked next in place of the refusal. The host calls `poll` while it waits for its stop.
+/// one asks. It is started once, whatever the scan found, and never again by this object. The host calls `poll` while it
+/// waits for its stop.
 class FirstGuideRefresh final {
 public:
     /// @brief Makes the object.
