@@ -38,6 +38,8 @@ qvn_add_tests(qvn_application_tests
         text_encoding_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
+        silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
+        steady_clock_tests.cpp
         tuned_channel_streams_tests.cpp
     LIBS qvn::application)
