@@ -10,12 +10,14 @@ qvn_add_tests(qvn_application_tests
         device_quirks_tests.cpp
         european_band_plan_tests.cpp
         handled_exception_tests.cpp
+        diagnostics_tests.cpp
         guide_assembler_tests.cpp
         guide_store_tests.cpp
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
         multiplex_identity_tests.cpp
         multiplex_sharing_tests.cpp
+        wall_clock_tests.cpp
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp
         plan_options_tests.cpp

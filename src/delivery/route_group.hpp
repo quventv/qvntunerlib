@@ -8,6 +8,8 @@
 
 #include <httplib.h>
 
+#include "delivery/json_reply.hpp"
+
 namespace qvn::delivery {
 
 /// @brief Holds the secret a request that changes the device carries.
@@ -42,6 +44,35 @@ private:
     std::string secret_;
 };
 
+/// @brief Admits the requests that carry the secret and refuses the others, the same way for every group that changes the device.
+class TokenGate final {
+public:
+    /// @brief Makes the gate of a token.
+    /// @param token The token; it outlives the gate.
+    explicit TokenGate(const BearerToken& token) noexcept : token_(token) {}
+
+    /// @brief Tells whether a request may change the device, and refuses it when it may not.
+    /// @param request The request.
+    /// @param response The response; it holds the refusal when the request is not admitted.
+    /// @param disabled The code a refusal names when the host set no secret, which answers 403.
+    /// @return `true` if the request carries the secret; `false` after writing 403 for a host with no secret, or 401
+    /// `token.invalid` for a request that does not carry it. A refusal is not cached.
+    [[nodiscard]] bool admits(const httplib::Request& request, httplib::Response& response, std::string_view disabled) const
+    {
+        if (token_.carried_by(request)) { return true; }
+        const JsonReply reply(response);
+        reply.uncached();
+        if (token_.configured()) {
+            reply.refuse(httplib::StatusCode::Unauthorized_401, "token.invalid");
+        } else {
+            reply.refuse(httplib::StatusCode::Forbidden_403, disabled);
+        }
+        return false;
+    }
+
+private:
+    const BearerToken& token_;
+};
 /// @brief Serves the routes of one area of the native interface.
 /// @details A group is mounted once, before the frontend starts, and outlives it; its handlers run on the
 /// worker threads of the frontend.

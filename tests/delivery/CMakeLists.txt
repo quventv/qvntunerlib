@@ -4,6 +4,8 @@ qvn_add_tests(qvn_delivery_tests
     SOURCES
         deadline_stream_tests.cpp
         diagnostic_channel_tests.cpp
+        json_reply_tests.cpp
+        token_gate_tests.cpp
         device_passport_cases_tests.cpp
         device_passport_documents_tests.cpp
         device_routes_tests.cpp
