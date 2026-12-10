@@ -174,7 +174,7 @@ TEST_CASE("Discovery listens on the address of its options and the server writes
     const auto state = std::make_shared<testing::FakeBackendState>();
     auto session = testing::session_from(testing::dependencies_for(state));
     auto options = loopback();
-    options.discovery = DiscoveryOptions{"127.0.0.1"};
+    options.discovery = qvntuner::DiscoveryOptions{"127.0.0.1"};
 
     {
         auto started = Server::start(session, options);
