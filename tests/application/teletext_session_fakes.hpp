@@ -160,7 +160,7 @@ inline bool ended_as(const application::teletext::TeletextSession& session, appl
     return end.has_value() && *end == reason;
 }
 
-/// @brief Tells a time the test moves by hand.
+/// @brief Keeps every report of a session end.
 class Reports final : public application::teletext::TeletextSessionObserver {
 public:
     void ended(const TeletextSessionReport& report) override { add(report); }
@@ -173,6 +173,12 @@ public:
             reports.push_back(report);
         }
         changed.notify_all();
+    }
+
+    std::size_t count()
+    {
+        const std::scoped_lock lock(mutex);
+        return reports.size();
     }
 
     bool wait_for_count(std::size_t count)

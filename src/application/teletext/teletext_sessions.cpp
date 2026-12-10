@@ -135,11 +135,6 @@ void TeletextSession::finish(TeletextSessionEnd reason)
     stream_.reset();
     decoder_.flush();
     decoder_.cache().close();
-    {
-        const std::scoped_lock lock(finished_mutex_);
-        end_.store(reason);
-    }
-    finished_changed_.notify_all();
     say_end(reason);
     try {
         observer_.ended(TeletextSessionReport{channel_, reason, decoder_.stats()});
@@ -147,6 +142,12 @@ void TeletextSession::finish(TeletextSessionEnd reason)
         ++observer_failures_;
         diagnostics_.warning(site, "The observer of the session of channel {} refused its report.", channel_);
     }
+    // Last, so that whoever sees the end finds the line written and the report given.
+    {
+        const std::scoped_lock lock(finished_mutex_);
+        end_.store(reason);
+    }
+    finished_changed_.notify_all();
 }
 
 void TeletextSession::say_end(TeletextSessionEnd reason)

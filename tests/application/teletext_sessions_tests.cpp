@@ -574,6 +574,20 @@ TEST_CASE("A session writes its opening at Info and a normal end at Info", "[tel
     CHECK(rig.diagnostics.last_message("teletext.session").find("channel 7") != std::string::npos);
 }
 
+TEST_CASE("Whoever sees a session finished finds its end line written and its report given", "[teletext][sessions][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    for (int round = 0; round < 200; ++round) {
+        Rig rig;
+        auto lease = rig.sessions.acquire(7);
+        REQUIRE(lease.has_value());
+        rig.streams.state_of(7)->end(StreamEnd::source_ended);
+        REQUIRE(lease.value()->wait_until_finished(5s));
+
+        CHECK(rig.diagnostics.count(DiagnosticLevel::info, "teletext.session") == 2);
+        CHECK(rig.reports.count() == 1);
+    }
+}
 TEST_CASE("A session that fell behind or went silent ends with a warning", "[teletext][sessions][diagnostics]")
 {
     using application::DiagnosticLevel;
