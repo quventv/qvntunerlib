@@ -122,165 +122,194 @@ std::string_view NativeApiFrontend::log_route(const httplib::Request& request) c
 
 void NativeApiFrontend::mount(httplib::Server& server)
 {
+    using Request = httplib::Request;
+    using Response = httplib::Response;
     for (const auto& group : groups_) { group->mount(server, token_); }
-    server.Get("/api/v1/guide.xml", [this](const httplib::Request&, httplib::Response& response) {
-        const std::string document = guide_.document();
-        diagnostics().debug("native.guide_was_served", "The guide was served: {} bytes.", document.size());
-        response.set_content(document, "application/xml; charset=utf-8");
-    });
-    server.Get("/api/v1/health", [this](const httplib::Request&, httplib::Response& response) {
-        const auto origin = code_of(lineup_.origin());
-        if (origin == "unknown") {
-            diagnostics().error("native.lineup_returned_an", "The lineup returned an unknown origin.");
-            JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "lineup.unknown");
-            return;
-        }
-        auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", origin, product_version);
-        if (const auto refusal = scans_.control().status().start_refusal) {
-            document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
-        }
-        if (log_failures_) {
-            if (const auto count = log_failures_(); count != 0) {
-                document.insert(document.size() - 1, std::format(R"(,"logFailures":{})", count));
-            }
-        }
-        JsonReply(response).document(std::move(document));
-    });
-    server.Get("/api/v1/lineup", [this](const httplib::Request&, httplib::Response& response) {
-        std::string document = "[";
-        for (const application::NumberedService& listed : lineup_.services()) {
-            if (document.size() > 1) {
-                document += ',';
-            }
-            document += std::format(R"({{"number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{}}})",
-                listed.number, JsonText().quoted(listed.service.name), listed.service.original_network,
-                listed.service.transport_stream, listed.service.service.value());
-        }
-        document += ']';
-        JsonReply(response).document(document);
-    });
-    server.Get("/api/v1/devices", [this](const httplib::Request&, httplib::Response& response) {
-        std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
-        try { devices = devices_.list(); }
-        catch (...) { diagnostics().error("native.tuner_enumeration_could_not", "Tuner enumeration could not complete."); }
-        if (!devices) {
-            diagnostics().warning("native.tuner_inventory_failed", "Tuner inventory failed: {}.", application::code_of(devices.error()));
-            JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));
-            return;
-        }
-        diagnostics().debug("native.tuners_were_listed", "{} tuners were listed.", devices->size());
-        std::string document = "[";
-        for (const application::TunerDevice& device : *devices) {
-            if (document.size() > 1) {
-                document += ',';
-            }
-            std::string systems;
-            for (const std::string& system : device.systems) {
-                systems += (systems.empty() ? "" : ",") + JsonText().quoted(system);
-            }
-            document += std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{}}})", JsonText().quoted(device.name),
-                JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id));
-        }
-        document += ']';
-        JsonReply(response).document(document);
-    });
-    server.Get("/api/v1/signal", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!request.get_header_value("Accept").contains("text/event-stream")) {
-            JsonReply(response).document(signal_document());
-            return;
-        }
-        // A stream holds a worker: streams are capped.
-        if (signal_streams_.fetch_add(1) >= most_signal_streams) {
-            signal_streams_.fetch_sub(1);
-            diagnostics().info("native.signal_stream_was", "A signal stream was refused: {} are open.", most_signal_streams);
-            JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "signal.busy");
-            return;
-        }
-        response.set_header("Cache-Control", "no-store");
-        response.set_chunked_content_provider("text/event-stream", [this, first = true](std::size_t, httplib::DataSink& sink) mutable {
-            try {
-                if (!first) {
-                    std::this_thread::sleep_for(signal_pace_);
-                }
-                first = false;
-                const std::string event = ServerSentEvents().data(signal_document());
-                return sink.write(event.data(), event.size());
-            } catch (...) {
-                diagnostics().error("native.signal_stream_could_not", "Signal stream could not continue.");
-                return false;
-            }
-        }, [this](bool) { signal_streams_.fetch_sub(1); });
-    });
-    server.Get("/api/v1/recordings/leases", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!permits_recordings(request, response)) {
-            return;
-        }
-        std::string document = "[";
-        for (const auto& lease : recordings_.list()) {
-            if (document.size() > 1) {
-                document += ',';
-            }
-            document += RecordingLeaseDocuments().render(lease);
-        }
-        document += ']';
-        JsonReply(response).document(document);
-    });
-    server.Post("/api/v1/recordings/leases", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!permits_recordings(request, response)) {
-            return;
-        }
-        const RecordingLeaseDocuments documents;
-        const auto channel = documents.channel(request.body);
-        if (!channel) {
-            JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "recording.invalid");
-            return;
-        }
-        const auto lease = recordings_.take(*channel);
-        if (!lease) {
-            documents.refuse(lease.error(), response);
-            return;
-        }
-        response.status = httplib::StatusCode::Created_201;
-        JsonReply(response).document(documents.render(*lease));
-    });
-    server.Delete(R"(/api/v1/recordings/leases/([^/]+))", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!permits_recordings(request, response)) {
-            return;
-        }
-        const auto released = recordings_.release(request.matches[1].str());
-        if (!released && released.error() != application::ChannelOpenError::lease_unknown) {
-            RecordingLeaseDocuments().refuse(released.error(), response);
-            return;
-        }
-        response.status = httplib::StatusCode::NoContent_204;
-    });
-    server.Get("/api/v1/scan", [this](const httplib::Request&, httplib::Response& response) {
-        JsonReply(response).document(described(scans_.control().status()));
-    });
-    server.Post("/api/v1/scan", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!permits_scan(request, response)) {
-            return;
-        }
-        const auto asked = ScanRequestDocuments().plan(request.body);
-        if (!asked) {
-            diagnostics().debug("native.scan_request_was", "A scan request was refused: {}.", code_of(asked.error()));
-            JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, code_of(asked.error()));
-            return;
-        }
-        if (!start_scan(*asked, response)) {
-            return;
-        }
-        diagnostics().info("native.scan_was_started", "A scan was started.");
-        response.status = httplib::StatusCode::Accepted_202;
-        JsonReply(response).document(described(scans_.control().status()));
-    });
-    server.Delete("/api/v1/scan", [this](const httplib::Request& request, httplib::Response& response) {
-        if (!permits_scan(request, response)) { return; }
-        scans_.control().request_stop();
-        response.status = httplib::StatusCode::NoContent_204;
-    });
+    server.Get("/api/v1/guide.xml", [this](const Request&, Response& response) { serve_guide(response); });
+    server.Get("/api/v1/health", [this](const Request&, Response& response) { serve_health(response); });
+    server.Get("/api/v1/lineup", [this](const Request&, Response& response) { serve_lineup(response); });
+    server.Get("/api/v1/devices", [this](const Request&, Response& response) { serve_devices(response); });
+    server.Get("/api/v1/signal", [this](const Request& request, Response& response) { serve_signal(request, response); });
+    server.Get("/api/v1/recordings/leases", [this](const Request& request, Response& response) { serve_leases(request, response); });
+    server.Post("/api/v1/recordings/leases", [this](const Request& request, Response& response) { serve_lease_taken(request, response); });
+    server.Delete(R"(/api/v1/recordings/leases/([^/]+))", [this](const Request& request, Response& response) { serve_lease_released(request, response); });
+    server.Get("/api/v1/scan", [this](const Request&, Response& response) { JsonReply(response).document(described(scans_.control().status())); });
+    server.Post("/api/v1/scan", [this](const Request& request, Response& response) { serve_scan_started(request, response); });
+    server.Delete("/api/v1/scan", [this](const Request& request, Response& response) { serve_scan_stopped(request, response); });
 }
 
+void NativeApiFrontend::serve_guide(httplib::Response& response) const
+{
+    const std::string document = guide_.document();
+    diagnostics().debug("native.guide_was_served", "The guide was served: {} bytes.", document.size());
+    response.set_content(document, "application/xml; charset=utf-8");
+}
+
+void NativeApiFrontend::serve_health(httplib::Response& response) const
+{
+    const auto origin = code_of(lineup_.origin());
+    if (origin == "unknown") {
+        diagnostics().error("native.lineup_returned_an", "The lineup returned an unknown origin.");
+        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "lineup.unknown");
+        return;
+    }
+    auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", origin, product_version);
+    if (const auto refusal = scans_.control().status().start_refusal) {
+        document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
+    }
+    if (log_failures_) {
+        if (const auto count = log_failures_(); count != 0) {
+            document.insert(document.size() - 1, std::format(R"(,"logFailures":{})", count));
+        }
+    }
+    JsonReply(response).document(std::move(document));
+}
+
+void NativeApiFrontend::serve_lineup(httplib::Response& response) const
+{
+    std::string document = "[";
+    for (const application::NumberedService& listed : lineup_.services()) {
+        if (document.size() > 1) {
+            document += ',';
+        }
+        document += std::format(R"({{"number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{}}})",
+            listed.number, JsonText().quoted(listed.service.name), listed.service.original_network,
+            listed.service.transport_stream, listed.service.service.value());
+    }
+    document += ']';
+    JsonReply(response).document(document);
+}
+
+void NativeApiFrontend::serve_devices(httplib::Response& response) const
+{
+    std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
+    try { devices = devices_.list(); }
+    catch (...) { diagnostics().error("native.tuner_enumeration_could_not", "Tuner enumeration could not complete."); }
+    if (!devices) {
+        diagnostics().warning("native.tuner_inventory_failed", "Tuner inventory failed: {}.", application::code_of(devices.error()));
+        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));
+        return;
+    }
+    diagnostics().debug("native.tuners_were_listed", "{} tuners were listed.", devices->size());
+    std::string document = "[";
+    for (const application::TunerDevice& device : *devices) {
+        if (document.size() > 1) {
+            document += ',';
+        }
+        std::string systems;
+        for (const std::string& system : device.systems) {
+            systems += (systems.empty() ? "" : ",") + JsonText().quoted(system);
+        }
+        document += std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{}}})", JsonText().quoted(device.name),
+            JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id));
+    }
+    document += ']';
+    JsonReply(response).document(document);
+}
+
+void NativeApiFrontend::serve_signal(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!request.get_header_value("Accept").contains("text/event-stream")) {
+        JsonReply(response).document(signal_document());
+        return;
+    }
+    // A stream holds a worker: streams are capped.
+    if (signal_streams_.fetch_add(1) >= most_signal_streams) {
+        signal_streams_.fetch_sub(1);
+        diagnostics().info("native.signal_stream_was", "A signal stream was refused: {} are open.", most_signal_streams);
+        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "signal.busy");
+        return;
+    }
+    response.set_header("Cache-Control", "no-store");
+    response.set_chunked_content_provider("text/event-stream", [this, first = true](std::size_t, httplib::DataSink& sink) mutable {
+        try {
+            if (!first) {
+                std::this_thread::sleep_for(signal_pace_);
+            }
+            first = false;
+            const std::string event = ServerSentEvents().data(signal_document());
+            return sink.write(event.data(), event.size());
+        } catch (...) {
+            diagnostics().error("native.signal_stream_could_not", "Signal stream could not continue.");
+            return false;
+        }
+    }, [this](bool) { signal_streams_.fetch_sub(1); });
+}
+
+void NativeApiFrontend::serve_leases(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits_recordings(request, response)) {
+        return;
+    }
+    std::string document = "[";
+    for (const auto& lease : recordings_.list()) {
+        if (document.size() > 1) {
+            document += ',';
+        }
+        document += RecordingLeaseDocuments().render(lease);
+    }
+    document += ']';
+    JsonReply(response).document(document);
+}
+
+void NativeApiFrontend::serve_lease_taken(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits_recordings(request, response)) {
+        return;
+    }
+    const RecordingLeaseDocuments documents;
+    const auto channel = documents.channel(request.body);
+    if (!channel) {
+        JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "recording.invalid");
+        return;
+    }
+    const auto lease = recordings_.take(*channel);
+    if (!lease) {
+        documents.refuse(lease.error(), response);
+        return;
+    }
+    response.status = httplib::StatusCode::Created_201;
+    JsonReply(response).document(documents.render(*lease));
+}
+
+void NativeApiFrontend::serve_lease_released(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits_recordings(request, response)) {
+        return;
+    }
+    const auto released = recordings_.release(request.matches[1].str());
+    if (!released && released.error() != application::ChannelOpenError::lease_unknown) {
+        RecordingLeaseDocuments().refuse(released.error(), response);
+        return;
+    }
+    response.status = httplib::StatusCode::NoContent_204;
+}
+
+void NativeApiFrontend::serve_scan_started(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits_scan(request, response)) {
+        return;
+    }
+    const auto asked = ScanRequestDocuments().plan(request.body);
+    if (!asked) {
+        diagnostics().debug("native.scan_request_was", "A scan request was refused: {}.", code_of(asked.error()));
+        JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, code_of(asked.error()));
+        return;
+    }
+    if (!start_scan(*asked, response)) {
+        return;
+    }
+    diagnostics().info("native.scan_was_started", "A scan was started.");
+    response.status = httplib::StatusCode::Accepted_202;
+    JsonReply(response).document(described(scans_.control().status()));
+}
+
+void NativeApiFrontend::serve_scan_stopped(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits_scan(request, response)) { return; }
+    scans_.control().request_stop();
+    response.status = httplib::StatusCode::NoContent_204;
+}
 bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httplib::Response& response) const
 {
     std::expected<void, application::ScanStartError> started;

@@ -70,6 +70,16 @@ protected:
 
 private:
     [[nodiscard]] bool permits_recordings(const httplib::Request& request, httplib::Response& response) const;
+    void serve_guide(httplib::Response& response) const;
+    void serve_health(httplib::Response& response) const;
+    void serve_lineup(httplib::Response& response) const;
+    void serve_devices(httplib::Response& response) const;
+    void serve_signal(const httplib::Request& request, httplib::Response& response) const;
+    void serve_leases(const httplib::Request& request, httplib::Response& response) const;
+    void serve_lease_taken(const httplib::Request& request, httplib::Response& response) const;
+    void serve_lease_released(const httplib::Request& request, httplib::Response& response) const;
+    void serve_scan_started(const httplib::Request& request, httplib::Response& response) const;
+    void serve_scan_stopped(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool permits_scan(const httplib::Request& request, httplib::Response& response) const;
     /// @brief Starts the scan a request asks for, or writes why it was not started.
     /// @param plan The plan the request names, or nothing for the configured one.
@@ -86,7 +96,7 @@ private:
     const application::SignalReadings& signal_;
     const application::DeviceInventory& devices_;
     std::chrono::milliseconds signal_pace_;
-    std::atomic<unsigned> signal_streams_{0};
+    mutable std::atomic<unsigned> signal_streams_{0};
     LogFailures log_failures_;
     RouteGroups groups_;
 };
