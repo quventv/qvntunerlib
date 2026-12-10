@@ -9,6 +9,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/manual_steady_clock.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "application/guide_refresh_job.hpp"
@@ -116,16 +118,23 @@ private:
 
 struct Fixture {
     explicit Fixture(unsigned carriers, GuideRefreshJob::Timing timing = {30ms, 100ms, 5ms})
-        : source(carriers), tuners(record), reception(record), store(16, telemetry), job(source, tuners, reception, store, diagnostics, timing) {}
+        : source(carriers), tuners(record), reception(record), store(16, telemetry), job(source, tuners, reception, store, diagnostics, clock, timing) {}
 
-    /// @brief Waits for the refresh to end, for at most a few seconds.
+    /// @brief Lets the refresh end, moving its clock on a second at a time, for at most a few seconds of real time.
     bool finished()
     {
         for (int at = 0; at < 600; ++at) {
             if (!job.status().running) { return true; }
-            std::this_thread::sleep_for(5ms);
+            clock.advance(1s);
+            std::this_thread::sleep_for(1ms);
         }
         return false;
+    }
+
+    /// @brief Waits until the fakes have been asked for a tuner a number of times, for at most two seconds.
+    void until_reserved(unsigned times)
+    {
+        for (int at = 0; at < 400 && record.reserves < times; ++at) { std::this_thread::sleep_for(5ms); }
     }
 
     /// @brief Waits until a carrier has been started, for at most two seconds.
@@ -140,6 +149,7 @@ struct Fixture {
     FakeReception reception;
     qvn::testing::RecordingTelemetry telemetry;
     qvn::testing::RecordingDiagnostics diagnostics;
+    qvn::testing::ManualSteadyClock clock;
     GuideStore store;
     GuideRefreshJob job;
 };
@@ -186,6 +196,7 @@ TEST_CASE("A carrier that finds every tuner held is given up after the patience,
     fixture.record.busy = true;
 
     REQUIRE(fixture.job.start());
+    fixture.until_reserved(3);
     REQUIRE(fixture.finished());
 
     const auto status = fixture.job.status();
@@ -204,7 +215,7 @@ TEST_CASE("A stop while every tuner is held ends the refresh at once and counts 
     Fixture fixture(3, {30ms, 20s, 5ms});
     fixture.record.busy = true;
     REQUIRE(fixture.job.start());
-    for (int at = 0; at < 400 && fixture.record.reserves < 2; ++at) { std::this_thread::sleep_for(5ms); }
+    fixture.until_reserved(2);
     const auto asked = std::chrono::steady_clock::now();
 
     fixture.job.request_stop();
@@ -361,6 +372,79 @@ TEST_CASE("A refresh that failed can be started again and runs", "[application][
 
     CHECK(fixture.job.status().outcome == GuideRefreshOutcome::completed);
     CHECK(fixture.job.status().visited == 2);
+}
+
+TEST_CASE("The dwell is measured on the clock the job was given, not on the clock of the system", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {5s, 100ms, 5ms});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    std::this_thread::sleep_for(60ms);
+
+    CHECK(fixture.job.status().running);
+    fixture.clock.advance(5s);
+
+    REQUIRE(fixture.finished());
+    CHECK(fixture.job.status().visited == 1);
+}
+
+TEST_CASE("The patience is measured on the clock the job was given, and a carrier is given up when it runs out", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {30ms, 10s, 5ms});
+    fixture.record.busy = true;
+    REQUIRE(fixture.job.start());
+    fixture.until_reserved(3);
+
+    CHECK(fixture.job.status().running);
+    fixture.clock.advance(10s);
+
+    REQUIRE(fixture.finished());
+    CHECK(fixture.job.status().skipped == 1);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_patience") == 1);
+}
+
+TEST_CASE("A request to stop wakes a wait at once, however long the step between looks", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {60s, 100ms, 60s});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    std::this_thread::sleep_for(20ms);
+    const auto asked = std::chrono::steady_clock::now();
+
+    fixture.job.request_stop();
+
+    REQUIRE(fixture.finished());
+    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::interrupted);
+}
+
+TEST_CASE("The carriers given up are counted by cause and told once at the end, a lock failure and a fault apart", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+    fixture.record.throw_at = 2;
+    fixture.record.refuse_start = true;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.job.status().skipped == 3);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_gave_up") == "A guide refresh gave up 2 carriers that did not lock and 1 that failed.");
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning, "guide.refresh_gave_up") == 1);
+}
+TEST_CASE("A refresh whose poll is zero is refused as a violated precondition", "[application][guide][refresh][precondition]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    FixedCarriers carriers(1);
+    Record record;
+    FakeTuners tuners(record);
+    FakeReception reception(record);
+    qvn::testing::RecordingTelemetry telemetry;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    qvn::testing::ManualSteadyClock clock;
+    GuideStore store(1, telemetry);
+
+    CHECK_THROWS_AS(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 0ms}), qvn::testing::PreconditionViolation);
+    CHECK_NOTHROW(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 1ms}));
 }
 
 TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[application][guide][refresh]")
