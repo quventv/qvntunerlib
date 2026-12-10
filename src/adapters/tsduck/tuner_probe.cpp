@@ -21,6 +21,7 @@
 #include "adapters/bda/bda_vendor_extensions.hpp"
 #endif
 #include "application/scan_use_case.hpp"
+#include "domain/transport_packet.hpp"
 
 using namespace qvn;
 
@@ -114,7 +115,7 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
             }
             continue;
         }
-        for (std::size_t at = 0; at < got->size(); at += 188) {
+        for (std::size_t at = 0; at < got->size(); at += domain::transport_packet_size) {
             lost_sync += (*got)[at] != 0x47 ? 1 : 0;
         }
         total += got->size();
@@ -122,8 +123,8 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     source.stop();
     std::cout << total << " bytes in " << elapsed << " s, " << (elapsed > 0 ? static_cast<double>(total) * 8 / elapsed : 0) << " bit/s, "
-              << lost_sync << " packets without sync, " << (total % 188) << " bytes past a whole packet\n";
-    return !ended_early && total > 0 && lost_sync == 0 && total % 188 == 0 ? 0 : 1;
+              << lost_sync << " packets without sync, " << (total % domain::transport_packet_size) << " bytes past a whole packet\n";
+    return !ended_early && total > 0 && lost_sync == 0 && total % domain::transport_packet_size == 0 ? 0 : 1;
 }
 
 /// @brief Reads a whole decimal number.

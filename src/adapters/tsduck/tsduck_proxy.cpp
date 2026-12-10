@@ -22,6 +22,7 @@
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
 #include "adapters/tsduck/pending_details.hpp"
+#include "domain/transport_packet.hpp"
 #include "adapters/tsduck/delivery_guard.hpp"
 
 #include <algorithm>
@@ -185,9 +186,8 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
 
 /// @brief The longest text a callback may hand over, in bytes.
 constexpr std::uint64_t most_text_bytes = 1024ull * 1024ull;
-/// @brief The most bytes of packets one callback may hand over, and the size of a packet.
+/// @brief The most bytes of packets one callback may hand over.
 constexpr std::uint64_t most_packet_bytes = 128ull * 1024ull * 1024ull;
-constexpr std::uint64_t packet_bytes = 188;
 
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
 std::string as_string(qvn_td_text value)
@@ -522,7 +522,7 @@ public:
             [](void* context, const uint8_t* data, uint64_t size) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<uint8_t>*>*>(context);
                 if (out.failed || size == 0) { return; }
-                if (!data || size > most_packet_bytes || size % packet_bytes != 0) { out.failed = true; return; }
+                if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
@@ -629,7 +629,7 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (size == 0) { return; }
-            if (!data || size > most_packet_bytes || size % packet_bytes != 0) { throw std::invalid_argument("TSDuck packet callback"); }
+            if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
             self.packets_.publish({data, static_cast<std::size_t>(size)});
         });
     }
