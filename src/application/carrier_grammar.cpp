@@ -2,32 +2,25 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
+#include <concepts>
 #include <cstdint>
-#include <system_error>
 #include <utility>
 
+#include "application/decimal_text.hpp"
 #include "application/multiplex_key.hpp"
 
 namespace qvn::application {
 
 namespace {
 
-template <typename Integer>
+template <std::integral Integer>
 std::expected<Integer, CarrierError> integer(std::string_view text)
 {
-    if (text.empty() || text.front() < '0' || text.front() > '9') {
-        return std::unexpected(CarrierError::syntax);
+    const auto parsed = read_decimal<Integer>(text);
+    if (!parsed) {
+        return std::unexpected(parsed.error() == DecimalError::range ? CarrierError::range : CarrierError::syntax);
     }
-    Integer parsed{};
-    const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-    if (error == std::errc::result_out_of_range) {
-        return std::unexpected(CarrierError::range);
-    }
-    if (error != std::errc{} || last != text.data() + text.size()) {
-        return std::unexpected(CarrierError::syntax);
-    }
-    return parsed;
+    return *parsed;
 }
 
 std::expected<domain::Frequency, CarrierError> frequency(std::string_view text)
