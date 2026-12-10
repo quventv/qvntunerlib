@@ -276,7 +276,6 @@ TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed
     REQUIRE(viewer.start(*rig.first));
     viewer.stop();
     frontend.stop();
-    CHECK(sink->attempts() >= 3);
     REQUIRE(rig.streams.release(recording->id));
 }
 

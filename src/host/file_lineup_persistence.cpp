@@ -1,6 +1,7 @@
 #include "host/file_lineup_persistence.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include <limits>
@@ -136,7 +137,7 @@ struct Snapshot {
             throw std::invalid_argument("duplicate or zero assigned channel number or identity");
         }
         auto name = entry.at("name").get<std::string>();
-        if (name.size() > maximum_name || name.contains('\0')) {
+        if (name.size() > maximum_name || name.find('\0') != std::string::npos) {
             throw std::invalid_argument("snapshot channel name outside bound");
         }
         std::optional<domain::Lcn> lcn;
@@ -174,25 +175,6 @@ struct Snapshot {
 
 /// How old an unfinished snapshot file must be to be taken for a leftover of an earlier run.
 constexpr std::chrono::seconds leftover_age{60};
-
-/// @brief Reads a snapshot from its text, refusing text that is too large, nested too deep or that repeats a key of an object.
-/// @exception std::invalid_argument The text breaks a bound or an invariant of the snapshot.
-/// @exception nlohmann::json::exception The text is not JSON.
-[[nodiscard]] Snapshot parse_snapshot(const std::string& contents)
-{
-    if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-    std::map<int, std::set<std::string>> object_keys;
-    auto bounded = [&object_keys](int depth, Json::parse_event_t event, Json& parsed) {
-        if (depth > 8) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
-        if (event == Json::parse_event_t::object_start) { object_keys[depth + 1].clear(); }
-        if (event == Json::parse_event_t::key && !object_keys[depth].insert(parsed.get<std::string>()).second) {
-            throw std::invalid_argument("duplicate snapshot key");
-        }
-        if (event == Json::parse_event_t::object_end) { object_keys.erase(depth + 1); }
-        return true;
-    };
-    return read_snapshot(Json::parse(contents, bounded));
-}
 
 } // namespace
 
@@ -267,7 +249,18 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
         input.close();
         if (read_failed) { warn_once("cannot be read"); return {}; }
         try {
-            auto snapshot = parse_snapshot(contents);
+            if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+            std::map<int, std::set<std::string>> object_keys;
+            auto bounded = [&object_keys](int depth, Json::parse_event_t event, Json& parsed) {
+                if (depth > 8) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
+                if (event == Json::parse_event_t::object_start) { object_keys[depth + 1].clear(); }
+                if (event == Json::parse_event_t::key && !object_keys[depth].insert(parsed.get<std::string>()).second) {
+                    throw std::invalid_argument("duplicate snapshot key");
+                }
+                if (event == Json::parse_event_t::object_end) { object_keys.erase(depth + 1); }
+                return true;
+            };
+            auto snapshot = read_snapshot(Json::parse(contents, bounded));
             generation_.store((std::max)(generation_.load(), snapshot.generation));
             return std::move(snapshot.channels);
         } catch (const Json::exception&) {

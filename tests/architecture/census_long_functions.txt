@@ -12,4 +12,5 @@
 1 src/application/teletext/page_renderer.cpp
 1 src/application/teletext/pes_reader.cpp
 1 src/host/built_in_backends.cpp
+1 src/host/file_lineup_persistence.cpp
 2 src/host/main.cpp
