@@ -4,6 +4,19 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-10
+
+### Fixed
+- Install the DLLs a MinGW shared library imports beside it, so a program that loads the installed library starts without them on the path.
+- Stop writing the lines of the native bridges to the standard output of the program that embeds the library: they go to a logger named qvntuner on the standard error, and the default logger of spdlog is never read or changed.
+- End the scan example with status 1 and a line on the standard error when the scan found no service, was interrupted or ended with no outcome; it ended with 0.
+- Warn once, with the group and its port, when the SSDP group of the announcement cannot be joined, where the failure was silent; a host that is not a member of the group still serves no searches.
+
+### Added
+- Answer `--help` and `-h` in every example with the usage and the shared options, and refuse an option without a value with the usage line and status 2.
+- List the bridges and runtime files of the install in the package configuration (`qvntuner_BRIDGE_FILES`, `qvntuner_RUNTIME_FILES`) and check in the package tests the search path of the installed library, the packages named for the linked targets and the options forwarded to the consumer.
+- Give `TsduckDecoding::open` and `BuiltInBackends` the logger they write to, and `SatIpBridge` the diagnostics it warns through.
+
 ## [0.9.4] - 2026-12-10
 
 ### Fixed
