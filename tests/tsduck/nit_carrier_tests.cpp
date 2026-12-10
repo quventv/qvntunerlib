@@ -5,6 +5,7 @@
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "host/backend_catalogue.hpp"
 #if defined(_WIN32)
 #include "adapters/bda/bda_vendor_extensions.hpp"
@@ -62,7 +63,7 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
     CHECK(backend->inventory());
     backend.reset();
     CHECK(observer.expired());
-    CHECK_THROWS_AS(adapters::TsduckBackend((application::BackendRequest{"unused", 500ms}), nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(adapters::TsduckBackend((application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "unused", 500ms}), nullptr), std::invalid_argument);
 }
 
 namespace {

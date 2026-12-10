@@ -49,10 +49,8 @@ public:
     /// @brief Adds the backends.
     /// @param catalogue The catalogue to fill.
     /// @param failures The optional receiver for escaped native notice failures.
-    /// @param diagnostics Takes the lines the adapters write; left empty, they write none.
     /// @return Whether a decoder is available, or why composition failed.
-    [[nodiscard]] std::expected<bool, std::string> add_to(BackendCatalogue& catalogue, std::shared_ptr<application::LogFailureReporter> failures = {},
-        std::shared_ptr<application::Diagnostics> diagnostics = {}) const;
+    [[nodiscard]] std::expected<bool, std::string> add_to(BackendCatalogue& catalogue, std::shared_ptr<application::LogFailureReporter> failures = {}) const;
 
     /// @brief Opens runtime roles and verifies the loaded bridge revisions.
     /// @param revision The host's compiled source revision.

@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/silent_diagnostics.hpp"
 #include "host/backend_catalogue.hpp"
 #include "refusal.hpp"
 
@@ -25,7 +26,7 @@ public:
     }
     std::unique_ptr<qvn::application::DeviceInventory> inventory() const override { return nullptr; }
 
-    BackendRequest told;
+    BackendRequest told{std::make_shared<qvn::application::SilentDiagnostics>()};
 };
 
 BackendCatalogue::Maker told()
@@ -41,7 +42,7 @@ TEST_CASE("A backend is made by its name and told what was asked", "[host][backe
     REQUIRE(catalogue.add("second", told()));
     REQUIRE(catalogue.add("first", told()));
 
-    const auto made = catalogue.make("second", BackendRequest{"10.0.0.7", std::chrono::seconds(3)});
+    const auto made = catalogue.make("second", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>(), "10.0.0.7", std::chrono::seconds(3)});
 
     REQUIRE(made.has_value());
     const auto& backend = dynamic_cast<const ToldBackend&>(**made);
@@ -97,7 +98,7 @@ TEST_CASE("Built-in composition refuses a duplicate rather than silently accepti
     const auto duplicate = built.add_to(occupied);
     REQUIRE_FALSE(duplicate);
     CHECK(duplicate.error() == "Duplicate backend registration: " + names.front());
-    const auto retained = occupied.make(names.front(), BackendRequest{"original"});
+    const auto retained = occupied.make(names.front(), BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>(), "original"});
     REQUIRE(retained);
     CHECK(dynamic_cast<const ToldBackend&>(**retained).told.source == "original");
 }

@@ -13,6 +13,7 @@
 #include "adapters/satip/satip_status.hpp"
 #include "fake_satip.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -137,7 +138,7 @@ TEST_CASE("An invalid SAT>IP source and out-of-range local tuner index refuse be
 
 TEST_CASE("SAT>IP inventory preserves a configuration refusal rather than reporting no devices", "[satip][inventory]")
 {
-    const adapters::SatIpBackend invalid(application::BackendRequest{"rtsp://invalid/?bad=1", 10ms});
+    const adapters::SatIpBackend invalid(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "rtsp://invalid/?bad=1", 10ms});
     const auto devices = invalid.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);

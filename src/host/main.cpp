@@ -41,6 +41,7 @@
 #include "host/backend_catalogue.hpp"
 #include "host/file_lineup_persistence.hpp"
 #include "host/host_lifecycles.hpp"
+#include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
 #include "host/platform_device_probe.hpp"
@@ -203,6 +204,8 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         return 2;
     }
 
+    host::LoggerTelemetry telemetry(log, log_failures);
+    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
     host::BackendCatalogue catalogue;
     const auto composed = host::BuiltInBackends().add_to(catalogue, log_failures);
     if (!composed) {
@@ -212,7 +215,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     if (!*composed) {
         SPDLOG_LOGGER_INFO(log, "This build holds no multiplex decoder.");
     }
-    const auto made = catalogue.make(options->backend, application::BackendRequest{options->device, options->lock_wait});
+    const auto made = catalogue.make(options->backend, application::BackendRequest{diagnostics, options->device, options->lock_wait});
     if (!made) {
         SPDLOG_LOGGER_ERROR(log, "{}", made.error());
         return 2;
@@ -227,7 +230,6 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
     application::Lineup lineup;
     lineup.replace_restored(persistence->load());
-    host::LoggerTelemetry telemetry(log, log_failures);
     std::optional<application::ScanStartError> initial_refusal;
     if (!service && !child) {
         const auto generation = persistence->begin_scan(lineup.snapshot());

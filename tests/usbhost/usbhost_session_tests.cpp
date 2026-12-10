@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
 
@@ -293,7 +294,7 @@ TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol r
         fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
         fake.close(control);
     });
-    adapters::UsbHostBackend backend(application::BackendRequest{peer.path(), 10ms});
+    adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 10ms});
     const auto inventory = backend.inventory()->list();
     REQUIRE_FALSE(inventory);
     CHECK(inventory.error() == application::TunerError::failed);

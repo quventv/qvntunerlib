@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
 
@@ -49,7 +50,7 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
 
 TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 {
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
+    adapters::HdHomeRunBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(64, 'x')});
     const auto devices = backend.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
@@ -76,8 +77,7 @@ TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier wi
 TEST_CASE("A missing decoder warning is written once to the diagnostics of the request")
 {
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    application::BackendRequest request{std::string(64, 'x')};
-    request.diagnostics = diagnostics;
+    application::BackendRequest request{diagnostics, std::string(64, 'x')};
     adapters::HdHomeRunBackend backend(request);
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
