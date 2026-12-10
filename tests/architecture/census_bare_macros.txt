@@ -1,0 +1,4 @@
+# SPDLOG macros without a logger, as "<count> <file>". A count only goes down.
+1 src/adapters/hdhomerun/hdhomerun_backend.cpp
+9 src/adapters/linuxdvb/linux_frontend_probe.cpp
+1 src/adapters/usbhost/usbhost_backend.cpp
