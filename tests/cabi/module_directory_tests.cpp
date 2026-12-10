@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/present.hpp"
 #include "adapters/module_directory.hpp"
 
 namespace {
@@ -28,8 +29,8 @@ TEST_CASE("Code linked into a program finds the folder of that program, and not 
 {
     const auto found = qvn::adapters::ModuleDirectory().find();
 
-    REQUIRE(found.has_value());
-    CHECK_FALSE(found->of_executable);
-    CHECK(found->folder.is_absolute());
-    CHECK(std::filesystem::equivalent(found->folder, folder_of_the_running_executable()));
+    const auto& located = qvn::testing::present(found);
+    CHECK_FALSE(located.of_executable);
+    CHECK(located.folder.is_absolute());
+    CHECK(std::filesystem::equivalent(located.folder, folder_of_the_running_executable()));
 }
