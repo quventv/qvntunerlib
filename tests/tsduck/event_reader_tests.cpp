@@ -124,13 +124,14 @@ struct Rig {
 
     /// @brief Gets the parts over the members.
     /// @return The parts, valid as long as this object.
-    [[nodiscard]] qvn::application::ReceptionParts parts() { return {.events = store, .signal = board, .time = time, .clock = clock}; }
+    [[nodiscard]] qvn::application::ReceptionParts parts() { return {.events = store, .signal = board, .time = time, .clock = clock, .diagnostics = diagnostics}; }
 
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store;
     qvn::application::SignalBoard board{1};
     SeenTimes time;
     FixedClock clock;
+    qvn::testing::RecordingDiagnostics diagnostics;
 };
 
 std::vector<GuideEvent> read(const Bytes& packets, std::size_t capacity = 64)
@@ -392,6 +393,31 @@ TEST_CASE("An event keeps its long text, genres, ratings and components beside i
     CHECK((events[0].details.components == std::vector<qvn::domain::EventComponent>{{5, 0x0B, 1, "ita"}}));
 }
 
+TEST_CASE("A content descriptor of several pairs gives each its own genre down to the guide", "[tsduck][guide][details][content]")
+{
+    Bytes descriptors = short_event(text("Titolo"), text("Breve"));
+    const Bytes content{0x54, 0x06, 0x20, 0x00, 0x43, 0x00, 0x71, 0x12};
+    descriptors.insert(descriptors.end(), content.begin(), content.end());
+    Air air;
+    air.section(0x4E, 1551, {event(0x1234, {0x20, 0x30, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK((events[0].details.content == std::vector<qvn::domain::ContentNibble>{{2, 0, 0}, {4, 3, 0}, {7, 1, 0x12}}));
+    const auto assembled = qvn::application::GuideAssembler().assemble(events);
+    REQUIRE(assembled);
+    const auto news = assembled->find("<category>News/Current affairs</category>");
+    const auto sports = assembled->find("<category>Sports</category>");
+    const auto arts = assembled->find("<category>Arts/Culture</category>");
+    CHECK(news != std::string::npos);
+    CHECK(sports != std::string::npos);
+    CHECK(arts != std::string::npos);
+    CHECK(news < sports);
+    CHECK(sports < arts);
+    CHECK(assembled->find("Movie/Drama") == std::string::npos);
+    CHECK(assembled->find("<category>Sports</category>", sports + 1) == std::string::npos);
+}
 TEST_CASE("Long text in the broadcast encoding arrives as UTF-8", "[tsduck][guide][details]")
 {
     Bytes descriptors = short_event(text("T"));
@@ -500,7 +526,7 @@ TEST_CASE("A time table read through the parts reaches the network clock, which 
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store(8, telemetry);
     qvn::application::SignalBoard board(1);
-    TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = local});
+    TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = local, .diagnostics = diagnostics});
 
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
 

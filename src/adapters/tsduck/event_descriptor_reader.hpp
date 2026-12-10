@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -8,7 +9,10 @@
 #include <string>
 #include <vector>
 
+#include "adapters/tsduck/descriptor_table.hpp"
 #include "adapters/tsduck/stream_component_reader.hpp"
+#include "application/diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "domain/event_details.hpp"
 
 namespace qvn::adapters {
@@ -38,31 +42,25 @@ struct EventFacts {
     std::vector<domain::ParentalRating> ratings;
     /// @brief The streams of every component descriptor.
     std::vector<domain::EventComponent> components;
+    /// @brief The entries or descriptors a handler left out because they were short or outside what it reads.
+    std::size_t skipped = 0;
+    /// @brief The bytes left at the end of a descriptor that did not make a whole entry, counted once for each descriptor.
+    std::size_t truncated = 0;
 };
 
 /// @brief Turns the bytes of broadcast text into UTF-8.
 using TextDecoder = std::function<std::string(std::span<const std::uint8_t>)>;
 
-/// @brief Reads the body of one kind of event descriptor into the facts of its event.
-class EventDescriptorHandler {
-public:
-    virtual ~EventDescriptorHandler() = default;
-
-    /// @brief Gets the tag this handler answers to.
-    /// @return The descriptor tag.
-    [[nodiscard]] virtual std::uint8_t tag() const noexcept = 0;
-
-    /// @brief Reads a descriptor body; a body that is short or inconsistent adds nothing.
-    /// @param body The bytes after the length.
-    /// @param decode Turns broadcast text into UTF-8.
-    /// @param facts The facts to add to.
-    virtual void read(std::span<const std::uint8_t> body, const TextDecoder& decode, EventFacts& facts) const = 0;
-
-protected:
-    EventDescriptorHandler() = default;
-    EventDescriptorHandler(const EventDescriptorHandler&) = default;
-    EventDescriptorHandler& operator=(const EventDescriptorHandler&) = default;
+/// @brief What a reader of event descriptors needs besides the bytes.
+struct EventContext {
+    /// @brief Turns broadcast text into UTF-8.
+    const TextDecoder& decode;
+    /// @brief Takes the line written for each entry that is left out.
+    application::Diagnostics& diagnostics;
 };
+
+/// @brief Reads the body of one kind of event descriptor into the facts of its event.
+using EventDescriptorHandler = DescriptorReader<EventFacts, EventContext>;
 
 /// @brief What the descriptors of one event came to.
 struct EventReading {
@@ -72,6 +70,10 @@ struct EventReading {
     std::string description;
     /// @brief Everything else the descriptors say.
     domain::EventDetails details;
+    /// @brief The entries or descriptors that were left out.
+    std::size_t skipped = 0;
+    /// @brief The descriptors that ended inside an entry.
+    std::size_t truncated = 0;
 };
 
 /// @brief Reads the descriptors of an event with one handler per descriptor tag.
@@ -80,6 +82,11 @@ public:
     /// @brief Makes a reader.
     /// @param decode Turns broadcast text into UTF-8; it outlives the reader's use.
     explicit EventDescriptorReader(TextDecoder decode);
+
+    /// @brief Makes a reader that writes what it leaves out to a sink.
+    /// @param decode Turns broadcast text into UTF-8; it outlives the reader's use.
+    /// @param diagnostics Takes the lines; it outlives the reader.
+    EventDescriptorReader(TextDecoder decode, application::Diagnostics& diagnostics);
     ~EventDescriptorReader();
     EventDescriptorReader(const EventDescriptorReader&) = delete;
     EventDescriptorReader& operator=(const EventDescriptorReader&) = delete;
@@ -96,6 +103,8 @@ public:
 
 private:
     class Table;
+    application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
     TextDecoder decode_;
     std::unique_ptr<Table> table_;
 };

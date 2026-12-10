@@ -305,3 +305,42 @@ TEST_CASE("A descriptor loop that ends on a descriptor boundary is whole and a s
     CHECK(adapters::split_descriptors(Bytes{0x7C, 0xFF}).truncated);
     CHECK(adapters::split_descriptors(Bytes{0x7C, 0xFF}).descriptors.empty());
 }
+
+TEST_CASE("An entry a descriptor reader leaves out is counted, and so is a descriptor that ends inside an entry", "[tsduck][component][counts]")
+{
+    SECTION("a language descriptor with a byte left over")
+    {
+        auto body = language("ita", 0);
+        body.push_back('x');
+        const auto reading = read(0x101, 0x0F, Loop{descriptor(0x0A, body)});
+        CHECK(reading.truncated == 1);
+        CHECK(reading.skipped == 0);
+    }
+    SECTION("a subtitling entry of a type that names no subtitles, and one that ends short")
+    {
+        Bytes body{'f', 'r', 'a', 0x05, 0, 4, 0, 5};
+        body.insert(body.end(), {'d', 'e'});
+        const auto reading = read(0x102, 0x06, Loop{descriptor(0x59, body)});
+        CHECK(reading.skipped == 1);
+        CHECK(reading.truncated == 1);
+    }
+    SECTION("a teletext entry of a purpose nobody knows, one with a digit that is none, and one that ends short")
+    {
+        const Bytes body{'d', 'e', 'u', 0x00, 0x77, 'd', 'e', 'u', 0x10, 0xA7, 'd', 'e'};
+        const auto reading = read(0x103, 0x06, Loop{descriptor(0x56, body)});
+        CHECK(reading.skipped == 2);
+        CHECK(reading.truncated == 1);
+    }
+    SECTION("a conditional access descriptor too short to name a system")
+    {
+        const auto reading = read(0x104, 0x1B, Loop{descriptor(0x09, Bytes{0x01, 0x02})});
+        CHECK(reading.skipped == 1);
+        CHECK_FALSE(reading.conditional_access);
+    }
+    SECTION("a stream whose descriptors are whole counts nothing")
+    {
+        const auto reading = read(0x105, 0x0F, Loop{descriptor(0x0A, language("ita", 0))});
+        CHECK(reading.skipped == 0);
+        CHECK(reading.truncated == 0);
+    }
+}

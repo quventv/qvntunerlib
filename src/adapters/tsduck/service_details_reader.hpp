@@ -7,6 +7,8 @@
 #include <set>
 
 #include "adapters/tsduck/stream_component_reader.hpp"
+#include "application/diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "domain/service_details.hpp"
 #include "tsDuckContext.h"
 #include "tsPMT.h"
@@ -20,9 +22,14 @@ namespace qvn::adapters {
 /// @brief Collects the programme association table and the programme maps it lists from a stream of packets.
 class ServiceProgrammes final : private ts::TableHandlerInterface {
 public:
-    /// @brief Starts an empty collection.
+    /// @brief Starts an empty collection that writes no line.
     /// @param duck The decoder context; it outlives the collection.
     explicit ServiceProgrammes(ts::DuckContext& duck);
+
+    /// @brief Starts an empty collection that writes the tables it passes over to a sink.
+    /// @param duck The decoder context; it outlives the collection.
+    /// @param diagnostics Takes the lines; it outlives the collection.
+    ServiceProgrammes(ts::DuckContext& duck, application::Diagnostics& diagnostics);
 
     ServiceProgrammes(const ServiceProgrammes&) = delete;
     ServiceProgrammes& operator=(const ServiceProgrammes&) = delete;
@@ -50,6 +57,8 @@ private:
     /// @param table The table.
     void take_map(const ts::BinaryTable& table);
 
+    application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
     ts::DuckContext& duck_;
     ts::SectionDemux demux_;
     std::optional<std::set<std::uint16_t>> listed_;
@@ -60,6 +69,16 @@ private:
 /// @brief Builds the description of each service of a multiplex from its service and programme tables.
 class ServiceDetailsReader final {
 public:
+    /// @brief Makes a reader that writes no line.
+    ServiceDetailsReader() noexcept : diagnostics_(quiet_) {}
+
+    /// @brief Makes a reader that writes what it leaves out to a sink.
+    /// @param diagnostics Takes the lines; it outlives the reader.
+    explicit ServiceDetailsReader(application::Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
+
+    ServiceDetailsReader(const ServiceDetailsReader&) = delete;
+    ServiceDetailsReader& operator=(const ServiceDetailsReader&) = delete;
+
     /// @brief Describes the services the tables name.
     /// @param duck The decoder context.
     /// @param sdt The service description table of the multiplex, or null when none was read.
@@ -69,6 +88,19 @@ public:
         const ServiceProgrammes* programmes) const;
 
 private:
+    /// @brief Describes the services the service description table names.
+    /// @param duck The decoder context.
+    /// @param sdt The table, or null.
+    /// @param described Receives the descriptions by service identifier.
+    void describe_from_services(ts::DuckContext& duck, const ts::SDT* sdt, std::map<std::uint16_t, domain::ServiceDetails>& described) const;
+
+    /// @brief Describes the services the programme maps name, with their streams.
+    /// @param programmes The maps.
+    /// @param described Receives and completes the descriptions by service identifier.
+    void describe_from_programmes(const ServiceProgrammes& programmes, std::map<std::uint16_t, domain::ServiceDetails>& described) const;
+
+    application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
     StreamComponentReader streams_;
 };
 

@@ -7,6 +7,7 @@
 #include <cctype>
 #include <ranges>
 #include <utility>
+#include <variant>
 
 namespace qvn::adapters {
 
@@ -39,33 +40,30 @@ constexpr unsigned teletext_type_shift = 3;
 constexpr unsigned teletext_magazine_mask = 0x07;
 constexpr unsigned hundreds_magazine = 8;
 
-/// @brief Names what a stream type says about a stream before its descriptors are read.
-enum class StreamClass { video, audio, other };
+/// @brief Names the coding a stream type says a stream has, before its descriptors are read: a video one or an audio one.
+using Coding = std::variant<VideoCodec, AudioCodec>;
 
-/// @brief Maps a stream type to its class and coding.
+/// @brief Maps a stream type to the coding it names.
 struct StreamTypeRow {
     std::uint8_t type;
-    StreamClass kind;
-    VideoCodec video;
-    AudioCodec audio;
+    Coding coding;
 };
 
 constexpr std::array stream_types{
-    StreamTypeRow{0x01, StreamClass::video, VideoCodec::mpeg2, AudioCodec::unrecognised},
-    StreamTypeRow{0x02, StreamClass::video, VideoCodec::mpeg2, AudioCodec::unrecognised},
-    StreamTypeRow{0x03, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::mpeg},
-    StreamTypeRow{0x04, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::mpeg},
-    StreamTypeRow{0x0F, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::aac},
-    StreamTypeRow{0x11, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::aac},
-    StreamTypeRow{0x1B, StreamClass::video, VideoCodec::h264, AudioCodec::unrecognised},
-    StreamTypeRow{0x24, StreamClass::video, VideoCodec::hevc, AudioCodec::unrecognised},
-    StreamTypeRow{0x33, StreamClass::video, VideoCodec::vvc, AudioCodec::unrecognised},
-    StreamTypeRow{0x81, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::ac3},
-    StreamTypeRow{0x87, StreamClass::audio, VideoCodec::unrecognised, AudioCodec::eac3},
+    StreamTypeRow{0x01, VideoCodec::mpeg2},
+    StreamTypeRow{0x02, VideoCodec::mpeg2},
+    StreamTypeRow{0x03, AudioCodec::mpeg},
+    StreamTypeRow{0x04, AudioCodec::mpeg},
+    StreamTypeRow{0x0F, AudioCodec::aac},
+    StreamTypeRow{0x11, AudioCodec::aac},
+    StreamTypeRow{0x1B, VideoCodec::h264},
+    StreamTypeRow{0x24, VideoCodec::hevc},
+    StreamTypeRow{0x33, VideoCodec::vvc},
+    StreamTypeRow{0x81, AudioCodec::ac3},
+    StreamTypeRow{0x87, AudioCodec::eac3},
 };
-
 /// @brief Reads ISO 639 language descriptors.
-class LanguageReader final : public DescriptorReader {
+class LanguageReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return language_tag; }
 
@@ -74,6 +72,7 @@ public:
         for (; body.size() >= language_entry; body = body.subspan(language_entry)) {
             facts.languages.push_back({DvbLanguage().lower(body), purpose_of(body[3])});
         }
+        if (!body.empty()) { ++facts.truncated; }
     }
 
 private:
@@ -86,7 +85,7 @@ private:
 };
 
 /// @brief Reads DVB subtitling descriptors.
-class SubtitlingReader final : public DescriptorReader {
+class SubtitlingReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return subtitling_tag; }
 
@@ -94,16 +93,17 @@ public:
     {
         for (; body.size() >= subtitling_entry; body = body.subspan(subtitling_entry)) {
             const auto type = body[3];
-            if (type < first_subtitling_type || type > last_subtitling_type) { continue; }
+            if (type < first_subtitling_type || type > last_subtitling_type) { ++facts.skipped; continue; }
             facts.subtitles.push_back({DvbLanguage().lower(body),
                 type >= hard_of_hearing_subtitling_type ? domain::SubtitleStyle::hard_of_hearing : domain::SubtitleStyle::normal,
                 static_cast<std::uint16_t>((body[4] << 8) | body[5]), static_cast<std::uint16_t>((body[6] << 8) | body[7])});
         }
+        if (!body.empty()) { ++facts.truncated; }
     }
 };
 
 /// @brief Reads teletext descriptors and their VBI counterparts, which share one layout.
-class TeletextReader final : public DescriptorReader {
+class TeletextReader final : public StreamDescriptorReader {
 public:
     /// @brief Makes a reader.
     /// @param tag The tag it answers to.
@@ -117,10 +117,11 @@ public:
             const auto purpose = purpose_of(static_cast<std::uint8_t>(body[3] >> teletext_type_shift));
             const unsigned tens = body[4] >> 4;
             const unsigned units = body[4] & 0x0F;
-            if (!purpose || tens > 9 || units > 9) { continue; }
+            if (!purpose || tens > 9 || units > 9) { ++facts.skipped; continue; }
             const unsigned magazine = (body[3] & teletext_magazine_mask) == 0 ? hundreds_magazine : (body[3] & teletext_magazine_mask);
             facts.teletext.push_back({DvbLanguage().lower(body), *purpose, domain::TeletextPage(static_cast<std::uint16_t>(magazine * 100 + tens * 10 + units))});
         }
+        if (!body.empty()) { ++facts.truncated; }
     }
 
 private:
@@ -136,18 +137,19 @@ private:
 };
 
 /// @brief Reads conditional access descriptors.
-class AccessReader final : public DescriptorReader {
+class AccessReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return access_tag; }
 
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         if (body.size() >= access_minimum) { facts.conditional_access = true; }
+        else { ++facts.skipped; }
     }
 };
 
 /// @brief Reads the descriptors whose tag alone names a sound coding.
-class AudioCodecReader final : public DescriptorReader {
+class AudioCodecReader final : public StreamDescriptorReader {
 public:
     /// @brief Makes a reader.
     /// @param tag The tag it answers to.
@@ -164,7 +166,7 @@ private:
 };
 
 /// @brief Reads the extension descriptor, which names AC-4 and nothing else this library uses.
-class ExtensionReader final : public DescriptorReader {
+class ExtensionReader final : public StreamDescriptorReader {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return extension_tag; }
 
@@ -185,6 +187,32 @@ void add_audio(Components& components, std::uint16_t pid, AudioCodec codec, cons
     for (const auto& language : facts.languages) {
         components.push_back(std::make_shared<const domain::AudioComponent>(pid, codec, language.code, language.purpose));
     }
+}
+
+/// @brief Makes the components of a stream whose type names a coding.
+struct CodedComponents {
+    Components& out;
+    std::uint16_t pid;
+    const StreamFacts& facts;
+
+    void operator()(VideoCodec codec) const { out.push_back(std::make_shared<const domain::VideoComponent>(pid, codec)); }
+    void operator()(AudioCodec codec) const { add_audio(out, pid, facts.audio.value_or(codec), facts); }
+};
+
+/// @brief Makes the components of a stream whose type names no coding, from what its descriptors say.
+/// @param out Receives the components.
+/// @param stream The stream.
+/// @param facts What its descriptors said.
+void add_described(Components& out, const StreamEntry& stream, const StreamFacts& facts)
+{
+    for (const auto& each : facts.teletext) {
+        out.push_back(std::make_shared<const domain::TeletextComponent>(stream.pid, each.code, each.purpose, each.page));
+    }
+    for (const auto& each : facts.subtitles) {
+        out.push_back(std::make_shared<const domain::SubtitleComponent>(stream.pid, each.code, each.style, each.composition_page, each.ancillary_page));
+    }
+    if (facts.audio) { add_audio(out, stream.pid, *facts.audio, facts); }
+    if (out.empty()) { out.push_back(std::make_shared<const domain::DataComponent>(stream.pid, stream.stream_type)); }
 }
 
 } // namespace
@@ -208,18 +236,9 @@ public:
     Table(const Table&) = delete;
     Table& operator=(const Table&) = delete;
 
-    [[nodiscard]] const DescriptorReader* find(std::uint8_t tag) const noexcept
-    {
-        const auto found = std::ranges::find(readers_, tag, [](const DescriptorReader* each) { return each->tag(); });
-        return found == readers_.end() ? nullptr : *found;
-    }
-
-    [[nodiscard]] std::vector<std::uint8_t> tags() const
-    {
-        std::vector<std::uint8_t> listed;
-        for (const auto* reader : readers_) { listed.push_back(reader->tag()); }
-        return listed;
-    }
+    /// @brief Gets the readers by tag.
+    /// @return The table.
+    [[nodiscard]] const DescriptorTable<StreamDescriptorReader, 10>& readers() const noexcept { return table_; }
 
 private:
     LanguageReader language_;
@@ -232,10 +251,9 @@ private:
     AudioCodecReader aac_{aac_tag, AudioCodec::aac};
     AudioCodecReader dts_{dts_tag, AudioCodec::dts};
     ExtensionReader extension_;
-    std::array<const DescriptorReader*, 10> readers_{&language_, &subtitling_, &teletext_, &vbi_teletext_, &access_, &ac3_, &eac3_,
-        &aac_, &dts_, &extension_};
+    DescriptorTable<StreamDescriptorReader, 10> table_{std::array<const StreamDescriptorReader*, 10>{
+        &language_, &subtitling_, &teletext_, &vbi_teletext_, &access_, &ac3_, &eac3_, &aac_, &dts_, &extension_}};
 };
-
 StreamComponentReader::StreamComponentReader() : table_(std::make_unique<Table>()) {}
 
 StreamComponentReader::~StreamComponentReader() = default;
@@ -244,7 +262,7 @@ StreamFacts StreamComponentReader::facts_of(std::span<const DescriptorView> desc
 {
     StreamFacts facts;
     for (const auto& descriptor : descriptors) {
-        if (const auto* reader = table_->find(descriptor.tag)) { reader->read(descriptor.body, facts); }
+        if (const auto* reader = table_->readers().find(descriptor.tag)) { reader->read(descriptor.body, facts); }
     }
     return facts;
 }
@@ -255,28 +273,15 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
 
     StreamReading reading;
     reading.conditional_access = facts.conditional_access;
-    const auto row = std::ranges::find(stream_types, stream.stream_type, &StreamTypeRow::type);
-    const auto kind = row == stream_types.end() ? StreamClass::other : row->kind;
-    if (kind == StreamClass::video) {
-        reading.components.push_back(std::make_shared<const domain::VideoComponent>(stream.pid, row->video));
-    } else if (kind == StreamClass::audio) {
-        add_audio(reading.components, stream.pid, facts.audio.value_or(row->audio), facts);
+    reading.skipped = facts.skipped;
+    reading.truncated = facts.truncated;
+    if (const auto row = std::ranges::find(stream_types, stream.stream_type, &StreamTypeRow::type); row != stream_types.end()) {
+        std::visit(CodedComponents{reading.components, stream.pid, facts}, row->coding);
     } else {
-        for (const auto& each : facts.teletext) {
-            reading.components.push_back(std::make_shared<const domain::TeletextComponent>(stream.pid, each.code, each.purpose, each.page));
-        }
-        for (const auto& each : facts.subtitles) {
-            reading.components.push_back(std::make_shared<const domain::SubtitleComponent>(stream.pid, each.code, each.style,
-                each.composition_page, each.ancillary_page));
-        }
-        if (facts.audio) { add_audio(reading.components, stream.pid, *facts.audio, facts); }
-        if (reading.components.empty()) {
-            reading.components.push_back(std::make_shared<const domain::DataComponent>(stream.pid, stream.stream_type));
-        }
+        add_described(reading.components, stream, facts);
     }
     return reading;
 }
-
 bool StreamComponentReader::announces_conditional_access(std::span<const DescriptorView> descriptors) const
 {
     return facts_of(descriptors).conditional_access;
@@ -284,7 +289,7 @@ bool StreamComponentReader::announces_conditional_access(std::span<const Descrip
 
 std::vector<std::uint8_t> StreamComponentReader::handled_tags() const
 {
-    return table_->tags();
+    return table_->readers().tags();
 }
 
 } // namespace qvn::adapters

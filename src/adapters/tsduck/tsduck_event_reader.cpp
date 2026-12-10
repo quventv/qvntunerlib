@@ -37,7 +37,14 @@ class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
     explicit Sections(std::function<void(application::GuideEvent)> accept)
         : accept_(std::move(accept)), demux_(duck_, nullptr, this),
-          descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); })
+          descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, quiet_)
+    {
+        demux_.addPID(event_information_pid);
+    }
+
+    Sections(std::function<void(application::GuideEvent)> accept, application::Diagnostics& diagnostics)
+        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
+          descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, diagnostics)
     {
         demux_.addPID(event_information_pid);
     }
@@ -134,16 +141,18 @@ private:
 
     std::function<void(application::GuideEvent)> accept_;
     application::TimeObserver* time_ = nullptr;
+    application::SilentDiagnostics quiet_;
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     EventDescriptorReader descriptors_;
 };
 
 TsduckEventReader::TsduckEventReader(const application::ReceptionParts& parts)
-    : TsduckEventReader([&events = parts.events, &clock = parts.clock](application::GuideEvent event) {
+    : sections_(std::make_unique<Sections>([&events = parts.events, &clock = parts.clock](application::GuideEvent event) {
         static_cast<void>(events.put(std::move(event), clock.now()));
-    }, parts.time)
+    }, parts.diagnostics))
 {
+    sections_->listen_to(parts.time);
 }
 
 TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept)

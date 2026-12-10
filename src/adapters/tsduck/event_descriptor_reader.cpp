@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 #include "adapters/tsduck/dvb_language.hpp"
@@ -20,19 +22,53 @@ constexpr std::size_t component_minimum = 6;
 constexpr std::size_t short_event_minimum = 5;
 constexpr std::size_t extended_event_minimum = 6;
 
+/// @brief Reads a length byte, when the body reaches it.
+/// @param body The bytes of the descriptor.
+/// @param at The position of the byte.
+/// @return The length, or nothing when the body ends before it.
+std::optional<std::size_t> length_at(std::span<const std::uint8_t> body, std::size_t at)
+{
+    if (at >= body.size()) { return std::nullopt; }
+    return body[at];
+}
+
+/// @brief Counts and writes an entry or a descriptor that a handler left out.
+/// @param context What the reader writes through.
+/// @param facts The facts that count it.
+/// @param what Names the kind of descriptor.
+/// @param size The bytes of the entry or the descriptor.
+void left_out(const EventContext& context, EventFacts& facts, std::string_view what, std::size_t size)
+{
+    ++facts.skipped;
+    context.diagnostics.trace("event.descriptor", "An entry of a {} descriptor of {} bytes was left out.", what, size);
+}
+
+/// @brief Counts and writes the bytes that ended a descriptor inside an entry.
+/// @param context What the reader writes through.
+/// @param facts The facts that count it.
+/// @param what Names the kind of descriptor.
+/// @param size The bytes left.
+void cut_short(const EventContext& context, EventFacts& facts, std::string_view what, std::size_t size)
+{
+    ++facts.truncated;
+    context.diagnostics.trace("event.descriptor", "A {} descriptor ended inside an entry, {} bytes short of one.", what, size);
+}
+
 /// @brief Reads the first whole short event descriptor.
 class ShortEventHandler final : public EventDescriptorHandler {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return short_event_tag; }
 
-    void read(std::span<const std::uint8_t> body, const TextDecoder& decode, EventFacts& facts) const override
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
-        if (facts.short_event || body.size() < short_event_minimum) { return; }
-        const std::size_t title = body[3];
-        if (4 + title + 1 > body.size()) { return; }
-        const std::size_t text = body[4 + title];
-        if (4 + title + 1 + text > body.size()) { return; }
-        facts.short_event = EventFacts::ShortEvent{DvbLanguage().lower(body), decode(body.subspan(4, title)), decode(body.subspan(5 + title, text))};
+        if (facts.short_event) { return; }
+        const auto title = length_at(body, 3);
+        const auto text = title ? length_at(body, 4 + *title) : std::nullopt;
+        if (body.size() < short_event_minimum || !text || 5 + *title + *text > body.size()) {
+            left_out(context, facts, "short event", body.size());
+            return;
+        }
+        facts.short_event = EventFacts::ShortEvent{DvbLanguage().lower(body), context.decode(body.subspan(4, *title)), context.decode(body.subspan(5 + *title, *text))};
     }
 };
 
@@ -41,14 +77,15 @@ class ExtendedEventHandler final : public EventDescriptorHandler {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return extended_event_tag; }
 
-    void read(std::span<const std::uint8_t> body, const TextDecoder& decode, EventFacts& facts) const override
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
-        if (body.size() < extended_event_minimum) { return; }
-        const std::size_t items = body[4];
-        if (5 + items + 1 > body.size()) { return; }
-        const std::size_t text = body[5 + items];
-        if (5 + items + 1 + text > body.size()) { return; }
-        facts.extended.push_back({static_cast<std::uint8_t>(body[0] >> 4), DvbLanguage().lower(body.subspan(1)), decode(body.subspan(6 + items, text))});
+        const auto items = length_at(body, 4);
+        const auto text = items ? length_at(body, 5 + *items) : std::nullopt;
+        if (body.size() < extended_event_minimum || !text || 6 + *items + *text > body.size()) {
+            left_out(context, facts, "extended event", body.size());
+            return;
+        }
+        facts.extended.push_back({static_cast<std::uint8_t>(body[0] >> 4), DvbLanguage().lower(body.subspan(1)), context.decode(body.subspan(6 + *items, *text))});
     }
 };
 
@@ -57,11 +94,12 @@ class ContentHandler final : public EventDescriptorHandler {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return content_tag; }
 
-    void read(std::span<const std::uint8_t> body, const TextDecoder&, EventFacts& facts) const override
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         for (; body.size() >= 2; body = body.subspan(2)) {
             facts.content.push_back({static_cast<std::uint8_t>(body[0] >> 4), static_cast<std::uint8_t>(body[0] & 0x0F), body[1]});
         }
+        if (!body.empty()) { cut_short(context, facts, "content", body.size()); }
     }
 };
 
@@ -70,11 +108,13 @@ class ParentalRatingHandler final : public EventDescriptorHandler {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return parental_rating_tag; }
 
-    void read(std::span<const std::uint8_t> body, const TextDecoder&, EventFacts& facts) const override
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
         for (; body.size() >= rating_entry; body = body.subspan(rating_entry)) {
             if (const auto country = DvbLanguage().upper(body)) { facts.ratings.push_back({*country, body[3]}); }
+            else { left_out(context, facts, "parental rating", rating_entry); }
         }
+        if (!body.empty()) { cut_short(context, facts, "parental rating", body.size()); }
     }
 };
 
@@ -83,9 +123,12 @@ class ComponentHandler final : public EventDescriptorHandler {
 public:
     [[nodiscard]] std::uint8_t tag() const noexcept override { return component_tag; }
 
-    void read(std::span<const std::uint8_t> body, const TextDecoder&, EventFacts& facts) const override
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
     {
-        if (body.size() < component_minimum) { return; }
+        if (body.size() < component_minimum) {
+            left_out(context, facts, "component", body.size());
+            return;
+        }
         facts.components.push_back({static_cast<std::uint8_t>(body[0] & 0x0F), body[1], body[2], DvbLanguage().lower(body.subspan(3))});
     }
 };
@@ -112,47 +155,12 @@ std::string joined(const std::vector<EventFacts::ExtendedPiece>& pieces, const d
     return text;
 }
 
-} // namespace
-
-class EventDescriptorReader::Table final {
-public:
-    Table() = default;
-    Table(const Table&) = delete;
-    Table& operator=(const Table&) = delete;
-
-    [[nodiscard]] const EventDescriptorHandler* find(std::uint8_t tag) const noexcept
-    {
-        const auto found = std::ranges::find(handlers_, tag, [](const EventDescriptorHandler* each) { return each->tag(); });
-        return found == handlers_.end() ? nullptr : *found;
-    }
-
-    [[nodiscard]] std::vector<std::uint8_t> tags() const
-    {
-        std::vector<std::uint8_t> listed;
-        for (const auto* handler : handlers_) { listed.push_back(handler->tag()); }
-        return listed;
-    }
-
-private:
-    ShortEventHandler short_event_;
-    ExtendedEventHandler extended_event_;
-    ContentHandler content_;
-    ParentalRatingHandler rating_;
-    ComponentHandler component_;
-    std::array<const EventDescriptorHandler*, 5> handlers_{&short_event_, &extended_event_, &content_, &rating_, &component_};
-};
-
-EventDescriptorReader::EventDescriptorReader(TextDecoder decode) : decode_(std::move(decode)), table_(std::make_unique<Table>()) {}
-
-EventDescriptorReader::~EventDescriptorReader() = default;
-
-EventReading EventDescriptorReader::read(std::span<const DescriptorView> descriptors) const
+/// @brief Makes the reading of an event from what its descriptors said.
+/// @param facts The facts, which are moved from.
+/// @return The title, the descriptions and the details; the long description joins the pieces of the short event's language
+/// when there are some, of the first piece's otherwise.
+EventReading composed(EventFacts facts)
 {
-    EventFacts facts;
-    for (const auto& descriptor : descriptors) {
-        if (const auto* handler = table_->find(descriptor.tag)) { handler->read(descriptor.body, decode_, facts); }
-    }
-
     EventReading reading;
     domain::LanguageCode language;
     if (facts.short_event) {
@@ -167,12 +175,52 @@ EventReading EventDescriptorReader::read(std::span<const DescriptorView> descrip
     reading.details.content = std::move(facts.content);
     reading.details.ratings = std::move(facts.ratings);
     reading.details.components = std::move(facts.components);
+    reading.skipped = facts.skipped;
+    reading.truncated = facts.truncated;
     return reading;
 }
 
+} // namespace
+
+class EventDescriptorReader::Table final {
+public:
+    Table() = default;
+    Table(const Table&) = delete;
+    Table& operator=(const Table&) = delete;
+
+    /// @brief Gets the handlers by tag.
+    /// @return The table.
+    [[nodiscard]] const DescriptorTable<EventDescriptorHandler, 5>& handlers() const noexcept { return table_; }
+
+private:
+    ShortEventHandler short_event_;
+    ExtendedEventHandler extended_event_;
+    ContentHandler content_;
+    ParentalRatingHandler rating_;
+    ComponentHandler component_;
+    DescriptorTable<EventDescriptorHandler, 5> table_{std::array<const EventDescriptorHandler*, 5>{
+        &short_event_, &extended_event_, &content_, &rating_, &component_}};
+};
+
+EventDescriptorReader::EventDescriptorReader(TextDecoder decode) : diagnostics_(quiet_), decode_(std::move(decode)), table_(std::make_unique<Table>()) {}
+
+EventDescriptorReader::EventDescriptorReader(TextDecoder decode, application::Diagnostics& diagnostics)
+    : diagnostics_(diagnostics), decode_(std::move(decode)), table_(std::make_unique<Table>()) {}
+
+EventDescriptorReader::~EventDescriptorReader() = default;
+
+EventReading EventDescriptorReader::read(std::span<const DescriptorView> descriptors) const
+{
+    EventFacts facts;
+    const EventContext context{decode_, diagnostics_};
+    for (const auto& descriptor : descriptors) {
+        if (const auto* handler = table_->handlers().find(descriptor.tag)) { handler->read(descriptor.body, context, facts); }
+    }
+    return composed(std::move(facts));
+}
 std::vector<std::uint8_t> EventDescriptorReader::handled_tags() const
 {
-    return table_->tags();
+    return table_->handlers().tags();
 }
 
 } // namespace qvn::adapters

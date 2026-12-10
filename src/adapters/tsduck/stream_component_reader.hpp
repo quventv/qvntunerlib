@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "adapters/tsduck/descriptor_table.hpp"
 #include "domain/service_component.hpp"
 
 namespace qvn::adapters {
@@ -74,27 +75,14 @@ struct StreamFacts {
     std::vector<Teletext> teletext;
     /// @brief True when a conditional access descriptor was read.
     bool conditional_access = false;
+    /// @brief The entries a reader left out because they were outside what it reads (a type, a purpose, a digit).
+    std::size_t skipped = 0;
+    /// @brief The bytes left at the end of a descriptor that did not make a whole entry, counted once for each descriptor.
+    std::size_t truncated = 0;
 };
 
 /// @brief Reads the body of one kind of descriptor into the facts of its stream.
-class DescriptorReader {
-public:
-    virtual ~DescriptorReader() = default;
-
-    /// @brief Gets the tag this reader answers to.
-    /// @return The descriptor tag.
-    [[nodiscard]] virtual std::uint8_t tag() const noexcept = 0;
-
-    /// @brief Reads a descriptor body.
-    /// @param body The bytes after the length.
-    /// @param facts The facts to add to.
-    virtual void read(std::span<const std::uint8_t> body, StreamFacts& facts) const = 0;
-
-protected:
-    DescriptorReader() = default;
-    DescriptorReader(const DescriptorReader&) = default;
-    DescriptorReader& operator=(const DescriptorReader&) = default;
-};
+using StreamDescriptorReader = DescriptorReader<StreamFacts>;
 
 /// @brief What the components of one stream and its descriptors came to.
 struct StreamReading {
@@ -102,6 +90,10 @@ struct StreamReading {
     std::vector<std::shared_ptr<const domain::ServiceComponent>> components;
     /// @brief True when a conditional access descriptor sits in the stream's loop.
     bool conditional_access = false;
+    /// @brief The entries of its descriptors that were left out.
+    std::size_t skipped = 0;
+    /// @brief The descriptors that ended inside an entry.
+    std::size_t truncated = 0;
 };
 
 /// @brief Turns the streams of a programme map into components, with one reader per descriptor tag.

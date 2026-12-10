@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/event_descriptor_reader.hpp"
 
 using namespace qvn;
@@ -218,4 +219,40 @@ TEST_CASE("The handler table answers to each event descriptor tag once", "[tsduc
     std::ranges::sort(tags);
 
     CHECK(tags == std::vector<std::uint8_t>{0x4D, 0x4E, 0x50, 0x54, 0x55});
+}
+
+TEST_CASE("Each descriptor or entry the handlers leave out is counted and has a trace line", "[tsduck][event][counts]")
+{
+    Spelling spelling;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const Bytes torn = descriptor(0x4D, Bytes{'i', 't', 'a', 9, 'a', 'b'});
+    const Bytes torn_text = descriptor(0x4D, Bytes{'i', 't', 'a', 1, 'a', 9, 'b'});
+    const Bytes short_body = descriptor(0x4D, Bytes{'i', 't', 'a', 0});
+    const Bytes torn_extended = descriptor(0x4E, Bytes{0x00, 'i', 't', 'a'});
+    const Bytes torn_component = descriptor(0x50, Bytes{0x02, 0x03, 0x04, 'i', 't'});
+    const Bytes odd_content = descriptor(0x54, Bytes{0x13, 0x07, 0x20});
+    const Bytes ratings = descriptor(0x55, Bytes{'i', 't', 'a', 0x05, '1', '2', '3', 0x0F, 'x'});
+    const auto loop = join({torn, torn_text, short_body, torn_extended, torn_component, odd_content, ratings, short_event("ita", "Dopo", "")});
+    const auto split = adapters::split_descriptors(loop);
+
+    const auto reading = EventDescriptorReader(spelling.decoder(), diagnostics).read(split.descriptors);
+
+    CHECK(reading.skipped == 6);
+    CHECK(reading.truncated == 2);
+    CHECK(diagnostics.count(application::DiagnosticLevel::trace, "event.descriptor") == 8);
+    CHECK(reading.title == "Dopo");
+}
+
+TEST_CASE("A loop that is whole counts nothing and writes nothing", "[tsduck][event][counts]")
+{
+    Spelling spelling;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const auto loop = short_event("ita", "Titolo", "Testo");
+    const auto split = adapters::split_descriptors(loop);
+
+    const auto reading = EventDescriptorReader(spelling.decoder(), diagnostics).read(split.descriptors);
+
+    CHECK(reading.skipped == 0);
+    CHECK(reading.truncated == 0);
+    CHECK(diagnostics.lines().empty());
 }

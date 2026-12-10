@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "table_fixtures.hpp"
@@ -236,6 +237,34 @@ TEST_CASE("A programme map for a service the service table omits still describes
     CHECK(described.at(1).scrambled == false);
 }
 
+TEST_CASE("A service whose descriptors leave entries out says how many in one debug line", "[tsduck][details][counts]")
+{
+    ts::PAT association(1, true, transport, ts::PID_NIT);
+    association.pmts[1] = 0x100;
+    ts::PMT map(1, true, 1, 0x101);
+    add_stream(map, 0x101, 0x06, {Bytes{0x56, 0x05, 'i', 't', 'a', 0x00, 0x77}, Bytes{0x0A, 0x05, 'i', 't', 'a', 0x00, 'x'}});
+    ts::PMT whole(1, true, 2, 0x111);
+    add_stream(whole, 0x111, 0x0F, {italian_audio});
+    association.pmts[2] = 0x110;
+    ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Bytes bytes;
+    qvn::testing::append_tables(bytes, ts::PID_PAT, {&association});
+    qvn::testing::append_tables(bytes, 0x100, {&map});
+    qvn::testing::append_tables(bytes, 0x110, {&whole});
+    adapters::ServiceProgrammes programmes(duck, diagnostics);
+    for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
+        ts::TSPacket packet;
+        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+        programmes.feed(packet);
+    }
+
+    const auto described = adapters::ServiceDetailsReader(diagnostics).read(duck, nullptr, &programmes);
+
+    REQUIRE(described.size() == 2);
+    REQUIRE(diagnostics.count(application::DiagnosticLevel::debug, "service.descriptors") == 1);
+    CHECK(diagnostics.last_message("service.descriptors") == "Service 1 left out 1 descriptor entries and met 1 descriptors cut short.");
+}
 TEST_CASE("Without tables there is nothing to describe", "[tsduck][details]")
 {
     ts::DuckContext duck;

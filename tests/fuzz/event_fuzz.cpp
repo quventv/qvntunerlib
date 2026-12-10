@@ -34,7 +34,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const qvn::application::CallableWallClock clock([] { return std::chrono::sys_seconds{}; });
     qvn::testing::RecordingDiagnostics diagnostics;
     qvn::application::NetworkClock network(clock, diagnostics);
-    qvn::adapters::TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = clock});
+    qvn::adapters::TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = clock, .diagnostics = diagnostics});
     for (const ts::TSPacket& packet : packets) {
         reader.read({packet.b, ts::PKT_SIZE});
     }

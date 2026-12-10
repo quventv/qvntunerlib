@@ -37,7 +37,13 @@ void describe_service(domain::ServiceDetails& details, std::uint8_t type)
 
 } // namespace
 
-ServiceProgrammes::ServiceProgrammes(ts::DuckContext& duck) : duck_(duck), demux_(duck, this)
+ServiceProgrammes::ServiceProgrammes(ts::DuckContext& duck) : diagnostics_(quiet_), duck_(duck), demux_(duck, this)
+{
+    demux_.addPID(ts::PID_PAT);
+}
+
+ServiceProgrammes::ServiceProgrammes(ts::DuckContext& duck, application::Diagnostics& diagnostics)
+    : diagnostics_(diagnostics), duck_(duck), demux_(duck, this)
 {
     demux_.addPID(ts::PID_PAT);
 }
@@ -61,7 +67,10 @@ void ServiceProgrammes::handleTable(ts::SectionDemux&, const ts::BinaryTable& ta
 void ServiceProgrammes::take_association(const ts::BinaryTable& table)
 {
     const ts::PAT pat(duck_, table);
-    if (!pat.isValid()) { return; }
+    if (!pat.isValid()) {
+        diagnostics_.trace("service.table", "A programme association table that was not valid was passed over.");
+        return;
+    }
     std::map<std::uint16_t, ts::PID> listed(pat.pmts.begin(), pat.pmts.end());
     std::set<ts::PID> wanted;
     for (const auto& [service, pid] : listed) { wanted.insert(pid); }
@@ -81,35 +90,55 @@ void ServiceProgrammes::take_association(const ts::BinaryTable& table)
 void ServiceProgrammes::take_map(const ts::BinaryTable& table)
 {
     auto map = std::make_shared<ts::PMT>(duck_, table);
-    if (map->isValid()) { programmes_[map->service_id] = std::move(map); }
+    if (!map->isValid()) {
+        diagnostics_.trace("service.table", "A programme map that was not valid was passed over.");
+        return;
+    }
+    programmes_[map->service_id] = std::move(map);
 }
 
 std::map<std::uint16_t, domain::ServiceDetails> ServiceDetailsReader::read(ts::DuckContext& duck, const ts::SDT* sdt,
     const ServiceProgrammes* programmes) const
 {
     std::map<std::uint16_t, domain::ServiceDetails> described;
-    if (sdt && sdt->isValid()) {
-        for (const auto& [id, entry] : sdt->services) {
-            auto& details = described[id];
-            describe_service(details, entry.serviceType(duck));
-            details.provider = entry.providerName(duck).toUTF8();
-            details.scrambled = entry.CA_controlled;
-        }
+    describe_from_services(duck, sdt, described);
+    if (programmes) { describe_from_programmes(*programmes, described); }
+    return described;
+}
+
+void ServiceDetailsReader::describe_from_services(ts::DuckContext& duck, const ts::SDT* sdt,
+    std::map<std::uint16_t, domain::ServiceDetails>& described) const
+{
+    if (!sdt || !sdt->isValid()) { return; }
+    for (const auto& [id, entry] : sdt->services) {
+        auto& details = described[id];
+        describe_service(details, entry.serviceType(duck));
+        details.provider = entry.providerName(duck).toUTF8();
+        details.scrambled = entry.CA_controlled;
     }
-    if (!programmes) { return described; }
-    for (const auto& [id, map] : programmes->programmes()) {
+}
+
+void ServiceDetailsReader::describe_from_programmes(const ServiceProgrammes& programmes,
+    std::map<std::uint16_t, domain::ServiceDetails>& described) const
+{
+    for (const auto& [id, map] : programmes.programmes()) {
         auto& details = described[id];
         auto& components = details.components.emplace();
         bool access = streams_.announces_conditional_access(views_of(map->descs));
+        std::size_t skipped = 0;
+        std::size_t truncated = 0;
         for (const auto& [pid, stream] : map->streams) {
             const auto loop = views_of(stream.descs);
             auto reading = streams_.read({pid, stream.stream_type, loop});
             access = access || reading.conditional_access;
+            skipped += reading.skipped;
+            truncated += reading.truncated;
             std::ranges::move(reading.components, std::back_inserter(components));
         }
         if (access) { details.scrambled = true; }
+        if (skipped != 0 || truncated != 0) {
+            diagnostics_.debug("service.descriptors", "Service {} left out {} descriptor entries and met {} descriptors cut short.", id, skipped, truncated);
+        }
     }
-    return described;
 }
-
 } // namespace qvn::adapters

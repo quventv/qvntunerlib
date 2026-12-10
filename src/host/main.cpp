@@ -268,7 +268,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     const application::SystemWallClock wall_clock;
     application::NetworkClock network_clock(wall_clock, diagnostics);
     const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(
-        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock});
+        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
     if (!child && !service) {
