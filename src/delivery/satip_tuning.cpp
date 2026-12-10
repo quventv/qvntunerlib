@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <map>
+#include "domain/transport_packet.hpp"
 #include <format>
 
 namespace qvn::delivery {
@@ -60,7 +61,8 @@ std::optional<SatIpPids> SatIpPids::read(std::string_view text)
 
 bool SatIpPids::keeps(std::span<const std::uint8_t, domain::transport_packet_size> packet) const noexcept
 {
-    return packet[0] == domain::transport_sync_byte && selected_.test(static_cast<std::size_t>((packet[1] & 0x1Fu) * 256u + packet[2]));
+    const auto header = domain::TransportPacketHeader::parse(packet);
+    return header && selected_.test(header->pid());
 }
 
 std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
