@@ -4,6 +4,8 @@
 #include <array>
 #include <string_view>
 
+#include <sys/ioctl.h>
+
 #include <linux/dvb/frontend.h>
 
 #include "adapters/linuxdvb/kernel_dvb_codes.hpp"

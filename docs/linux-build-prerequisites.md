@@ -2,7 +2,7 @@
 
 - Ubuntu 26.04 x64, GCC 16 (`g++-16` distro build reports 16.0.1 experimental), CMake, Ninja, Git, curl, zip, unzip, pkg-config.
 - TSDuck runtime and development packages: [runtime](https://github.com/tsduck/tsduck/releases/download/v3.45-4798/tsduck_3.45-4798.ubuntu26_amd64.deb), [development](https://github.com/tsduck/tsduck/releases/download/v3.45-4798/tsduck-dev_3.45-4798.ubuntu26_amd64.deb). Use existing Ubuntu package sources; no additional apt repository or signing key is required.
-- The Linux frontend probe includes the kernel header `linux/dvb/frontend.h` and needs the one of Linux 5.15 or later, which is what `linux-libc-dev` carries on Ubuntu 22.04; an older header lacks names the probe uses. The tests of the `linuxdvb` target compare the numbers its tables repeat with the installed header, so a header that moved one fails there and not in the product.
+- Linux kernel headers of 5.15 or later (`linux-libc-dev`; Ubuntu 22.04 ships 5.15). The library names no symbol of the DVB header that 5.15 lacks: the numbers it needs are in its own tables, and only the test that compares them with the header reads the header, taking `SYS_DVBC2` where the build finds it.
 - C++ dependencies resolve through `vcpkg.json` and its baseline. Build as an ordinary user with `CC=gcc-16 CXX=g++-16`.
 
 ## Resolved apt packages, Ubuntu 26.04 x64

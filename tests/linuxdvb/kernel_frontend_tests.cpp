@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include <sys/ioctl.h>
+
 #include <linux/dvb/frontend.h>
 
 #include "adapters/linuxdvb/kernel_frontend.hpp"
