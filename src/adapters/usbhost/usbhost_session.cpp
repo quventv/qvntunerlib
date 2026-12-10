@@ -104,6 +104,9 @@ public:
 #endif
             const auto n = ::send(socket_, text.data() + sent, text.size() - sent, flags);
 #endif
+            if (n < 0 && receive_again()) {
+                continue;
+            }
             if (n <= 0) {
                 return false;
             }
@@ -191,7 +194,7 @@ private:
 #if defined(_WIN32)
         return ::WSAGetLastError() == WSAEWOULDBLOCK ? Attempt::pending : Attempt::failed;
 #else
-        return errno == EINPROGRESS ? Attempt::pending : Attempt::failed;
+        return errno == EINPROGRESS || errno == EINTR ? Attempt::pending : Attempt::failed;
 #endif
     }
 
@@ -219,26 +222,43 @@ private:
             return false;
         }
 #endif
-        const auto left = std::max(Clock::duration::zero(), deadline - Clock::now());
-        const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
-        timeval timeout{};
-        timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1'000'000);
-        timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1'000'000);
-        fd_set sockets;
-        FD_ZERO(&sockets);
-        FD_SET(socket_, &sockets);
+        for (;;) {
+            const auto left = std::max(Clock::duration::zero(), deadline - Clock::now());
+            const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
+            timeval timeout{};
+            timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1'000'000);
+            timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1'000'000);
+            fd_set sockets;
+            FD_ZERO(&sockets);
+            FD_SET(socket_, &sockets);
 #if defined(_WIN32)
-        constexpr int nfds = 0;
-        fd_set refused;
-        FD_ZERO(&refused);
-        FD_SET(socket_, &refused);
-        // A refused non-blocking connect is reported in the exception set.
-        fd_set* const failed = waiting == SocketWait::writable ? &refused : nullptr;
+            constexpr int nfds = 0;
+            fd_set refused;
+            FD_ZERO(&refused);
+            FD_SET(socket_, &refused);
+            // A refused non-blocking connect is reported in the exception set.
+            fd_set* const failed = waiting == SocketWait::writable ? &refused : nullptr;
 #else
-        const int nfds = socket_ + 1;
-        fd_set* const failed = nullptr;
+            const int nfds = socket_ + 1;
+            fd_set* const failed = nullptr;
 #endif
-        return ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, failed, &timeout) > 0;
+            const int result = ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, failed, &timeout);
+            // A signal ends the call early; wait on.
+            if (result < 0 && interrupted()) {
+                continue;
+            }
+            return result > 0;
+        }
+    }
+
+    /// @brief Tells whether the last call failed because a signal came in.
+    [[nodiscard]] bool interrupted() const noexcept
+    {
+#if defined(_WIN32)
+        return ::WSAGetLastError() == WSAEINTR;
+#else
+        return errno == EINTR;
+#endif
     }
 
     /// @brief Tells whether the last receive failed only because nothing was there yet or a signal came in.
@@ -253,24 +273,29 @@ private:
 
     [[nodiscard]] bool fill(Clock::time_point deadline)
     {
-        if (ended_ || !ready(SocketWait::readable, deadline)) {
-            return false;
-        }
         std::array<char, std::size_t{16} * 1024> chunk{};
+        for (;;) {
+            if (ended_ || !ready(SocketWait::readable, deadline)) {
+                return false;
+            }
 #if defined(_WIN32)
-        const int n = ::recv(socket_, chunk.data(), static_cast<int>(chunk.size()), 0);
+            const int n = ::recv(socket_, chunk.data(), static_cast<int>(chunk.size()), 0);
 #else
-        const auto n = ::recv(socket_, chunk.data(), chunk.size(), 0);
+            const auto n = ::recv(socket_, chunk.data(), chunk.size(), 0);
 #endif
-        if (n < 0 && receive_again()) {
-            return false;
+            if (n < 0 && receive_again()) {
+                if (Clock::now() >= deadline) {
+                    return false;
+                }
+                continue;
+            }
+            if (n <= 0) {
+                ended_ = true;
+                return false;
+            }
+            pending_.append(chunk.data(), static_cast<std::size_t>(n));
+            return true;
         }
-        if (n <= 0) {
-            ended_ = true;
-            return false;
-        }
-        pending_.append(chunk.data(), static_cast<std::size_t>(n));
-        return true;
     }
 
     NativeSocket socket_ = invalid_socket;
