@@ -86,6 +86,7 @@ TEST_CASE("The passport of a Windows device states what the topology read and no
     CHECK(passport->measures[1] == Measure{MeasureKind::quality, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::bda_standard});
     CHECK(step_of(*passport, ProbeStepKind::open).result == ProbeResult::skipped);
     CHECK(step_of(*passport, ProbeStepKind::topology).result == ProbeResult::ok);
+    CHECK(step_of(*passport, ProbeStepKind::driver).result == ProbeResult::ok);
     CHECK(step_of(*passport, ProbeStepKind::delivery_systems).result == ProbeResult::ok);
     CHECK(step_of(*passport, ProbeStepKind::statistics).result == ProbeResult::ok);
     CHECK(step_of(*passport, ProbeStepKind::vendor_registry).result == ProbeResult::ok);
@@ -134,6 +135,29 @@ TEST_CASE("A device whose topology says nothing keeps the identifiers of the inv
     CHECK(step_of(*passport, ProbeStepKind::statistics).result == ProbeResult::unsupported);
     CHECK(step_of(*passport, ProbeStepKind::vendor_registry).result == ProbeResult::unsupported);
     CHECK(step_of(*passport, ProbeStepKind::topology).result == ProbeResult::ok);
+    CHECK(step_of(*passport, ProbeStepKind::driver).result == ProbeResult::unsupported);
+    CHECK(diagnostics.count(DiagnosticLevel::debug, "passport.topology") == 1U);
+}
+
+TEST_CASE("A driver the platform names by one of its texts is a driver that was read", "[passport][topology]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    DeviceTopologyFacts only_version;
+    only_version.driver_version = "1.2.3.4";
+    DeviceTopologyFacts only_name;
+    only_name.driver_name = "Hauppauge";
+    const ScriptedReading first{only_version};
+    const ScriptedReading second{only_name};
+
+    const auto by_version = TopologyPassportProbe(first, diagnostics).probe(device_with({}), 0);
+    const auto by_name = TopologyPassportProbe(second, diagnostics).probe(device_with({}), 1);
+
+    REQUIRE(by_version.has_value());
+    REQUIRE(by_name.has_value());
+    CHECK(step_of(*by_version, ProbeStepKind::driver).result == ProbeResult::ok);
+    CHECK(step_of(*by_name, ProbeStepKind::driver).result == ProbeResult::ok);
+    CHECK_FALSE(by_version->device.driver.name.has_value());
+    CHECK_FALSE(by_name->device.driver.version.has_value());
 }
 
 TEST_CASE("A tuner on its own carries no group and the group of a shared receiver is a fact, not a claim about its demodulator", "[passport][topology]")

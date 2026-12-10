@@ -410,6 +410,8 @@ enum class ProbeStepKind {
     statistics,
     /// @brief Reading the topology of the tuner nodes.
     topology,
+    /// @brief Reading the driver package of the device and the receiver its filters stand on.
+    driver,
     /// @brief Looking the model up in the registry of the makers.
     vendor_registry,
     /// @brief Tuning a carrier to see the device lock.
@@ -427,6 +429,7 @@ enum class ProbeStepKind {
     case ProbeStepKind::delivery_systems: return "delivery-systems";
     case ProbeStepKind::statistics: return "statistics";
     case ProbeStepKind::topology: return "topology";
+    case ProbeStepKind::driver: return "driver";
     case ProbeStepKind::vendor_registry: return "vendor-registry";
     case ProbeStepKind::trial: return "trial";
     }

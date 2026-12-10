@@ -12,9 +12,9 @@ namespace {
 
 /// @brief Checks the port of the parts before anything is built on it.
 /// @param parts The parts.
-/// @return The parts.
+/// @return A copy of the parts.
 /// @pre The port is not null.
-const PassportServices::Parts& required(const PassportServices::Parts& parts)
+PassportServices::Parts required(const PassportServices::Parts& parts)
 {
     QVN_EXPECTS(parts.diagnostics != nullptr);
     return parts;

@@ -100,8 +100,9 @@ TEST_CASE("A name and a driver the bridge states leave the machine without a ser
     REQUIRE(passport);
     CHECK(passport->device.model.view().find("1234567") == std::string_view::npos);
     REQUIRE(passport->device.driver.name.has_value());
-    CHECK(passport->device.driver.name->view().find_first_of("/\\") == std::string_view::npos);
-    CHECK(passport->device.driver.name->view().find("someone") == std::string_view::npos);
+    const auto driver = qvn::testing::present(passport->device.driver.name).view();
+    CHECK(driver.find_first_of("/\\") == std::string_view::npos);
+    CHECK(driver.find("someone") == std::string_view::npos);
 }
 
 TEST_CASE("A bridge that states no capabilities gives a passport with the systems and nothing else", "[usbhost][probe]")

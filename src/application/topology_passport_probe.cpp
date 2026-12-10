@@ -69,11 +69,14 @@ std::expected<DevicePassport, TunerError> TopologyPassportProbe::probe(const Tun
             passport.measures.push_back(Measure{kind, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::bda_standard});
         }
     }
+    const bool driver_read = !facts.driver_name.empty() || !facts.driver_version.empty();
     passport.steps = {{ProbeStepKind::open, ProbeResult::skipped, std::nullopt},
         {ProbeStepKind::delivery_systems, result_of(!passport.systems.empty()), std::nullopt},
         {ProbeStepKind::statistics, result_of(facts.signal_statistics), std::nullopt},
         {ProbeStepKind::topology, ProbeResult::ok, std::nullopt},
+        {ProbeStepKind::driver, result_of(driver_read), std::nullopt},
         {ProbeStepKind::vendor_registry, result_of(facts.vendor_extension), std::nullopt}};
+    if (!driver_read) { diagnostics_.debug(site, "The platform gave no driver text for tuner {}.", ordinal); }
     diagnostics_.info(site, "Probed tuner {}: {} systems, {} measures.", ordinal, passport.systems.size(), passport.measures.size());
     return passport;
 }

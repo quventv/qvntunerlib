@@ -101,11 +101,11 @@ TEST_CASE("Every delivery system, modulation, probe step and notice has its own 
 
     std::set<std::string_view> steps;
     for (const auto each : {ProbeStepKind::open, ProbeStepKind::info, ProbeStepKind::delivery_systems, ProbeStepKind::statistics,
-             ProbeStepKind::topology, ProbeStepKind::vendor_registry, ProbeStepKind::trial}) {
+             ProbeStepKind::topology, ProbeStepKind::driver, ProbeStepKind::vendor_registry, ProbeStepKind::trial}) {
         CHECK(code_of(each) != "unknown");
         steps.insert(code_of(each));
     }
-    CHECK(steps.size() == 7);
+    CHECK(steps.size() == 8);
 
     std::set<std::string_view> notices;
     for (const auto each : {PassportNotice::bda_unknown, PassportNotice::bda_uncalibrated, PassportNotice::bda_malformed_id,
