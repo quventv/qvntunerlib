@@ -8,6 +8,7 @@
 # QVN_SIGNING_IDENTITY names a Developer ID Application identity of the keychain and
 # QVN_NOTARY_PROFILE a stored notarytool profile. Without them the payload is signed ad hoc.
 # QVN_BUILD_CACHE may name a folder kept between runs for OpenSSL, TSDuck and the driver, each built once per version.
+# One folder serves one architecture: a run removes the keys of its kinds that another architecture left.
 set -euo pipefail
 
 revision=${1:?Expected full source revision}
