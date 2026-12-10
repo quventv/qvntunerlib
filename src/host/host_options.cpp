@@ -224,29 +224,26 @@ struct Collected {
     return std::unexpected("--plan-file: " + std::string(application::code_of(parsed.error().error)) + line);
 }
 
-[[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table)
+/// @brief Settles `--emulate`, which takes the place of the carriers and of the backend.
+/// @return Nothing, or the refusal when it is asked beside a carrier or a named backend.
+[[nodiscard]] std::expected<void, std::string> settle_emulation(HostOptions& options, std::vector<std::string>& carrier_specs, bool named_backend)
 {
-    auto& options = collected.options;
-    auto& carrier_specs = collected.carrier_specs;
-    const bool named_backend = collected.named_backend;
-    if (!options.emulate.empty() && !carrier_specs.empty()) {
-        return std::unexpected("--emulate takes the place of --carrier");
-    }
-    if (!options.emulate.empty() && named_backend) {
-        return std::unexpected("--emulate chooses the backend itself");
-    }
-    if (!options.emulate.empty()) {
-        options.backend = "recording";
-        options.device = options.emulate;
-        // The recording is one multiplex: a nominal carrier names it.
-        carrier_specs.emplace_back(emulated_carrier);
-    }
-    if (!options.plan.empty() && !carrier_specs.empty()) {
-        return std::unexpected("--plan takes the place of --carrier and --emulate");
-    }
-    if (options.plan_file.empty() != !plan_table.has_value()) {
-        return std::unexpected("--plan-file cannot read");
-    }
+    if (options.emulate.empty()) { return {}; }
+    if (!carrier_specs.empty()) { return std::unexpected("--emulate takes the place of --carrier"); }
+    if (named_backend) { return std::unexpected("--emulate chooses the backend itself"); }
+    options.backend = "recording";
+    options.device = options.emulate;
+    // The recording is one multiplex: a nominal carrier names it.
+    carrier_specs.emplace_back(emulated_carrier);
+    return {};
+}
+
+/// @brief Reads the plan table and chooses the carriers the host scans: the plan named, or the carriers listed.
+/// @return Nothing, or the refusal of the table, the plan or the carriers.
+[[nodiscard]] std::expected<void, std::string> choose_carriers(HostOptions& options, const std::vector<std::string>& carrier_specs,
+    std::optional<std::string_view> plan_table)
+{
+    if (options.plan_file.empty() != !plan_table.has_value()) { return std::unexpected("--plan-file cannot read"); }
     auto plans = plans_of(plan_table);
     if (!plans) { return std::unexpected(plans.error()); }
     options.plans = std::make_shared<const application::BandPlanRegistry>(std::move(*plans));
@@ -254,11 +251,18 @@ struct Collected {
         auto plan = options.plans->make(options.plan.empty() ? default_plan : std::string_view(options.plan));
         if (!plan) { return std::unexpected("--plan: " + std::string(application::code_of(plan.error()))); }
         options.carrier_plan = std::move(*plan);
-    } else {
-        auto plan = application::ExplicitCarrierPlan::parse(carrier_specs);
-        if (!plan) { return std::unexpected("--carrier: " + std::string(application::code_of(plan.error()))); }
-        options.carrier_plan = std::make_shared<application::ExplicitCarrierPlan>(std::move(*plan));
+        return {};
     }
+    auto plan = application::ExplicitCarrierPlan::parse(carrier_specs);
+    if (!plan) { return std::unexpected("--carrier: " + std::string(application::code_of(plan.error()))); }
+    options.carrier_plan = std::make_shared<application::ExplicitCarrierPlan>(std::move(*plan));
+    return {};
+}
+
+/// @brief Settles the ports: a child host takes free ones on loopback, any other must name distinct ones.
+/// @return Nothing, or the refusal naming the port.
+[[nodiscard]] std::expected<void, std::string> settle_ports(HostOptions& options)
+{
     if (options.parent != 0) {
         options.listen = "127.0.0.1";
         options.discovery = false;
@@ -277,9 +281,18 @@ struct Collected {
         options.satip_port == options.satip_description_port)) {
         return std::unexpected("SAT>IP ports must be distinct from each other and the HTTP ports");
     }
-    return std::move(options);
+    return {};
 }
 
+[[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table)
+{
+    auto& options = collected.options;
+    if (const auto settled = settle_emulation(options, collected.carrier_specs, collected.named_backend); !settled) { return std::unexpected(settled.error()); }
+    if (!options.plan.empty() && !collected.carrier_specs.empty()) { return std::unexpected("--plan takes the place of --carrier and --emulate"); }
+    if (const auto chosen = choose_carriers(options, collected.carrier_specs, plan_table); !chosen) { return std::unexpected(chosen.error()); }
+    if (const auto settled = settle_ports(options); !settled) { return std::unexpected(settled.error()); }
+    return std::move(options);
+}
 constexpr std::size_t maximum_configuration_bytes = 65536;
 
 /// @brief Reads a file of the host up to a limit.
@@ -319,73 +332,85 @@ constexpr std::size_t maximum_configuration_bytes = 65536;
 
 namespace {
 
+/// @brief Applies one line of the configuration as the option it stands for.
+/// @param key The key of the line.
+/// @param value The value of the line.
+/// @return Nothing, or the refusal, which the caller prefixes with the line.
+[[nodiscard]] std::expected<void, std::string> apply_entry(HostOptions& options, bool& named_backend, std::vector<std::string>& carrier_specs,
+    std::string_view key, std::string_view value)
+{
+    std::string option = "--" + std::string(key);
+    std::vector<std::string_view> tokens;
+    if (key == "discovery" || key == "verbose" || key == "satip") {
+        if (value == "false") {
+            option = "--no-" + std::string(key);
+        } else if (value != "true") {
+            return std::unexpected(option + " requires true or false");
+        }
+        tokens = {option};
+    } else {
+        tokens = {option, value};
+    }
+    return apply(options, named_backend, carrier_specs, tokens, true);
+}
+
+/// @brief Reads the configuration text, one `key=value` line at a time.
+/// @return Nothing, or the refusal naming the line.
+[[nodiscard]] std::expected<void, std::string> read_configuration(std::string_view configuration, HostOptions& options, bool& named_backend,
+    std::vector<std::string>& carrier_specs)
+{
+    std::set<std::string_view> keys;
+    for (std::size_t line = 1; !configuration.empty(); ++line) {
+        const auto end = configuration.find('\n');
+        const auto entry = trim(configuration.substr(0, end));
+        configuration.remove_prefix(end == std::string_view::npos ? configuration.size() : end + 1);
+        if (entry.empty() || entry.starts_with('#')) { continue; }
+        const auto prefix = "--config line " + std::to_string(line) + ": ";
+        const auto separator = entry.find('=');
+        if (separator == std::string_view::npos || entry.contains('\0')) { return std::unexpected(prefix + "expected key=value"); }
+        const auto key = trim(entry.substr(0, separator));
+        if (!keys.insert(key).second && key != "carrier") { return std::unexpected(prefix + "duplicate key: " + std::string(key)); }
+        if (const auto parsed = apply_entry(options, named_backend, carrier_specs, key, trim(entry.substr(separator + 1))); !parsed) {
+            return std::unexpected(prefix + parsed.error());
+        }
+    }
+    return {};
+}
+
+/// @brief Applies the arguments over what the configuration said.
+/// @details They are validated alone first; carriers or an emulation among them take the place of the ones the file named.
+/// @return Nothing, or the refusal.
+[[nodiscard]] std::expected<void, std::string> override_with_arguments(std::span<const std::string_view> arguments, HostOptions& options,
+    bool& named_backend, std::vector<std::string>& carrier_specs)
+{
+    HostOptions command;
+    bool command_backend = false;
+    std::vector<std::string> command_carriers;
+    if (const auto parsed = apply(command, command_backend, command_carriers, arguments); !parsed) { return std::unexpected(parsed.error()); }
+    if (!command_carriers.empty() || !command.emulate.empty()) {
+        carrier_specs.clear();
+        options.emulate.clear();
+        if (!command.emulate.empty()) { named_backend = false; }
+    }
+    return apply(options, named_backend, carrier_specs, arguments);
+}
+
 /// @brief Applies the configuration text, then the arguments over it.
 /// @param arguments Arguments without --config.
 /// @param configuration Key=value text.
 /// @return What was said, or a named refusal.
 [[nodiscard]] std::expected<Collected, std::string> collect(std::span<const std::string_view> arguments, std::string_view configuration)
 {
-    if (configuration.size() > maximum_configuration_bytes) {
-        return std::unexpected("--config exceeds 65536 bytes");
+    if (configuration.size() > maximum_configuration_bytes) { return std::unexpected("--config exceeds 65536 bytes"); }
+    Collected collected;
+    if (const auto read = read_configuration(configuration, collected.options, collected.named_backend, collected.carrier_specs); !read) {
+        return std::unexpected(read.error());
     }
-    HostOptions options;
-    bool named_backend = false;
-    std::vector<std::string> carrier_specs;
-    std::set<std::string_view> keys;
-    for (std::size_t line = 1; !configuration.empty(); ++line) {
-        const auto end = configuration.find('\n');
-        const auto entry = trim(configuration.substr(0, end));
-        configuration.remove_prefix(end == std::string_view::npos ? configuration.size() : end + 1);
-        if (entry.empty() || entry.starts_with('#')) {
-            continue;
-        }
-        const auto prefix = "--config line " + std::to_string(line) + ": ";
-        const auto separator = entry.find('=');
-        if (separator == std::string_view::npos || entry.contains('\0')) {
-            return std::unexpected(prefix + "expected key=value");
-        }
-        const auto key = trim(entry.substr(0, separator));
-        const auto value = trim(entry.substr(separator + 1));
-        if (!keys.insert(key).second && key != "carrier") {
-            return std::unexpected(prefix + "duplicate key: " + std::string(key));
-        }
-        std::string option = "--" + std::string(key);
-        std::vector<std::string_view> tokens;
-        if (key == "discovery" || key == "verbose" || key == "satip") {
-            if (value == "false") {
-                option = "--no-" + std::string(key);
-            } else if (value != "true") {
-                return std::unexpected(prefix + option + " requires true or false");
-            }
-            tokens = {option};
-        } else {
-            tokens = {option, value};
-        }
-        if (const auto parsed = apply(options, named_backend, carrier_specs, tokens, true); !parsed) {
-            return std::unexpected(prefix + parsed.error());
-        }
+    if (const auto applied = override_with_arguments(arguments, collected.options, collected.named_backend, collected.carrier_specs); !applied) {
+        return std::unexpected(applied.error());
     }
-
-    // Validate source overrides before applying them to file values.
-    HostOptions command;
-    bool command_backend = false;
-    std::vector<std::string> command_carriers;
-    if (const auto parsed = apply(command, command_backend, command_carriers, arguments); !parsed) {
-        return std::unexpected(parsed.error());
-    }
-    if (!command_carriers.empty() || !command.emulate.empty()) {
-        carrier_specs.clear();
-        options.emulate.clear();
-        if (!command.emulate.empty()) {
-            named_backend = false;
-        }
-    }
-    if (const auto parsed = apply(options, named_backend, carrier_specs, arguments); !parsed) {
-        return std::unexpected(parsed.error());
-    }
-    return Collected{std::move(options), named_backend, std::move(carrier_specs)};
+    return collected;
 }
-
 } // namespace
 
 std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments) const
