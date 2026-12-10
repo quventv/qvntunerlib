@@ -1,0 +1,200 @@
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include "application/network_clock.hpp"
+#include "delivery/guide_routes.hpp"
+#include "delivery/native_api_frontend.hpp"
+#include "native_api_doubles.hpp"
+#include "settable_lineup.hpp"
+
+using namespace qvn;
+using namespace std::chrono_literals;
+using application::GuideEvent;
+using application::NumberedService;
+using application::ScannedService;
+using domain::ServiceId;
+
+namespace {
+
+const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+
+/// @brief Serves the events a case sets.
+class SettableEvents final : public application::GuideEventSource {
+public:
+    std::vector<GuideEvent> events() const override
+    {
+        const std::scoped_lock lock(mutex);
+        return held;
+    }
+    void report_invalid() const override {}
+
+    mutable std::mutex mutex;
+    std::vector<GuideEvent> held;
+};
+
+/// @brief Takes every report and keeps none.
+class SilentTelemetry final : public application::Telemetry {
+public:
+    void report(application::TelemetryLevel, std::string_view, std::string_view) override {}
+};
+
+struct Served {
+    Served()
+        : signal(1), api(guide, lineup, scans, recordings, "", signal, devices, std::make_shared<spdlog::logger>("test"),
+              delivery::NativeApiFrontend::default_signal_pace, {},
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, [this] { return clock.load(); }, std::make_shared<spdlog::logger>("test"))})
+    {
+        port = api.start("127.0.0.1", 0).value();
+    }
+
+    nlohmann::json get()
+    {
+        const auto reply = httplib::Client("127.0.0.1", port).Get("/api/v1/guide/now");
+        REQUIRE(reply);
+        REQUIRE(reply->status == 200);
+        return nlohmann::json::parse(reply->body);
+    }
+
+    std::atomic<std::chrono::sys_seconds> clock{noon};
+    SilentTelemetry telemetry;
+    application::NetworkClock network{telemetry};
+    testing::SettableGuide guide;
+    testing::SettableLineup lineup;
+    SettableEvents events;
+    testing::ScriptedScans scans;
+    application::SignalBoard signal;
+    testing::SettableDevices devices;
+    application::DisabledRecordingLeases recordings;
+    delivery::NativeApiFrontend api;
+    std::uint16_t port = 0;
+};
+
+GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title)
+{
+    return GuideEvent{8572, 203, ServiceId(service), id, starts, lasts, std::move(title), "Breve"};
+}
+
+} // namespace
+
+TEST_CASE("The guide on the air lists each channel with the event now and the next one", "[delivery][guide][now]")
+{
+    Served served;
+    auto on_air = event(1, 10, noon - 30min, 1h, "In onda");
+    on_air.details.extended_description = "Lungo";
+    on_air.details.content = {{1, 3, 0}, {1, 4, 0}, {4, 0, 0}, {0, 0, 0}};
+    on_air.details.ratings = {{"ITA", 11}, {"DEU", 0}, {"FRA", 16}};
+    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "Rai 1"}, 1}, NumberedService{ScannedService{8572, 203, ServiceId(2), std::nullopt, "Rai 2"}, 2}}; }
+    { const std::scoped_lock lock(served.events.mutex); served.events.held = {on_air, event(1, 11, noon + 30min, 1h, "Dopo")}; }
+
+    const auto document = served.get();
+
+    REQUIRE(document.size() == 2);
+    CHECK(document[0].at("number") == 1);
+    CHECK(document[0].at("name") == "Rai 1");
+    const auto& now = document[0].at("now");
+    CHECK(now.at("event") == 10);
+    CHECK(now.at("title") == "In onda");
+    CHECK(now.at("description") == "Breve");
+    CHECK(now.at("extendedDescription") == "Lungo");
+    CHECK(now.at("start") == (noon - 30min).time_since_epoch().count());
+    CHECK(now.at("stop") == (noon + 30min).time_since_epoch().count());
+    CHECK(now.at("genres") == nlohmann::json::parse(R"(["Movie/Drama","Sports"])"));
+    CHECK(now.at("ratings") == nlohmann::json::parse(R"([{"country":"ITA","age":14}])"));
+    CHECK(document[0].at("next").at("title") == "Dopo");
+    CHECK(document[1].at("now").is_null());
+    CHECK(document[1].at("next").is_null());
+}
+
+TEST_CASE("The answer follows the clock", "[delivery][guide][now]")
+{
+    Served served;
+    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "Rai 1"}, 1}}; }
+    { const std::scoped_lock lock(served.events.mutex); served.events.held = {event(1, 1, noon, 1h, "Primo"), event(1, 2, noon + 1h, 1h, "Secondo")}; }
+
+    served.clock = noon + 30min;
+    const auto first = served.get();
+    served.clock = noon + 90min;
+    const auto second = served.get();
+    served.clock = noon + 3h;
+    const auto over = served.get();
+
+    CHECK(first[0].at("now").at("title") == "Primo");
+    CHECK(first[0].at("next").at("title") == "Secondo");
+    CHECK(second[0].at("now").at("title") == "Secondo");
+    CHECK(second[0].at("next").is_null());
+    CHECK(over[0].at("now").is_null());
+}
+
+TEST_CASE("An empty line-up answers an empty list", "[delivery][guide][now]")
+{
+    Served served;
+
+    CHECK(served.get() == nlohmann::json::array());
+}
+
+TEST_CASE("The guide routes need a clock and a logger", "[delivery][guide][now]")
+{
+    testing::SettableLineup lineup;
+    SettableEvents events;
+
+    SilentTelemetry telemetry;
+    const application::NetworkClock network(telemetry);
+
+    CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, {}, std::make_shared<spdlog::logger>("test")), std::invalid_argument);
+    CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, [] { return noon; }, nullptr), std::invalid_argument);
+}
+
+TEST_CASE("The guide route is logged by its own name and no other path is its", "[delivery][guide][now]")
+{
+    testing::SettableLineup lineup;
+    SettableEvents events;
+    SilentTelemetry telemetry;
+    const application::NetworkClock network(telemetry);
+    const delivery::GuideRoutes routes(lineup, events, network, [] { return noon; }, std::make_shared<spdlog::logger>("test"));
+    httplib::Request now;
+    now.path = "/api/v1/guide/now";
+    httplib::Request other;
+    other.path = "/api/v1/guide.xml";
+
+    httplib::Request clock_request;
+    clock_request.path = "/api/v1/guide/clock";
+
+    CHECK(routes.log_route(now) == "/api/v1/guide/now");
+    CHECK(routes.log_route(clock_request) == "/api/v1/guide/clock");
+    CHECK_FALSE(routes.log_route(other).has_value());
+}
+
+TEST_CASE("The clock comparison says nothing known before a time table was read", "[delivery][guide][clock]")
+{
+    Served served;
+
+    const auto reply = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
+
+    REQUIRE(reply);
+    CHECK(reply->status == 200);
+    CHECK(nlohmann::json::parse(reply->body) == nlohmann::json::parse(
+        R"({"known":false,"skewSeconds":null,"observed":null,"suspect":false,"toleranceSeconds":120})"));
+}
+
+TEST_CASE("The clock comparison reports the skew, when it was seen and whether it is beyond the tolerance", "[delivery][guide][clock]")
+{
+    Served served;
+    served.network.observe(noon + 45s, noon);
+    const auto close = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
+    served.network.observe(noon - 3h, noon + 1min);
+    const auto far = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
+
+    REQUIRE(close);
+    CHECK(nlohmann::json::parse(close->body) == nlohmann::json::parse(
+        R"({"known":true,"skewSeconds":45,"observed":)" + std::to_string(noon.time_since_epoch().count()) + R"(,"suspect":false,"toleranceSeconds":120})"));
+    REQUIRE(far);
+    CHECK(nlohmann::json::parse(far->body).at("skewSeconds") == -(3 * 3600 + 60));
+    CHECK(nlohmann::json::parse(far->body).at("suspect") == true);
+}

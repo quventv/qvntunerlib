@@ -35,7 +35,11 @@ std::expected<void, GuideRefreshStartError> GuideRefreshJob::start()
     auto carriers = carriers_.carriers();
     if (carriers.empty()) { return refuse(GuideRefreshStartError::empty_lineup); }
     if (worker_.joinable()) { worker_.join(); }
-    status_ = GuideRefreshStatus{.running = true, .total = carriers.size(), .outcome = status_.outcome};
+    const auto previous = status_.outcome;
+    status_ = GuideRefreshStatus{};
+    status_.running = true;
+    status_.total = carriers.size();
+    status_.outcome = previous;
     tune_reported_.clear();
     try {
         worker_ = std::jthread([this, carriers = std::move(carriers)](std::stop_token stop) mutable { run(stop, std::move(carriers)); });
