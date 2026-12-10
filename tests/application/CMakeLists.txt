@@ -9,7 +9,6 @@ qvn_add_tests(qvn_application_tests
         hex_text_tests.cpp
         device_passport_tests.cpp
         device_quirks_tests.cpp
-        european_band_plan_tests.cpp
         handled_exception_tests.cpp
         diagnostics_tests.cpp
         guide_assembler_tests.cpp

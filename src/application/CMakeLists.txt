@@ -5,7 +5,6 @@ add_library(qvn_application STATIC
     channel_numbering.cpp
     device_passport.cpp
     device_quirks.cpp
-    european_band_plan.cpp
     grid_band_plans.cpp
     guide_assembler.cpp
     guide_checkpoint.cpp
