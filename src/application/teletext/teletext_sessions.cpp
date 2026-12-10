@@ -64,7 +64,8 @@ constexpr std::string_view site = "teletext.session";
 TeletextSession::TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream,
     const SteadyClock& clock, TeletextSessionLimits limits, TeletextSessionObserver& observer, Diagnostics& diagnostics)
     : channel_(channel), clock_(clock), limits_(limits), observer_(observer), diagnostics_(diagnostics), decoder_(pid, diagnostics),
-      stream_(required(std::move(stream))), use_(clock_.now())
+      stream_(required(std::move(stream))), use_(clock_.now()),
+      watch_(limits_.silence_patience, clock_.now())
 {
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
@@ -108,24 +109,23 @@ void TeletextSession::run(const std::stop_token& stop)
 
 TeletextSessionEnd TeletextSession::pump(const std::stop_token& stop)
 {
-    ReceptionWatch watch(limits_.silence_patience, clock_.now());
     while (!stop.stop_requested()) {
-        if (const auto ended = read_once(watch)) { return *ended; }
+        if (const auto ended = read_once()) { return *ended; }
     }
     return TeletextSessionEnd::stopped;
 }
 
-std::optional<TeletextSessionEnd> TeletextSession::read_once(ReceptionWatch& watch)
+std::optional<TeletextSessionEnd> TeletextSession::read_once()
 {
     const auto read = stream_->read(limits_.read_wait);
     const auto now = clock_.now();
     if (read.has_value()) {
-        watch.received(now);
+        watch_.received(now);
         decoder_.feed(*read);
     } else if (const auto ended = session_end_of(read.error())) {
         return ended;
     }
-    if (watch.lost(now)) { return TeletextSessionEnd::silent; }
+    if (watch_.lost(now)) { return TeletextSessionEnd::silent; }
     if (use_.retire_if_unused(now, limits_.idle_time)) { return TeletextSessionEnd::idle; }
     return std::nullopt;
 }

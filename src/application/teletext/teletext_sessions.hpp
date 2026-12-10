@@ -230,7 +230,7 @@ private:
     void run(const std::stop_token& stop);
     [[nodiscard]] TeletextSessionEnd pump(const std::stop_token& stop);
     void say_end(TeletextSessionEnd reason);
-    [[nodiscard]] std::optional<TeletextSessionEnd> read_once(ReceptionWatch& watch);
+    [[nodiscard]] std::optional<TeletextSessionEnd> read_once();
     void finish(TeletextSessionEnd reason);
 
     std::uint32_t channel_;
@@ -242,6 +242,7 @@ private:
     std::unique_ptr<ChannelStream> stream_;
     std::atomic<std::optional<TeletextSessionEnd>> end_{std::nullopt};
     UseCount use_;
+    ReceptionWatch watch_;
     std::atomic<std::uint64_t> observer_failures_{0};
     mutable std::mutex finished_mutex_;
     mutable std::condition_variable finished_changed_;
