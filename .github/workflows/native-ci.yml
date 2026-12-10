@@ -12,12 +12,13 @@ jobs:
       matrix:
         include:
           # GCC in MSYS2 UCRT64 builds the x64 host; MSYS2 has no GCC for Arm64, so clang in CLANGARM64 builds that one.
+          # No MSYS2 git: the runner's Git for Windows checks the TSDuck fork out with CRLF, which MSYS2's git reads as changes.
           - runner: windows-2025-vs2026
             rid: win-x64
             msvc: amd64
             msystem: UCRT64
             packages: >-
-              git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+              mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
               mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-catch
               mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-nlohmann-json
               mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
@@ -27,7 +28,7 @@ jobs:
             msvc: arm64
             msystem: CLANGARM64
             packages: >-
-              git mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-lld
+              mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-lld
               mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-cmake
               mingw-w64-clang-aarch64-ninja mingw-w64-clang-aarch64-catch
               mingw-w64-clang-aarch64-spdlog mingw-w64-clang-aarch64-nlohmann-json
