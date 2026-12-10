@@ -175,7 +175,8 @@ private:
 
 Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {})
 {
-    static Bridge api(std::move(failures));
+    // Never destroyed: the bridge may be unloaded before process exit.
+    static Bridge& api = *new Bridge(std::move(failures));
     return api;
 }
 
