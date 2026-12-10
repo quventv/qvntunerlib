@@ -570,10 +570,11 @@ TEST_CASE("Unknown extreme SAT>IP wire statuses are refused before enum conversi
     qvn::testing::RecordingDiagnostics diagnostics;
     const auto smallest = (std::numeric_limits<std::int32_t>::min)();
     const auto largest = (std::numeric_limits<std::int32_t>::max)();
-    CHECK(adapters::SatIpStatus().tuner(smallest, diagnostics) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().tuner(largest, diagnostics) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().channel(smallest) == application::ChannelOpenError::failed);
-    CHECK(adapters::SatIpStatus().stream(largest) == application::StreamEnd::source_ended);
+    const adapters::SatIpStatus status;
+    CHECK(status.tuner(smallest, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(largest, diagnostics) == application::TunerError::failed);
+    CHECK(status.channel(smallest) == application::ChannelOpenError::failed);
+    CHECK(status.stream(largest) == application::StreamEnd::source_ended);
     const auto log = text_of(diagnostics);
     const auto first = log.find("Unknown SAT>IP ABI status");
     REQUIRE(first != log.npos);
