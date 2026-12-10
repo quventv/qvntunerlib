@@ -1,15 +1,18 @@
-# Counts the handlers that catch everything and do nothing, per source file.
-#
-# Run as a script with SOURCE_ROOT, the folder of the layers, and KNOWN, lines of "<count> <file>".
-# A file with more such lines than its row fails, and so does a row above what the file holds.
+# Counts the handlers that catch everything and do nothing, per file.
+# Arguments: SOURCE_ROOT and KNOWN (rows "<count> <file>"); a row must be exact.
 cmake_minimum_required(VERSION 3.31)
 
-set(silent "catch[ \t]*\\(\\.\\.\\.\\)[ \t]*{[ \t]*(/\\*[^*]*\\*/[ \t]*)?}")
+set(silent "catch[ \t\n]*[(][.][.][.][)][ \t\n]*[{]([ \t\n]|//[^\n]*\n|/[*][^*]*[*]/)*[}]")
 file(GLOB_RECURSE sources RELATIVE "${SOURCE_ROOT}" "${SOURCE_ROOT}/*.cpp" "${SOURCE_ROOT}/*.hpp")
 set(counted)
 foreach(source IN LISTS sources)
-    file(STRINGS "${SOURCE_ROOT}/${source}" lines REGEX "${silent}")
-    list(LENGTH lines count)
+    file(READ "${SOURCE_ROOT}/${source}" content)
+    string(REPLACE "\r" "" content "${content}")
+    string(REPLACE ";" "<semi>" content "${content}")
+    string(REPLACE "[" "<lb>" content "${content}")
+    string(REPLACE "]" "<rb>" content "${content}")
+    string(REGEX MATCHALL "${silent}" found "${content}")
+    list(LENGTH found count)
     if(count GREATER 0)
         list(APPEND counted "${count} ${source}")
     endif()

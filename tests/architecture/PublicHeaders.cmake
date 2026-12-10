@@ -1,7 +1,5 @@
-# Refuses a public header that includes anything but the standard library and the public headers.
-#
-# Run as a script with INCLUDE_ROOT, the folder that holds `qvntuner/`. A standard header has no dot and no slash in its
-# name, so `<cstdint>` passes and `<stdint.h>`, `<windows.h>` and `<spdlog/spdlog.h>` do not.
+# Refuses a public header that includes beyond the standard library.
+# Argument: INCLUDE_ROOT.
 cmake_minimum_required(VERSION 3.31)
 
 file(GLOB_RECURSE headers "${INCLUDE_ROOT}/qvntuner/*.hpp" "${INCLUDE_ROOT}/qvntuner/*.h")

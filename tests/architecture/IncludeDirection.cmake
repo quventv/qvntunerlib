@@ -1,7 +1,7 @@
 # Refuses an include that crosses the layers against their direction.
 #
-# Run as a script with SOURCE_ROOT, the folder of the layers, and KNOWN, the list of crossings still to remove.
-# A crossing the list lacks fails, and so does a line of the list that no source holds any more.
+# Arguments: SOURCE_ROOT and KNOWN, the crossings still to remove.
+# A crossing the list lacks fails, and so does a stale line.
 cmake_minimum_required(VERSION 3.31)
 
 # One row per layer: the layers its sources may include.

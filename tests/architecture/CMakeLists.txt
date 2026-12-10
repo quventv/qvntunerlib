@@ -10,7 +10,20 @@ add_test(NAME architecture_silent_handlers COMMAND ${CMAKE_COMMAND}
     -P "${CMAKE_CURRENT_SOURCE_DIR}/SilentHandlers.cmake")
 set_tests_properties(architecture_silent_handlers PROPERTIES TIMEOUT 90)
 
-# Each public header is compiled alone, so that one which leans on another header's includes is found.
+# One census per rule; each list only shrinks.
+foreach(_rule IN ITEMS comments defaults bare_macros long_functions trailing_returns)
+    add_test(NAME architecture_census_${_rule} COMMAND ${CMAKE_COMMAND}
+        -DRULE=${_rule} "-DPROJECT_ROOT=${PROJECT_SOURCE_DIR}" "-DKNOWN=${CMAKE_CURRENT_SOURCE_DIR}/census_${_rule}.txt"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/Census.cmake")
+    set_tests_properties(architecture_census_${_rule} PROPERTIES TIMEOUT 90)
+    # The same rule over samples: each finds its own.
+    add_test(NAME architecture_census_${_rule}_samples COMMAND ${CMAKE_COMMAND}
+        -DRULE=${_rule} "-DPROJECT_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/fixtures" "-DKNOWN=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/known_${_rule}.txt"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/Census.cmake")
+    set_tests_properties(architecture_census_${_rule}_samples PROPERTIES TIMEOUT 90)
+endforeach()
+
+# Each public header is compiled alone.
 file(GLOB _qvn_public_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/qvntuner/*.hpp")
 set(_qvn_header_units)
 foreach(_header IN LISTS _qvn_public_headers)
