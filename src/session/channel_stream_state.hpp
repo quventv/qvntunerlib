@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <utility>
 
 #include "qvntuner/session.hpp"
 #include "session/stream_registry.hpp"

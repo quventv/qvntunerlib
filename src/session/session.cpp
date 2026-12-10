@@ -136,4 +136,5 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
     if (!read) { return std::unexpected(ErrorMapping().of(read.error())); }
     return ValueMapping().of(*read);
 }
+
 } // namespace qvntuner
