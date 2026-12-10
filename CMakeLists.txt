@@ -68,9 +68,7 @@ if(QVN_FUZZ)
     if(MSVC)
         # Libraries built without the sanitizer would disagree on container annotations.
         add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
-        # /fsanitize=fuzzer links the entry point of LibFuzzer into whatever it builds, so only the harnesses take it
-        # (tests/fuzz); every library carries the instrumentation that /fsanitize=fuzzer would set, which the harness supplies
-        # the callbacks of. Each coverage option is written on its own, as the compiler asks.
+        # Only the harnesses take /fsanitize=fuzzer, which links an entry point; the libraries take its coverage options.
         add_compile_options(/fsanitize=address /fsanitize-coverage=edge /fsanitize-coverage=inline-8bit-counters
             /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
     else()

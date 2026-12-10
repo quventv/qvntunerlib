@@ -1,9 +1,12 @@
 # libFuzzer targets, built only where the compiler brings it: MSVC or Clang.
+add_custom_target(qvn_fuzzers)
+
 function(qvn_fuzz_target name)
     add_executable(${name} ${name}.cpp)
+    add_dependencies(qvn_fuzzers ${name})
     target_link_libraries(${name} PRIVATE ${ARGN})
     if(MSVC)
-        # The harness takes LibFuzzer, whose library the compiler names in the object for the linker.
+        # The harness takes LibFuzzer, which brings its own entry point.
         target_compile_options(${name} PRIVATE /W3 /utf-8 /fsanitize=fuzzer)
         target_link_options(${name} PRIVATE /INCREMENTAL:NO)
     else()

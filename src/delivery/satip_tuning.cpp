@@ -3,9 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <map>
-#include "domain/transport_packet.hpp"
 #include <format>
+#include <map>
+
+#include "domain/transport_packet.hpp"
 
 namespace qvn::delivery {
 namespace {
