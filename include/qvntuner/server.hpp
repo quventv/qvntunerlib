@@ -66,11 +66,19 @@ public:
     [[nodiscard]] static std::expected<Server, Error> start(Session& session, const ServerOptions& options);
 
     /// @brief Takes over the frontends of another server, which is left empty and may only be destroyed or assigned to.
+    /// @param other The server to take from.
     Server(Server&& other) noexcept;
     /// @brief Takes over the frontends of another server after stopping the ones this server holds.
+    /// @param other The server to take from, which is left empty.
+    /// @return This server.
     Server& operator=(Server&& other) noexcept;
-    Server(const Server&) = delete;
-    Server& operator=(const Server&) = delete;
+    /// @brief Refuses a copy: a server is the one holder of its frontends.
+    /// @param other The server.
+    Server(const Server& other) = delete;
+    /// @brief Refuses a copy: a server is the one holder of its frontends.
+    /// @param other The server.
+    /// @return Nothing; the function is deleted.
+    Server& operator=(const Server& other) = delete;
     /// @brief Stops every frontend and waits for the requests under way.
     ~Server();
 
