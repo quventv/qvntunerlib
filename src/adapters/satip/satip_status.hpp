@@ -49,10 +49,7 @@ class SatIpStatus final {
         if (!known(status)) {
             if (logger) {
                 static std::atomic_flag reported{};
-                if (!reported.test_and_set()) {
-                    try { SPDLOG_LOGGER_WARN(logger, "Unknown SAT>IP ABI status {}.", status); }
-                    catch (...) { /* Refuse the status even if its diagnostic fails. */ }
-                }
+                if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown SAT>IP ABI status {}.", status); }
             }
             return fallback;
         }

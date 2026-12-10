@@ -325,16 +325,14 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query));
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
-        try {
-            if (result.error() == TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "SAT>IP reception cancelled."); }
-            else { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error())); }
-        } catch (...) { /* Preserve the reception refusal. */ }
+        if (result.error() == TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "SAT>IP reception cancelled."); }
+        else { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error())); }
         return result;
     }
     connection_ = std::move(connection);
     return {};
 } catch (...) {
-    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception could not be opened."); } catch (...) {}
+    SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception could not be opened.");
     return std::unexpected(TunerError::failed);
 }
 
@@ -356,7 +354,7 @@ std::expected<void, TunerError> SatIpSession::present() const try
     Connection probe(*endpoint, endpoint->root());
     return probe.probe();
 } catch (...) {
-    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP server could not be probed."); } catch (...) {}
+    SPDLOG_LOGGER_WARN(logger_, "SAT>IP server could not be probed.");
     return std::unexpected(TunerError::failed);
 }
 
