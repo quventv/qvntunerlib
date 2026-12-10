@@ -1,4 +1,5 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "adapters/bda/bda_topology.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 
 #include "tsCOM.h"
@@ -32,6 +33,13 @@ public:
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report& report) const override
     {
         return std::make_unique<ComThreadContext>(report);
+    }
+
+    std::optional<DeviceTopology> topology(std::string_view path) const override
+    {
+        const auto read = BdaTopologyReader().read(path);
+        if (!read) { return std::nullopt; }
+        return DeviceTopology{read->demodulator_nodes, read->signal_statistics};
     }
 
     bool requires_pipe_confirmation() const noexcept override { return true; }

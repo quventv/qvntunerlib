@@ -87,15 +87,17 @@ TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatfor
     if (!platform_ || !reader_) { throw std::invalid_argument("inventory dependencies"); }
 }
 
-std::expected<std::vector<application::TunerDevice>, application::TunerError> TsduckDeviceInventory::list() const
+std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::candidates(bool with_topology) const
 {
-    std::expected<std::vector<application::TunerDevice>, application::TunerError> result =
-        std::unexpected(application::TunerError::failed);
+    std::expected<std::vector<Candidate>, application::TunerError> result = std::unexpected(application::TunerError::failed);
     // COM initialization is local to the listing thread.
-    std::jthread([this, &result] {
+    std::jthread([this, with_topology, &result] {
         try {
-            auto read = reader_(*platform_);
-            result = read ? selectable_devices(std::move(*read)) : std::unexpected(read.error());
+            result = reader_(*platform_);
+            if (result && with_topology) {
+                const auto thread = platform_->enter_thread(NULLREP);
+                for (auto& candidate : *result) { candidate.topology = platform_->topology(candidate.path); }
+            }
         } catch (const std::exception&) {
             result = std::unexpected(application::TunerError::failed);
         } catch (...) {
@@ -103,6 +105,13 @@ std::expected<std::vector<application::TunerDevice>, application::TunerError> Ts
         }
     }).join();
     return result;
+}
+
+std::expected<std::vector<application::TunerDevice>, application::TunerError> TsduckDeviceInventory::list() const
+{
+    auto read = candidates(false);
+    if (!read) { return std::unexpected(read.error()); }
+    return selectable_devices(std::move(*read));
 }
 
 } // namespace qvn::adapters

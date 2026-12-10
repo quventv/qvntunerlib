@@ -21,6 +21,14 @@ struct TsduckDeviceIdentity {
     std::uint16_t product;
 };
 
+/// @brief What a platform reads of a tuner device without opening its graph.
+struct DeviceTopology {
+    /// @brief The demodulator nodes of the device's tuner filter.
+    std::uint16_t demodulator_nodes = 0;
+    /// @brief Whether a node of the filter offers the interface that reads signal statistics.
+    bool signal_statistics = false;
+};
+
 /// @brief Retains thread-local platform initialization for the lifetime of a tuner.
 class TsduckThreadContext {
 public:
@@ -55,6 +63,16 @@ public:
 
     /// @brief Whether this SDK can report a separate signal quality measure.
     [[nodiscard]] virtual bool supports_quality() const noexcept = 0;
+
+    /// @brief Reads the topology of a device through the platform's own interfaces, without writing a property.
+    /// @param path The device selector the inventory gave.
+    /// @return The topology, or nothing when the platform reads none or the device would not answer; the calling thread
+    /// must have been entered.
+    [[nodiscard]] virtual std::optional<DeviceTopology> topology(std::string_view path) const
+    {
+        static_cast<void>(path);
+        return std::nullopt;
+    }
 
     /// @brief Makes the signal role of the currently open tuner.
     [[nodiscard]] virtual std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const = 0;

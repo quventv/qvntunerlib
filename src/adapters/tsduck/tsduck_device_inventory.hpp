@@ -1,8 +1,10 @@
 #pragma once
 
+#include <optional>
 #include <stdexcept>
 #include <functional>
 #include <utility>
+#include <vector>
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "application/device_inventory.hpp"
 
@@ -17,6 +19,8 @@ public:
         application::TunerDevice device;
         /// @brief The stable platform selector, when supplied.
         std::string path;
+        /// @brief What the platform read of the device's topology, when it was asked to and could.
+        std::optional<DeviceTopology> topology{};
     };
 
     /// @brief Reads devices from the platform on the inventory thread.
@@ -33,6 +37,11 @@ public:
 
     /// @brief Gets tuners now, asking on a thread of its own.
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override;
+
+    /// @brief Gets the devices as the platform reports them, with their selectors, asking on a thread of its own.
+    /// @param with_topology Whether to read the topology of each device too, on that thread with the platform entered.
+    /// @return The devices in the order `list` gives them, or why they could not be read.
+    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> candidates(bool with_topology) const;
 
 private:
     std::shared_ptr<const TsduckPlatform> platform_;

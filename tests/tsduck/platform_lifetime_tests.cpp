@@ -121,6 +121,64 @@ TEST_CASE("Identical driver names select their own platform paths and ambiguous 
 }
 
 namespace {
+
+/// @brief A platform that answers a topology for one path only and counts its questions.
+class TopologyPlatform final : public adapters::TsduckPlatform {
+public:
+    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    bool requires_pipe_confirmation() const noexcept override { return false; }
+    bool supports_quality() const noexcept override { return false; }
+    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
+    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
+    {
+        ++asked;
+        if (path != "known") { return std::nullopt; }
+        return adapters::DeviceTopology{2, true};
+    }
+    mutable int asked = 0;
+};
+
+} // namespace
+
+TEST_CASE("Inventory reads a topology only when asked and keeps the devices that have none", "[tsduck][inventory][topology]")
+{
+    const auto platform = std::make_shared<TopologyPlatform>();
+    using Candidate = adapters::TsduckDeviceInventory::Candidate;
+    const adapters::TsduckDeviceInventory inventory(platform, [](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> {
+        return std::vector<Candidate>{{{"One", "", {}}, "known"}, {{"Two", "", {}}, "other"}};
+    });
+
+    const auto without = inventory.candidates(false);
+    const auto asked_before = platform->asked;
+    const auto with = inventory.candidates(true);
+
+    REQUIRE(without);
+    CHECK(asked_before == 0);
+    CHECK_FALSE((*without)[0].topology.has_value());
+    REQUIRE(with);
+    REQUIRE((*with)[0].topology);
+    CHECK((*with)[0].topology->demodulator_nodes == 2);
+    CHECK((*with)[0].topology->signal_statistics);
+    CHECK_FALSE((*with)[1].topology.has_value());
+    CHECK(platform->asked == 2);
+}
+
+TEST_CASE("A reader that fails or throws leaves no topology to read", "[tsduck][inventory][topology]")
+{
+    const auto platform = std::make_shared<TopologyPlatform>();
+    using Candidate = adapters::TsduckDeviceInventory::Candidate;
+    const adapters::TsduckDeviceInventory failed(platform, [](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> { return std::unexpected(application::TunerError::failed); });
+    const adapters::TsduckDeviceInventory thrown(platform, [](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> { throw std::runtime_error("reader"); });
+
+    CHECK_FALSE(failed.candidates(true));
+    CHECK_FALSE(thrown.candidates(true));
+    CHECK(platform->asked == 0);
+}
+namespace {
 template<typename State>
 void verify_signal_quality()
 {

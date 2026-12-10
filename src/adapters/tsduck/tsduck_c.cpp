@@ -612,10 +612,13 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
 {
     return call([&]() -> int32_t {
         if (!out || !network_type || out->size < offsetof(qvn_td_device_topology, driver_name)) { throw std::invalid_argument("topology request"); }
-        const auto listed = adapters::TsduckDeviceInventory(bridge_composition.platform).list();
+        const auto inventory = adapters::TsduckDeviceInventory(bridge_composition.platform);
+        const auto listed = inventory.list();
         if (!listed) { create_error.set("tuner.inventory_failed"); return status(listed.error()); }
         if (ordinal >= listed->size()) { return QVN_TD_GONE; }
         const auto& device = (*listed)[static_cast<std::size_t>(ordinal)];
+        const auto candidates = inventory.candidates(true);
+        const auto topology = candidates && ordinal < candidates->size() ? (*candidates)[static_cast<std::size_t>(ordinal)].topology : std::nullopt;
         qvn_td_device_topology wire{};
         wire.size = sizeof(wire);
         wire.flags = QVN_TD_TOPOLOGY_READ_WITHOUT_GRAPH;
@@ -623,6 +626,10 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
             wire.flags |= QVN_TD_TOPOLOGY_IDENTIFIED;
             wire.vendor = *device.vendor_id;
             wire.product = *device.product_id;
+        }
+        if (topology) {
+            wire.demodulator_nodes = topology->demodulator_nodes;
+            if (topology->signal_statistics) { wire.flags |= QVN_TD_TOPOLOGY_SIGNAL_STATISTICS; }
         }
         const auto written = (std::min)(static_cast<std::size_t>(out->size), sizeof(wire));
         wire.size = static_cast<uint32_t>(written);
