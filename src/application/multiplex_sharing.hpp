@@ -212,8 +212,30 @@ private:
         bool handoff = false;
     };
 
-    std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, bool recording);
+    /// @brief Names whom taking a slot takes it from.
+    enum class Preemption {
+        /// @brief Nobody: the slot is free or already holds the multiplex.
+        none,
+        /// @brief The viewers of the slot, which a recording may take it from.
+        viewers,
+        /// @brief The whole-tuner reservation of a scan or a refresh, which is asked to let go.
+        reservation,
+    };
 
+    /// @brief The slot chosen for a multiplex, and whom it is taken from; the end of the slots when there is none.
+    struct Choice {
+        std::vector<Slot>::iterator slot;
+        Preemption preemption = Preemption::none;
+    };
+
+    /// @brief Chooses the slot a multiplex is taken in: its own, a free one, a refresh's, a viewers' one, a scan's.
+    [[nodiscard]] Choice choose_slot(const MultiplexKey& multiplex, bool recording);
+
+    /// @brief Asks the holder of a reservation to let go and waits for it, with the slot marked as handed off.
+    /// @return `true` when the reservation was given up in time.
+    [[nodiscard]] bool wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot);
+
+    std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, bool recording);
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Purpose purpose);
 
     template <WholeTunerClaim Claim>

@@ -30,44 +30,48 @@ std::optional<MultiplexKey> MultiplexSharing::locked_to(std::size_t tuner) const
     return tuner < slots_.size() ? slots_[tuner].multiplex : std::nullopt;
 }
 
-std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(const MultiplexKey& multiplex, bool recording)
+MultiplexSharing::Choice MultiplexSharing::choose_slot(const MultiplexKey& multiplex, bool recording)
 {
-    std::unique_lock lock(mutex_);
     const auto free = [](const Slot& candidate) { return !candidate.multiplex && !candidate.reservation && !candidate.handoff; };
     const auto reserved_for = [this](Purpose purpose) {
         return std::ranges::find_if(slots_, [purpose](const Slot& candidate) { return candidate.reservation == purpose && !candidate.handoff; });
     };
     auto slot = std::ranges::find_if(slots_, [&](const Slot& candidate) { return candidate.multiplex == multiplex && !candidate.handoff; });
     if (slot == slots_.end()) { slot = std::ranges::find_if(slots_, free); }
-    bool preempt_viewers = false;
-    bool preempt_reservation = false;
-    if (slot == slots_.end()) {
-        slot = reserved_for(Purpose::refresh);
-        preempt_reservation = slot != slots_.end();
-    }
-    if (slot == slots_.end() && recording) {
-        slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
-            return !candidate.reservation && !candidate.handoff &&
-                std::ranges::none_of(candidate.holders, [](const Holder& holder) { return holder.recording; });
-        });
-        preempt_viewers = slot != slots_.end();
-        if (!preempt_viewers) {
-            slot = reserved_for(Purpose::scan);
-            preempt_reservation = slot != slots_.end();
-        }
-    }
+    if (slot != slots_.end()) { return {slot, Preemption::none}; }
+    slot = reserved_for(Purpose::refresh);
+    if (slot != slots_.end()) { return {slot, Preemption::reservation}; }
+    if (!recording) { return {slots_.end(), Preemption::none}; }
+    slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
+        return !candidate.reservation && !candidate.handoff &&
+            std::ranges::none_of(candidate.holders, [](const Holder& holder) { return holder.recording; });
+    });
+    if (slot != slots_.end()) { return {slot, Preemption::viewers}; }
+    slot = reserved_for(Purpose::scan);
+    return {slot, slot != slots_.end() ? Preemption::reservation : Preemption::none};
+}
+
+bool MultiplexSharing::wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot)
+{
+    slot.handoff = true;
+    for (const auto& holder : slot.holders) { holder.share->revoked.store(true); }
+    bool closed = false;
+    try { closed = released_.wait_for(lock, scan_release_wait_, [&] { return !slot.reservation; }); }
+    catch (...) { slot.handoff = false; throw; }
+    slot.handoff = false;
+    return closed;
+}
+
+std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(const MultiplexKey& multiplex, bool recording)
+{
+    std::unique_lock lock(mutex_);
+    const auto [slot, preemption] = choose_slot(multiplex, recording);
     if (slot == slots_.end()) { return std::unexpected(LeaseError::tuner_busy); }
 
     auto share = std::make_shared<TunerShare>(static_cast<std::size_t>(slot - slots_.begin()));
-    if (preempt_reservation) {
-        slot->handoff = true;
-        for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
-        bool closed = false;
-        try { closed = released_.wait_for(lock, scan_release_wait_, [&] { return !slot->reservation; }); }
-        catch (...) { slot->handoff = false; throw; }
-        slot->handoff = false;
-        if (!closed) { return std::unexpected(LeaseError::tuner_busy); }
-    } else if (preempt_viewers) {
+    if (preemption == Preemption::reservation) {
+        if (!wait_for_reservation(lock, *slot)) { return std::unexpected(LeaseError::tuner_busy); }
+    } else if (preemption == Preemption::viewers) {
         for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
         slot->holders.clear();
     }
@@ -77,7 +81,6 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
     slot->reservation.reset();
     return share;
 }
-
 std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_whole(Purpose purpose)
 {
     const std::scoped_lock lock(mutex_);
