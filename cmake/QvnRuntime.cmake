@@ -88,12 +88,21 @@ function(qvn_stage_sentry_runtime target)
     endif()
 endfunction()
 
+# Lists the SAT>IP bridge and its prebuilt runtime.
+function(qvn_satip_bridge_files result)
+    set(files)
+    if(WIN32 AND NOT MSVC AND QVN_SATIP_BRIDGE_DIR)
+        file(GLOB files LIST_DIRECTORIES false "${QVN_SATIP_BRIDGE_DIR}/*.dll")
+    endif()
+    set(${result} "${files}" PARENT_SCOPE)
+endfunction()
+
 # Stages the MSVC SAT>IP producer and its exact colocated runtime for MinGW.
 function(qvn_stage_satip_runtime target)
-    if(NOT WIN32 OR MSVC OR NOT QVN_SATIP_BRIDGE_DIR)
+    qvn_satip_bridge_files(runtime)
+    if(NOT runtime)
         return()
     endif()
-    file(GLOB runtime LIST_DIRECTORIES false "${QVN_SATIP_BRIDGE_DIR}/*.dll")
     set(runtime_target "${target}_satip_runtime")
     add_custom_target(${runtime_target}
         COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
