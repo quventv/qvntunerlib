@@ -40,7 +40,7 @@ int main(int argc, char** argv)
         std::cerr << "The file " << arguments->rest[1] << " could not be opened for writing.\n";
         return exit_failure;
     }
-    // One buffer serves every read: once the library has grown its own, a read allocates nothing.
+    // One buffer serves every read; a steady read allocates nothing.
     std::array<std::uint8_t, 188 * 64> buffer{};
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;

@@ -30,7 +30,7 @@ TEST_CASE("Every public error has a code of its own and the list of them is whol
         CHECK(qvntuner::code_of(error) != unknown_code);
         CHECK(codes.insert(qvntuner::code_of(error)).second);
     }
-    // An enumerator added without a place in the list shows as a code where the unknown one is expected.
+    // An enumerator missing from the list fails here.
     CHECK(qvntuner::code_of(static_cast<Error>(every_error.size())) == unknown_code);
     CHECK(qvntuner::code_of(static_cast<Error>(-1)) == unknown_code);
 }
@@ -98,6 +98,6 @@ TEST_CASE("A plan table refusal is one error, and an unknown plan is another", "
         INFO(application::code_of(error));
         CHECK(ErrorMapping().of(error) == Error::invalid_plan_table);
     }
-    // Together with unknown_plan the list covers the enumeration: the next value is the unknown one.
+    // With unknown_plan the list covers the enumeration.
     CHECK(application::code_of(static_cast<BandPlanError>(table_refusals.size() + 1)) == "band_plan.unknown");
 }

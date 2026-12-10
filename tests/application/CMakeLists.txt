@@ -37,5 +37,5 @@ qvn_add_tests(qvn_application_tests
         steady_clock_tests.cpp
         tuned_channel_streams_tests.cpp
     LIBS qvn::application)
-# Replaces the global allocation functions to count the allocations of a case.
+# Counts the allocations of a case.
 target_sources(qvn_application_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/support/allocation_counter.cpp)

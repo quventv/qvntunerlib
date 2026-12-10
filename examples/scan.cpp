@@ -26,7 +26,7 @@ int main(int argc, char** argv)
         std::cerr << "The scan did not start: " << qvntuner::code_of(started.error()) << '\n';
         return exit_failure;
     }
-    // A scan lasts minutes, so a half-second poll is as often as a person can read.
+    // A scan lasts minutes: a half-second poll is enough.
     for (auto status = session->scan_status(); status.running || status.outcome == qvntuner::ScanOutcome::none; status = session->scan_status()) {
         std::cout << "Asked " << status.asked << " of " << status.total << " carriers, " << status.services << " services\r" << std::flush;
         std::this_thread::sleep_for(std::chrono::milliseconds(500));

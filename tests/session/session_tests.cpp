@@ -275,7 +275,7 @@ TEST_CASE("A recording lease gives its tuner back when it is destroyed or moved 
         auto third = session.take_recording(50);
         CHECK(third);
     }
-    // Every lease above is gone: both tuners are free for two other multiplexes.
+    // Both tuners are free again.
     auto again = session.take_recording(12);
     auto other = session.take_recording(50);
     CHECK(again);

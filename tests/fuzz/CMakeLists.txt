@@ -1,4 +1,4 @@
-# libFuzzer targets, built only where the compiler brings it: MSVC or Clang.
+# libFuzzer targets, for MSVC or Clang.
 add_custom_target(qvn_fuzzers)
 
 function(qvn_fuzz_target name)
