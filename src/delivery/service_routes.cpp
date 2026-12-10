@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "application/decimal_text.hpp"
+#include "application/channel_number.hpp"
 #include "delivery/json_reply.hpp"
 #include "delivery/service_documents.hpp"
 
@@ -16,16 +16,6 @@ namespace {
 /// @brief The path of one channel, with its number as the only segment after the prefix.
 constexpr std::string_view channel_pattern = R"(/api/v1/channels/([^/]+))";
 constexpr std::string_view prefix = "/api/v1/channels/";
-
-/// @brief Reads the channel number a path ends with.
-/// @param text The text after the prefix.
-/// @return The number, or nothing when the text is not a number from 1 to 4294967295 written in digits alone.
-std::optional<std::uint32_t> number_of(std::string_view text)
-{
-    const auto number = application::DecimalText(text).as<std::uint32_t>();
-    if (!number || *number == 0) { return std::nullopt; }
-    return *number;
-}
 
 } // namespace
 
@@ -38,14 +28,14 @@ ServiceRoutes::ServiceRoutes(const application::LineupSource& lineup, std::share
 void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)
 {
     server.Get(std::string(channel_pattern), [this](const httplib::Request& request, httplib::Response& response) {
-        const auto number = number_of(request.matches[1].str());
+        const auto number = application::ChannelNumber::from_text(request.matches[1].str());
         if (!number) {
             SPDLOG_LOGGER_DEBUG(logger_, "A channel request named no valid number.");
             JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
             return;
         }
         for (const auto& listed : lineup_.services()) {
-            if (listed.number == *number) {
+            if (listed.number == number->value()) {
                 JsonReply(response).document(ServiceDocuments().channel(listed));
                 return;
             }
