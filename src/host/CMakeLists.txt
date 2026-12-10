@@ -53,7 +53,7 @@ target_include_directories(qvn_host_lifecycle PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(qvn_host_lifecycle PUBLIC qvn::application)
 qvn_target_warnings(qvn_host_lifecycle)
 
-add_library(qvn_host_persistence STATIC atomic_snapshot_leftovers.cpp file_guide_persistence.cpp file_lineup_persistence.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
+add_library(qvn_host_persistence STATIC atomic_snapshot_leftovers.cpp file_guide_persistence.cpp file_lineup_persistence.cpp guide_snapshot_codec.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
 if(WIN32)
     target_sources(qvn_host_persistence PRIVATE atomic_snapshot_file_windows.cpp)
 else()

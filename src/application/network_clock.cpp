@@ -23,7 +23,7 @@ void NetworkClock::observe(std::chrono::sys_seconds network) noexcept
     }
 }
 
-std::optional<ClockReading> NetworkClock::read() const
+std::optional<ClockReading> NetworkClock::read() const noexcept
 {
     const std::scoped_lock lock(mutex_);
     return last_;

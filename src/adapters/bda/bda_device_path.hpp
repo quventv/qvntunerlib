@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include <windows.h>
+#include <cstddef>
 
 namespace qvn::adapters {
 
@@ -46,14 +47,25 @@ public:
         return std::wstring(prefix) + name;
     }
 
-    /// @brief Gets the device interface path that the device setup functions take.
-    /// @param path The device path, with or without the prefix and the filter instance after the interface.
-    /// @return The interface path, empty when the path is empty.
+    /// @brief Gets the symbolic link of the device interface of a filter, which the device setup functions take.
+    /// @param path The device path, with or without the prefix of the moniker display name.
+    /// @return The symbolic link, which ends with the reference string of the filter when the path has one, empty when the path is empty.
+    /// @details The reference string is part of the name of the interface: a filter of a kernel streaming device registers its
+    /// interface with one, so the link without it names no interface the system holds.
     [[nodiscard]] std::wstring interface_path(std::string_view path) const
     {
         auto name = widen(path);
         if (name.starts_with(prefix)) { name.erase(0, prefix.size()); }
-        if (const auto instance = name.rfind(L"\\{"); instance != std::wstring::npos) { name.erase(instance); }
+        return name;
+    }
+
+    /// @brief Gets the symbolic link of a filter without its reference string, which names the interface of the device as a whole.
+    /// @param path The device path, with or without the prefix of the moniker display name.
+    /// @return The link up to the class of the interface; the link itself when the path has no reference string.
+    [[nodiscard]] std::wstring interface_class_path(std::string_view path) const
+    {
+        auto name = interface_path(path);
+        if (const auto reference = name.rfind(L"\\{"); reference != std::wstring::npos) { name.erase(reference); }
         return name;
     }
 

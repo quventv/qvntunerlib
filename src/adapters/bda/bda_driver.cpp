@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <cstdint>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,6 +35,15 @@ private:
     HDEVINFO set_;
 };
 
+/// @brief Names a failure at a step.
+/// @param step The step.
+/// @param code The error code of the call.
+/// @return The error, ready to be returned.
+std::unexpected<BdaDriverError> failed_at(BdaDriverStep step, DWORD code)
+{
+    return std::unexpected(BdaDriverError{step, static_cast<std::uint32_t>(code)});
+}
+
 /// @brief Reads a text property of a device.
 /// @param set The information set that holds the device.
 /// @param device The device.
@@ -62,22 +73,30 @@ bool is_function(const std::wstring& instance)
 
 } // namespace
 
-std::optional<BdaDriver> BdaDriverReader::read(std::string_view path) const
+std::expected<BdaDriver, BdaDriverError> BdaDriverReader::read(std::string_view path) const
 {
     const BdaDevicePath names;
-    const auto interface_name = names.interface_path(path);
-    if (interface_name.empty()) { return std::nullopt; }
+    const auto link = names.interface_path(path);
+    if (link.empty()) { return failed_at(BdaDriverStep::interface_path, ERROR_BAD_PATHNAME); }
     InformationSet set;
-    if (!set.valid()) { return std::nullopt; }
+    if (!set.valid()) { return failed_at(BdaDriverStep::device_set, GetLastError()); }
     SP_DEVICE_INTERFACE_DATA interface_data{};
     interface_data.cbSize = sizeof(interface_data);
-    if (!SetupDiOpenDeviceInterfaceW(set.get(), interface_name.c_str(), 0, &interface_data)) { return std::nullopt; }
+    if (!SetupDiOpenDeviceInterfaceW(set.get(), link.c_str(), 0, &interface_data)) {
+        const DWORD refused = GetLastError();
+        const auto without_reference = names.interface_class_path(path);
+        if (without_reference == link || !SetupDiOpenDeviceInterfaceW(set.get(), without_reference.c_str(), 0, &interface_data)) {
+            return failed_at(BdaDriverStep::open_interface, refused);
+        }
+    }
     SP_DEVINFO_DATA device{};
     device.cbSize = sizeof(device);
     DWORD needed = 0;
     // Fails for want of a buffer; fills the device.
     SetupDiGetDeviceInterfaceDetailW(set.get(), &interface_data, nullptr, 0, &needed, &device);
-    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || device.DevInst == 0) { return std::nullopt; }
+    if (const DWORD answered = GetLastError(); answered != ERROR_INSUFFICIENT_BUFFER || device.DevInst == 0) {
+        return failed_at(BdaDriverStep::device_node, answered);
+    }
     BdaDriver driver;
     driver.provider = names.narrow(text_property(set.get(), device, DEVPKEY_Device_DriverProvider));
     driver.version = names.narrow(text_property(set.get(), device, DEVPKEY_Device_DriverVersion));
@@ -85,5 +104,4 @@ std::optional<BdaDriver> BdaDriverReader::read(std::string_view path) const
     driver.family = names.narrow(is_function(instance) ? text_property(set.get(), device, DEVPKEY_Device_Parent) : instance);
     return driver;
 }
-
 } // namespace qvn::adapters
