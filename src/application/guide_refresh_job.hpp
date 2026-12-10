@@ -86,6 +86,7 @@ private:
     std::condition_variable_any wake_;
     GuideRefreshStatus status_;
     std::atomic_flag tune_reported_{};
+    // Last member: it is destroyed and joined first, before what the thread uses.
     std::jthread worker_;
 };
 
