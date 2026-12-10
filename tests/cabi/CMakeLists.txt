@@ -32,7 +32,7 @@ endforeach()
 # The shared library answers through the C interface.
 add_executable(qvn_cabi_shared_smoke shared_smoke.c)
 target_link_libraries(qvn_cabi_shared_smoke PRIVATE qvntuner_shared)
-set_target_properties(qvn_cabi_shared_smoke PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+set_target_properties(qvn_cabi_shared_smoke PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke)
 qvn_target_warnings(qvn_cabi_shared_smoke)
 add_test(NAME cabi_shared_smoke COMMAND qvn_cabi_shared_smoke WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke)

@@ -62,7 +62,7 @@ endif()
 # The C example also proves the header compiles.
 add_executable(qvn_example_c ${PROJECT_SOURCE_DIR}/examples/c/list_channels.c)
 target_link_libraries(qvn_example_c PRIVATE qvntuner_shared)
-set_target_properties(qvn_example_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF OUTPUT_NAME qvn_list_channels)
+set_target_properties(qvn_example_c PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF OUTPUT_NAME qvn_list_channels)
 qvn_target_warnings(qvn_example_c)
 if(WIN32)
     add_custom_command(TARGET qvn_example_c POST_BUILD

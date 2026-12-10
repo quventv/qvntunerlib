@@ -5,7 +5,7 @@
 
 int main(void)
 {
-    qvn_catalog* catalog = NULL;
+    qvn_catalog* catalog = nullptr;
     uint32_t held = 1;
     if ((qvn_abi_version() >> 16) != QVN_ABI_MAJOR) {
         fprintf(stderr, "The library has another major version of the interface.\n");

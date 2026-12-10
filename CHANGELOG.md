@@ -5,6 +5,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [Unreleased]
 
 ### Changed
+- Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface still compiles as C11, as C23 and as C++.
 - Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
 
 ### Added

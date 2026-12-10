@@ -2,7 +2,7 @@
 
 The C interface lets a program in any language that can call C use the library: `include/qvntuner/qvntuner.h` declares it and the shared library `qvntuner` implements it. It covers the catalog of backends, the session, the line-up with the description of each service, scans, the guide and its refresh, the signal of each tuner and the stream of a channel. What it leaves out is listed in [api-stability.md](api-stability.md). The functions mirror those of the C++ interface in [sdk.md](sdk.md), whose behaviour they share.
 
-The header compiles as C11, as C23 and as C++. The interface supports 64-bit targets only.
+The header compiles as C11, as C23 and as C++, so a compiler that offers no later C, as MSVC with C17, can include it; a test compiles it alone in each of the three. The programs of the project that use the interface (the example, the smoke test of the library and the consumer of the package) are written in C23, which is the C of this project. The interface supports 64-bit targets only.
 
 ## Building and linking
 

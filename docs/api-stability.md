@@ -32,6 +32,10 @@ A function, constant or field is deprecated in a minor release: the header marks
 
 Recordings, the list of devices, the passport of a device and the server are in the C++ interface and not yet in the C one. Their statuses exist in the table, so the table stays one list, and no function of the C interface returns them yet. They join in a minor release.
 
+## The language of the C interface
+
+The header stays within C11, which is the promise to a program of any later C and to C++; it does not use the keywords of C23 (`nullptr`, `bool`, `constexpr`), which a C11 compiler would refuse. The C that the project itself writes against it is C23.
+
 ## Known limits
 
 A text ends at its first zero byte, so a name or a title that a broadcaster wrote with a zero byte inside reads shorter in C, and never longer. `qvn_text_size` counts every byte of a document the library writes, which holds no zero byte.
