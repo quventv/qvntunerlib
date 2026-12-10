@@ -13,6 +13,7 @@
 #include "application/band_plan_registry.hpp"
 #include "application/carrier_plan.hpp"
 #include "application/device_quirks.hpp"
+#include "application/tuner.hpp"
 
 namespace qvn::host {
 
@@ -37,7 +38,7 @@ struct HostOptions {
     /// @brief The time each carrier is listened to for its guide before the device is served.
     std::chrono::seconds guide_listen{20};
     /// @brief The longest wait for a tuner to lock or a scan to release it.
-    std::chrono::milliseconds lock_wait{8000};
+    std::chrono::milliseconds lock_wait{application::default_lock_wait};
     /// @brief Whether discovery requests on the network are answered.
     bool discovery = false;
     /// @brief Whether the standalone SAT>IP frontend is served.

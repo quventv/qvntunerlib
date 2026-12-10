@@ -9,6 +9,7 @@
 #include "application/device_inventory.hpp"
 #include "application/device_quirks.hpp"
 #include "application/diagnostics.hpp"
+#include "application/tuner.hpp"
 #include "delivery/native_api_frontend.hpp"
 
 namespace qvn::host {
@@ -30,8 +31,8 @@ public:
     struct Options {
         /// @brief The device or socket the host was asked to read.
         std::string source;
-        /// @brief The longest wait a leaf that opens a session makes.
-        std::chrono::milliseconds wait{};
+        /// @brief The longest wait a leaf that opens a session makes; the default lock wait unless it is told one.
+        std::chrono::milliseconds wait{application::default_lock_wait};
         /// @brief The quirks laid over the probe; empty for none.
         std::shared_ptr<const application::DeviceQuirkTable> quirks;
     };

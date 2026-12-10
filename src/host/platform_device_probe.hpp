@@ -6,6 +6,7 @@
 
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
+#include "application/tuner.hpp"
 
 namespace qvn::host {
 
@@ -15,8 +16,8 @@ struct DeviceProbeRequest {
     std::shared_ptr<application::Diagnostics> diagnostics;
     /// @brief The device or socket the host was asked to read, for a leaf that reads one source.
     std::string source;
-    /// @brief The longest wait a leaf that opens a session makes.
-    std::chrono::milliseconds wait{};
+    /// @brief The longest wait a leaf that opens a session makes; the default lock wait unless it is told one.
+    std::chrono::milliseconds wait{application::default_lock_wait};
 };
 
 /// @brief Makes the probe that reads the passport of a tuner through the interface this platform exposes.

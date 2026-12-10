@@ -17,6 +17,7 @@
 #include "application/teletext_session_fakes.hpp"
 #include "../support/precondition_trap.hpp"
 #include "host/passport_services.hpp"
+#include "host/platform_device_probe.hpp"
 #include "host/teletext_services.hpp"
 
 using namespace qvn;
@@ -131,6 +132,14 @@ TEST_CASE("The passport services serve the device route and answer by what the p
 #else
     CHECK(past->status == 501);
 #endif
+}
+
+TEST_CASE("A wait nobody gave is the default lock wait and never zero", "[host][services][passport]")
+{
+    CHECK(host::PassportServices::Options{}.wait == application::default_lock_wait);
+    CHECK(host::DeviceProbeRequest{}.wait == application::default_lock_wait);
+    CHECK(application::default_lock_wait > 0ms);
+    CHECK(application::default_lock_wait.count() <= application::maximum_lock_wait_ms);
 }
 
 TEST_CASE("The passport services need a diagnostics port", "[host][services][passport]")

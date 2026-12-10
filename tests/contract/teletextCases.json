@@ -2,6 +2,7 @@
   "schema": 1,
   "limits": {"streams": 4, "waits": 4, "longestWaitMilliseconds": 10000, "keepAliveMilliseconds": 15000, "refusal": {"status": 503, "code": "teletext.busy"},
     "opening": {"status": 503, "code": "teletext.opening", "openWaitMilliseconds": 10000}},
+  "sessions": {"most": 2, "idleMilliseconds": 30000, "silenceMilliseconds": 10000},
   "refusedChannels": ["0", "-1", "abc", "one", "00000000001", "4294967296", "99999999999", "99999999999999999999"],
   "labels": [
     {"magazine": 1, "page": 0, "text": "100"},

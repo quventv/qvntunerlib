@@ -105,4 +105,5 @@ void DeviceRoutes::answer_passport(std::size_t ordinal, const application::Tuner
     diagnostics_->debug("devices.served", "The passport of tuner {} was served.", ordinal);
     JsonReply(response).document(DevicePassportDocuments().describe(*passport, QVN_VERSION));
 }
+
 } // namespace qvn::delivery
