@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <utility>
 
@@ -35,6 +36,7 @@ public:
     /// @param on_unknown The unknown-role callback.
     /// @return The wire status.
     template<typename OnUnknown>
+        requires std::invocable<OnUnknown, Error>
     [[nodiscard]] std::int32_t write(Error error, OnUnknown&& on_unknown) const
     {
         return map_status(errors, error, QVN_TD_FAILED, std::forward<OnUnknown>(on_unknown));
@@ -45,6 +47,7 @@ public:
     /// @param on_unknown The unknown-status callback.
     /// @return The application failure.
     template<typename OnUnknown>
+        requires std::invocable<const OnUnknown&, std::int32_t>
     [[nodiscard]] Error read(std::int32_t status, const OnUnknown& on_unknown) const
     {
         if (status < QVN_TD_BUSY || status > QVN_TD_CANCELLED) {
@@ -62,6 +65,7 @@ public:
     /// @param on_unknown The unknown-notice callback.
     /// @return The wire notice, or -1 when unknown.
     template<typename OnUnknown>
+        requires std::invocable<OnUnknown, BdaNotice>
     [[nodiscard]] std::int32_t notice(BdaNotice notice, OnUnknown&& on_unknown) const
     {
         return map_status(notices, notice, static_cast<WireNotice>(-1), std::forward<OnUnknown>(on_unknown));

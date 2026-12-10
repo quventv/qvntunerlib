@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -8,7 +9,7 @@
 
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
-#include "adapters/tsduck/ts_file_tuner.hpp"
+#include "adapters/tsduck/ts_service_reader.hpp"
 #include "table_fixtures.hpp"
 #include "tsDuckContext.h"
 #include "tsPAT.h"
@@ -97,7 +98,7 @@ Bytes multiplex()
 
 std::vector<application::ScannedService> read(const Bytes& bytes)
 {
-    auto services = adapters::TsFileTuner::services(bytes);
+    auto services = adapters::TsServiceReader().read(bytes);
     REQUIRE(services);
     return std::move(*services);
 }
@@ -402,4 +403,22 @@ TEST_CASE("Without programme maps a service keeps what its service table says an
     CHECK(details.scrambled == true);
     CHECK(details.provider == "Rai");
     CHECK_FALSE(details.components.has_value());
+}
+
+TEST_CASE("A stream without a description table gives no services, whatever its length", "[tsduck][reader]")
+{
+    CHECK(adapters::TsServiceReader().read({}).error() == application::TunerError::no_signal);
+    const Bytes partial(100, 0x47);
+    CHECK(adapters::TsServiceReader().read(partial).error() == application::TunerError::no_signal);
+}
+
+TEST_CASE("A packet without the sync byte is dropped and a reader that saw nothing is not complete", "[tsduck][reader]")
+{
+    adapters::TsServiceReader reader;
+    const std::array<std::uint8_t, domain::transport_packet_size> unsynchronised{};
+
+    reader.feed(unsynchronised);
+
+    CHECK_FALSE(reader.complete());
+    CHECK(reader.services().error() == application::TunerError::no_signal);
 }
