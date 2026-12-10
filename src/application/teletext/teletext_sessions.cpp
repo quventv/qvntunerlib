@@ -177,7 +177,7 @@ TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSou
 
 TeletextSessions::~TeletextSessions()
 {
-    // Destroyed after the unlock, so an observer may read the table.
+    // Destroyed after the unlock; observers may read the table.
     std::map<std::uint32_t, std::shared_ptr<TeletextSession>> doomed;
     {
         const std::scoped_lock lock(mutex_);

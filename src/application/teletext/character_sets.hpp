@@ -127,7 +127,7 @@ public:
         const unsigned option = selection.option();
         if (group > 15 || option > 7) { return {std::nullopt, false}; }
         const std::int8_t entry = designations[group][option];
-        // Table 34: Latin G2 pairs with Latin G0, except in group 8.
+        // Table 34: Latin G2 pairs with Latin G0 outside group 8.
         const bool latin_g2 = group <= 3 || (entry >= 0 && group != 8);
         if (entry < 0) { return {std::nullopt, latin_g2}; }
         return {static_cast<NationalOption>(entry), latin_g2};

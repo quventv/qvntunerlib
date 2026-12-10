@@ -90,7 +90,7 @@ public:
 #endif
 #if defined(_WIN32)
         u_long mode = 1;
-        // FIONBIO is an unsigned code that the long parameter receives with its bits unchanged.
+        // FIONBIO is unsigned; the cast keeps its bits.
         if (::ioctlsocket(socket_, static_cast<long>(FIONBIO), &mode) != 0) {
             return false;
         }
@@ -104,7 +104,7 @@ public:
         if (::connect(socket_, reinterpret_cast<const sockaddr*>(&address), size) == 0) {
             return true;
         }
-        // A refusal given at once leaves nothing to wait for: only a connection in progress does.
+        // Only a connection in progress is worth waiting for.
 #if defined(_WIN32)
         if (::WSAGetLastError() != WSAEWOULDBLOCK) {
             return false;
@@ -257,7 +257,7 @@ private:
     std::optional<Json> visit(const domain::AtscMultiplex&) override { return std::nullopt; }
 };
 
-// The bridge states a measure only where its driver does, and only a whole number is one.
+// A measure is a whole number the bridge states.
 std::optional<application::SignalMeasure> decibels(const Json& status, const char* name)
 {
     const auto found = status.find(name);
@@ -267,7 +267,7 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
-// The tuner as the bridge describes it, in the answer to info or in the refusal of a tuner in use.
+// The tuner as the bridge describes it.
 std::optional<application::TunerDevice> described(const Json& message)
 {
     const auto name = message.find("name");
@@ -286,7 +286,7 @@ std::optional<application::TunerDevice> described(const Json& message)
     return application::TunerDevice{name->get<std::string>(), "", std::move(received)};
 }
 
-// Opens one role of the bridge. `refusal` receives the answer of a bridge whose place is taken.
+// Opens one role; `refusal` receives a busy bridge's answer.
 std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Json* refusal = nullptr)
 {
     if (!socket.connect(path)) {

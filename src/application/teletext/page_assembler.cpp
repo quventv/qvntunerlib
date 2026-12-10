@@ -57,7 +57,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magaz
 {
     const auto parsed = read_header(packet);
     if (!parsed.has_value()) {
-        // Close the page in progress; its rows must not join the next.
+        // Its rows must not join the next page.
         ++assembly_.unreadable_headers;
         diagnostics_.debug(site, "A header of magazine {} could not be read; its page in progress is closed ({} unreadable so far).",
             static_cast<unsigned>(packet.magazine), assembly_.unreadable_headers);
