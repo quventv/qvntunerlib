@@ -4,6 +4,18 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-10
+
+### Fixed
+- Read every SAT>IP frame that has arrived in one read, where each read took one frame and five milliseconds and capped a stream near two megabits a second; count the frames that do not hold whole transport packets and say so, and report a server that never answers its setup as a failure, not as a lost device.
+- Pass on the packets of the entitlement control messages named by the programme map of a filtered service, which a scrambled service needs.
+- Number services from descriptor 0x83 only under the EACEM, NorDig and UK DTG private data specifiers and only when the entry is marked visible; hidden services received a number.
+- Stop the wait for a programme map the multiplex does not send after 50,000 packets with no new map; a scan waited for the whole acquisition time.
+- Save a line-up whose service name is not valid UTF-8, writing the replacement character; the save was refused.
+- Log, with a count, an event of the guide that declares a descriptor loop past the end of its section.
+- Name every TSDuck polarization in the satellite carrier switch, so a new one fails the build; take the packet size and sync byte from their constants.
+- Pin in a table test the texts of the pinned TSDuck that the failure mapping reads.
+
 ## [0.9.1] - 2026-12-10
 
 ### Fixed
