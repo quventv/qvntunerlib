@@ -4,6 +4,6 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 
 Name: qvntuner
 Description: Tuner library: the C interface, in the shared library qvntuner.
-Version: @PROJECT_VERSION@
+Version: @QVN_VERSION@
 Libs: -L${libdir} -lqvntuner
 Cflags: -I${includedir}

@@ -1,5 +1,7 @@
 @PACKAGE_INIT@
 
+# The stated version, with the pre-release suffix the version file leaves out.
+set(qvntuner_STATED_VERSION "@QVN_VERSION@")
 # The bridges a program that links the archives copies beside itself, with the files they need.
 # On macOS a bridge searches the TSDuck libraries where the build found them; the package does not copy them.
 set(qvntuner_BRIDGE_DIR "@PACKAGE_QVN_BRIDGE_INSTALL_DIR@")

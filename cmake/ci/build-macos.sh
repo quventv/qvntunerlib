@@ -15,10 +15,14 @@ revision=${1:?Expected full source revision}
 work=${2:?Expected an empty work folder}
 : "${VCPKG_ROOT:?A vcpkg checkout is required}"
 root=$(cd "$(dirname "$0")/../.." && pwd)
+. "$root/cmake/ci/version-suffix.sh"
+suffix=$(qvn_version_suffix)
 producer=$(tr -d '[:space:]' < "$root/cmake/ci/tsduck-revision")
 [[ "$producer" =~ ^[0-9a-f]{40}$ ]]
-# The USB tuner driver macOS lacks, built from its own repository at this revision.
-driver=72fc800335579b9d329b69ee13a185a97fa3d148
+# The USB tuner driver macOS lacks, built from its own repository at this revision, which holds the version below: the package
+# runs the program and refuses one that says another.
+driver=6b2595858aa71ea8bf663dbbb45c515aa0faf889
+driver_version=0.2.2
 
 arch=$(uname -m)
 case "$arch" in
@@ -108,7 +112,7 @@ printf '%s\n' "$producer" > "$work/tsduck-revision"
 CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" -DQVN_VERSION_SUFFIX="$suffix" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
 cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
 # The load command of a linked file states the target asked for, not what its static parts need.
 if grep -q "was built for newer 'macOS' version" "$work/host.log"; then
@@ -123,6 +127,6 @@ pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$wo
     -TsduckRevisionFile "$work/tsduck-revision" -OpenSslPrefix "$openssl_prefix" \
     -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
     -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}" \
-    -HostedDriver "$driver_root/driver"
+    -HostedDriver "$driver_root/driver" -HostedDriverVersion "$driver_version" -HostedDriverRevision "$driver"
 # A compiler that ignores the requested architecture would label foreign code with the name of this payload.
 bash "$root/cmake/ci/require-macos-architecture.sh" "$arch" "$work/payload"

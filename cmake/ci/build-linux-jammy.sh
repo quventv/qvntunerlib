@@ -13,6 +13,7 @@ revision=${1:?Expected full source revision}
 . /src/cmake/ci/jammy-build-contract.sh
 . /src/cmake/ci/build-jobs.sh
 . /src/cmake/ci/linux-presets.sh
+. /src/cmake/ci/version-suffix.sh
 preset=${QVN_PRESET:-gcc}
 qvn_preset_plan "$preset"
 jobs=$(qvn_build_jobs)
@@ -20,7 +21,13 @@ test_jobs=$(qvn_preset_test_jobs "$jobs" "$preset_divisor")
 export VCPKG_MAX_CONCURRENCY="$jobs"
 rid=$(qvn_rid_for_machine "$(uname -m)")
 qvn_assert_clean_checkout /src "$revision"
-if [[ "$preset_package" == 1 ]]; then
+incremental=${QVN_INCREMENTAL:-0}
+[[ "$incremental" =~ ^[01]$ ]]
+if [[ "$incremental" == 1 ]]; then
+    # The tree and the build of the preset stay between revisions; a package is never built over them.
+    [[ "$preset_package" == 0 ]]
+    work=$(qvn_prepare_incremental_work /work "$preset")
+elif [[ "$preset_package" == 1 ]]; then
     work=$(qvn_prepare_revision_work /work "$revision")
     mkdir -p /work/payloads
 else
@@ -28,7 +35,7 @@ else
 fi
 export HOME="$work/home"
 mkdir -p "$HOME"
-git config --global --add safe.directory /src
+git config --global --get-all safe.directory | grep -qx /src || git config --global --add safe.directory /src
 
 baseline=$(python3 -c 'import json; print(json.load(open("/src/vcpkg.json"))["builtin-baseline"])')
 [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
@@ -51,7 +58,7 @@ build_type=()
 [[ -z "$preset_build_type" ]] || build_type=(-DCMAKE_BUILD_TYPE="$preset_build_type")
 cmake --preset "$preset_cmake" -B "$build" ${build_type[@]+"${build_type[@]}"} ${preset_cmake_options[@]+"${preset_cmake_options[@]}"} \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" \
+    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" -DQVN_VERSION_SUFFIX="$(qvn_version_suffix)" \
     '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
 cmake --build "$build" --parallel "$jobs"
 for target in ${preset_targets[@]+"${preset_targets[@]}"}; do

@@ -163,14 +163,28 @@ try {
     Refuses {Assert-NativeBuildInfo ('{"version":"0.4.0","sourceCommit":"' + $revision + '"}') '0.5.0' $revision} 'version mismatch'
     $build = Join-Path $fixture 'build'
     New-Item -ItemType Directory -Path (Join-Path $build 'CMakeFiles/4.5.1') -Force | Out-Null
-    $cache = @("CMAKE_PROJECT_VERSION:STATIC=0.5.0","QVN_SOURCE_COMMIT:STRING=$revision","CMAKE_BUILD_TYPE:STRING=Release",
+    $cache = @("QVN_VERSION:INTERNAL=0.5.0","QVN_SOURCE_COMMIT:STRING=$revision","CMAKE_BUILD_TYPE:STRING=Release",
         'CMAKE_CACHE_MAJOR_VERSION:INTERNAL=4','CMAKE_CACHE_MINOR_VERSION:INTERNAL=5','CMAKE_CACHE_PATCH_VERSION:INTERNAL=1')
     Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Set-Content -LiteralPath (Join-Path $build 'CMakeFiles/4.5.1/CMakeCXXCompiler.cmake') @('set(CMAKE_CXX_COMPILER_ID "GNU")','set(CMAKE_CXX_COMPILER_VERSION "16.2.0")')
     $metadata = Read-NativeBuildMetadata $build
     Require ($metadata.SourceCommit -ceq $revision -and $metadata.Compiler.version -ceq '16.2.0') 'Build metadata not preserved'; $cases++
+    foreach ($stated in '0.5.0-rc01', '0.5.0-rc99') {
+        $cache[0] = "QVN_VERSION:INTERNAL=$stated"; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
+        Require ((Read-NativeBuildMetadata $build).Version -ceq $stated) "Pre-release version not kept: $stated"; $cases++
+    }
+    foreach ($stated in '0.5.0-rc1', '0.5.0-rc001', '0.5.0-beta', '0.5.0-RC01', '0.5.0-rc01-x', '0.5') {
+        $cache[0] = "QVN_VERSION:INTERNAL=$stated"; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
+        Refuses {Read-NativeBuildMetadata $build} "stated version $stated"
+    }
+    $cache[0] = 'QVN_VERSION:INTERNAL=0.5.0'
+    Assert-NativeBuildInfo ('{"version":"0.5.0-rc01","sourceCommit":"' + $revision + '"}') '0.5.0-rc01' $revision; $cases++
+    Refuses {Assert-NativeBuildInfo ('{"version":"0.5.0","sourceCommit":"' + $revision + '"}') '0.5.0-rc01' $revision} 'printed version without its suffix'
     $cache[1] += 'extra'; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Refuses {Read-NativeBuildMetadata $build} 'cache revision prefix'
+
+    Require ((Get-VersionSuffix '') -ceq '' -and (Get-VersionSuffix '-rc07') -ceq '-rc07') 'Version suffix not kept'; $cases++
+    foreach ($bad in '-rc7', '-rc007', 'rc07', '-beta', '-RC07', '-rc07 ', '+rc07') { Refuses {Get-VersionSuffix $bad} "version suffix $bad" }
 
     $tsduckRevision = '9c599d7672e22e89954a37295a604e49efea3b52'
     $revisionFile = Join-Path $fixture 'tsduck-revision'
@@ -329,6 +343,11 @@ try {
     Assert-NativeManifest $stage @('qvntuner.exe')
     Complete-NativePackageStage $stage $destination
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
+    Assert-HostedDriverVersion 'qvnusbdvb 0.2.2' '0.2.2'; $cases++
+    Refuses {Assert-HostedDriverVersion 'qvnusbdvb 0.2.1' '0.2.2'} 'a driver of another version' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion 'usage: qvnusbdvb probe' '0.2.2'} 'a program that prints its usage' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion '' '0.2.2'} 'a program that says nothing' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion 'qvnusbdvb 0.2.2' '0.2'} 'an expected value that is no version' 'is not a version'
     $shell=(Get-Process -Id $PID).Path
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     # A shell that has to start gets a wide deadline.

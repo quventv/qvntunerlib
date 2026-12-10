@@ -11,10 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl build-essential xz-utils file gpgv \
     libgmp-dev libmpfr-dev libmpc-dev libisl-dev zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
-COPY build-jobs.sh /opt/qvn-ci/build-jobs.sh
+# Only image-jobs.sh is copied here: a layer that builds the compiler depends on nothing that changes with the runs.
+COPY image-jobs.sh /opt/qvn-ci/image-jobs.sh
 RUN set -eux; \
-    . /opt/qvn-ci/build-jobs.sh; \
-    jobs=$(qvn_build_jobs); \
+    . /opt/qvn-ci/image-jobs.sh; \
+    jobs=$(qvn_machine_jobs); \
     curl --fail --location --retry 2 "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VERSION}/gcc-${GCC_VERSION}.tar.xz" -o /tmp/gcc.tar.xz; \
     echo "${GCC_SHA256}  /tmp/gcc.tar.xz" | sha256sum --check; \
     curl --fail --location --retry 2 "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VERSION}/gcc-${GCC_VERSION}.tar.xz.sig" -o /tmp/gcc.tar.xz.sig; \
@@ -77,7 +78,7 @@ ENV CC=gcc-16 CXX=g++-16 LC_ALL=C.UTF-8 TSDUCK=/usr QVN_GCC_DOC=/opt/gcc-${GCC_V
 ENV QVN_CONTAINER_BASE_DIGEST=sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 COPY tsduck-revision /opt/tsduck-pinned-revision
-COPY build-jobs.sh build-tsduck-fork.sh /opt/qvn-ci/
+COPY image-jobs.sh build-tsduck-fork.sh /opt/qvn-ci/
 RUN --mount=type=bind,from=tsduck-source,target=/mnt/tsduck set -eux; \
     mkdir /tmp/tsduck; \
     cp -a /mnt/tsduck/. /tmp/tsduck/; \
@@ -104,8 +105,8 @@ ARG DOXYGEN_VERSION=1.18.0
 ARG DOXYGEN_TAG=Release_1_18_0
 ARG DOXYGEN_SHA256=a1deed70a6785bbec95a2b2a9e419dc7f7b223a9d74a8644ae611c8e2dcdd354
 RUN set -eux; \
-    . /opt/qvn-ci/build-jobs.sh; \
-    jobs=$(qvn_build_jobs); \
+    . /opt/qvn-ci/image-jobs.sh; \
+    jobs=$(qvn_machine_jobs); \
     curl --fail --location --retry 2 "https://github.com/doxygen/doxygen/releases/download/${DOXYGEN_TAG}/doxygen-${DOXYGEN_VERSION}.src.tar.gz" -o /tmp/doxygen.tar.gz; \
     echo "${DOXYGEN_SHA256}  /tmp/doxygen.tar.gz" | sha256sum --check; \
     mkdir /tmp/doxygen-source /tmp/doxygen-build; \

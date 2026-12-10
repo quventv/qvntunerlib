@@ -42,6 +42,41 @@ qvn_prepare_revision_work() {
     printf '%s\n' "$work"
 }
 
+# Prints the folder an incremental run keeps for a preset between revisions: its source tree, its build folder and its tools.
+# $1: the work root. $2: the preset.
+qvn_prepare_incremental_work() {
+    local root=$1 preset=$2
+    [[ -d "$root" && "$preset" =~ ^[a-z][a-z0-9-]*$ ]] || return 1
+    local work="$root/incremental/$preset"
+    mkdir -p -- "$work" || {
+        echo "Incremental work directory cannot be created" >&2
+        return 1
+    }
+    printf '%s\n' "$work"
+}
+
+# Takes the lock of a folder, which keeps two runs of one preset from building in the same tree.
+# A lock whose owner has gone is taken over. $1: the folder.
+qvn_lock_folder() {
+    local folder=$1 owner
+    [[ -d "$folder" ]] || return 1
+    if ! mkdir -- "$folder/.lock" 2>/dev/null; then
+        owner=$(cat -- "$folder/.lock/owner" 2>/dev/null || true)
+        if [[ "$owner" =~ ^[0-9]+$ ]] && kill -0 "$owner" 2>/dev/null; then
+            echo "Another run holds $folder" >&2
+            return 1
+        fi
+        rm -rf -- "$folder/.lock"
+        mkdir -- "$folder/.lock" || return 1
+    fi
+    printf '%s\n' "$$" > "$folder/.lock/owner"
+}
+
+# Gives the lock of a folder back. $1: the folder.
+qvn_unlock_folder() {
+    rm -rf -- "${1:?Folder}/.lock"
+}
+
 # The work folder of a run that packages nothing, which may be made again for the same revision: a sanitizer or coverage
 # run leaves no payload that a second run could mix with its own.
 qvn_prepare_preset_work() {

@@ -1,0 +1,8 @@
+# ThreadSanitizer suppressions of the tests.
+#
+# libhdhomerun stops the thread that receives the video of a device with a volatile flag, `terminate`, which
+# hdhomerun_video_destroy writes and hdhomerun_video_thread_execute reads, and then joins the thread before it frees
+# the object (hdhomerun_video.c). The race is on that one flag and ends at the join; the library is not ours and is not
+# patched. The session stops the stream before it releases the device, so nothing reads the object after it is freed.
+race:hdhomerun_video_destroy
+race:hdhomerun_video_thread_execute

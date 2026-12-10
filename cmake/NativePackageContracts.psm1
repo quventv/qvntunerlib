@@ -389,6 +389,11 @@ function Assert-NativeManifest([string] $Stage, [string[]] $RuntimePaths) {
     if ($covered.Count -ne $runtime.Count) { throw 'Runtime licence closure is incomplete' }
 }
 
+function Get-VersionSuffix([string] $Suffix = $env:QVN_VERSION_SUFFIX) {
+    if ($Suffix -cnotmatch '^(-rc[0-9]{2})?$') { throw 'QVN_VERSION_SUFFIX must be empty or -rcNN' }
+    return $Suffix
+}
+
 function Read-NativeBuildMetadata([string] $Build) {
     $cache = Join-Path $Build 'CMakeCache.txt'
     function CacheValue([string] $Key) {
@@ -396,11 +401,11 @@ function Read-NativeBuildMetadata([string] $Build) {
         if ($found.Count -ne 1) { throw "Missing or duplicate cache metadata: $Key" }
         return $found[0].Matches[0].Groups[1].Value
     }
-    $version = CacheValue 'CMAKE_PROJECT_VERSION'
+    $version = CacheValue 'QVN_VERSION'
     $revision = CacheValue 'QVN_SOURCE_COMMIT'
     $type = CacheValue 'CMAKE_BUILD_TYPE'
     $cmakeVersion = '{0}.{1}.{2}' -f (CacheValue 'CMAKE_CACHE_MAJOR_VERSION'), (CacheValue 'CMAKE_CACHE_MINOR_VERSION'), (CacheValue 'CMAKE_CACHE_PATCH_VERSION')
-    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $type -cne 'Release') {
+    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]{2})?$' -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $type -cne 'Release') {
         throw 'Invalid Release build metadata'
     }
     $compiler = Join-Path $Build "CMakeFiles/$cmakeVersion/CMakeCXXCompiler.cmake"
@@ -428,6 +433,12 @@ function Get-PinnedTsduckRevision([string] $PinFile = (Join-Path $PSScriptRoot '
     $revision = ([string](Get-Content -LiteralPath $PinFile -Raw)).Trim()
     if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'The pinned TSDuck revision is not a full revision' }
     return $revision
+}
+
+# The version the packaged driver says must be the one the builder expects of the revision it pinned.
+function Assert-HostedDriverVersion([string] $Said, [string] $Expected) {
+    if ($Expected -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'The expected version of the hosted driver is not a version' }
+    if ($Said -cne "qvnusbdvb $Expected") { throw 'Packaged driver version mismatch' }
 }
 
 function Read-TsduckProducerRevision([string] $RevisionFile, [string] $ExpectedRevision) {
@@ -541,4 +552,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Get-WindowsEnvironment,Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile
+Export-ModuleMember -Function Get-VersionSuffix,Get-WindowsEnvironment,Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile,Assert-HostedDriverVersion

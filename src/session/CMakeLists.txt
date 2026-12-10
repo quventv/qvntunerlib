@@ -16,5 +16,5 @@ add_library(qvn_session STATIC
 add_library(qvn::session ALIAS qvn_session)
 target_include_directories(qvn_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(qvn_session PUBLIC qvn::application spdlog::spdlog)
-target_compile_definitions(qvn_session PRIVATE QVN_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(qvn_session PRIVATE QVN_VERSION="${QVN_VERSION}")
 qvn_target_warnings(qvn_session)
