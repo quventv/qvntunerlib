@@ -1,48 +1,27 @@
-// Any bytes as the guide snapshot; accepted ones round-trip.
+// Any bytes as a guide snapshot; accepted ones round-trip.
 #include <chrono>
 #include <cstddef>
-#include <cstdlib>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
+#include <cstdlib>
 #include <memory>
-#include <random>
 #include <string>
-#include <system_error>
 
 #include <spdlog/logger.h>
 
-#include "host/file_guide_persistence.hpp"
-
-namespace {
-
-/// @brief Gets the folder of this process, which a run empties before each input.
-std::filesystem::path folder()
-{
-    static const auto path = std::filesystem::temp_directory_path() / ("qvn-guide-fuzz-" + std::to_string(std::random_device{}()));
-    return path;
-}
-
-} // namespace
+#include "host/guide_snapshot_codec.hpp"
+#include "host/snapshot_log.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
-    std::error_code error;
-    std::filesystem::remove_all(folder(), error);
-    std::filesystem::create_directories(folder(), error);
-    if (error) { return 0; }
-    {
-        std::ofstream file(folder() / "guide.json", std::ios::binary);
-        file.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
-    }
+    static const qvn::host::GuideSnapshotLimits limits;
+    static const qvn::host::GuideSnapshotCodec codec(limits);
+    static qvn::host::SnapshotLog log(std::make_shared<spdlog::logger>("fuzz"), "Guide");
 
-    const auto logger = std::make_shared<spdlog::logger>("fuzz");
-    qvn::host::FileGuidePersistence persistence(folder(), logger);
-    const auto events = persistence.load();
-    if (!events.empty()) {
-        // What was read can be written back the same.
-        const auto saved = persistence.save(events, std::chrono::sys_seconds{});
-        if (saved && persistence.load().size() != events.size()) { std::abort(); }
+    const auto events = codec.restored(std::string(reinterpret_cast<const char*>(data), size), log);
+    if (events && !events->empty()) {
+        // Accepted events are written and read back the same.
+        const auto again = codec.restored(codec.written(*events, std::chrono::sys_seconds{}), log);
+        if (!again || again->size() != events->size()) { std::abort(); }
     }
     return 0;
 }
