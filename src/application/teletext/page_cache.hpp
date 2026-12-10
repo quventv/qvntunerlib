@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -40,6 +41,8 @@ struct TeletextPageChange {
     std::uint64_t sequence;
     /// @brief The page stored.
     TeletextPageKey key;
+    /// @brief Page this change stored; empty once pushed out of the retained changes.
+    std::shared_ptr<const TeletextPage> page;
 };
 
 /// @brief Holds the changes made after a given one.
@@ -55,15 +58,17 @@ struct TeletextChanges {
 /// @brief Keeps the latest transmission of each page of a service and tells the readers when one changes.
 /// @details A page replaces the one with the same magazine, page number and sub-code. Past `max_pages` the page stored
 /// longest ago is dropped. Every storing is a numbered change, the last `max_changes` of which are kept, and a reader
-/// that waits for changes is woken by the next one or by `close`. The cache may be read from any thread while the
-/// thread of the reception stores pages.
+/// that waits for changes is woken by the next one or by `close`. The last `retained_snapshots` changes keep their page.
+/// Readable from any thread while one thread stores.
 class TeletextPageCache final : public TeletextPageSink {
 public:
     /// @brief The most bytes of pages one cache holds.
     static constexpr std::size_t max_bytes = std::size_t{8} * 1024 * 1024;
     /// @brief The most pages the cache holds, the same on every platform; they fit in `max_bytes`.
     static constexpr std::size_t max_pages = 512;
-    static_assert(max_pages * sizeof(TeletextPage) <= max_bytes, "the pages of a cache must fit its bytes");
+    /// @brief Latest changes that keep the page they stored.
+    static constexpr std::size_t retained_snapshots = 8;
+    static_assert((max_pages + retained_snapshots) * sizeof(TeletextPage) <= max_bytes, "the pages of a cache must fit its bytes");
     /// @brief The most changes the cache remembers.
     static constexpr std::size_t max_changes = 256;
 
@@ -74,6 +79,10 @@ public:
     /// @brief Stores a page.
     /// @param stored The page.
     void page(const TeletextPage& stored) override;
+
+    /// @brief Tells whether the cache holds no page.
+    /// @return `true` when it holds none.
+    [[nodiscard]] bool empty() const;
 
     /// @brief Lists the pages held.
     /// @return Their keys, in order.
@@ -118,7 +127,7 @@ public:
 
 private:
     struct Entry {
-        TeletextPage page;
+        std::shared_ptr<const TeletextPage> page;
     };
 
     void drop_oldest();

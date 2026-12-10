@@ -8,6 +8,7 @@
 #include <variant>
 #include <vector>
 
+#include "application/handled_exception.hpp"
 #include "application/reception_watch.hpp"
 
 namespace qvn::application::teletext {
@@ -104,7 +105,13 @@ void TeletextSession::release() noexcept
 
 void TeletextSession::run(const std::stop_token& stop)
 {
-    finish(pump(stop));
+    auto reason = TeletextSessionEnd::failed;
+    try {
+        reason = pump(stop);
+    } catch (...) {
+        diagnostics_.warning(site, "The session of channel {} failed: {}.", channel_, HandledException().text());
+    }
+    finish(reason);
 }
 
 TeletextSessionEnd TeletextSession::pump(const std::stop_token& stop)
@@ -132,6 +139,8 @@ std::optional<TeletextSessionEnd> TeletextSession::read_once()
 
 void TeletextSession::finish(TeletextSessionEnd reason)
 {
+    // No user may join a session that is ending.
+    use_.retire();
     stream_.reset();
     decoder_.flush();
     // A session nobody uses gives its pages back.
@@ -162,6 +171,7 @@ void TeletextSession::say_end(TeletextSessionEnd reason)
     switch (reason) {
     case TeletextSessionEnd::source_ended:
     case TeletextSessionEnd::stopped:
+    case TeletextSessionEnd::failed:
         diagnostics_.info(site, "The session of channel {} ended ({}) after {} pages.", channel_, code, stats.assembly.pages);
         break;
     case TeletextSessionEnd::too_slow:
@@ -190,6 +200,8 @@ TeletextSessions::~TeletextSessions()
         for (auto& [channel, session] : sessions_) { session->request_stop(); }
         doomed.swap(sessions_);
     }
+    // A lease may outlive the table; its thread may not.
+    for (auto& [channel, session] : doomed) { static_cast<void>(session->wait_until_finished(limits_.stop_wait)); }
 }
 
 std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::uint32_t channel)

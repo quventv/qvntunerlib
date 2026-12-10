@@ -99,6 +99,8 @@ enum class TeletextSessionEnd {
     idle,
     /// @brief The host stopped it.
     stopped,
+    /// @brief Reading or decoding threw.
+    failed,
 };
 
 /// @brief Gets the stable code of the end of a session.
@@ -112,6 +114,7 @@ enum class TeletextSessionEnd {
     case TeletextSessionEnd::silent: return "silent";
     case TeletextSessionEnd::idle: return "idle";
     case TeletextSessionEnd::stopped: return "stopped";
+    case TeletextSessionEnd::failed: return "failed";
     }
     std::unreachable();
 }
@@ -128,6 +131,8 @@ struct TeletextSessionLimits {
     std::chrono::milliseconds silence_patience{10'000};
     /// @brief The longest a request waits for another request to finish opening the same channel, measured on the clock of the sessions.
     std::chrono::milliseconds open_wait{10'000};
+    /// @brief Longest wait per session at destruction.
+    std::chrono::milliseconds stop_wait{10'000};
 };
 
 /// @brief Tells how a session ended and what its decoder counted, for the host to report.
@@ -164,7 +169,7 @@ public:
 
 /// @brief Decodes the teletext of one open channel on a thread of its own.
 /// @details The session reads the stream of the channel, feeds its decoder and ends when the channel is lost, when the
-/// stream is silent for longer than the patience, when it has had no user for the idle time, or when it is stopped. At
+/// stream is silent for longer than the patience, when it has had no user for the idle time, when it is stopped, or when reading or decoding throws. At
 /// its end the decoder is flushed, the cache is closed, the stream is released and the report is given once.
 class TeletextSession final {
 public:
@@ -216,7 +221,7 @@ public:
     void request_stop() noexcept;
 
     /// @brief Counts a user of the session, which keeps it from going idle.
-    /// @return `true` if the user was counted; `false` when the session has already decided to end as idle, which no user can prevent.
+    /// @return `true` if counted; `false` when the session is ending.
     [[nodiscard]] bool try_acquire() noexcept;
 
     /// @brief Counts a user less and marks the session as used now.
@@ -304,7 +309,7 @@ public:
     /// @brief Makes the table.
     /// @param streams Opens the streams of channels; it must outlive the table.
     /// @param pids Tells the PID of the teletext of a channel; it must outlive the table.
-    /// @param clock Gives the instants of the sessions; it must outlive the table.
+    /// @param clock Clock of the sessions; must outlive the table and its leases.
     /// @param limits The limits.
     /// @param observer Receives the report of each session that ends; it must outlive the table.
     /// @param diagnostics Takes the lines the table and its sessions write; it must outlive the table.
@@ -315,7 +320,7 @@ public:
     TeletextSessions(const TeletextSessions&) = delete;
     TeletextSessions& operator=(const TeletextSessions&) = delete;
 
-    /// @brief Stops every session and waits for their threads.
+    /// @brief Stops every session and waits for each to end.
     ~TeletextSessions();
 
     /// @brief Takes a share of the session of a channel, opening it if it is not open.
@@ -327,6 +332,10 @@ public:
     /// @param channel The channel number.
     /// @return `true` if the PID source knows one.
     [[nodiscard]] bool carries(std::uint32_t channel) const { return pids_.pid_of(channel).has_value(); }
+
+    /// @brief Gets the clock of the sessions.
+    /// @return The clock.
+    [[nodiscard]] const SteadyClock& clock() const noexcept { return clock_; }
 
     /// @brief Gets how many sessions the table holds, ended ones not yet replaced included.
     /// @return The count.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -67,6 +68,9 @@ class TeletextSubtitleExtractor final : public TeletextPageSink {
 public:
     /// @brief The longest a subtitle is shown when no page ends it: ten seconds of the 90 kHz clock.
     static constexpr std::uint64_t max_cue_ticks = 10ULL * 90'000ULL;
+    /// @brief The same limit as real time.
+    static constexpr std::chrono::milliseconds max_cue_time{10'000};
+    static_assert(max_cue_time.count() * 90 == static_cast<long long>(max_cue_ticks), "both spell the same ten seconds");
     /// @brief The size of the time stamp range: 33 bits.
     static constexpr std::uint64_t pts_range = Pts::range;
 
@@ -84,8 +88,15 @@ public:
     /// @param page The page; pages of another number are left.
     void page(const TeletextPage& page) override;
 
-    /// @brief Ends the subtitle shown, as when the stream ends.
+    /// @brief Ends the subtitle on show.
     void flush();
+
+    /// @brief Gets when the subtitle on show began.
+    /// @return Its time stamp in 90 kHz ticks, or nothing when no subtitle is on show.
+    [[nodiscard]] std::optional<std::uint64_t> showing() const noexcept
+    {
+        return shown_.has_value() ? std::optional<std::uint64_t>(shown_->start.ticks()) : std::nullopt;
+    }
 
 private:
     struct Shown {

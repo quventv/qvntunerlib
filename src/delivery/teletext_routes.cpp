@@ -199,8 +199,9 @@ std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& 
     }
     const std::uint32_t channel = number->value();
     if (!sessions_.carries(channel)) {
-        diagnostics_->debug("teletext.channel_refused", "Teletext of channel {} was refused: {}.", channel, application::teletext::code_of(TeletextOpenError::absent));
-        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, application::teletext::code_of(TeletextOpenError::absent));
+        const auto code = application::teletext::code_of(TeletextOpenError::absent);
+        write_refusal(*diagnostics_, level_of(TeletextOpenError::absent), channel, code);
+        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, code);
         return std::nullopt;
     }
     return channel;
@@ -243,7 +244,7 @@ void TeletextRoutes::list(const httplib::Request& request, httplib::Response& re
     const auto admitted = admit(request, response);
     if (!admitted.has_value()) { return; }
     const auto& cache = admitted->lease->cache();
-    if (admitted->wait.waits() && cache.keys().empty()) { static_cast<void>(cache.wait_for_change(0, admitted->wait.duration())); }
+    if (admitted->wait.waits() && cache.empty()) { static_cast<void>(cache.wait_for_change(0, admitted->wait.duration())); }
     const auto sequence = cache.sequence();
     JsonReply(response).document(TeletextDocuments().list(cache.keys(), sequence));
 }
@@ -290,7 +291,7 @@ void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Respons
     const auto wanted = page_of(request.matches[2].str(), 0);
     if (!wanted.has_value()) { return refuse_page(response); }
     open_stream(request, response, [this, wanted](const application::teletext::TeletextPageCache& cache) {
-        return std::make_unique<TeletextSubtitleFeed>(cache, wanted->magazine, wanted->page, times_.keep_alive);
+        return std::make_unique<TeletextSubtitleFeed>(cache, wanted->magazine, wanted->page, sessions_.clock(), times_.keep_alive);
     });
 }
 

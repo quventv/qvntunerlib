@@ -5,7 +5,9 @@
 #include <variant>
 
 #include "../application/teletext_page_builder.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "application/steady_clock.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "delivery/teletext_feeds.hpp"
 
@@ -17,6 +19,7 @@ using application::teletext::TeletextPageCache;
 namespace {
 
 const testing::TeletextPageBuilder build{};
+const application::SystemSteadyClock system_clock;
 
 /// @brief Makes a page of a magazine and number, with a sub-code, a time stamp and boxed text of one row when asked.
 TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t subcode, std::optional<std::uint64_t> pts = std::nullopt,
@@ -143,7 +146,7 @@ TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
 
     const auto started = std::chrono::steady_clock::now();
     const auto chunk = feed.next();
@@ -156,7 +159,7 @@ TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
     static_cast<void>(feed.next());
 
     cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
@@ -172,7 +175,7 @@ TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[d
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
     static_cast<void>(feed.next());
 
     cache.page(page_of(8, 0x77, 1, 90'000, "Hi"));
@@ -185,7 +188,7 @@ TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, the
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
     static_cast<void>(feed.next());
     cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
     static_cast<void>(feed.next());
@@ -201,7 +204,7 @@ TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
     static_cast<void>(feed.next());
     for (std::size_t count = 0; count < TeletextPageCache::max_changes + 10; ++count) {
         cache.page(page_of(1, static_cast<std::uint8_t>(count % 200), static_cast<std::uint16_t>(count / 200)));
@@ -217,7 +220,7 @@ TEST_CASE("An idle subtitle feed writes a comment line and a closed one with not
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
-    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 20ms);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 20ms);
     static_cast<void>(feed.next());
 
     const auto idle = feed.next();
@@ -227,4 +230,55 @@ TEST_CASE("An idle subtitle feed writes a comment line and a closed one with not
     CHECK(is_idle(idle));
     CHECK(text_of(end).empty());
     CHECK(is_end(end));
+}
+
+TEST_CASE("A subtitle feed tells both cues of a page rewritten twice between two steps", "[delivery][teletext][feeds]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, system_clock, 5000ms);
+    static_cast<void>(feed.next());
+
+    cache.page(page_of(8, 0x88, 1, 90'000, "One"));
+    cache.page(page_of(8, 0x88, 1, 180'000, "Two"));
+    cache.page(page_of(8, 0x88, 1, 270'000));
+    const auto chunk = feed.next();
+
+    CHECK(contains(text_of(chunk), "{\"start\":90000,\"duration\":90000,\"lines\":[\"One\"]}"));
+    CHECK(contains(text_of(chunk), "{\"start\":180000,\"duration\":90000,\"lines\":[\"Two\"]}"));
+}
+
+TEST_CASE("A subtitle feed tells the cue nobody ended once it has been on show for the longest a cue lasts", "[delivery][teletext][feeds]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    testing::ManualSteadyClock clock;
+    TeletextPageCache cache(diagnostics);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, clock, 5ms, 40ms);
+    static_cast<void>(feed.next());
+    cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
+    CHECK(is_idle(feed.next()));
+
+    clock.advance(39ms);
+    CHECK(is_idle(feed.next()));
+    clock.advance(1ms);
+    const auto told = text_of(feed.next());
+
+    CHECK(contains(told, "{\"start\":90000,\"duration\":900000,\"lines\":[\"Hi\"]}"));
+    CHECK(is_idle(feed.next()));
+}
+
+TEST_CASE("A cue that a page ended in time is not told a second time when the wait runs out", "[delivery][teletext][feeds]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    testing::ManualSteadyClock clock;
+    TeletextPageCache cache(diagnostics);
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, clock, 5ms, 20ms);
+    static_cast<void>(feed.next());
+    cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
+    cache.page(page_of(8, 0x88, 2, 180'000));
+    const auto told = text_of(feed.next());
+    clock.advance(1h);
+
+    CHECK(contains(told, "\"lines\":[\"Hi\"]"));
+    CHECK(is_idle(feed.next()));
 }

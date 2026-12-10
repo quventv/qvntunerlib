@@ -50,9 +50,7 @@ public:
 };
 
 /// @brief Keeps the documents of the pages written last, so that a page nobody changed is not written again.
-/// @details A page is found by comparing it with the pages kept, which costs far less than writing its thousand cells.
-/// The `capacity` pages used last are kept, a megabyte or so. It may be used from any thread; two requests for one new
-/// page may both write it.
+/// @details Pages are compared with the kept ones; the `capacity` pages used last stay. Thread-safe; two requests for a new page may both write it.
 class TeletextRenderedPages final {
 public:
     /// @brief The most pages kept.
@@ -69,8 +67,10 @@ private:
         std::shared_ptr<const std::string> document;
     };
 
+    void keep(const std::shared_ptr<const Entry>& entry) const;
+
     mutable std::mutex mutex_;
-    mutable std::list<Entry> kept_;
+    mutable std::list<std::shared_ptr<const Entry>> kept_;
 };
 
 } // namespace qvn::delivery

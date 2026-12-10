@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -657,4 +658,100 @@ TEST_CASE("A session that ended as idle gives its pages back", "[teletext][sessi
     REQUIRE(rig.reports.wait_for_count(1));
     CHECK(cache->closed());
     CHECK(cache->keys().empty());
+}
+
+TEST_CASE("A stream that throws ends its session as failed and reports it, and the channel opens again afterwards", "[teletext][sessions]")
+{
+    Rig rig;
+    auto lease = rig.sessions.acquire(7);
+    REQUIRE(lease.has_value());
+
+    rig.streams.state_of(7)->fail_read = true;
+
+    REQUIRE(lease.value()->wait_until_finished(5s));
+    CHECK(ended_as(*lease.value(), TeletextSessionEnd::failed));
+    CHECK(lease.value()->cache().closed());
+    REQUIRE(rig.reports.wait_for_count(1));
+    {
+        const std::scoped_lock lock(rig.reports.mutex);
+        CHECK(rig.reports.reports[0].end == TeletextSessionEnd::failed);
+    }
+    const auto lines = rig.diagnostics.lines();
+    const bool cause_written = std::ranges::any_of(lines, [](const auto& each) { return each.message.contains("fixture read failure"); });
+    CHECK(cause_written);
+    const auto again = rig.sessions.acquire(7);
+    CHECK(again.has_value());
+    CHECK(rig.streams.opens == 2);
+}
+
+TEST_CASE("A lease that outlives the table finds its session ended and reported, so nothing runs on a destroyed table", "[teletext][sessions]")
+{
+    ScriptedStreams streams;
+    FixedPids pids;
+    ManualSteadyClock clock;
+    Reports reports;
+    testing::RecordingDiagnostics diagnostics;
+    auto sessions = std::make_unique<TeletextSessions>(streams, pids, clock, limits(), reports, diagnostics);
+    auto lease = sessions->acquire(7);
+    REQUIRE(lease.has_value());
+
+    sessions.reset();
+
+    CHECK(reports.count() == 1);
+    CHECK(ended_as(*lease.value(), TeletextSessionEnd::stopped));
+    CHECK(lease.value()->cache().closed());
+}
+
+namespace {
+
+/// @brief Holds the report of an ending session until the test lets it go.
+class GatedObserver final : public TeletextSessionObserver {
+public:
+    void ended(const TeletextSessionReport&) override
+    {
+        ++entered;
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [this] { return open; });
+    }
+
+    void let_go()
+    {
+        {
+            const std::scoped_lock lock(mutex);
+            open = true;
+        }
+        changed.notify_all();
+    }
+
+    std::atomic<int> entered{0};
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool open = false;
+};
+
+} // namespace
+
+TEST_CASE("A request that arrives while a session is ending is not given that session", "[teletext][sessions]")
+{
+    ScriptedStreams streams;
+    FixedPids pids;
+    ManualSteadyClock clock;
+    GatedObserver observer;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextSessions sessions(streams, pids, clock, limits(), observer, diagnostics);
+    auto first = sessions.acquire(7);
+    REQUIRE(first.has_value());
+    streams.state_of(7)->end(StreamEnd::source_ended);
+    REQUIRE(eventually([&] { return observer.entered.load() == 1; }));
+
+    // The request opens its own session meanwhile.
+    auto second = std::async(std::launch::async, [&] { return sessions.acquire(7); });
+    const bool answered = second.wait_for(5s) == std::future_status::ready;
+    observer.let_go();
+
+    CHECK(answered);
+    auto replaced = second.get();
+    REQUIRE(replaced.has_value());
+    CHECK(&**replaced != &**first);
+    CHECK(streams.opens.load() == 2);
 }

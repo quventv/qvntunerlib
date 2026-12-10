@@ -64,6 +64,7 @@ struct StreamState {
     std::condition_variable changed;
     std::deque<Item> script;
     std::atomic<bool> alive{true};
+    std::atomic<bool> fail_read{false};
 };
 
 class ScriptedStream final : public ChannelStream {
@@ -73,6 +74,7 @@ public:
 
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
+        if (state_->fail_read.load()) { throw std::runtime_error("fixture read failure"); }
         std::unique_lock lock(state_->mutex);
         state_->changed.wait_for(lock, wait, [this] { return !state_->script.empty(); });
         if (state_->script.empty()) { return std::unexpected(StreamEnd::idle); }

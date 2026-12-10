@@ -7,11 +7,12 @@
 
 #include "application/silent_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
-#include "application/teletext/transport_aligner.hpp"
+#include "application/transport_aligner.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
     using namespace qvn::application::teletext;
+    using qvn::application::TransportAligner;
     if (size < 2) { return 0; }
     const std::size_t chunk = 1 + data[0];
     const std::span<const std::uint8_t> input(data + 1, size - 1);
