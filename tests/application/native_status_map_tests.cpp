@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <utility>
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 namespace {
 enum Wire : std::int32_t { first = 1, second = 2 };
@@ -108,4 +109,56 @@ TEST_CASE("Native signal conversion never substitutes lock or an invented percen
     CHECK(invalid.locked == 1);
     CHECK(invalid.strength.unit == QVN_NATIVE_ABSENT);
     CHECK(invalid.quality.unit == QVN_NATIVE_ABSENT);
+}
+
+TEST_CASE("Every measure unit and scale crosses the signal wire and comes back as it went", "[adapters][status][signal]")
+{
+    using namespace qvn;
+    using application::SignalMeasure;
+    using application::SignalScale;
+    using application::SignalUnit;
+    const adapters::SignalWire converter;
+    const std::array scales{SignalScale::unspecified, SignalScale::ses1_level, SignalScale::ses1_quality};
+    for (const auto scale : scales) {
+        const auto wire = converter.write({true, SignalMeasure{200, SignalUnit::counter, scale}, SignalMeasure{-4200, SignalUnit::millidecibel},
+            SignalMeasure{100, SignalUnit::percent}});
+        CHECK(wire.strength.unit == QVN_NATIVE_COUNTER);
+        const auto back = converter.read(wire);
+        REQUIRE(back.strength);
+        CHECK(qvn::testing::present(back.strength).scale == scale);
+        CHECK(qvn::testing::present(back.strength).value == 200);
+        REQUIRE(back.noise_ratio);
+        CHECK(qvn::testing::present(back.noise_ratio).unit == SignalUnit::millidecibel);
+        CHECK(qvn::testing::present(back.noise_ratio).value == -4200);
+        REQUIRE(back.quality);
+        CHECK(qvn::testing::present(back.quality).unit == SignalUnit::percent);
+    }
+    const auto edges = converter.write({false, SignalMeasure{0, SignalUnit::percent}, SignalMeasure{100, SignalUnit::percent}, std::nullopt});
+    CHECK(edges.locked == 0);
+    CHECK(edges.strength.unit == QVN_NATIVE_PERCENT);
+    CHECK(edges.ratio.unit == QVN_NATIVE_PERCENT);
+    CHECK(edges.quality.unit == QVN_NATIVE_ABSENT);
+    CHECK_FALSE(converter.read(edges).locked);
+}
+
+TEST_CASE("A measure whose unit or scale the wire does not know reads as absent or unspecified", "[adapters][status][signal]")
+{
+    using namespace qvn;
+    const adapters::SignalWire converter;
+    const qvn_native_signal wire{1, {5, QVN_NATIVE_ABSENT, 0}, {5, QVN_NATIVE_MILLIDECIBEL + 1, 0}, {5, QVN_NATIVE_ABSENT - 1, 0}};
+    const auto read = converter.read(wire);
+    CHECK(read.locked);
+    CHECK_FALSE(read.strength);
+    CHECK_FALSE(read.noise_ratio);
+    CHECK_FALSE(read.quality);
+
+    const qvn_native_signal scaled{1, {7, QVN_NATIVE_COUNTER, QVN_NATIVE_SCALE_SES1_QUALITY + 1}, {7, QVN_NATIVE_COUNTER, QVN_NATIVE_SCALE_UNKNOWN - 1},
+        {7, QVN_NATIVE_COUNTER, QVN_NATIVE_SCALE_SES1_LEVEL}};
+    const auto counters = converter.read(scaled);
+    REQUIRE(counters.strength);
+    CHECK(qvn::testing::present(counters.strength).scale == application::SignalScale::unspecified);
+    REQUIRE(counters.noise_ratio);
+    CHECK(qvn::testing::present(counters.noise_ratio).scale == application::SignalScale::unspecified);
+    REQUIRE(counters.quality);
+    CHECK(qvn::testing::present(counters.quality).scale == application::SignalScale::ses1_level);
 }

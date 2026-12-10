@@ -14,6 +14,7 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
         event_reader_tests.cpp
         event_wire_tests.cpp
         pending_details_tests.cpp
+        reception_tests.cpp
         failure_map_tests.cpp
         live_acquisition_tests.cpp
         nit_carrier_tests.cpp

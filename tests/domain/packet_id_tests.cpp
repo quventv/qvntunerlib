@@ -47,3 +47,9 @@ TEST_CASE("A teletext page a program builds outside its range is a violated prec
     CHECK_NOTHROW(TeletextPage(100));
     CHECK_NOTHROW(TeletextPage(899));
 }
+
+TEST_CASE("A teletext page from a value of sixty-four bits is held to its range", "[domain][teletext]")
+{
+    CHECK(TeletextPage::from(std::uint64_t{1} << 40).error() == ValueError::above_range);
+    CHECK(TeletextPage::from(std::numeric_limits<std::uint64_t>::max()).error() == ValueError::above_range);
+}

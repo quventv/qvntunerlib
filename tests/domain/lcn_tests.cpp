@@ -33,3 +33,16 @@ TEST_CASE("Service identifiers compare by their sixteen bits", "[domain][service
     CHECK(ServiceId(0x0001) < ServiceId(0xFFFF));
     CHECK(ServiceId(711) == ServiceId(711));
 }
+TEST_CASE("Channel numbers compare equal, unequal and in three ways", "[domain][lcn]")
+{
+    const auto low = Lcn::from(7).value();
+    const auto same = Lcn::from(7).value();
+    const auto high = Lcn::from(8).value();
+
+    CHECK(low == same);
+    CHECK(low != high);
+    CHECK(high >= low);
+    CHECK((low <=> high) == std::strong_ordering::less);
+    CHECK((high <=> low) == std::strong_ordering::greater);
+    CHECK((low <=> same) == std::strong_ordering::equal);
+}
