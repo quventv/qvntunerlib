@@ -1,0 +1,258 @@
+#include <algorithm>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/recording_diagnostics.hpp"
+#include "adapters/tsduck/event_descriptor_reader.hpp"
+
+using namespace qvn;
+using adapters::DescriptorView;
+using adapters::EventDescriptorReader;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+/// @brief Turns bytes into the text they spell, and counts how often it was asked.
+struct Spelling {
+    adapters::TextDecoder decoder() { return [this](std::span<const std::uint8_t> bytes) { ++calls; return std::string(bytes.begin(), bytes.end()); }; }
+    unsigned calls = 0;
+};
+
+Bytes descriptor(std::uint8_t tag, const Bytes& body)
+{
+    Bytes bytes{tag, static_cast<std::uint8_t>(body.size())};
+    bytes.insert(bytes.end(), body.begin(), body.end());
+    return bytes;
+}
+
+Bytes text(const std::string& written) { return Bytes(written.begin(), written.end()); }
+
+Bytes join(std::initializer_list<Bytes> parts)
+{
+    Bytes all;
+    for (const auto& each : parts) { all.insert(all.end(), each.begin(), each.end()); }
+    return all;
+}
+
+Bytes short_event(const std::string& language, const std::string& title, const std::string& description)
+{
+    Bytes body = text(language);
+    body.push_back(static_cast<std::uint8_t>(title.size()));
+    const auto name = text(title);
+    body.insert(body.end(), name.begin(), name.end());
+    body.push_back(static_cast<std::uint8_t>(description.size()));
+    const auto words = text(description);
+    body.insert(body.end(), words.begin(), words.end());
+    return descriptor(0x4D, body);
+}
+
+Bytes extended_event(std::uint8_t number, std::uint8_t last, const std::string& language, const std::string& items, const std::string& words)
+{
+    Bytes body{static_cast<std::uint8_t>((number << 4) | last)};
+    const auto code = text(language);
+    body.insert(body.end(), code.begin(), code.end());
+    body.push_back(static_cast<std::uint8_t>(items.size()));
+    const auto listed = text(items);
+    body.insert(body.end(), listed.begin(), listed.end());
+    body.push_back(static_cast<std::uint8_t>(words.size()));
+    const auto spelled = text(words);
+    body.insert(body.end(), spelled.begin(), spelled.end());
+    return descriptor(0x4E, body);
+}
+
+adapters::EventReading read(const Bytes& loop, Spelling& spelling)
+{
+    const auto split = adapters::split_descriptors(loop);
+    return EventDescriptorReader(spelling.decoder()).read(split.descriptors);
+}
+
+} // namespace
+
+TEST_CASE("The short event gives the title and the short description, and the first whole one wins", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto reading = read(join({short_event("ita", "Telegiornale", "Le notizie"), short_event("eng", "News", "The news")}), spelling);
+
+    CHECK(reading.title == "Telegiornale");
+    CHECK(reading.description == "Le notizie");
+    CHECK(reading.details.empty());
+}
+
+TEST_CASE("A short event whose lengths overrun its body is passed over for the next whole one", "[tsduck][event]")
+{
+    Spelling spelling;
+    const Bytes torn = descriptor(0x4D, Bytes{'i', 't', 'a', 9, 'a', 'b'});
+    const Bytes torn_text = descriptor(0x4D, Bytes{'i', 't', 'a', 1, 'a', 9, 'b'});
+    const Bytes short_body = descriptor(0x4D, Bytes{'i', 't', 'a', 0});
+
+    const auto reading = read(join({torn, torn_text, short_body, short_event("ita", "Dopo", "")}), spelling);
+
+    CHECK(reading.title == "Dopo");
+    CHECK(reading.description.empty());
+}
+
+TEST_CASE("An event with no short event has no title and the long text still comes", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto reading = read(extended_event(0, 0, "ita", "", "Solo il testo lungo"), spelling);
+
+    CHECK(reading.title.empty());
+    CHECK(reading.description.empty());
+    CHECK(reading.details.extended_description == "Solo il testo lungo");
+}
+
+TEST_CASE("The long description joins its pieces in their order, whatever the order they arrive in", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto reading = read(join({extended_event(2, 2, "ita", "", "terzo."), extended_event(0, 2, "ita", "", "primo, "), extended_event(1, 2, "ita", "", "secondo, ")}), spelling);
+
+    CHECK(reading.details.extended_description == "primo, secondo, terzo.");
+}
+
+TEST_CASE("A piece repeated or numbered past a gap does not enter the long description", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto repeated = read(join({extended_event(0, 1, "ita", "", "uno "), extended_event(0, 1, "ita", "", "ancora uno "), extended_event(1, 1, "ita", "", "due")}), spelling);
+    const auto gap = read(join({extended_event(0, 3, "ita", "", "uno "), extended_event(1, 3, "ita", "", "due "), extended_event(3, 3, "ita", "", "quattro")}), spelling);
+    const auto no_start = read(join({extended_event(1, 1, "ita", "", "solo il secondo")}), spelling);
+
+    CHECK(repeated.details.extended_description == "uno due");
+    CHECK(gap.details.extended_description == "uno due ");
+    CHECK(no_start.details.extended_description.empty());
+}
+
+TEST_CASE("The long description follows the language of the short event, else the first one", "[tsduck][event]")
+{
+    Spelling spelling;
+    const Bytes both = join({extended_event(0, 0, "eng", "", "english"), extended_event(0, 0, "ita", "", "italiano")});
+
+    const auto italian = read(join({short_event("ita", "T", "D"), both}), spelling);
+    const auto other = read(join({short_event("fra", "T", "D"), both}), spelling);
+    const auto none = read(both, spelling);
+
+    CHECK(italian.details.extended_description == "italiano");
+    CHECK(other.details.extended_description == "english");
+    CHECK(none.details.extended_description == "english");
+}
+
+TEST_CASE("The items of an extended event are not part of its text and a body that overruns adds nothing", "[tsduck][event]")
+{
+    Spelling spelling;
+    const Bytes torn_items = descriptor(0x4E, Bytes{0x00, 'i', 't', 'a', 9, 'x'});
+    const Bytes torn_text = descriptor(0x4E, Bytes{0x00, 'i', 't', 'a', 0, 9, 'x'});
+    const Bytes short_body = descriptor(0x4E, Bytes{0x00, 'i', 't', 'a', 0});
+
+    const auto reading = read(join({torn_items, torn_text, short_body, extended_event(0, 0, "ita", "regia:Rossi", "testo")}), spelling);
+
+    CHECK(reading.details.extended_description == "testo");
+}
+
+TEST_CASE("Content descriptors give a genre for each pair of bytes and drop a trailing byte", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto reading = read(join({descriptor(0x54, Bytes{0x13, 0x07, 0xA0, 0xFF, 0x40}), descriptor(0x54, Bytes{0x20, 0x00})}), spelling);
+
+    using domain::ContentNibble;
+    CHECK((reading.details.content == std::vector<ContentNibble>{{1, 3, 7}, {10, 0, 255}, {2, 0, 0}}));
+}
+
+TEST_CASE("Parental ratings give a country in upper case and skip an entry that is not letters", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto reading = read(descriptor(0x55, Bytes{'i', 't', 'a', 0x05, 'D', 'E', 'U', 0x0F, '1', '2', '3', 0x04, 'F', 'R', 'A', 0x00, 'x'}), spelling);
+
+    using domain::ParentalRating;
+    CHECK((reading.details.ratings == std::vector<ParentalRating>{{"ITA", 5}, {"DEU", 15}, {"FRA", 0}}));
+}
+
+TEST_CASE("Components give their kind, type, tag and language, and a short body gives nothing", "[tsduck][event]")
+{
+    Spelling spelling;
+    const Bytes whole = descriptor(0x50, Bytes{0xF5, 0x0B, 0x03, 'i', 't', 'a', 'H', 'D'});
+    const Bytes unlettered = descriptor(0x50, Bytes{0x02, 0x03, 0x04, '1', '2', '3'});
+    const Bytes torn = descriptor(0x50, Bytes{0x02, 0x03, 0x04, 'i', 't'});
+
+    const auto reading = read(join({whole, unlettered, torn}), spelling);
+
+    using domain::EventComponent;
+    CHECK((reading.details.components == std::vector<EventComponent>{{5, 0x0B, 3, "ita"}, {2, 3, 4, ""}}));
+}
+
+TEST_CASE("Descriptors of other kinds are ignored and an empty loop reads as an empty event", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    const auto ignored = read(join({descriptor(0x0A, Bytes{'i', 't', 'a', 0}), descriptor(0xE0, Bytes{1, 2, 3})}), spelling);
+    const auto empty = read({}, spelling);
+
+    CHECK(ignored.title.empty());
+    CHECK(ignored.details.empty());
+    CHECK(empty.title.empty());
+    CHECK(empty.details.empty());
+}
+
+TEST_CASE("The text decoder is asked for each text a descriptor holds and only for those", "[tsduck][event]")
+{
+    Spelling spelling;
+
+    static_cast<void>(read(join({short_event("ita", "A", "B"), extended_event(0, 0, "ita", "", "C"), descriptor(0x54, Bytes{0x10, 0x00})}), spelling));
+
+    CHECK(spelling.calls == 3);
+}
+
+TEST_CASE("The handler table answers to each event descriptor tag once", "[tsduck][event]")
+{
+    Spelling spelling;
+    auto tags = EventDescriptorReader(spelling.decoder()).handled_tags();
+    std::ranges::sort(tags);
+
+    CHECK(tags == std::vector<std::uint8_t>{0x4D, 0x4E, 0x50, 0x54, 0x55});
+}
+
+TEST_CASE("Each descriptor or entry the handlers leave out is counted and has a trace line", "[tsduck][event][counts]")
+{
+    Spelling spelling;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const Bytes torn = descriptor(0x4D, Bytes{'i', 't', 'a', 9, 'a', 'b'});
+    const Bytes torn_text = descriptor(0x4D, Bytes{'i', 't', 'a', 1, 'a', 9, 'b'});
+    const Bytes short_body = descriptor(0x4D, Bytes{'i', 't', 'a', 0});
+    const Bytes torn_extended = descriptor(0x4E, Bytes{0x00, 'i', 't', 'a'});
+    const Bytes torn_component = descriptor(0x50, Bytes{0x02, 0x03, 0x04, 'i', 't'});
+    const Bytes odd_content = descriptor(0x54, Bytes{0x13, 0x07, 0x20});
+    const Bytes ratings = descriptor(0x55, Bytes{'i', 't', 'a', 0x05, '1', '2', '3', 0x0F, 'x'});
+    const auto loop = join({torn, torn_text, short_body, torn_extended, torn_component, odd_content, ratings, short_event("ita", "Dopo", "")});
+    const auto split = adapters::split_descriptors(loop);
+
+    const auto reading = EventDescriptorReader(spelling.decoder(), diagnostics).read(split.descriptors);
+
+    CHECK(reading.skipped == 6);
+    CHECK(reading.truncated == 2);
+    CHECK(diagnostics.count(application::DiagnosticLevel::trace, "event.descriptor") == 8);
+    CHECK(reading.title == "Dopo");
+}
+
+TEST_CASE("A loop that is whole counts nothing and writes nothing", "[tsduck][event][counts]")
+{
+    Spelling spelling;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const auto loop = short_event("ita", "Titolo", "Testo");
+    const auto split = adapters::split_descriptors(loop);
+
+    const auto reading = EventDescriptorReader(spelling.decoder(), diagnostics).read(split.descriptors);
+
+    CHECK(reading.skipped == 0);
+    CHECK(reading.truncated == 0);
+    CHECK(diagnostics.lines().empty());
+}

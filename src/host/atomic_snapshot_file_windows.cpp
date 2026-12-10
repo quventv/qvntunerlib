@@ -28,7 +28,7 @@ std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::strin
     bool complete = true;
     while (!contents.empty()) {
         DWORD written{};
-        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(contents.size(), 1024 * 1024));
+        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(contents.size(), std::size_t{1024} * 1024));
         if (!WriteFile(handle, contents.data(), chunk, &written, nullptr) || written == 0) { complete = false; break; }
         contents.remove_prefix(written);
     }

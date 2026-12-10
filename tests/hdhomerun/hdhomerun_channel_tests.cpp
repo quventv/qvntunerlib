@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
@@ -12,9 +13,9 @@ TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-ra
     REQUIRE(endpoints.strength);
     REQUIRE(endpoints.quality);
     CHECK(endpoints.locked);
-    CHECK(endpoints.strength->value == 0);
-    CHECK(endpoints.quality->value == 100);
-    CHECK(endpoints.strength->unit == application::SignalUnit::percent);
+    CHECK(qvn::testing::present(endpoints.strength).value == 0);
+    CHECK(qvn::testing::present(endpoints.quality).value == 100);
+    CHECK(qvn::testing::present(endpoints.strength).unit == application::SignalUnit::percent);
     CHECK_FALSE(endpoints.noise_ratio);
     const auto absent = reader.read(false, "lock=none seq=0");
     CHECK_FALSE(absent.locked);
@@ -23,7 +24,7 @@ TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-ra
     const auto invalid = reader.read(true, "ss=101 snq=70");
     CHECK_FALSE(invalid.strength);
     REQUIRE(invalid.quality);
-    CHECK(invalid.quality->value == 70);
+    CHECK(qvn::testing::present(invalid.quality).value == 70);
     const auto duplicate = reader.read(true, "ss=75 ss=76 snq=101");
     CHECK_FALSE(duplicate.strength);
     CHECK_FALSE(duplicate.quality);
@@ -46,7 +47,7 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
 
 TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 {
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
     const auto devices = backend.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
@@ -76,7 +77,7 @@ TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier wi
 TEST_CASE("A missing decoder warning goes once to the host-installed default logger")
 {
     const auto previous = spdlog::default_logger();
-    struct Restore {
+    const struct Restore {
         std::shared_ptr<spdlog::logger> logger;
         ~Restore() { spdlog::set_default_logger(std::move(logger)); }
     } restore{previous};
@@ -84,7 +85,7 @@ TEST_CASE("A missing decoder warning goes once to the host-installed default log
     auto log = std::make_shared<spdlog::logger>("captured", std::make_shared<spdlog::sinks::ostream_sink_mt>(output));
     log->set_level(spdlog::level::debug);
     spdlog::set_default_logger(log);
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
@@ -118,13 +119,14 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     REQUIRE(session.start(carrier));
     const auto reading = session.signal();
     REQUIRE(reading);
-    CHECK(reading->locked);
-    REQUIRE(reading->strength);
-    CHECK(reading->strength->value == 70);
-    CHECK_FALSE(reading->noise_ratio);
-    REQUIRE(reading->quality);
-    CHECK(reading->quality->value == 65);
-    CHECK(reading->quality->unit == application::SignalUnit::percent);
+    const auto& measured = *reading;
+    CHECK(measured.locked);
+    REQUIRE(measured.strength);
+    CHECK(qvn::testing::present(measured.strength).value == 70);
+    CHECK_FALSE(measured.noise_ratio);
+    REQUIRE(measured.quality);
+    CHECK(qvn::testing::present(measured.quality).value == 65);
+    CHECK(qvn::testing::present(measured.quality).unit == application::SignalUnit::percent);
     const auto until = std::chrono::steady_clock::now() + 2s;
     std::vector<std::uint8_t> bytes;
     while (bytes.empty() && std::chrono::steady_clock::now() < until) {

@@ -12,6 +12,7 @@ namespace qvn::adapters {
 
 class TsduckSession;
 class TsduckPlatform;
+class ServiceProgrammes;
 
 /// @brief Drives a tuner of the machine through TSDuck: BDA on Windows, the DVB API on Linux.
 /// @details On Windows the adapter is made, used and destroyed on one thread, which it initializes for COM.
@@ -47,6 +48,7 @@ private:
     std::shared_ptr<const TsduckPlatform> platform_;
     std::unique_ptr<TsduckSession> session_;
     std::unique_ptr<ts::TSScanner> scanned_;
+    std::unique_ptr<ServiceProgrammes> programmes_;
     std::shared_ptr<const domain::Multiplex> actual_;
     std::vector<std::shared_ptr<const domain::Multiplex>> discoveries_;
 };

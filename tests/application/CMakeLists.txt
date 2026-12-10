@@ -3,6 +3,7 @@ qvn_add_tests(qvn_application_tests
         band_plan_registry_tests.cpp
         carrier_grammar_tests.cpp
         channel_grid_tests.cpp
+        channel_number_tests.cpp
         channel_numbering_tests.cpp
         decimal_text_tests.cpp
         device_passport_tests.cpp
@@ -10,11 +11,16 @@ qvn_add_tests(qvn_application_tests
         handled_exception_tests.cpp
         diagnostics_tests.cpp
         guide_assembler_tests.cpp
+        guide_checkpoint_tests.cpp
+        guide_now_tests.cpp
+        guide_refresh_job_tests.cpp
+        guide_refresh_sources_tests.cpp
         guide_store_tests.cpp
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
         multiplex_identity_tests.cpp
         multiplex_sharing_tests.cpp
+        network_clock_tests.cpp
         wall_clock_tests.cpp
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp

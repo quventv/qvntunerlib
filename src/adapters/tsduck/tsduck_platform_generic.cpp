@@ -42,7 +42,7 @@ class GenericPlatform final : public TsduckPlatform {
 public:
     std::optional<TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
-    bool requires_pipe_confirmation() const noexcept override { return false; }
+    PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner& tuner) const override
     {

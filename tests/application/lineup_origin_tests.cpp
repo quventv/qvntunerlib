@@ -62,7 +62,7 @@ TEST_CASE("Concurrent readers see legal origin states while scans replace the li
     lineup.replace_restored({channel(1)});
     std::atomic_bool valid = true;
     {
-        const std::jthread reader([&](std::stop_token stop) {
+        const std::jthread reader([&](const std::stop_token& stop) {
             while (!stop.stop_requested()) {
                 const auto origin = lineup.origin();
                 if (origin != application::LineupOrigin::restored && origin != application::LineupOrigin::scanned) {
@@ -90,7 +90,7 @@ TEST_CASE("Restored and scanned lineups publish valid channel mappings in numeri
     auto duplicate = channel(2);
     duplicate.numbered.service.name = "Later duplicate";
     const std::vector channels{channel(9), channel(0), wrong, channel(2), duplicate, channel(1)};
-    for (bool restore : {true, false}) {
+    for (const bool restore : {true, false}) {
         if (restore) { lineup.replace_restored(channels); }
         else { lineup.replace(channels); }
         const auto services = lineup.services();

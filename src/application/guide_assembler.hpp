@@ -6,7 +6,9 @@
 #include <span>
 #include <string>
 
+#include "domain/event_details.hpp"
 #include "domain/service_id.hpp"
+#include "domain/service_identity.hpp"
 
 namespace qvn::application {
 
@@ -34,6 +36,12 @@ struct GuideEvent {
     std::string title;
     /// @brief Broadcast description, or empty when absent.
     std::string description;
+    /// @brief What the event says beyond its title and short description.
+    domain::EventDetails details{};
+
+    /// @brief Names the service the event belongs to by its DVB triple.
+    /// @return The identity.
+    [[nodiscard]] constexpr domain::ServiceIdentity identity() const noexcept { return {original_network, transport_stream, service}; }
 
     /// @brief Determines whether the positive event fits the XMLTV calendar.
     /// @return True when both endpoints lie between years 1 and 9999 inclusive.
@@ -61,7 +69,9 @@ public:
     /// @param events Unordered events; the last duplicate wins.
     /// @return UTF-8 XMLTV or a time-overflow refusal. Channel IDs use `network.stream.service`.
     /// Programmes are ordered by channel and UTC start. Text is escaped, invalid UTF-8 replaced
-    /// by U+FFFD, and characters forbidden by XML 1.0 removed. Zero-length events are omitted.
+    /// by U+FFFD, and characters forbidden by XML 1.0 removed. Zero-length events are omitted. The long description
+    /// stands for the short one when the event has it; each main genre of the content descriptor is a category and
+    /// each rating from 1 to 15 an age of that value plus three, named by its country.
     [[nodiscard]] std::expected<std::string, GuideAssemblyError> assemble(std::span<const GuideEvent> events) const;
 
     /// @brief Assembles a guide for the specified channels.

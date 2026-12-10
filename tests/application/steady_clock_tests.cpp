@@ -1,4 +1,5 @@
 #include <atomic>
+#include <stop_token>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <thread>
@@ -80,4 +81,58 @@ TEST_CASE("Readers of the manual clock never see it go back while another thread
     for (auto& reader : readers) { reader.join(); }
 
     CHECK_FALSE(went_back.load());
+}
+TEST_CASE("The system clock pauses for about the step and ends the pause at once on a stop", "[clock][steady]")
+{
+    const SystemSteadyClock clock;
+    const auto before = std::chrono::steady_clock::now();
+
+    clock.pause(clock.now(), 30ms, {});
+
+    CHECK(std::chrono::steady_clock::now() - before >= 25ms);
+    std::jthread waiter([&](const std::stop_token& stop) { clock.pause(clock.now(), 1h, stop); });
+    waiter.request_stop();
+    waiter.join();
+}
+
+TEST_CASE("The manual clock pauses a caller until it is moved past the instant the caller saw", "[clock][steady]")
+{
+    ManualSteadyClock clock;
+    const auto seen = clock.now();
+    std::atomic<bool> woke{false};
+    std::thread waiter([&] {
+        clock.pause(seen, 1ms, {});
+        woke = true;
+    });
+    REQUIRE(clock.until_paused(1));
+
+    CHECK_FALSE(woke.load());
+    clock.advance(1ms);
+    waiter.join();
+
+    CHECK(woke.load());
+}
+
+TEST_CASE("The manual clock does not pause a caller that saw an instant the clock has passed", "[clock][steady]")
+{
+    ManualSteadyClock clock;
+    const auto seen = clock.now();
+    clock.advance(1ms);
+
+    clock.pause(seen, 1h, {});
+
+    CHECK(clock.until_paused(1, 0ms));
+}
+
+TEST_CASE("A stop ends a pause on the manual clock that is never moved", "[clock][steady]")
+{
+    ManualSteadyClock clock;
+    const auto seen = clock.now();
+    std::jthread waiter([&](const std::stop_token& stop) { clock.pause(seen, 1h, stop); });
+    REQUIRE(clock.until_paused(1));
+
+    waiter.request_stop();
+    waiter.join();
+
+    CHECK(clock.now() == seen);
 }

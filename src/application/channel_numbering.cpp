@@ -12,28 +12,33 @@ auto identity_of(const ScannedService& service)
     return std::tuple(service.original_network, service.transport_stream, service.service.value());
 }
 
+/// @brief Tells whether a service goes before another: by identity, then the one with a carrier, then by LCN and name.
+bool precedes(const ScannedService& left, const ScannedService& right)
+{
+    if (identity_of(left) != identity_of(right)) { return identity_of(left) < identity_of(right); }
+    if (left.carrier.has_value() != right.carrier.has_value()) { return left.carrier.has_value(); }
+    if (left.carrier != right.carrier) { return left.carrier < right.carrier; }
+    if (left.lcn.has_value() != right.lcn.has_value()) { return left.lcn.has_value(); }
+    return std::tie(left.lcn, left.name) < std::tie(right.lcn, right.name);
+}
+
+/// @brief Orders services by `precedes` and keeps the first of each identity.
+/// @param services The services.
+/// @return A copy, ordered, with no two of one identity.
+std::vector<ScannedService> distinct_in_order(std::span<const ScannedService> services)
+{
+    std::vector<ScannedService> ordered(services.begin(), services.end());
+    std::ranges::sort(ordered, precedes);
+    const auto duplicates = std::ranges::unique(ordered, {}, identity_of);
+    ordered.erase(duplicates.begin(), duplicates.end());
+    return ordered;
+}
+
 } // namespace
 
 std::vector<NumberedService> ChannelNumbering::number(std::span<const ScannedService> services) const
 {
-    std::vector<ScannedService> ordered(services.begin(), services.end());
-    std::ranges::sort(ordered, [](const ScannedService& left, const ScannedService& right) {
-        if (identity_of(left) != identity_of(right)) {
-            return identity_of(left) < identity_of(right);
-        }
-        if (left.carrier.has_value() != right.carrier.has_value()) {
-            return left.carrier.has_value();
-        }
-        if (left.carrier != right.carrier) {
-            return left.carrier < right.carrier;
-        }
-        if (left.lcn.has_value() != right.lcn.has_value()) {
-            return left.lcn.has_value();
-        }
-        return std::tie(left.lcn, left.name) < std::tie(right.lcn, right.name);
-    });
-    const auto duplicates = std::ranges::unique(ordered, {}, identity_of);
-    ordered.erase(duplicates.begin(), duplicates.end());
+    const auto ordered = distinct_in_order(services);
 
     std::vector<NumberedService> numbered;
     numbered.reserve(ordered.size());

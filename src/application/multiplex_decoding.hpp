@@ -8,6 +8,7 @@
 
 #include "application/guide_store.hpp"
 #include "application/reception.hpp"
+#include "application/reception_parts.hpp"
 #include "application/tuner.hpp"
 #include "domain/service_id.hpp"
 
@@ -41,9 +42,9 @@ public:
     [[nodiscard]] virtual std::unique_ptr<ServiceFilter> filter(domain::ServiceId service) const = 0;
 
     /// @brief Makes the reader of the events the multiplex announces.
-    /// @param events The store the events are kept in; it outlives the reader.
+    /// @param parts What the reader feeds: the store of events, the observer of the time tables and the clock; each outlives the reader.
     /// @return The reader.
-    [[nodiscard]] virtual std::unique_ptr<EventReading> events(GuideStore& events) const = 0;
+    [[nodiscard]] virtual std::unique_ptr<EventReading> events(const ReceptionParts& parts) const = 0;
 
     /// @brief Lists the services a stretch of the multiplex describes, with the numbers its network gives them.
     /// @param packets Whole 188-byte packets from one multiplex, enough to hold its description tables.

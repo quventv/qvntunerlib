@@ -33,7 +33,7 @@ if(WIN32 OR APPLE)
 else()
     set(_native qvn_tsduck)
 endif()
-add_library(${_native} STATIC nit_carrier_reader.cpp ts_file_reception.cpp ts_file_tuner.cpp tsduck_backend.cpp tsduck_decoding.cpp
+add_library(${_native} STATIC event_descriptor_reader.cpp nit_carrier_reader.cpp service_details_reader.cpp stream_component_reader.cpp ts_file_reception.cpp ts_file_tuner.cpp tsduck_backend.cpp tsduck_decoding.cpp
     tsduck_device_inventory.cpp tsduck_event_reader.cpp tsduck_multiplex_stream.cpp tsduck_reception.cpp
     tsduck_service_filter.cpp tsduck_session.cpp tsduck_tuner.cpp)
 if(WIN32)

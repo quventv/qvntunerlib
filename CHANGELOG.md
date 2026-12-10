@@ -9,6 +9,16 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
 - Name the product version as `FirmwareVersion` in `discover.json`.
 - Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
+- Read the type, provider, scrambling, picture size and streams of each service from the service and programme tables: video, audio with language and purpose, DVB subtitles, teletext pages and data. The TSDuck bridge carries them from interface version 2.5, which also declares the event details and the device topology read.
+- Keep the kind, provider, scrambling, picture size and streams of each service in `lineup.json`, now version 3. Snapshots of versions 1 and 2 are still read.
+- Answer `GET /api/v1/channels/<number>` with the type, provider, scrambling, picture size and streams of a channel, and add the kind, provider, scrambling and picture size to each entry of `GET /api/v1/lineup`.
+- Give each entry of the HDHomeRun `lineup.json` its video and audio codec, `HD` when the service is high definition and `DRM` when it is scrambled.
+- Read the long description, the genres, the age ratings and the streams of each event from its extended event, content, parental rating and component descriptors, and write the long description, a category for each main genre and a rating for each age in the XMLTV guide.
+- Answer `GET /api/v1/guide/now` with the event on the air and the next one of each channel.
+- Refresh the guide on request with `POST /api/v1/guide/refresh`: the event tables of each carrier of the line-up are read in turn on a tuner nobody holds, which a viewer or a recording may take at any moment, and `GET` and `DELETE` of the same path give its progress and stop it.
+- Compare the local clock with the time and date and time offset tables of the multiplex being read, report a clock more than two minutes off, and give the last comparison at `GET /api/v1/guide/clock`.
+- Read the demodulator nodes of a Windows tuner, whether it reports signal statistics, the provider and version of its driver, whether its model has an extension of its own and which filters stand on one receiver, without connecting a graph, for the device topology read.
+- Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again only when an event was stored.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 

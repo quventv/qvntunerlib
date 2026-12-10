@@ -1,3 +1,4 @@
+#include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <chrono>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "adapters/tsduck/tsduck_event_reader.hpp"
+#include "application/network_clock.hpp"
 #include "tsDuckContext.h"
 #include "tsOneShotPacketizer.h"
 #include "tsSection.h"
@@ -98,13 +100,46 @@ private:
     std::map<ts::PID, std::uint8_t> continuity_;
 };
 
+/// @brief Keeps the instants it is given.
+class SeenTimes final : public qvn::application::TimeObserver {
+public:
+    void observe(std::chrono::sys_seconds network) noexcept override { seen.push_back(network); }
+
+    std::vector<std::chrono::sys_seconds> seen;
+};
+
+/// @brief Tells the instant it is built with.
+class FixedClock final : public qvn::application::WallClock {
+public:
+    explicit FixedClock(std::chrono::sys_seconds at) noexcept : at_(at) {}
+    [[nodiscard]] std::chrono::sys_seconds now() const override { return at_; }
+
+private:
+    std::chrono::sys_seconds at_;
+};
+
+/// @brief Holds the store, the board, the observer and the clock a reader feeds and reads.
+struct Rig {
+    explicit Rig(std::size_t capacity = 64) : store(capacity, telemetry), clock(noon) {}
+
+    /// @brief Gets the parts over the members.
+    /// @return The parts, valid as long as this object.
+    [[nodiscard]] qvn::application::ReceptionParts parts() { return {.events = store, .signal = board, .time = time, .clock = clock, .diagnostics = diagnostics}; }
+
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store;
+    qvn::application::SignalBoard board{1};
+    SeenTimes time;
+    FixedClock clock;
+    qvn::testing::RecordingDiagnostics diagnostics;
+};
+
 std::vector<GuideEvent> read(const Bytes& packets, std::size_t capacity = 64)
 {
-    qvn::testing::RecordingTelemetry telemetry;
-    GuideStore store(capacity, telemetry);
-    TsduckEventReader reader(store, [] { return noon; });
+    Rig rig(capacity);
+    TsduckEventReader reader(rig.parts());
     reader.read(packets);
-    return store.events();
+    return rig.store.events();
 }
 
 } // namespace
@@ -177,15 +212,13 @@ TEST_CASE("A section whose checksum is wrong is passed over and the next whole o
     air.bytes[40] ^= 0x01;
     air.section(0x4E, 2, {event(2, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("Intero")))});
 
-    qvn::testing::RecordingTelemetry telemetry;
-
-    GuideStore store(8, telemetry);
-    TsduckEventReader reader(store, [] { return noon; });
+    Rig rig(8);
+    TsduckEventReader reader(rig.parts());
     reader.read(std::span(air.bytes).first(broken));
-    CHECK(store.size() == 0);
+    CHECK(rig.store.size() == 0);
     reader.read(std::span(air.bytes).subspan(broken));
 
-    const auto events = store.events();
+    const auto events = rig.store.events();
     REQUIRE(events.size() == 1);
     CHECK(events[0].title == "Intero");
 }
@@ -335,4 +368,171 @@ TEST_CASE("Broadcast events spanning DST transitions retain UTC times in the ass
     CHECK(assembled->find("start=\"20260329003000 +0000\" stop=\"20260329023000 +0000\"") != std::string::npos);
     CHECK(assembled->find("start=\"20261025003000 +0000\" stop=\"20261025023000 +0000\"") != std::string::npos);
     CHECK(assembled->find("Spring") < assembled->find("Autumn"));
+}
+
+TEST_CASE("An event keeps its long text, genres, ratings and components beside its title", "[tsduck][guide][details]")
+{
+    Bytes descriptors = short_event(text("Titolo"), text("Breve"));
+    const Bytes extended{0x4E, 0x0E, 0x00, 'i', 't', 'a', 0x00, 0x08, 'T', 'e', 's', 't', 'o', ' ', 'l', 'u'};
+    const Bytes second{0x4E, 0x09, 0x10, 'i', 't', 'a', 0x00, 0x03, 'n', 'g', 'o'};
+    const Bytes content{0x54, 0x04, 0x13, 0x00, 0x40, 0x01};
+    const Bytes rating{0x55, 0x04, 'I', 'T', 'A', 0x07};
+    const Bytes component{0x50, 0x06, 0x05, 0x0B, 0x01, 'i', 't', 'a'};
+    for (const Bytes& each : {extended, second, content, rating, component}) { descriptors.insert(descriptors.end(), each.begin(), each.end()); }
+    Air air;
+    air.section(0x4E, 1551, {event(0x1234, {0x20, 0x30, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].title == "Titolo");
+    CHECK(events[0].description == "Breve");
+    CHECK(events[0].details.extended_description == "Testo lungo");
+    CHECK((events[0].details.content == std::vector<qvn::domain::ContentNibble>{{1, 3, 0}, {4, 0, 1}}));
+    CHECK((events[0].details.ratings == std::vector<qvn::domain::ParentalRating>{{"ITA", 7}}));
+    CHECK((events[0].details.components == std::vector<qvn::domain::EventComponent>{{5, 0x0B, 1, "ita"}}));
+}
+
+TEST_CASE("A content descriptor of several pairs gives each its own genre down to the guide", "[tsduck][guide][details][content]")
+{
+    Bytes descriptors = short_event(text("Titolo"), text("Breve"));
+    const Bytes content{0x54, 0x06, 0x20, 0x00, 0x43, 0x00, 0x71, 0x12};
+    descriptors.insert(descriptors.end(), content.begin(), content.end());
+    Air air;
+    air.section(0x4E, 1551, {event(0x1234, {0x20, 0x30, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK((events[0].details.content == std::vector<qvn::domain::ContentNibble>{{2, 0, 0}, {4, 3, 0}, {7, 1, 0x12}}));
+    const auto assembled = qvn::application::GuideAssembler().assemble(events);
+    REQUIRE(assembled);
+    const auto news = assembled->find("<category>News/Current affairs</category>");
+    const auto sports = assembled->find("<category>Sports</category>");
+    const auto arts = assembled->find("<category>Arts/Culture</category>");
+    CHECK(news != std::string::npos);
+    CHECK(sports != std::string::npos);
+    CHECK(arts != std::string::npos);
+    CHECK(news < sports);
+    CHECK(sports < arts);
+    CHECK(assembled->find("Movie/Drama") == std::string::npos);
+    CHECK(assembled->find("<category>Sports</category>", sports + 1) == std::string::npos);
+}
+TEST_CASE("Long text in the broadcast encoding arrives as UTF-8", "[tsduck][guide][details]")
+{
+    Bytes descriptors = short_event(text("T"));
+    const Bytes extended{0x4E, 0x0D, 0x00, 'i', 't', 'a', 0x00, 0x07, 'C', 'i', 't', 't', 0xC1, 'a', '!'};
+    descriptors.insert(descriptors.end(), extended.begin(), extended.end());
+    Air air;
+    air.section(0x4E, 1, {event(1, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].details.extended_description == "Citt\xC3\xA0!");
+}
+
+namespace {
+
+/// @brief Builds the packet of a short section that a time table sends.
+/// @param table The table identifier.
+/// @param payload The bytes after the three of the section header, before a loop and a checksum.
+/// @param with_crc Whether the table is a time offset table, which ends in an empty descriptor loop and a checksum.
+Bytes time_packet(std::uint8_t table, std::initializer_list<std::uint8_t> payload, bool with_crc)
+{
+    Bytes section{table, 0x70, 0};
+    section.insert(section.end(), payload);
+    if (with_crc) { section.insert(section.end(), {0xF0, 0x00}); }
+    section[2] = static_cast<std::uint8_t>(section.size() - 3 + (with_crc ? 4 : 0));
+    if (with_crc) {
+        std::uint32_t crc = 0xFFFFFFFF;
+        for (const std::uint8_t byte : section) {
+            crc ^= static_cast<std::uint32_t>(byte) << 24;
+            for (unsigned bit = 0; bit < 8; ++bit) { crc = (crc << 1) ^ ((crc & 0x80000000u) != 0 ? 0x04C11DB7u : 0u); }
+        }
+        for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<std::uint8_t>(crc >> (24 - at * 8))); }
+    }
+    Bytes packet{0x47, 0x40, 0x14, 0x10, 0x00};
+    packet.insert(packet.end(), section.begin(), section.end());
+    packet.resize(ts::PKT_SIZE, 0xFF);
+    return packet;
+}
+} // namespace
+
+TEST_CASE("A time and date table gives the instant the multiplex announces", "[tsduck][guide][time]")
+{
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
+
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+
+    REQUIRE(times.seen.size() == 1);
+    CHECK(times.seen[0] == noon);
+}
+
+TEST_CASE("A time offset table gives its instant too", "[tsduck][guide][time]")
+{
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
+
+    reader.read(time_packet(0x73, {0xEF, 0xC5, 0x12, 0x30, 0x45}, true));
+
+    REQUIRE(times.seen.size() == 1);
+    CHECK(times.seen[0] == noon + 30min + 45s);
+}
+
+TEST_CASE("A time table that is short, of another kind or with an impossible time is passed over", "[tsduck][guide][time]")
+{
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
+
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12}, false));
+    reader.read(time_packet(0x71, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x25, 0x00, 0x00}, false));
+
+    CHECK(times.seen.empty());
+}
+
+TEST_CASE("A reader built without a time receiver leaves the time tables alone and still reads events", "[tsduck][guide][time]")
+{
+    Air air;
+    air.section(0x4E, 1, {event(1, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("T")))});
+    Bytes stream = time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false);
+    stream.insert(stream.end(), air.bytes.begin(), air.bytes.end());
+    std::vector<GuideEvent> events;
+    TsduckEventReader reader([&events](GuideEvent event) { events.push_back(std::move(event)); });
+
+    reader.read(stream);
+
+    CHECK(events.size() == 1);
+}
+
+TEST_CASE("A reader bound to parts hands the instant of a time table to their observer", "[tsduck][guide][time]")
+{
+    Rig rig;
+    TsduckEventReader reader(rig.parts());
+
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+
+    REQUIRE(rig.time.seen.size() == 1);
+    CHECK(rig.time.seen[0] == noon);
+}
+
+TEST_CASE("A time table read through the parts reaches the network clock, which finds the local clock wrong", "[tsduck][guide][time]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const FixedClock local(noon + 5h);
+    qvn::application::NetworkClock network(local, diagnostics);
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    qvn::application::SignalBoard board(1);
+    TsduckEventReader reader({.events = store, .signal = board, .time = network, .clock = local, .diagnostics = diagnostics});
+
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+
+    const auto reading = network.read();
+    REQUIRE(reading);
+    CHECK(reading->skew == -5h);
+    CHECK(reading->suspect());
+    CHECK(diagnostics.count(qvn::application::DiagnosticLevel::warning, "clock.skew") == 1);
 }

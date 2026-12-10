@@ -1,3 +1,4 @@
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
@@ -134,7 +135,7 @@ TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic de
     const auto utf8 = path.u8string();
     const adapters::TsFileBackend backend({std::string(utf8.begin(), utf8.end()), 100ms});
     auto tuner = backend.tuner(0);
-    struct RestoreLogger final {
+    const struct RestoreLogger final {
         std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
         ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
     } restore;
@@ -159,7 +160,7 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
 #endif
     std::ostringstream messages;
     const auto previous = spdlog::default_logger();
-    struct RestoreLogger {
+    const struct RestoreLogger {
         std::shared_ptr<spdlog::logger> previous;
         ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
     } restore{previous};
@@ -168,11 +169,11 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     spdlog::set_default_logger(logger);
     const auto unique = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto path = std::filesystem::temp_directory_path() / ("qvn-proxy-" + unique + ".ts");
-    struct Cleanup {
+    const struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
     } cleanup{path};
-    std::vector<uint8_t> recorded(188 * 40, 0xFF);
+    std::vector<uint8_t> recorded(std::size_t{188} * 40, 0xFF);
     for (std::size_t at = 0; at < recorded.size(); at += 188) {
         recorded[at] = 0x47;
         recorded[at + 1] = 0x1F;
@@ -190,7 +191,8 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(100, telemetry);
     application::SignalBoard signal(1);
-    auto factory = backend.reception(events, signal);
+    const qvn::testing::QuietParts quiet(events, signal);
+    auto factory = backend.reception(quiet.parts());
     auto stream = factory->stream(0, packets);
     auto reader = packets.subscribe();
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);

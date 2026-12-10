@@ -65,6 +65,31 @@
   ],
   "lineup": [
     { "name": "an empty line-up", "channels": [], "body": "[]" },
-    { "name": "two channels of one multiplex", "channels": [ { "number": 1, "name": "Rai 1", "originalNetwork": 8572, "transportStream": 203, "service": 1551 }, { "number": 2, "name": "Rai 2", "originalNetwork": 8572, "transportStream": 203, "service": 1552 } ], "body": "[{\"number\":1,\"name\":\"Rai 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1551},{\"number\":2,\"name\":\"Rai 2\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1552}]" }
-  ]
+    { "name": "two channels of one multiplex with nothing known about them", "channels": [ { "number": 1, "name": "Rai 1", "originalNetwork": 8572, "transportStream": 203, "service": 1551 }, { "number": 2, "name": "Rai 2", "originalNetwork": 8572, "transportStream": 203, "service": 1552 } ], "body": "[{\"number\":1,\"name\":\"Rai 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1551,\"kind\":\"unclassified\",\"provider\":\"\",\"scrambled\":null,\"highDefinition\":null},{\"number\":2,\"name\":\"Rai 2\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1552,\"kind\":\"unclassified\",\"provider\":\"\",\"scrambled\":null,\"highDefinition\":null}]" },
+    { "name": "described channels of one multiplex", "channels": [
+      { "number": 1, "name": "Rai 1", "originalNetwork": 8572, "transportStream": 203, "service": 1551, "details": { "serviceType": 25, "kind": "television", "provider": "Rai", "scrambled": false, "highDefinition": true, "components": [ { "pid": 256, "kind": "video", "codec": "h264" }, { "pid": 257, "kind": "audio", "codec": "aac", "language": "ita", "purpose": "unspecified" }, { "pid": 258, "kind": "subtitle", "language": "ita", "style": "normal", "compositionPage": 1, "ancillaryPage": 2 }, { "pid": 259, "kind": "teletext", "language": "ita", "purpose": "initial", "page": 100 }, { "pid": 260, "kind": "data", "streamType": 11 } ] } },
+      { "number": 2, "name": "Radio 1", "originalNetwork": 8572, "transportStream": 203, "service": 1560, "details": { "serviceType": 2, "kind": "radio", "provider": "Rai", "scrambled": true, "highDefinition": null, "components": [ { "pid": 513, "kind": "audio", "codec": "mpeg", "language": "", "purpose": "unspecified" } ] } },
+      { "number": 3, "name": "Unread", "originalNetwork": 8572, "transportStream": 203, "service": 1561, "details": { "serviceType": 126, "kind": "unclassified", "provider": "", "scrambled": null, "highDefinition": null, "components": null } }
+    ], "body": "[{\"number\":1,\"name\":\"Rai 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1551,\"kind\":\"television\",\"provider\":\"Rai\",\"scrambled\":false,\"highDefinition\":true},{\"number\":2,\"name\":\"Radio 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1560,\"kind\":\"radio\",\"provider\":\"Rai\",\"scrambled\":true,\"highDefinition\":null},{\"number\":3,\"name\":\"Unread\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1561,\"kind\":\"unclassified\",\"provider\":\"\",\"scrambled\":null,\"highDefinition\":null}]" }
+  ],
+  "channels": {
+    "line-up": [
+      { "number": 1, "name": "Rai 1", "originalNetwork": 8572, "transportStream": 203, "service": 1551, "details": { "serviceType": 25, "kind": "television", "provider": "Rai", "scrambled": false, "highDefinition": true, "components": [ { "pid": 256, "kind": "video", "codec": "h264" }, { "pid": 257, "kind": "audio", "codec": "aac", "language": "ita", "purpose": "unspecified" }, { "pid": 258, "kind": "subtitle", "language": "ita", "style": "normal", "compositionPage": 1, "ancillaryPage": 2 }, { "pid": 259, "kind": "teletext", "language": "ita", "purpose": "initial", "page": 100 }, { "pid": 260, "kind": "data", "streamType": 11 } ] } },
+      { "number": 2, "name": "Radio 1", "originalNetwork": 8572, "transportStream": 203, "service": 1560, "details": { "serviceType": 2, "kind": "radio", "provider": "Rai", "scrambled": true, "highDefinition": null, "components": [ { "pid": 513, "kind": "audio", "codec": "mpeg", "language": "", "purpose": "unspecified" } ] } },
+      { "number": 3, "name": "Unread", "originalNetwork": 8572, "transportStream": 203, "service": 1561, "details": { "serviceType": 126, "kind": "unclassified", "provider": "", "scrambled": null, "highDefinition": null, "components": null } }
+    ],
+    "found": [
+      { "path": "/api/v1/channels/1", "status": 200, "body": "{\"number\":1,\"name\":\"Rai 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1551,\"kind\":\"television\",\"provider\":\"Rai\",\"scrambled\":false,\"highDefinition\":true,\"serviceType\":25,\"components\":[{\"pid\":256,\"kind\":\"video\",\"codec\":\"h264\"},{\"pid\":257,\"kind\":\"audio\",\"codec\":\"aac\",\"language\":\"ita\",\"purpose\":\"unspecified\"},{\"pid\":258,\"kind\":\"subtitle\",\"language\":\"ita\",\"style\":\"normal\",\"compositionPage\":1,\"ancillaryPage\":2},{\"pid\":259,\"kind\":\"teletext\",\"language\":\"ita\",\"purpose\":\"initial\",\"page\":100},{\"pid\":260,\"kind\":\"data\",\"streamType\":11}]}" },
+      { "path": "/api/v1/channels/2", "status": 200, "body": "{\"number\":2,\"name\":\"Radio 1\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1560,\"kind\":\"radio\",\"provider\":\"Rai\",\"scrambled\":true,\"highDefinition\":null,\"serviceType\":2,\"components\":[{\"pid\":513,\"kind\":\"audio\",\"codec\":\"mpeg\",\"language\":\"\",\"purpose\":\"unspecified\"}]}" },
+      { "path": "/api/v1/channels/3", "status": 200, "body": "{\"number\":3,\"name\":\"Unread\",\"originalNetwork\":8572,\"transportStream\":203,\"service\":1561,\"kind\":\"unclassified\",\"provider\":\"\",\"scrambled\":null,\"highDefinition\":null,\"serviceType\":126,\"components\":null}" }
+    ],
+    "refused": [
+      { "path": "/api/v1/channels/99", "status": 404, "body": "{\"code\":\"channel.unknown\"}" },
+      { "path": "/api/v1/channels/0", "status": 400, "body": "{\"code\":\"channel.invalid\"}" },
+      { "path": "/api/v1/channels/-1", "status": 400, "body": "{\"code\":\"channel.invalid\"}" },
+      { "path": "/api/v1/channels/one", "status": 400, "body": "{\"code\":\"channel.invalid\"}" },
+      { "path": "/api/v1/channels/4294967296", "status": 400, "body": "{\"code\":\"channel.invalid\"}" },
+      { "path": "/api/v1/channels/00000000001", "status": 400, "body": "{\"code\":\"channel.invalid\"}" }
+    ]
+  }
 }
