@@ -11,7 +11,7 @@ void TeletextPageCache::page(const TeletextPage& stored)
         const std::scoped_lock lock(mutex_);
         if (closed_) { return; }
         if (const auto found = pages_.find(key); found != pages_.end()) {
-            found->second = Entry{stored};
+            found->second.page = stored;
         } else {
             if (pages_.size() >= max_pages) { drop_oldest(); }
             pages_.emplace(key, Entry{stored});
@@ -81,6 +81,19 @@ void TeletextPageCache::close()
         if (closed_) { return; }
         closed_ = true;
         diagnostics_.debug("teletext.cache", "The cache closed holding {} pages after {} changes.", pages_.size(), sequence_);
+    }
+    changed_.notify_all();
+}
+
+void TeletextPageCache::release()
+{
+    {
+        const std::scoped_lock lock(mutex_);
+        closed_ = true;
+        diagnostics_.debug("teletext.cache", "The cache released {} pages after {} changes.", pages_.size(), sequence_);
+        pages_.clear();
+        latest_.clear();
+        recency_.clear();
     }
     changed_.notify_all();
 }

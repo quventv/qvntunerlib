@@ -148,6 +148,7 @@ private:
     TeletextRouteTimes times_;
     mutable SeatLimit streams_;
     mutable SeatLimit waits_;
+    TeletextRenderedPages rendered_;
     std::vector<Route> routes_;
 };
 

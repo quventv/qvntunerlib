@@ -1,5 +1,6 @@
 #include "delivery/teletext_documents.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include <nlohmann/json.hpp>
@@ -84,6 +85,23 @@ std::string TeletextDocuments::cue(const application::teletext::TeletextCue& sho
     Json lines = Json::array();
     for (const auto& line : shown.lines) { lines.push_back(line); }
     return dump(Json{{"start", shown.start_pts}, {"duration", shown.duration_ticks}, {"lines", lines}});
+}
+
+std::shared_ptr<const std::string> TeletextRenderedPages::page(const application::teletext::TeletextPage& shown) const
+{
+    {
+        const std::scoped_lock lock(mutex_);
+        const auto found = std::ranges::find_if(kept_, [&shown](const Entry& each) { return each.page == shown; });
+        if (found != kept_.end()) {
+            kept_.splice(kept_.begin(), kept_, found);
+            return kept_.front().document;
+        }
+    }
+    auto document = std::make_shared<const std::string>(TeletextDocuments().page(shown));
+    const std::scoped_lock lock(mutex_);
+    kept_.push_front(Entry{shown, document});
+    if (kept_.size() > capacity) { kept_.pop_back(); }
+    return document;
 }
 
 } // namespace qvn::delivery

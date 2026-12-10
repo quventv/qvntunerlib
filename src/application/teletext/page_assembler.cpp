@@ -75,11 +75,10 @@ void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magaz
         diagnostics_.trace(site, "A filler header of magazine {} ended its page.", static_cast<unsigned>(packet.magazine));
         return;
     }
-    Building building{};
+    Building& building = magazine.building.emplace();
     building.content.header = *parsed;
     building.content.rows[0] = packet.data;
     building.content.pts = packet.pts;
-    magazine.building = building;
 }
 
 std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const TeletextPacket& packet) const
