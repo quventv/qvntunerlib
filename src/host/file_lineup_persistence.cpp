@@ -28,14 +28,6 @@ namespace {
 
 using Json = nlohmann::json;
 using Channel = application::Channel;
-/// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
-constexpr std::size_t maximum_bytes = std::size_t{16} * 1024 * 1024;
-/// @brief The most channels a snapshot holds, above the line-up of any one reception area.
-constexpr std::size_t maximum_channels = 10000;
-/// @brief The longest name of a channel or a provider, in bytes.
-constexpr std::size_t maximum_name = 4096;
-/// @brief The most streams a service describes; a programme map holds fewer than a thousand.
-constexpr std::size_t maximum_components = 4096;
 constexpr unsigned legacy_version = 1;
 constexpr unsigned numbered_version = 2;
 constexpr unsigned version = 3;
@@ -121,11 +113,11 @@ private:
     domain::ServiceVocabulary names_;
 };
 
-[[nodiscard]] Json write_details(const domain::ServiceDetails& details)
+[[nodiscard]] Json write_details(const domain::ServiceDetails& details, const LineupSnapshotLimits& limits)
 {
     Json components = nullptr;
     if (details.components) {
-        if (details.components->size() > maximum_components) { throw std::invalid_argument("too many components for snapshot"); }
+        if (details.components->size() > limits.components) { throw std::invalid_argument("too many components for snapshot"); }
         components = Json::array();
         ComponentDocument document;
         for (const auto& component : *details.components) {
@@ -217,7 +209,7 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
     return reader->second(*pid, entry);
 }
 
-[[nodiscard]] domain::ServiceDetails read_details(const Json& document)
+[[nodiscard]] domain::ServiceDetails read_details(const Json& document, const LineupSnapshotLimits& limits)
 {
     if (!document.is_object()) { throw std::invalid_argument("service details outside snapshot range"); }
     domain::ServiceDetails details;
@@ -225,12 +217,12 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
     const auto kind = domain::ServiceVocabulary().service_kind(document.at("kind").get<std::string>());
     if (!kind) { throw std::invalid_argument("service kind unknown to snapshot"); }
     details.kind = *kind;
-    details.provider = read_text(document.at("provider"), maximum_name, "provider");
+    details.provider = read_text(document.at("provider"), limits.name, "provider");
     details.scrambled = read_flag(document.at("scrambled"));
     details.high_definition = read_flag(document.at("highDefinition"));
     const auto& components = document.at("components");
     if (components.is_null()) { return details; }
-    if (!components.is_array() || components.size() > maximum_components) { throw std::invalid_argument("component count outside snapshot bound"); }
+    if (!components.is_array() || components.size() > limits.components) { throw std::invalid_argument("component count outside snapshot bound"); }
     auto& read = details.components.emplace();
     for (const auto& each : components) { read.push_back(read_component(each)); }
     return details;
@@ -273,7 +265,7 @@ struct Snapshot {
     std::uint64_t generation;
 };
 
-[[nodiscard]] Snapshot read_snapshot(const Json& document)
+[[nodiscard]] Snapshot read_snapshot(const Json& document, const LineupSnapshotLimits& limits)
 {
     const auto stored_version = unsigned_value(document.at("version"), std::numeric_limits<unsigned>::max());
     if (stored_version != legacy_version && stored_version != numbered_version && stored_version != version) {
@@ -282,7 +274,7 @@ struct Snapshot {
     const auto generation = stored_version == legacy_version ? std::uint64_t{0} :
         unsigned_value(document.at("scanGeneration"), (std::numeric_limits<std::uint64_t>::max)());
     const auto& entries = document.at("channels");
-    if (!entries.is_array() || entries.size() > maximum_channels) {
+    if (!entries.is_array() || entries.size() > limits.channels) {
         throw std::invalid_argument("snapshot channel count outside bound");
     }
     std::set<std::uint32_t> numbers;
@@ -298,7 +290,7 @@ struct Snapshot {
             throw std::invalid_argument("duplicate or zero assigned channel number or identity");
         }
         auto name = entry.at("name").get<std::string>();
-        if (name.size() > maximum_name || name.contains('\0')) {
+        if (name.size() > limits.name || name.contains('\0')) {
             throw std::invalid_argument("snapshot channel name outside bound");
         }
         std::optional<domain::Lcn> lcn;
@@ -311,16 +303,16 @@ struct Snapshot {
         auto carrier = read_carrier(entry.at("carrier"));
         const auto identity = application::MultiplexKeyReader().read(*carrier);
         // An older snapshot describes no service beyond its name.
-        auto details = stored_version == version ? read_details(entry.at("details")) : domain::ServiceDetails{};
+        auto details = stored_version == version ? read_details(entry.at("details"), limits) : domain::ServiceDetails{};
         channels.push_back(Channel{application::NumberedService{application::ScannedService{
             network, transport, domain::ServiceId(service), lcn, std::move(name), identity, std::move(details)}, number}, std::move(carrier)});
     }
     return {std::move(channels), generation};
 }
 
-[[nodiscard]] Json write_channels(std::span<const Channel> channels, std::uint64_t generation)
+[[nodiscard]] Json write_channels(std::span<const Channel> channels, std::uint64_t generation, const LineupSnapshotLimits& limits)
 {
-    if (channels.size() > maximum_channels) { throw std::invalid_argument("too many channels for snapshot"); }
+    if (channels.size() > limits.channels) { throw std::invalid_argument("too many channels for snapshot"); }
     Json entries = Json::array();
     CarrierDocument carrier;
     for (const auto& channel : channels) {
@@ -331,7 +323,7 @@ struct Snapshot {
         }
         entries.push_back({{"number", channel.numbered.number}, {"network", service.original_network}, {"transport", service.transport_stream},
             {"service", service.service.value()}, {"lcn", service.lcn ? Json(service.lcn->value()) : Json(nullptr)}, {"name", service.name},
-            {"carrier", channel.carrier->accept(carrier)}, {"details", write_details(service.details)}});
+            {"carrier", channel.carrier->accept(carrier)}, {"details", write_details(service.details, limits)}});
     }
     return {{"version", version}, {"scanGeneration", generation}, {"channels", std::move(entries)}};
 }
@@ -340,11 +332,11 @@ struct Snapshot {
 /// @param contents The bytes of the file.
 /// @param log Takes the cause of a refusal.
 /// @return The snapshot, or nothing when the bytes are malformed or outside the contract; any other failure propagates.
-[[nodiscard]] std::optional<Snapshot> restored(const std::string& contents, SnapshotLog& log)
+[[nodiscard]] std::optional<Snapshot> restored(const std::string& contents, SnapshotLog& log, const LineupSnapshotLimits& limits)
 {
     try {
-        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-        return read_snapshot(BoundedJson().parse(contents));
+        if (contents.size() > limits.bytes) { throw std::invalid_argument("snapshot oversized"); }
+        return read_snapshot(BoundedJson().parse(contents), limits);
     } catch (const Json::exception&) {
         // Parser text quotes its input; only the kind is logged.
         log.note_cause("malformed JSON");
@@ -356,8 +348,9 @@ struct Snapshot {
 
 } // namespace
 
-FileLineupPersistence::FileLineupPersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
-    : path_(directory / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer))
+FileLineupPersistence::FileLineupPersistence(const std::filesystem::path& directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer,
+    LineupSnapshotLimits limits)
+    : path_(directory / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer)), limits_(limits)
 {
 }
 
@@ -365,10 +358,10 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
 {
     try {
         const std::scoped_lock lock(mutex_);
-        const auto read = SnapshotFiles().read(path_, maximum_bytes);
+        const auto read = SnapshotFiles().read(path_, limits_.bytes);
         if (!read) { log_.warn_once(code_of(read.error())); return {}; }
         if (!*read) { return {}; }
-        if (auto snapshot = restored(**read, log_)) {
+        if (auto snapshot = restored(**read, log_, limits_)) {
             generation_.store((std::max)(generation_.load(), snapshot->generation));
             return std::move(snapshot->channels);
         }
@@ -425,11 +418,11 @@ std::expected<void, std::string_view> FileLineupPersistence::save(std::span<cons
 std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::span<const Channel> channels, std::uint64_t generation) noexcept
 {
     try {
-        auto document = write_channels(channels, generation);
+        auto document = write_channels(channels, generation, limits_);
         // Apply the same invariants before writing and restoring.
-        static_cast<void>(read_snapshot(document));
+        static_cast<void>(read_snapshot(document, limits_));
         const auto contents = document.dump();
-        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+        if (contents.size() > limits_.bytes) { throw std::invalid_argument("snapshot oversized"); }
         return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
     } catch (...) {
         log_.note_handled();

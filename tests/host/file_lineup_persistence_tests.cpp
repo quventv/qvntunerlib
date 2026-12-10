@@ -712,3 +712,86 @@ TEST_CASE("A line-up of more channels than the bound is refused before it is wri
     CHECK_FALSE(fixture.store.save(channels).has_value());
     CHECK_FALSE(fs::exists(fixture.file()));
 }
+namespace {
+
+/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
+host::LineupSnapshotLimits small_limits()
+{
+    host::LineupSnapshotLimits limits;
+    limits.bytes = 1024 * 1024;
+    limits.channels = 3;
+    limits.name = 16;
+    limits.components = 2;
+    return limits;
+}
+
+} // namespace
+
+TEST_CASE("The limits of the line-up store are the ones its documentation states", "[host][persistence][bounds]")
+{
+    const host::LineupSnapshotLimits limits;
+
+    CHECK(limits.bytes == 16u * 1024 * 1024);
+    CHECK(limits.channels == 10'000);
+    CHECK(limits.name == 4096);
+    CHECK(limits.components == 4096);
+}
+
+TEST_CASE("The number of channels holds at its limit and refuses one more", "[host][persistence][bounds]")
+{
+    for (const std::uint32_t count : {3u, 4u}) {
+        SnapshotFixture fixture;
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+        std::vector<application::Channel> channels;
+        const auto carrier = terrestrial();
+        for (std::uint32_t at = 1; at <= count; ++at) { channels.push_back(channel(static_cast<std::uint16_t>(at), at, carrier)); }
+
+        CHECK(strict.save(channels).has_value() == (count == 3));
+        if (count == 3) { CHECK(strict.load().size() == 3); }
+    }
+}
+
+TEST_CASE("A name and a provider hold at their limit and refuse one more byte", "[host][persistence][bounds]")
+{
+    for (const std::size_t length : {std::size_t{16}, std::size_t{17}}) {
+        SnapshotFixture fixture;
+        auto named = channel(1, 1, terrestrial());
+        named.numbered.service.name = std::string(length, 'n');
+        named.numbered.service.details.provider = std::string(length, 'p');
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.save(std::vector{named}).has_value() == (length == 16));
+    }
+}
+
+TEST_CASE("The streams of a service hold at their limit and refuse one more", "[host][persistence][bounds]")
+{
+    for (const int count : {2, 3}) {
+        SnapshotFixture fixture;
+        auto crowded = channel(1, 1, terrestrial());
+        auto& crowd = crowded.numbered.service.details.components.emplace();
+        for (int at = 0; at < count; ++at) { crowd.push_back(std::make_shared<const domain::DataComponent>(static_cast<std::uint16_t>(at), 5)); }
+        host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.save(std::vector{crowded}).has_value() == (count == 2));
+    }
+}
+
+TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more", "[host][persistence][bounds]")
+{
+    SnapshotFixture fixture;
+    const std::vector channels{channel(1, 1, terrestrial())};
+    REQUIRE(fixture.store.save(channels).has_value());
+    const auto size = static_cast<std::size_t>(fs::file_size(fixture.file()));
+    auto exact = small_limits();
+    exact.bytes = size;
+    auto short_by_one = small_limits();
+    short_by_one.bytes = size - 1;
+
+    host::FileLineupPersistence holds(fixture.directory, fixture.logger, {}, exact);
+    host::FileLineupPersistence refuses(fixture.directory, fixture.logger, {}, short_by_one);
+
+    CHECK(holds.load().size() == 1);
+    CHECK_FALSE(refuses.save(channels).has_value());
+    CHECK(refuses.load().empty());
+}

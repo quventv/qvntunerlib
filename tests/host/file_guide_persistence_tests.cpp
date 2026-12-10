@@ -337,3 +337,86 @@ TEST_CASE("More events than the bound are refused before anything is written", "
     CHECK(saved.error() == application::GuideSaveFailure::too_large);
     CHECK_FALSE(fs::exists(fixture.file()));
 }
+namespace {
+
+/// @brief Gives small limits, so that each bound is proved at its exact value without a large file.
+host::GuideSnapshotLimits small_limits()
+{
+    host::GuideSnapshotLimits limits;
+    limits.bytes = 1024 * 1024;
+    limits.events = 4;
+    limits.text = 64;
+    limits.entries = 3;
+    return limits;
+}
+
+} // namespace
+
+TEST_CASE("The limits of the host are the ones its documentation states", "[host][guide][persistence][bounds]")
+{
+    const host::GuideSnapshotLimits limits;
+
+    CHECK(limits.bytes == 64u * 1024 * 1024);
+    CHECK(limits.events == 200'000);
+    CHECK(limits.text == 65'536);
+    CHECK(limits.entries == 256);
+}
+
+TEST_CASE("The number of events holds at its limit and refuses one more, on saving and on loading", "[host][guide][persistence][bounds]")
+{
+    for (const std::size_t count : {std::size_t{4}, std::size_t{5}}) {
+        Fixture fixture;
+        host::FileGuidePersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+        std::vector<GuideEvent> events;
+        for (std::size_t at = 0; at < count; ++at) { events.push_back(event(static_cast<std::uint16_t>(at))); }
+
+        const auto saved = strict.save(events, noon);
+
+        CHECK(saved.has_value() == (count == 4));
+        REQUIRE(fixture.store.save(events, noon).has_value());
+        CHECK(strict.load().size() == (count == 4 ? 4u : 0u));
+    }
+}
+
+TEST_CASE("A text holds at its limit and refuses one more byte", "[host][guide][persistence][bounds]")
+{
+    for (const std::size_t length : {std::size_t{64}, std::size_t{65}}) {
+        Fixture fixture;
+        REQUIRE(fixture.store.save(std::vector{event(1, std::string(length, 't'))}, noon).has_value());
+        host::FileGuidePersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.load().size() == (length == 64 ? 1u : 0u));
+    }
+}
+
+TEST_CASE("The entries of one event hold at their limit and refuse one more", "[host][guide][persistence][bounds]")
+{
+    for (const std::size_t count : {std::size_t{3}, std::size_t{4}}) {
+        Fixture fixture;
+        auto described = event(1);
+        described.details.ratings.assign(count, {"ITA", 5});
+        REQUIRE(fixture.store.save(std::vector{described}, noon).has_value());
+        host::FileGuidePersistence strict(fixture.directory, fixture.logger, {}, small_limits());
+
+        CHECK(strict.load().size() == (count == 3 ? 1u : 0u));
+    }
+}
+
+TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more, on loading and on saving", "[host][guide][persistence][bounds]")
+{
+    Fixture fixture;
+    const std::vector events{event(1, "Titolo")};
+    REQUIRE(fixture.store.save(events, noon).has_value());
+    const auto size = static_cast<std::size_t>(fs::file_size(fixture.file()));
+    auto exact = small_limits();
+    exact.bytes = size;
+    auto short_by_one = small_limits();
+    short_by_one.bytes = size - 1;
+
+    host::FileGuidePersistence holds(fixture.directory, fixture.logger, {}, exact);
+    host::FileGuidePersistence refuses(fixture.directory, fixture.logger, {}, short_by_one);
+
+    CHECK(holds.load().size() == 1);
+    CHECK(refuses.save(events, noon).error() == application::GuideSaveFailure::too_large);
+    CHECK(refuses.load().empty());
+}
