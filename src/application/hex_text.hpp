@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <concepts>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <system_error>
@@ -23,8 +24,9 @@ public:
     {
         if (text_.empty() || text_.front() == '+' || text_.front() == '-') { return std::nullopt; }
         Integer parsed{};
-        const auto [last, error] = std::from_chars(text_.data(), text_.data() + text_.size(), parsed, 16);
-        if (error != std::errc{} || last != text_.data() + text_.size()) { return std::nullopt; }
+        const char* const end = std::to_address(text_.end());
+        const auto [last, error] = std::from_chars(std::to_address(text_.begin()), end, parsed, 16);
+        if (error != std::errc{} || last != end) { return std::nullopt; }
         return parsed;
     }
 

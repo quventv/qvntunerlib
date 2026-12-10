@@ -43,9 +43,15 @@ private:
 using DeviceHandle = std::unique_ptr<hdhomerun_device_t, decltype(&hdhomerun_device_destroy)>;
 using DiscoveryHandle = std::unique_ptr<hdhomerun_discover_t, decltype(&hdhomerun_discover_destroy)>;
 
+/// @brief The size of a transport packet.
+constexpr std::size_t packet_size = 188;
+
+/// @brief How many bytes one read of the stream asks for: 512 packets.
+constexpr std::size_t stream_batch_bytes = packet_size * 512;
+
 DeviceHandle make_device(const std::string& source)
 {
-    const bool valid = !source.empty() && source.size() < 64 && source.find('\0') == std::string::npos;
+    const bool valid = !source.empty() && source.size() < 64 && !source.contains('\0');
     return DeviceHandle(valid ? hdhomerun_device_create_from_str(source.c_str(), nullptr) : nullptr, hdhomerun_device_destroy);
 }
 
@@ -72,63 +78,63 @@ std::expected<void, TunerError> HdHomeRunSession::start(const domain::Multiplex&
 {
     stop();
     const auto channel = HdHomeRunChannel().encode(multiplex);
-    if (!channel) {
-        return std::unexpected(channel.error());
-    }
-    if (index_ > std::numeric_limits<unsigned>::max()) {
-        return std::unexpected(TunerError::failed);
-    }
+    if (!channel) { return std::unexpected(channel.error()); }
+    if (index_ > std::numeric_limits<unsigned>::max()) { return std::unexpected(TunerError::failed); }
+    auto started = open_device()
+                       .and_then([this] { return lock_tuner(); })
+                       .and_then([this, &channel] { return tune_channel(*channel); })
+                       .and_then([this] { return await_lock(); })
+                       .and_then([this] { return start_stream(); });
+    if (!started) { stop(); }
+    return started;
+}
 
+std::expected<void, TunerError> HdHomeRunSession::open_device()
+{
     device_ = std::make_unique<Device>();
-    if (!device_->runtime.ready()) {
-        stop();
-        return std::unexpected(TunerError::failed);
-    }
+    if (!device_->runtime.ready()) { return std::unexpected(TunerError::failed); }
     device_->handle = make_device(source_);
     if (!device_->handle || hdhomerun_device_set_tuner(device_->handle.get(), static_cast<unsigned>(index_)) <= 0) {
-        stop();
         return std::unexpected(TunerError::failed);
     }
+    return {};
+}
 
+std::expected<void, TunerError> HdHomeRunSession::lock_tuner()
+{
     const int lock = hdhomerun_device_tuner_lockkey_request(device_->handle.get(), nullptr);
-    if (lock <= 0) {
-        stop();
-        return std::unexpected(lock == 0 ? TunerError::busy : TunerError::gone);
-    }
+    if (lock <= 0) { return std::unexpected(lock == 0 ? TunerError::busy : TunerError::gone); }
     device_->locked = true;
+    return {};
+}
 
-    const int tuned = hdhomerun_device_set_tuner_channel(device_->handle.get(), channel->c_str());
-    if (tuned <= 0) {
-        stop();
-        return std::unexpected(tuned == 0 ? TunerError::failed : TunerError::gone);
-    }
+std::expected<void, TunerError> HdHomeRunSession::tune_channel(const std::string& channel)
+{
+    const int tuned = hdhomerun_device_set_tuner_channel(device_->handle.get(), channel.c_str());
+    if (tuned <= 0) { return std::unexpected(tuned == 0 ? TunerError::failed : TunerError::gone); }
+    return {};
+}
+
+std::expected<void, TunerError> HdHomeRunSession::await_lock()
+{
     const auto until = std::chrono::steady_clock::now() + wait_;
     for (;;) {
         const auto reading = signal();
-        if (!reading) {
-            stop();
-            return std::unexpected(reading.error());
-        }
-        if (reading->locked) {
-            break;
-        }
-        if (std::chrono::steady_clock::now() >= until) {
-            stop();
-            return std::unexpected(TunerError::no_signal);
-        }
+        if (!reading) { return std::unexpected(reading.error()); }
+        if (reading->locked) { return {}; }
+        if (std::chrono::steady_clock::now() >= until) { return std::unexpected(TunerError::no_signal); }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
+}
 
+std::expected<void, TunerError> HdHomeRunSession::start_stream()
+{
     const int streamed = hdhomerun_device_stream_start(device_->handle.get());
-    if (streamed <= 0) {
-        stop();
-        return std::unexpected(streamed == 0 ? TunerError::failed : TunerError::gone);
-    }
+    if (streamed <= 0) { return std::unexpected(streamed == 0 ? TunerError::failed : TunerError::gone); }
     device_->streaming = true;
     hdhomerun_device_stream_flush(device_->handle.get());
     return {};
 }
-
 void HdHomeRunSession::stop() noexcept
 {
     if (device_) {
@@ -148,8 +154,8 @@ std::span<const std::uint8_t> HdHomeRunSession::packets()
         return {};
     }
     std::size_t size = 0;
-    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), 188 * 512, &size);
-    return bytes && size % 188 == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
+    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), stream_batch_bytes, &size);
+    return bytes && size % packet_size == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
 }
 
 std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()

@@ -11,14 +11,14 @@ namespace {
 bool ends_name(unsigned char each) noexcept
 {
     constexpr std::string_view enders = "\\/#{}:";
-    return enders.find(static_cast<char>(each)) != std::string_view::npos;
+    return enders.contains(static_cast<char>(each));
 }
 
 bool is_kept(unsigned char each) noexcept
 {
     constexpr std::string_view punctuation = ".-_+()";
     return (each >= 'a' && each <= 'z') || (each >= 'A' && each <= 'Z') || (each >= '0' && each <= '9') ||
-           punctuation.find(static_cast<char>(each)) != std::string_view::npos;
+           punctuation.contains(static_cast<char>(each));
 }
 
 bool is_digit(char each) noexcept

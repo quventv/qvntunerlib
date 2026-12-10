@@ -80,7 +80,7 @@ private:
     template<typename Action>
     void diagnostic(Action&& action) const noexcept
     {
-        try { std::forward<Action>(action)(); } catch (...) { /* Preserve the protocol outcome. */ }
+        std::forward<Action>(action)();
     }
 
     SatIpBridge bridge_;
@@ -112,7 +112,7 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
         connection_ = std::move(connection);
         return {};
     } catch (...) {
-        try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be opened."); } catch (...) {}
+        SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be opened.");
         return std::unexpected(TunerError::failed);
     }
 }
@@ -131,7 +131,7 @@ std::expected<void, TunerError> SatIpSession::present() const
         const Connection connection(source_, index_, wait_, *logger_);
         return connection.present();
     } catch (...) {
-        try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be probed."); } catch (...) {}
+        SPDLOG_LOGGER_WARN(logger_, "SAT>IP bridge could not be probed.");
         return std::unexpected(TunerError::failed);
     }
 }

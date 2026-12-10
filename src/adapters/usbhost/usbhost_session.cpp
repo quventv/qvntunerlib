@@ -67,7 +67,7 @@ public:
     {
         sockaddr_un address{};
         address.sun_family = AF_UNIX;
-        if (path.empty() || path.size() >= sizeof(address.sun_path) || path.find('\0') != std::string::npos) {
+        if (path.empty() || path.size() >= sizeof(address.sun_path) || path.contains('\0')) {
             return false;
         }
 #if defined(_WIN32)
@@ -211,7 +211,7 @@ private:
         if (ended_ || !ready(false, deadline)) {
             return false;
         }
-        std::array<char, 16 * 1024> chunk{};
+        std::array<char, std::size_t{16} * 1024> chunk{};
 #if defined(_WIN32)
         const int n = ::recv(socket_, chunk.data(), static_cast<int>(chunk.size()), 0);
 #else
@@ -298,8 +298,7 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
     }
     const auto message = socket.line(deadline);
     if (!message || !message->contains("protocol") || (*message)["protocol"] != 2) {
-        try { SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge protocol version two was not accepted."); }
-        catch (...) { /* Preserve the protocol refusal. */ }
+        SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge protocol version two was not accepted.");
         return std::unexpected(TunerError::failed);
     }
     if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {
@@ -340,15 +339,13 @@ struct UsbHostSession::Connection {
                     stream_closed = true;
                     if (reply->contains("reason")) {
                         const auto& reason = (*reply)["reason"];
-                        try {
-                            if (reason == "slow_consumer") {
-                                SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: slow_consumer.");
-                            } else if (reason == "unexpected_data") {
-                                SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: unexpected_data.");
-                            } else if (reason == "client_left") {
-                                SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "USB bridge closed the stream: client_left.");
-                            }
-                        } catch (...) { /* The stream is closed regardless of diagnostic delivery. */ }
+                        if (reason == "slow_consumer") {
+                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: slow_consumer.");
+                        } else if (reason == "unexpected_data") {
+                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: unexpected_data.");
+                        } else if (reason == "client_left") {
+                            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "USB bridge closed the stream: client_left.");
+                        }
                     }
                 }
                 continue;

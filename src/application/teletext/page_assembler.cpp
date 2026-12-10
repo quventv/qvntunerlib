@@ -79,7 +79,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magaz
     building.content.header = *parsed;
     building.content.rows[0] = packet.data;
     building.content.pts = packet.pts;
-    magazine.building = std::move(building);
+    magazine.building = building;
 }
 
 std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const TeletextPacket& packet) const
@@ -188,7 +188,7 @@ std::optional<std::uint32_t> TeletextPageAssembler::first_triplet(const Teletext
 void TeletextPageAssembler::finish(Magazine& magazine)
 {
     if (!magazine.building.has_value()) { return; }
-    Building building = std::move(*magazine.building);
+    Building building = *magazine.building;
     magazine.building.reset();
     const TeletextPageHeader& header = building.content.header;
     if (!building.text) {

@@ -123,8 +123,7 @@ public:
         session_.stop();
         tuned_ = false;
         if (dropped != 0) {
-            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped); }
-            catch (...) { /* Diagnostic delivery cannot change the scan result. */ }
+            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped);
         }
         if (!signal) {
             return std::unexpected(signal.error());
@@ -175,7 +174,7 @@ public:
         try {
             worker_ = std::jthread([this](std::stop_token stop) { receive(stop); });
         } catch (...) {
-            try { session_.stop(); } catch (...) {}
+            session_.stop();
             return std::unexpected(application::TunerError::failed);
         }
         return {};
@@ -225,8 +224,7 @@ private:
             }
         } catch (...) { failure = application::TunerError::failed; }
         if (dropped != 0) {
-            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped); }
-            catch (...) { /* Diagnostic delivery cannot change the reception outcome. */ }
+            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped);
         }
         try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
         try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
@@ -235,10 +233,8 @@ private:
             if (failure) { diagnostic_->failed(*failure); }
             else { diagnostic_->ended(); }
         } else if (failure) {
-            try {
-                SPDLOG_LOGGER_CALL(spdlog::default_logger(), FailureLogLevel().of(*failure), "Packet input reception failed: {}.",
-                    application::code_of(*failure));
-            } catch (...) { /* No diagnostic receiver was supplied. */ }
+            SPDLOG_LOGGER_CALL(spdlog::default_logger(), FailureLogLevel().of(*failure), "Packet input reception failed: {}.",
+                application::code_of(*failure));
         }
     }
 

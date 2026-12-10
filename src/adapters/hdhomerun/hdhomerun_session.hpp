@@ -44,6 +44,13 @@ public:
 
 private:
     struct Device;
+
+    [[nodiscard]] std::expected<void, application::TunerError> open_device();
+    [[nodiscard]] std::expected<void, application::TunerError> lock_tuner();
+    [[nodiscard]] std::expected<void, application::TunerError> tune_channel(const std::string& channel);
+    [[nodiscard]] std::expected<void, application::TunerError> await_lock();
+    [[nodiscard]] std::expected<void, application::TunerError> start_stream();
+
     std::unique_ptr<Device> device_;
     std::string source_;
     std::size_t index_;

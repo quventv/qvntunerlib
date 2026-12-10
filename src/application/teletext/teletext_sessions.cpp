@@ -76,7 +76,7 @@ TeletextSession::TeletextSession(std::uint32_t channel, std::uint16_t pid, std::
     : channel_(channel), now_(required(std::move(now))), limits_(limits), observer_(observer), diagnostics_(diagnostics), decoder_(pid, diagnostics),
       stream_(required(std::move(stream))), use_(now_())
 {
-    thread_ = std::jthread([this](std::stop_token stop) { run(std::move(stop)); });
+    thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
 TeletextSession::~TeletextSession()
@@ -111,7 +111,7 @@ void TeletextSession::release() noexcept
     use_.release(now_());
 }
 
-void TeletextSession::run(std::stop_token stop)
+void TeletextSession::run(const std::stop_token& stop)
 {
     finish(pump(stop));
 }

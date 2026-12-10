@@ -3,6 +3,7 @@
 #include <charconv>
 #include <concepts>
 #include <expected>
+#include <memory>
 #include <string_view>
 #include <system_error>
 
@@ -33,11 +34,12 @@ public:
             return std::unexpected(DecimalError::syntax);
         }
         Integer parsed{};
-        const auto [last, error] = std::from_chars(text_.data(), text_.data() + text_.size(), parsed);
+        const char* const end = std::to_address(text_.end());
+        const auto [last, error] = std::from_chars(std::to_address(text_.begin()), end, parsed);
         if (error == std::errc::result_out_of_range) {
             return std::unexpected(DecimalError::range);
         }
-        if (error != std::errc{} || last != text_.data() + text_.size()) {
+        if (error != std::errc{} || last != end) {
             return std::unexpected(DecimalError::syntax);
         }
         return parsed;

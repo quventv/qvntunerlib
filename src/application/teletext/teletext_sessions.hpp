@@ -231,7 +231,7 @@ public:
     [[nodiscard]] std::uint64_t observer_failures() const noexcept { return observer_failures_.load(); }
 
 private:
-    void run(std::stop_token stop);
+    void run(const std::stop_token& stop);
     [[nodiscard]] TeletextSessionEnd pump(const std::stop_token& stop);
     void say_end(TeletextSessionEnd reason);
     [[nodiscard]] std::optional<TeletextSessionEnd> read_once(ReceptionWatch& watch);

@@ -204,6 +204,7 @@ BandPlanRegistry BandPlanRegistry::embedded()
 std::vector<std::string_view> BandPlanRegistry::kinds()
 {
     std::vector<std::string_view> names;
+    names.reserve(plan_kinds.size());
     for (const auto* kind : plan_kinds) { names.push_back(kind->name()); }
     return names;
 }

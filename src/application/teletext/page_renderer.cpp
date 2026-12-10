@@ -286,7 +286,8 @@ private:
 
 TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, TeletextRenderStats& stats) const
 {
-    const SetSelection selection = content.designation.has_value() ? SetSelection(*content.designation) : SetSelection(0, content.header.national_option);
+    const SetSelection selection = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
+                                       .value_or(SetSelection(0, content.header.national_option));
     const SetDesignation designation = sets_.designate(selection);
     if (!designation.latin_g0.has_value()) { ++stats.unsupported_character_sets; }
     TeletextPage page(content.header, content.pts);
@@ -345,8 +346,9 @@ void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextP
     EnhancementWriter writer(sets_, designation, page, stats);
     for (const auto& packet : content.enhancements) {
         if (!packet.has_value()) { return; }
-        for (std::size_t at = 1; at + 3 <= packet->size(); at += 3) {
-            const std::uint32_t word = (*packet)[at] | (std::uint32_t{(*packet)[at + 1]} << 8) | (std::uint32_t{(*packet)[at + 2]} << 16);
+        const TeletextRow& row = *packet;
+        for (std::size_t at = 1; at + 3 <= row.size(); at += 3) {
+            const std::uint32_t word = row[at] | (std::uint32_t{row[at + 1]} << 8) | (std::uint32_t{row[at + 2]} << 16);
             const auto triplet = triplets_.decode(word);
             if (!triplet.has_value()) {
                 ++stats.triplet_errors;
