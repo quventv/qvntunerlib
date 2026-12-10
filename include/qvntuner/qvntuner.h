@@ -27,16 +27,19 @@
 extern "C" {
 #endif
 
-/// @brief Marks a function the shared library exports; the library hides every other symbol.
 #if defined(_WIN32)
 #if defined(QVN_BUILDING_SHARED)
+/// @brief Marks a function the shared library exports; the library hides every other symbol.
 #define QVN_API __declspec(dllexport)
 #elif defined(QVN_SHARED)
+/// @brief Marks a function the shared library exports; the library hides every other symbol.
 #define QVN_API __declspec(dllimport)
 #else
+/// @brief Marks a function the shared library exports; the library hides every other symbol.
 #define QVN_API
 #endif
 #else
+/// @brief Marks a function the shared library exports; the library hides every other symbol.
 #define QVN_API __attribute__((visibility("default")))
 #endif
 

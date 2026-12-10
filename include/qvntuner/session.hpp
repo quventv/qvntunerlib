@@ -58,8 +58,13 @@ public:
 protected:
     /// @brief Only a derived class makes a sink.
     LogSink() = default;
-    LogSink(const LogSink&) = default;
-    LogSink& operator=(const LogSink&) = default;
+    /// @brief Makes a sink as a copy of another, for a derived class.
+    /// @param other The sink to copy.
+    LogSink(const LogSink& other) = default;
+    /// @brief Copies another sink into this one, for a derived class.
+    /// @param other The sink to copy.
+    /// @return This sink.
+    LogSink& operator=(const LogSink& other) = default;
 };
 
 /// @brief Holds what a session is made from.
@@ -83,6 +88,7 @@ struct Options {
 
 class ChannelStream;
 class RecordingLease;
+/// @brief Lets the code of the library make the values of this header; it is no part of the interface.
 class SessionAccess;
 
 /// @brief A receiving device with its line-up, its scans, its guide and its streams.
@@ -100,11 +106,19 @@ class SessionAccess;
 class QVNTUNER_API Session {
 public:
     /// @brief Takes over the state of another session, which is left empty and may only be destroyed or assigned to.
+    /// @param other The session to take from.
     Session(Session&& other) noexcept;
     /// @brief Takes over the state of another session after ending the one this session holds.
+    /// @param other The session to take from, which is left empty.
+    /// @return This session.
     Session& operator=(Session&& other) noexcept;
-    Session(const Session&) = delete;
-    Session& operator=(const Session&) = delete;
+    /// @brief Refuses a copy: a session is the one holder of its device.
+    /// @param other The session.
+    Session(const Session& other) = delete;
+    /// @brief Refuses a copy: a session is the one holder of its device.
+    /// @param other The session.
+    /// @return Nothing; the function is deleted.
+    Session& operator=(const Session& other) = delete;
     /// @brief Stops a running scan, ends every stream and closes the device.
     ~Session();
 
@@ -214,11 +228,19 @@ private:
 class QVNTUNER_API ChannelStream {
 public:
     /// @brief Takes over another stream, which is left empty and may only be destroyed or assigned to.
+    /// @param other The stream to take from.
     ChannelStream(ChannelStream&& other) noexcept;
     /// @brief Takes over another stream after giving back the tuner this one holds.
+    /// @param other The stream to take from, which is left empty.
+    /// @return This stream.
     ChannelStream& operator=(ChannelStream&& other) noexcept;
-    ChannelStream(const ChannelStream&) = delete;
-    ChannelStream& operator=(const ChannelStream&) = delete;
+    /// @brief Refuses a copy: a stream is read by one viewer.
+    /// @param other The stream.
+    ChannelStream(const ChannelStream& other) = delete;
+    /// @brief Refuses a copy: a stream is read by one viewer.
+    /// @param other The stream.
+    /// @return Nothing; the function is deleted.
+    ChannelStream& operator=(const ChannelStream& other) = delete;
     /// @brief Gives the tuner back.
     ~ChannelStream();
 
@@ -254,11 +276,19 @@ private:
 class QVNTUNER_API RecordingLease {
 public:
     /// @brief Takes over the tuner of another lease, which is left empty and may only be destroyed or assigned to.
+    /// @param other The lease to take from.
     RecordingLease(RecordingLease&& other) noexcept;
     /// @brief Takes over the tuner of another lease after giving back the one this lease holds.
+    /// @param other The lease to take from, which is left empty.
+    /// @return This lease.
     RecordingLease& operator=(RecordingLease&& other) noexcept;
-    RecordingLease(const RecordingLease&) = delete;
-    RecordingLease& operator=(const RecordingLease&) = delete;
+    /// @brief Refuses a copy: a lease is the one holder of its tuner.
+    /// @param other The lease.
+    RecordingLease(const RecordingLease& other) = delete;
+    /// @brief Refuses a copy: a lease is the one holder of its tuner.
+    /// @param other The lease.
+    /// @return Nothing; the function is deleted.
+    RecordingLease& operator=(const RecordingLease& other) = delete;
     /// @brief Gives the tuner back if the lease still holds it.
     ~RecordingLease();
 

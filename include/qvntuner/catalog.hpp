@@ -26,12 +26,18 @@ public:
     BackendCatalog();
 
     /// @brief Makes a catalog that shares what another holds.
+    /// @param other The catalog to share with.
     BackendCatalog(const BackendCatalog& other) noexcept;
     /// @brief Takes over what another holds, which is left empty and may only be destroyed or assigned to.
+    /// @param other The catalog to take from.
     BackendCatalog(BackendCatalog&& other) noexcept;
     /// @brief Shares what another holds.
+    /// @param other The catalog to share with.
+    /// @return This catalog.
     BackendCatalog& operator=(const BackendCatalog& other) noexcept;
     /// @brief Takes over what another holds.
+    /// @param other The catalog to take from, which is left empty.
+    /// @return This catalog.
     BackendCatalog& operator=(BackendCatalog&& other) noexcept;
     /// @brief Destroys the catalog; sessions opened from it stay.
     ~BackendCatalog();
