@@ -109,6 +109,21 @@ TEST_CASE("A page with no time stamp is counted and leaves the subtitle shown al
     CHECK(rig.stats.untimed_pages == 1);
 }
 
+TEST_CASE("A page with the text already shown and no time stamp is untimed, not a repeat", "[teletext][subtitle]")
+{
+    Rig rig;
+    rig.extractor.page(subtitle(0, {{20, "kept"}}));
+
+    rig.extractor.page(subtitle(std::nullopt, {{20, "kept"}}));
+    rig.extractor.page(subtitle(90'000, {}));
+
+    REQUIRE(rig.sink.cues.size() == 1U);
+    CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"kept"});
+    CHECK(rig.sink.cues[0].duration_ticks == 90'000U);
+    CHECK(rig.stats.untimed_pages == 1U);
+    CHECK(rig.stats.repeated_pages == 0U);
+}
+
 TEST_CASE("The next page ends the subtitle shown and starts its own, which the end of the stream cuts to the longest", "[teletext][subtitle]")
 {
     Rig rig;

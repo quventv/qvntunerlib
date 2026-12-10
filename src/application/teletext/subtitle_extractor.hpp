@@ -102,6 +102,12 @@ private:
     };
 
     [[nodiscard]] std::vector<std::string> lines_of(const TeletextPage& page) const;
+    /// @brief Tells whether a page shows again the text that is already shown.
+    /// @details A page without a time stamp never repeats it: nothing measures it against the longest cue. `page` counts such a page as
+    /// untimed before it asks, and leaves the subtitle shown alone.
+    /// @param page The page.
+    /// @param lines The boxed lines of the page.
+    /// @return `true` for a page that is not erased, with the same lines, inside the longest cue.
     [[nodiscard]] bool repeats_shown(const TeletextPage& page, const std::vector<std::string>& lines) const;
     [[nodiscard]] static CueLength length_of(Pts start, std::optional<Pts> at) noexcept;
     void end(std::optional<Pts> at);
