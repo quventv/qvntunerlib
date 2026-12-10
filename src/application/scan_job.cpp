@@ -94,6 +94,7 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
         return refuse(scan_start_error(generation.error()));
     }
     status_.generation = *generation;
+    std::optional<Previous> previous;
     try {
         const auto now = clock_();
         const bool fresh_checkpoint = interrupted_at_ && now >= *interrupted_at_ &&
@@ -101,6 +102,7 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
                 now <= *interrupted_at_ + checkpoint_lifetime);
         const bool continuing = !chosen && fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
         if (!continuing) {
+            previous.emplace(std::move(groups_), base_groups_, std::move(checkpoint_), status_);
             groups_ = chosen ? std::move(*chosen) : configured_groups_;
             base_groups_ = groups_.size();
             checkpoint_ = {};
@@ -127,6 +129,14 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
             run(std::move(stop), std::move(held), std::move(signal));
         }, std::move(*lease), std::move(publication));
     } catch (...) {
+        // Restores the previous scan state when the worker cannot start.
+        if (previous) {
+            groups_ = std::move(previous->groups);
+            base_groups_ = previous->base_groups;
+            checkpoint_ = std::move(previous->checkpoint);
+            status_ = std::move(previous->status);
+            status_.generation = *generation;
+        }
         status_.running = false;
         status_.outcome = ScanOutcome::interrupted;
         interrupted_at_.reset();
