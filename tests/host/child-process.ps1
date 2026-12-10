@@ -50,7 +50,7 @@ if ($RunParent) {
     # Direct file redirection keeps logs available after this parent ends.
     $window = @{}
     if ($IsWindows) { $window.WindowStyle = 'Hidden' }
-    $child = Start-Process @window -FilePath $Executable -ArgumentList @('--child', $PID, '--emulate', ('"' + (Join-Path $Work 'fixture.ts') + '"'), '--listen', '0.0.0.0', '--discovery', '--verbose', '--data', ('"' + (Join-Path $Work 'logs') + '"')) -RedirectStandardOutput (Join-Path $Work 'ready.jsonl') -RedirectStandardError (Join-Path $Work 'host.log') -PassThru
+    $child = Start-Process @window -FilePath $Executable -ArgumentList @('--child', $PID, '--emulate', ('"' + (Join-Path $Work 'fixture.ts') + '"'), '--listen', '127.0.0.1', '--verbose', '--data', ('"' + (Join-Path $Work 'logs') + '"')) -RedirectStandardOutput (Join-Path $Work 'ready.jsonl') -RedirectStandardError (Join-Path $Work 'host.log') -PassThru
     Set-Content -LiteralPath (Join-Path $Work 'child.pid') ($child.Id.ToString() + ':' + (Get-FixtureStartIdentity $child).ToString())
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     while (-not (Test-Path -LiteralPath (Join-Path $Work 'parent-stop')) -and [DateTime]::UtcNow -lt $deadline -and -not $child.HasExited) {

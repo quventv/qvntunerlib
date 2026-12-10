@@ -27,6 +27,7 @@ add_library(qvn_delivery STATIC
     scan_request_documents.cpp
     service_documents.cpp
     service_routes.cpp
+    server_sent_events.cpp
     udp_socket.cpp)
 if(WIN32)
     target_link_libraries(qvn_delivery PUBLIC ws2_32 PRIVATE bcrypt)

@@ -1,0 +1,111 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+namespace qvn::domain {
+
+/// @brief The size in bytes of an MPEG transport packet.
+inline constexpr std::size_t transport_packet_size = 188;
+
+/// @brief The first byte of every transport packet.
+inline constexpr std::uint8_t transport_sync_byte = 0x47;
+
+/// @brief The packet identifier that carries null packets.
+inline constexpr std::uint16_t null_packet_pid = 0x1FFF;
+
+/// @brief The scrambling of the payload of a transport packet.
+enum class TransportScrambling : std::uint8_t {
+    clear = 0,
+    reserved = 1,
+    even_key = 2,
+    odd_key = 3,
+};
+
+/// @brief What follows the four bytes of the header of a transport packet.
+enum class AdaptationControl : std::uint8_t {
+    reserved = 0,
+    payload_only = 1,
+    adaptation_only = 2,
+    adaptation_and_payload = 3,
+};
+
+/// @brief The number of bytes of the header of a transport packet.
+inline constexpr std::size_t transport_header_size = 4;
+
+/// @brief The four-byte header of a transport packet, read once.
+/// @details The header is read, never checked beyond the sync byte: a packet with a transport error or a reserved
+/// adaptation control still has a header, and what to do with it is the choice of the reader. Where the payload starts is
+/// asked of `payload_offset`, which answers for the shape of the packet and refuses what cannot be read.
+class TransportPacketHeader final {
+public:
+    /// @brief Reads the header of a packet.
+    /// @param packet One whole packet.
+    /// @return The header, or nothing when the first byte is not the sync byte.
+    [[nodiscard]] static std::optional<TransportPacketHeader> parse(std::span<const std::uint8_t, transport_packet_size> packet) noexcept
+    {
+        if (packet[0] != transport_sync_byte) { return std::nullopt; }
+        return TransportPacketHeader(packet[1], packet[2], packet[3]);
+    }
+
+    /// @brief Tells whether a demodulator flagged the packet as one it could not correct.
+    [[nodiscard]] bool transport_error() const noexcept { return (second_ & 0x80u) != 0; }
+
+    /// @brief Tells whether a payload unit, a PES packet or a section, starts in this packet.
+    [[nodiscard]] bool payload_unit_start() const noexcept { return (second_ & 0x40u) != 0; }
+
+    /// @brief Tells whether the packet has priority over others of the same stream.
+    [[nodiscard]] bool transport_priority() const noexcept { return (second_ & 0x20u) != 0; }
+
+    /// @brief Gets the packet identifier.
+    /// @return The thirteen bits of the identifier.
+    [[nodiscard]] std::uint16_t pid() const noexcept { return static_cast<std::uint16_t>(((second_ & 0x1Fu) << 8) | third_); }
+
+    /// @brief Gets how the payload is scrambled.
+    [[nodiscard]] TransportScrambling scrambling() const noexcept { return static_cast<TransportScrambling>((fourth_ >> 6) & 0x03u); }
+
+    /// @brief Gets what follows the header.
+    [[nodiscard]] AdaptationControl adaptation_control() const noexcept { return static_cast<AdaptationControl>((fourth_ >> 4) & 0x03u); }
+
+    /// @brief Gets the counter of the packets of this identifier that carry a payload.
+    /// @return A number from 0 to 15.
+    [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & 0x0Fu; }
+
+    /// @brief Tells whether the packet has an adaptation field.
+    [[nodiscard]] bool has_adaptation_field() const noexcept
+    {
+        const auto control = adaptation_control();
+        return control == AdaptationControl::adaptation_only || control == AdaptationControl::adaptation_and_payload;
+    }
+
+    /// @brief Tells whether the packet carries a payload.
+    [[nodiscard]] bool has_payload() const noexcept
+    {
+        const auto control = adaptation_control();
+        return control == AdaptationControl::payload_only || control == AdaptationControl::adaptation_and_payload;
+    }
+
+    /// @brief Finds where the payload starts.
+    /// @param packet The same packet the header was read from.
+    /// @return The offset of the first payload byte, from 4 to 187, or nothing when the packet has no payload, its adaptation
+    /// control is reserved, or its adaptation field runs past the end of the packet.
+    [[nodiscard]] std::optional<std::size_t> payload_offset(std::span<const std::uint8_t, transport_packet_size> packet) const noexcept
+    {
+        if (!has_payload()) { return std::nullopt; }
+        if (!has_adaptation_field()) { return transport_header_size; }
+        const std::size_t start = transport_header_size + 1 + packet[transport_header_size];
+        if (start >= transport_packet_size) { return std::nullopt; }
+        return start;
+    }
+
+private:
+    TransportPacketHeader(std::uint8_t second, std::uint8_t third, std::uint8_t fourth) noexcept : second_(second), third_(third), fourth_(fourth) {}
+
+    std::uint8_t second_;
+    std::uint8_t third_;
+    std::uint8_t fourth_;
+};
+
+} // namespace qvn::domain
