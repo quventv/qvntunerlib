@@ -2,6 +2,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "delivery/usb_identifier_text.hpp"
+
 namespace qvn::delivery {
 
 namespace {
@@ -19,6 +21,12 @@ Json flag_of(const std::optional<bool>& flag)
     return flag ? Json(*flag) : Json(nullptr);
 }
 
+Json usb_id(std::optional<std::uint16_t> id)
+{
+    const auto written = UsbIdentifierText().written(id);
+    return written ? Json(*written) : Json(nullptr);
+}
+
 Json text_of(const std::optional<application::DeviceText>& text)
 {
     return text ? Json(std::string(text->view())) : Json(nullptr);
@@ -26,8 +34,10 @@ Json text_of(const std::optional<application::DeviceText>& text)
 
 Json system_of(const application::ReceptionSystem& system)
 {
-    return Json{{"name", system.name}, {"frequencyHz", range_of(system.frequency_hertz)}, {"symbolRate", range_of(system.symbol_rate)},
-        {"bandwidthsHz", system.bandwidths_hertz}, {"modulations", system.modulations},
+    Json modulations = Json::array();
+    for (const auto modulation : system.modulations) { modulations.push_back(application::code_of(modulation)); }
+    return Json{{"name", application::code_of(system.system)}, {"frequencyHz", range_of(system.frequency_hertz)}, {"symbolRate", range_of(system.symbol_rate)},
+        {"bandwidthsHz", system.bandwidths_hertz}, {"modulations", modulations},
         {"features", {{"multiplePlp", flag_of(system.features.multiple_plp)}, {"diseqc", flag_of(system.features.diseqc)},
                          {"fecAuto", flag_of(system.features.fec_auto)}}}};
 }
@@ -40,14 +50,15 @@ Json measure_of(const application::Measure& measure)
 
 Json step_of(const application::ProbeStep& step)
 {
-    return Json{{"step", step.step}, {"result", application::code_of(step.result)},
-        {"code", step.code ? Json(*step.code) : Json(nullptr)}};
+    return Json{{"step", application::code_of(step.step)}, {"result", application::code_of(step.result)},
+        {"code", step.code ? Json(application::code_of(*step.code)) : Json(nullptr)}};
 }
 
 Json trial_of(const std::optional<application::TrialResult>& trial)
 {
     if (!trial) { return nullptr; }
-    return Json{{"system", trial->system}, {"carrier", trial->carrier}, {"result", trial->result},
+    return Json{{"system", application::code_of(trial->system)}, {"frequencyHz", trial->frequency_hertz},
+        {"result", trial->failure ? application::code_of(*trial->failure) : std::string_view("locked")},
         {"lockMillis", trial->lock_millis ? Json(*trial->lock_millis) : Json(nullptr)}};
 }
 
@@ -61,6 +72,8 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
     for (const auto& measure : passport.measures) { measures.push_back(measure_of(measure)); }
     Json steps = Json::array();
     for (const auto& step : passport.steps) { steps.push_back(step_of(step)); }
+    Json notices = Json::array();
+    for (const auto notice : passport.notices) { notices.push_back(application::code_of(notice)); }
     const auto& device = passport.device;
     const Json shared = passport.shared_demodulator_group ? Json{{"tunerGroup", *passport.shared_demodulator_group}} : Json(nullptr);
     const Json document{
@@ -68,15 +81,15 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
         {"library", std::string(library)},
         {"platform", application::code_of(passport.platform)},
         {"device", {{"ordinal", device.ordinal},
-                       {"vendorId", device.vendor_id ? Json(*device.vendor_id) : Json(nullptr)},
-                       {"productId", device.product_id ? Json(*device.product_id) : Json(nullptr)},
+                       {"vendorId", usb_id(device.vendor_id)},
+                       {"productId", usb_id(device.product_id)},
                        {"model", std::string(device.model.view())},
                        {"driver", {{"name", text_of(device.driver.name)}, {"version", text_of(device.driver.version)}}}}},
         {"systems", systems},
         {"measures", measures},
         {"sharedDemodulator", shared},
         {"probe", steps},
-        {"notices", passport.notices},
+        {"notices", notices},
         {"trial", trial_of(passport.trial)},
     };
     return document.dump(-1, ' ', false, Json::error_handler_t::replace);

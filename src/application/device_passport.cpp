@@ -25,15 +25,15 @@ DeviceText::DeviceText(std::string_view text)
 {
     for (const char character : text) {
         const auto each = static_cast<unsigned char>(character);
-        if (name_.size() == max_length || ends_name(each)) { break; }
+        if (text_.size() == max_length || ends_name(each)) { break; }
         if (each == ' ') {
-            if (!name_.empty() && name_.back() != ' ') { name_.push_back(' '); }
+            if (!text_.empty() && text_.back() != ' ') { text_.push_back(' '); }
         } else if (is_kept(each)) {
-            name_.push_back(character);
+            text_.push_back(character);
         }
     }
-    if (!name_.empty() && name_.back() == ' ') { name_.pop_back(); }
-    if (name_.empty()) { name_ = "unknown"; }
+    if (!text_.empty() && text_.back() == ' ') { text_.pop_back(); }
+    if (text_.empty()) { text_ = "unknown"; }
 }
 
 } // namespace qvn::application

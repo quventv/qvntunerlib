@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "application/tuner.hpp"
+
 namespace qvn::application {
 
 /// @brief Holds a short text a driver gives, with everything that could identify a machine or a person cut away.
@@ -24,13 +26,12 @@ public:
 
     /// @brief Gets the filtered text.
     /// @return The text, valid while this object lives.
-    [[nodiscard]] std::string_view view() const noexcept { return name_; }
+    [[nodiscard]] std::string_view view() const noexcept { return text_; }
 
-    /// @brief Compares two texts.
     [[nodiscard]] friend bool operator==(const DeviceText&, const DeviceText&) noexcept = default;
 
 private:
-    std::string name_;
+    std::string text_;
 };
 
 /// @brief Names the system a passport was read on.
@@ -192,6 +193,178 @@ enum class MeasureSource {
     return "unknown";
 }
 
+/// @brief Names a delivery system as TSDuck, and so the tuner inventory, spells it.
+enum class DeliverySystem {
+    /// @brief DVB-S.
+    dvb_s,
+    /// @brief DVB-S2.
+    dvb_s2,
+    /// @brief DVB-S Turbo.
+    dvb_s_turbo,
+    /// @brief DVB-T.
+    dvb_t,
+    /// @brief DVB-T2.
+    dvb_t2,
+    /// @brief DVB-C annex A.
+    dvb_c,
+    /// @brief DVB-C annex B.
+    dvb_c_annex_b,
+    /// @brief DVB-C annex C.
+    dvb_c_annex_c,
+    /// @brief DVB-C2.
+    dvb_c2,
+    /// @brief DVB-H.
+    dvb_h,
+    /// @brief ISDB-S.
+    isdb_s,
+    /// @brief ISDB-T.
+    isdb_t,
+    /// @brief ISDB-C.
+    isdb_c,
+    /// @brief ATSC.
+    atsc,
+    /// @brief ATSC Mobile/Handheld.
+    atsc_mh,
+    /// @brief DTMB.
+    dtmb,
+    /// @brief CMMB.
+    cmmb,
+    /// @brief DAB.
+    dab,
+    /// @brief DSS.
+    dss,
+};
+
+/// @brief Gets the name of a delivery system.
+/// @param system The system.
+/// @return The name the tuner inventory uses for it.
+[[nodiscard]] constexpr std::string_view code_of(DeliverySystem system) noexcept
+{
+    switch (system) {
+    case DeliverySystem::dvb_s: return "DVB-S";
+    case DeliverySystem::dvb_s2: return "DVB-S2";
+    case DeliverySystem::dvb_s_turbo: return "DVB-S-Turbo";
+    case DeliverySystem::dvb_t: return "DVB-T";
+    case DeliverySystem::dvb_t2: return "DVB-T2";
+    case DeliverySystem::dvb_c: return "DVB-C";
+    case DeliverySystem::dvb_c_annex_b: return "DVB-C/B";
+    case DeliverySystem::dvb_c_annex_c: return "DVB-C/C";
+    case DeliverySystem::dvb_c2: return "DVB-C2";
+    case DeliverySystem::dvb_h: return "DVB-H";
+    case DeliverySystem::isdb_s: return "ISDB-S";
+    case DeliverySystem::isdb_t: return "ISDB-T";
+    case DeliverySystem::isdb_c: return "ISDB-C";
+    case DeliverySystem::atsc: return "ATSC";
+    case DeliverySystem::atsc_mh: return "ATSC-MH";
+    case DeliverySystem::dtmb: return "DTMB";
+    case DeliverySystem::cmmb: return "CMMB";
+    case DeliverySystem::dab: return "DAB";
+    case DeliverySystem::dss: return "DSS";
+    }
+    return "unknown";
+}
+
+/// @brief Names a modulation a frontend is stated to receive.
+enum class Modulation {
+    /// @brief QPSK.
+    qpsk,
+    /// @brief 16-QAM.
+    qam_16,
+    /// @brief 32-QAM.
+    qam_32,
+    /// @brief 64-QAM.
+    qam_64,
+    /// @brief 128-QAM.
+    qam_128,
+    /// @brief 256-QAM.
+    qam_256,
+    /// @brief 8-VSB.
+    vsb_8,
+    /// @brief 16-VSB.
+    vsb_16,
+};
+
+/// @brief Gets the name of a modulation.
+/// @param modulation The modulation.
+/// @return The name the passport document carries.
+[[nodiscard]] constexpr std::string_view code_of(Modulation modulation) noexcept
+{
+    switch (modulation) {
+    case Modulation::qpsk: return "QPSK";
+    case Modulation::qam_16: return "16-QAM";
+    case Modulation::qam_32: return "32-QAM";
+    case Modulation::qam_64: return "64-QAM";
+    case Modulation::qam_128: return "128-QAM";
+    case Modulation::qam_256: return "256-QAM";
+    case Modulation::vsb_8: return "8-VSB";
+    case Modulation::vsb_16: return "16-VSB";
+    }
+    return "unknown";
+}
+
+/// @brief Names a step of a probe.
+enum class ProbeStepKind {
+    /// @brief Opening the device without taking it.
+    open,
+    /// @brief Reading the frontend description.
+    info,
+    /// @brief Reading the delivery systems.
+    delivery_systems,
+    /// @brief Reading which statistics the frontend offers.
+    statistics,
+    /// @brief Reading the topology of the tuner nodes.
+    topology,
+    /// @brief Looking the model up in the registry of the makers.
+    vendor_registry,
+    /// @brief Tuning a carrier to see the device lock.
+    trial,
+};
+
+/// @brief Gets the name of a probe step.
+/// @param step The step.
+/// @return The name the passport document carries.
+[[nodiscard]] constexpr std::string_view code_of(ProbeStepKind step) noexcept
+{
+    switch (step) {
+    case ProbeStepKind::open: return "open";
+    case ProbeStepKind::info: return "info";
+    case ProbeStepKind::delivery_systems: return "delivery-systems";
+    case ProbeStepKind::statistics: return "statistics";
+    case ProbeStepKind::topology: return "topology";
+    case ProbeStepKind::vendor_registry: return "vendor-registry";
+    case ProbeStepKind::trial: return "trial";
+    }
+    return "unknown";
+}
+
+/// @brief Names a condition a probe noticed and went on from.
+enum class PassportNotice {
+    /// @brief The model is not in the registry of the makers.
+    bda_unknown,
+    /// @brief The registry has the model but no calibrated measure.
+    bda_uncalibrated,
+    /// @brief A device path held an invalid USB identifier.
+    bda_malformed_id,
+    /// @brief The driver lists a delivery system this library has no name for.
+    unknown_delivery_system,
+    /// @brief The frontend reports no scale for a statistic until it has locked.
+    statistics_not_reported,
+};
+
+/// @brief Gets the code of a notice.
+/// @param notice The notice.
+/// @return The code the passport document carries.
+[[nodiscard]] constexpr std::string_view code_of(PassportNotice notice) noexcept
+{
+    switch (notice) {
+    case PassportNotice::bda_unknown: return "BDA_UNKNOWN";
+    case PassportNotice::bda_uncalibrated: return "BDA_UNCALIBRATED";
+    case PassportNotice::bda_malformed_id: return "BDA_MALFORMED_ID";
+    case PassportNotice::unknown_delivery_system: return "UNKNOWN_DELIVERY_SYSTEM";
+    case PassportNotice::statistics_not_reported: return "STATISTICS_NOT_REPORTED";
+    }
+    return "unknown";
+}
 /// @brief Holds an inclusive range of a quantity.
 struct ValueRange {
     /// @brief The lowest value.
@@ -199,7 +372,6 @@ struct ValueRange {
     /// @brief The highest value.
     std::uint64_t max;
 
-    /// @brief Compares two ranges.
     [[nodiscard]] friend bool operator==(const ValueRange&, const ValueRange&) noexcept = default;
 };
 
@@ -212,14 +384,13 @@ struct SystemFeatures {
     /// @brief Whether the frontend detects the error correction itself.
     std::optional<bool> fec_auto;
 
-    /// @brief Compares two sets of abilities.
     [[nodiscard]] friend bool operator==(const SystemFeatures&, const SystemFeatures&) noexcept = default;
 };
 
 /// @brief Describes one delivery system a device receives.
 struct ReceptionSystem {
-    /// @brief The system, named as `TunerDevice::systems` names it.
-    std::string name;
+    /// @brief The system.
+    DeliverySystem system;
     /// @brief The carrier frequencies the frontend covers, in hertz.
     std::optional<ValueRange> frequency_hertz;
     /// @brief The symbol rates the frontend covers, in symbols per second.
@@ -227,11 +398,10 @@ struct ReceptionSystem {
     /// @brief The channel widths the frontend is stated to receive, in hertz.
     std::vector<std::uint32_t> bandwidths_hertz;
     /// @brief The modulations the frontend is stated to receive.
-    std::vector<std::string> modulations;
+    std::vector<Modulation> modulations;
     /// @brief The optional abilities.
     SystemFeatures features;
 
-    /// @brief Compares two systems.
     [[nodiscard]] friend bool operator==(const ReceptionSystem&, const ReceptionSystem&) = default;
 };
 
@@ -246,7 +416,6 @@ struct Measure {
     /// @brief Where it is read from.
     MeasureSource source;
 
-    /// @brief Compares two measurements.
     [[nodiscard]] friend bool operator==(const Measure&, const Measure&) noexcept = default;
 };
 
@@ -257,7 +426,6 @@ struct DriverIdentity {
     /// @brief The driver version.
     std::optional<DeviceText> version;
 
-    /// @brief Compares two identities.
     [[nodiscard]] friend bool operator==(const DriverIdentity&, const DriverIdentity&) = default;
 };
 
@@ -274,35 +442,32 @@ struct DeviceIdentity {
     /// @brief The driver.
     DriverIdentity driver;
 
-    /// @brief Compares two identities.
     [[nodiscard]] friend bool operator==(const DeviceIdentity&, const DeviceIdentity&) = default;
 };
 
 /// @brief Records how one step of a probe ended.
 struct ProbeStep {
-    /// @brief The step, a constant name.
-    std::string step;
+    /// @brief The step.
+    ProbeStepKind step;
     /// @brief How it ended.
     ProbeResult result;
-    /// @brief The stable code of the failure that ended it, when it did not end well.
-    std::optional<std::string> code;
+    /// @brief The failure that ended it, when it did not end well.
+    std::optional<TunerError> code;
 
-    /// @brief Compares two steps.
     [[nodiscard]] friend bool operator==(const ProbeStep&, const ProbeStep&) = default;
 };
 
 /// @brief Records a trial tuning made while reading a passport.
 struct TrialResult {
     /// @brief The system tried.
-    std::string system;
-    /// @brief The carrier tried, as the carrier grammar writes it.
-    std::string carrier;
-    /// @brief How the trial ended, as a tuner code or `locked`.
-    std::string result;
+    DeliverySystem system;
+    /// @brief The carrier frequency tried, in hertz.
+    std::uint64_t frequency_hertz;
+    /// @brief Why the trial did not lock, or nothing when it did.
+    std::optional<TunerError> failure;
     /// @brief The milliseconds the lock took, when it locked.
     std::optional<std::uint32_t> lock_millis;
 
-    /// @brief Compares two trials.
     [[nodiscard]] friend bool operator==(const TrialResult&, const TrialResult&) = default;
 };
 
@@ -323,12 +488,11 @@ struct DevicePassport {
     std::optional<std::uint32_t> shared_demodulator_group;
     /// @brief How each step of the probe ended.
     std::vector<ProbeStep> steps;
-    /// @brief The notices the vendor registry and the probe raised, as stable codes.
-    std::vector<std::string> notices;
+    /// @brief The notices the vendor registry and the probe raised.
+    std::vector<PassportNotice> notices;
     /// @brief The trial tuning, when one was asked.
     std::optional<TrialResult> trial;
 
-    /// @brief Compares two passports.
     [[nodiscard]] friend bool operator==(const DevicePassport&, const DevicePassport&) = default;
 };
 
