@@ -33,6 +33,7 @@ qvn_add_tests(qvn_application_tests
         plan_options_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
+        recording_leases_tests.cpp
         requester_tests.cpp
         teletext_assembler_tests.cpp
         teletext_cache_tests.cpp
@@ -47,6 +48,7 @@ qvn_add_tests(qvn_application_tests
         recency_index_tests.cpp
         use_count_tests.cpp
         text_encoding_tests.cpp
+        scan_control_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
         silent_diagnostics_tests.cpp

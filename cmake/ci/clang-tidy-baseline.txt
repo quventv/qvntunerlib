@@ -1,2 +1,2 @@
 # Findings of clang-tidy in the project, measured as the header of check-clang-tidy.ps1 says; the count only goes down.
-261
+260
