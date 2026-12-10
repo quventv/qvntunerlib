@@ -594,6 +594,44 @@ TEST_CASE("A notice callback cannot replace itself reentrantly", "[tsduck][abi][
     CHECK(qvn_td_set_notice_cb(nullptr, nullptr) == QVN_TD_OK);
 }
 
+TEST_CASE("Clearing the notice recipient with no callback in flight returns at once", "[tsduck][abi][stream-notice]")
+{
+    using namespace std::chrono_literals;
+    int32_t seen = 0;
+    REQUIRE(qvn_td_set_notice_cb(&seen, [](void* context, int32_t) noexcept { ++*static_cast<int32_t*>(context); }) == QVN_TD_OK);
+    auto cleared = std::async(std::launch::async, [] { return qvn_td_set_notice_cb(nullptr, nullptr); });
+    REQUIRE(cleared.wait_for(2s) == std::future_status::ready);
+    CHECK(cleared.get() == QVN_TD_OK);
+    CHECK(seen == 1);
+}
+
+TEST_CASE("Clearing the notice recipient waits for the callback in flight and then returns", "[tsduck][abi][stream-notice]")
+{
+    using namespace std::chrono_literals;
+    struct Gate { std::promise<void> entered; std::shared_future<void> release; std::atomic_flag sent{}; std::atomic_bool timed_out{false}; };
+    std::promise<void> release;
+    Gate gate{std::promise<void>{}, release.get_future().share()};
+    auto entered = gate.entered.get_future();
+    auto registering = std::async(std::launch::async, [&gate] {
+        return qvn_td_set_notice_cb(&gate, [](void* context, int32_t) noexcept {
+            auto& gate = *static_cast<Gate*>(context);
+            if (gate.sent.test_and_set()) { return; }
+            gate.entered.set_value();
+            gate.timed_out = gate.release.wait_for(3s) != std::future_status::ready;
+        });
+    });
+    REQUIRE(entered.wait_for(2s) == std::future_status::ready);
+    auto cleared = std::async(std::launch::async, [] { return qvn_td_set_notice_cb(nullptr, nullptr); });
+    const auto before_release = cleared.wait_for(100ms);
+    release.set_value();
+    REQUIRE(cleared.wait_for(2s) == std::future_status::ready);
+    REQUIRE(registering.wait_for(2s) == std::future_status::ready);
+    CHECK(before_release == std::future_status::timeout);
+    CHECK_FALSE(gate.timed_out);
+    CHECK(cleared.get() == QVN_TD_OK);
+    CHECK(registering.get() == QVN_TD_OK);
+}
+
 TEST_CASE("Tuner and stream creation enforce the inclusive lock wait bounds", "[tsduck][abi][wait]")
 {
     const char path[] = "qvn-boundary-recording.ts";

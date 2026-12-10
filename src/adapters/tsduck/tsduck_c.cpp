@@ -8,11 +8,11 @@
 #include "domain/transport_packet.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstring>
-#include <condition_variable>
 #include <filesystem>
 #include <functional>
 #include <string_view>
@@ -141,9 +141,12 @@ public:
     void set(void* context, qvn_td_notice_cb callback)
     {
         if (dispatching_notice == this) { throw std::invalid_argument("reentrant notice registration"); }
-        std::unique_lock lock(mutex_);
-        callback_ = nullptr;
-        drained_.wait(lock, [this] { return in_flight_ == 0; });
+        {
+            const std::scoped_lock lock(mutex_);
+            callback_ = nullptr;
+        }
+        for (auto flying = in_flight_.load(); flying != 0; flying = in_flight_.load()) { in_flight_.wait(flying); }
+        const std::scoped_lock lock(mutex_);
         context_ = context;
         callback_ = callback;
         failure_.clear();
@@ -153,29 +156,20 @@ public:
     /// @param value The ABI notice.
     void publish(int32_t value) noexcept
     {
+        qvn_td_notice_cb callback = nullptr;
+        void* context = nullptr;
         try {
-            qvn_td_notice_cb callback;
-            void* context;
-            {
-                const std::scoped_lock lock(mutex_);
-                callback = callback_;
-                context = context_;
-                if (callback) { ++in_flight_; }
-            }
-            if (callback) {
-                const auto* previous = dispatching_notice;
-                dispatching_notice = this;
-                try { callback(context, value); } catch (...) { failure_.set("bridge.notice_failed"); }
-                dispatching_notice = previous;
-                {
-                    const std::scoped_lock lock(mutex_);
-                    --in_flight_;
-                }
-                drained_.notify_all();
-            }
+            const std::scoped_lock lock(mutex_);
+            callback = callback_;
+            context = context_;
+            if (callback) { in_flight_.fetch_add(1); }
         } catch (...) {
             failure_.set("bridge.notice_failed");
+            return;
         }
+        if (!callback) { return; }
+        const Dispatch dispatch(*this);
+        try { callback(context, value); } catch (...) { failure_.set("bridge.notice_failed"); }
     }
 
     /// @brief Copies the last callback failure.
@@ -194,9 +188,30 @@ public:
     }
 
 private:
+    /// @brief Marks the dispatch of one notice and ends it on every exit.
+    class Dispatch final {
+    public:
+        /// @brief Starts the dispatch; the caller has counted it in flight.
+        /// @param owner The diagnostic that dispatches.
+        explicit Dispatch(BridgeStreamDiagnostic& owner) noexcept : owner_(owner), previous_(dispatching_notice) { dispatching_notice = &owner; }
+        Dispatch(const Dispatch&) = delete;
+        Dispatch& operator=(const Dispatch&) = delete;
+
+        /// @brief Ends the dispatch and wakes the waiter of `set`.
+        ~Dispatch()
+        {
+            dispatching_notice = previous_;
+            owner_.in_flight_.fetch_sub(1);
+            owner_.in_flight_.notify_all();
+        }
+
+    private:
+        BridgeStreamDiagnostic& owner_;
+        const BridgeStreamDiagnostic* previous_;
+    };
+
     std::mutex mutex_;
-    std::condition_variable drained_;
-    std::size_t in_flight_ = 0;
+    std::atomic<std::size_t> in_flight_{0};
     void* context_ = nullptr;
     qvn_td_notice_cb callback_ = nullptr;
     adapters::BoundedDiagnostic<256> failure_;
