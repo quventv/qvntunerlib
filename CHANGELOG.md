@@ -2,25 +2,31 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-10
 
 ### Added
 - Check the preconditions of a function with one contract that every layer includes, domain/contract.hpp: a violation ends the process, or reports to a handler that a test replaces.
 - Declare the C++ interface of the library in `include/qvntuner`: a session over a tuner with its line-up, scans, channel streams, recordings, guide and signal, and a server over a session. [docs/sdk.md](docs/sdk.md) states what the headers promise; the library behind them follows.
+- Add the C interface for programs that are not written in C++: `include/qvntuner/qvntuner.h` declares opaque handles over the catalog of backends, the session, the line-up with the components of each service, scans, the guide and its refresh, the signal of each tuner and channel streams, and the shared library `qvntuner` implements it. A function returns a status that equals one plus the matching `Error` of the C++ interface, and each structure begins with its size, so that a later version may add fields at the end. [docs/c-api.md](docs/c-api.md) states the contract, [docs/api-stability.md](docs/api-stability.md) the rules of stability, and `examples/c/list_channels.c` is built with the library.
+- Read a channel stream into a buffer the caller keeps: `ChannelStream::read` takes a span and gives whole transport packets, and a steady stream allocates nothing once its buffers have grown; `qvn_stream_read` does the same in C.
+- Describe each service in the C++ interface with its type, provider, scramble state and components, and start, stop and read the refresh of the guide from a session.
+- Read the devices and the passport of a tuner as values in the C++ interface, with `Session::devices` and `Session::passport`.
+- Open a session from a `BackendCatalog` (`qvntuner/catalog.hpp`) in the C++ interface: it lists the backends the build holds and opens a session over the one `Options::backend` names, with `Error::unknown_backend` for a name it does not hold. The host, the session and the catalog read one registry of backends, which moved from the host to the session layer.
+- Read the guide as values in the C++ interface: `Session::guide_now` gives the event on the air and the next one of each channel, with times, texts, genres and age ratings, and `Session::clock_check` gives how the clock of the machine stood against the broadcast time. `guide_now` answers `Error::tuner_failed` on an internal fault, so that nothing is mistaken for an empty guide.
+- Build the examples of the C++ interface with the library: channels, scan, signal, guide, now and next, guide refresh and stream to a file.
 - Answer the SSDP searches of SAT>IP clients, so that a client that searches finds the device at once instead of at its next announcement.
 - Serve the line-up, the guide and its refresh, the passports of the devices and the teletext from a `Server` over a session, as the host does: the host is now a session and a server, with the guide kept on disk beside them, so a route that a document describes is served by both. The refresh of the guide the native interface starts is the refresh of the session.
 - Spare the disk, the memory and the processor: the guide is written again only when an event changed (an event a broadcast repeats unchanged no longer counts), the folder of a snapshot is made when the first snapshot is written, a snapshot is read into a buffer of its own size instead of one of the 64 MiB limit and is written without building its document whole, and `GET /api/v1/guide/now` reads the events once without copying the guide.
-- Open a session from a `BackendCatalog` (`qvntuner/catalog.hpp`) in the C++ interface: it lists the backends the build holds and opens a session over the one `Options::backend` names, with `Error::unknown_backend` for a name it does not hold. The host, the session and the catalog read one registry of backends, which moved from the host to the session layer.
-- Read the guide as values in the C++ interface: `Session::guide_now` gives the event on the air and the next one of each channel, with times, texts, genres and age ratings, and `Session::clock_check` gives how the clock of the machine stood against the broadcast time. `guide_now` answers `Error::tuner_failed` on an internal fault, so that nothing is mistaken for an empty guide.
 
 ### Changed
 - Keep the passport of a tuner for ten minutes while its device is unchanged, where every request read the machine again; a Linux passport without statistics, which the frontend states only after a lock, is read again.
 - Keep at most 512 teletext pages for a channel, within eight mebibytes, and give them back when its session ends for want of a user.
 - Write the document of a teletext page once while the page is unchanged.
 - Read the transport packets of a teletext session where they arrive and receive from the USB driver without clearing a buffer each time.- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Look for the TSDuck and SAT>IP bridges in the folder of the library, not of the program, on Windows and macOS, so that a program that loads the shared library from another folder finds them.
 - Guarantee the Windows and Linux payloads only when GCC 16.2 builds them; the macOS payload stays on AppleClang. Windows on Arm is no longer a guaranteed payload, and the Linux builder compiles GCC 16.2.0 from its released sources instead of taking a March 2026 snapshot of the toolchain PPA.
 - Name the hardening options of a release build in one switch, `QVN_HARDENING`, and the `hardened` preset that turns it on.
-- Read the versions and checksums of the tools the Linux builders download from one file, and build the TSDuck fork in the manual workflow's Linux job instead of installing the upstream package, so those jobs run the decoder the product ships.
+- Read the versions and checksums of the tools the Linux builders download from one file, `cmake/ci/tool-pins.sh`.
 - Let the Linux builder read a local clone of the TSDuck fork through `QVN_TSDUCK_SOURCE`, which spares its clone from GitHub.
 - Read the size and the sync byte of a transport packet from one definition.
 - Remove `EuropeanBandPlan`: select the plan by name from the plan table; its `europe` entry is the former plan.
@@ -31,9 +37,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Serve at most eight signal event streams at once and refuse the next with `signal.busy`, so that readers who never leave cannot take every worker of the native interface from its other routes.
 - Remove at start the unfinished snapshot files that an interrupted run left beside the line-up, which stayed there for good.
 - Find `systemctl` in the folders a Linux distribution installs it in, not in one fixed place, and write the whole service unit when the system takes it in parts.
-- Build the Linux DVB frontend reader against the kernel headers of Ubuntu 22.04.
-- Answer `400` with `channel.invalid` for a channel that is not a number from 1 to 4294967295 on every teletext path, and `404` with `teletext.absent` for a channel that carries no teletext.
-
 ## [0.8.0] - 2026-12-10
 
 ### Added
