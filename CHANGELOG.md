@@ -4,6 +4,15 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-10
+
+### Fixed
+- Document the parameters and the results of the copy and move members of the public classes and of the protected members of the log sink, and the macro that marks an exported function in the C header, which the documentation check refused.
+
+### Changed
+- Show in the README how a project outside the tree finds the installed package with a minimal `CMakeLists.txt`, which packages it needs, where the bridge files go, and the `recording` backend that opens a transport stream file with no bridge.
+- Print every Doxygen warning of the documentation target before it fails, instead of stopping at the first.
+
 ## [0.9.8] - 2026-12-10
 
 ### Fixed
