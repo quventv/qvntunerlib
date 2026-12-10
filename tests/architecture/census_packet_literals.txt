@@ -1,0 +1,6 @@
+# The size of a transport packet written as a number outside the domain, as "<count> <file> [reason]". A row with a reason stays.
+1 src/adapters/satip/satip_c.h the C header of the bridge includes no project header.
+1 src/adapters/tsduck/tsduck_c.cpp the bridge includes no project header.
+1 src/adapters/tsduck/tsduck_c.h the C header of the bridge includes no project header.
+1 src/application/teletext/pes_reader.hpp
+1 src/application/teletext/transport_aligner.hpp

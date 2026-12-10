@@ -13,6 +13,7 @@
 
 #include "application/channel_streams.hpp"
 #include "application/diagnostics.hpp"
+#include "domain/transport_packet.hpp"
 
 namespace qvn::session {
 
@@ -28,7 +29,7 @@ class OpenStream final {
 public:
     /// @brief The size of the buffer an allocating read makes: 128 transport packets, enough for what a tuner delivers in a
     /// few milliseconds, so the stream is never read in many small pieces.
-    static constexpr std::size_t allocating_read_size = 188 * 128;
+    static constexpr std::size_t allocating_read_size = domain::transport_packet_size * 128;
 
     /// @brief Makes the holder.
     /// @param inner The stream; releasing it gives the tuner back.
