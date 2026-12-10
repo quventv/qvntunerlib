@@ -4,6 +4,19 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-10
+
+### Fixed
+- Count a stream diagnostic line that could not be written instead of swallowing the failure in an empty handler.
+- Leave the temporary folder as the tests found it: the folders and files the tests name are removed when the test process ends, including the empty ones the host tests left behind.
+
+### Added
+- Test the domain: the range of a teletext page identifier at its two ends, the comparison of channel numbers in every order, and the destruction of a visitor of service components through its base.
+- Test the application: the leases of a recording and the ids they take, the control of a scan (what it refuses, what it reports and what a start does to the generation), and the unsupported device probe.
+- Test the adapters: the reception of TSDuck without a platform or a device, the signal wire across every unit and scale, the arguments of the probe, the inventories of the SAT>IP and USB bridge backends, and the SAT>IP service.
+- Test the delivery: the announcement answers a search sent to the port of its group with the description and the device, and the description frontend names the route it serves and an unknown path as `<unmatched>`.
+- Test the host: the deadline that bounds the teardown of the host, the stream diagnostic and every name of the built-in backends, and the revision check of the bridges.
+
 ## [0.9.7] - 2026-12-10
 
 ### Fixed
