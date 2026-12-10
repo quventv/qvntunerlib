@@ -84,4 +84,7 @@ RUN --mount=type=bind,from=tsduck-source,target=/mnt/tsduck set -eux; \
     bash /opt/qvn-ci/build-tsduck-fork.sh /tmp/tsduck /opt/tsduck-pinned-revision; \
     git -C /tmp/tsduck rev-parse HEAD > /opt/tsduck-revision; \
     rm -rf /tmp/tsduck
+
+# After the TSDuck layer, so that a change here leaves it as it is: the coverage of the gcc-coverage preset is read with gcovr.
+RUN apt-get update && apt-get install -y --no-install-recommends gcovr && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
