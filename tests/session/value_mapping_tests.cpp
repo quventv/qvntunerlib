@@ -213,7 +213,8 @@ void expect_same_codes(const std::array<Internal, Count>& all)
         INFO(application::code_of(each));
         CHECK(qvntuner::code_of(ValueMapping().of(each)) == application::code_of(each));
     }
-    CHECK(application::code_of(static_cast<Internal>(Count)) == "unknown");
+    using Public = decltype(ValueMapping().of(std::declval<Internal>()));
+    CHECK(qvntuner::code_of(static_cast<Public>(Count)) == "unknown");
 }
 
 } // namespace

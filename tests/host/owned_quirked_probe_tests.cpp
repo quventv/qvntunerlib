@@ -38,8 +38,10 @@ application::DeviceQuirkTable quirk_of(application::DeliverySystem system)
     return table;
 }
 
-const application::TunerDevice quirked_device{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, std::uint16_t{0x8268}};
-const application::TunerDevice other_device{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, std::uint16_t{0x0001}};
+application::TunerDevice device_of(std::uint16_t product)
+{
+    return application::TunerDevice{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, product};
+}
 
 } // namespace
 
@@ -48,7 +50,7 @@ TEST_CASE("The owned probe removes the systems a quirk names from the passport t
     const host::OwnedQuirkedProbe probe(std::make_unique<FixedProbe>(testing::full_passport(), application::PassportSupport::read),
         quirk_of(application::DeliverySystem::dvb_t2));
 
-    const auto read = probe.probe(quirked_device, 0);
+    const auto read = probe.probe(device_of(0x8268), 0);
 
     REQUIRE(read.has_value());
     CHECK(std::ranges::none_of(read->systems, [](const auto& system) { return system.system == application::DeliverySystem::dvb_t2; }));
@@ -60,7 +62,7 @@ TEST_CASE("The owned probe leaves the passport of a device the table does not na
     const auto passport = testing::full_passport();
     const host::OwnedQuirkedProbe probe(std::make_unique<FixedProbe>(passport, application::PassportSupport::read), quirk_of(application::DeliverySystem::dvb_t2));
 
-    const auto read = probe.probe(other_device, 0);
+    const auto read = probe.probe(device_of(0x0001), 0);
 
     REQUIRE(read.has_value());
     CHECK(read->systems.size() == passport.systems.size());

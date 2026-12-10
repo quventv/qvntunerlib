@@ -24,7 +24,7 @@ application::GuideEvent coming(std::uint16_t id)
     return application::GuideEvent{1, 1, domain::ServiceId(1), id, now + 1h, 1h, "t", ""};
 }
 
-std::chrono::system_clock::time_point now_seconds()
+std::chrono::sys_seconds now_seconds()
 {
     return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
 }

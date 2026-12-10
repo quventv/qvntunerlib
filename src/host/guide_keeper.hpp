@@ -33,7 +33,7 @@ public:
     /// @param log Takes the lines of the snapshot store.
     /// @param options How the guide is kept.
     /// @pre The session was not moved from, the logger is not null and the save interval is longer than zero.
-    GuideKeeper(const qvntuner::Session& session, std::shared_ptr<spdlog::logger> log, const Options& options);
+    GuideKeeper(const qvntuner::Session& session, const std::shared_ptr<spdlog::logger>& log, const Options& options);
 
     GuideKeeper(const GuideKeeper&) = delete;
     GuideKeeper& operator=(const GuideKeeper&) = delete;

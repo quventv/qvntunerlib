@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/logger.h>
 
+#include "../support/present.hpp"
 #include "host/guide_snapshot_codec.hpp"
 
 using namespace qvn;
@@ -67,7 +68,7 @@ TEST_CASE("A codec writes no more events than its limits allow", "[host][guide][
 
 TEST_CASE("The text of a snapshot keeps the order of keys a JSON object dumps", "[host][guide][codec]")
 {
-    Rig rig;
+    const Rig rig;
     const std::vector events{event(1)};
 
     const auto text = rig.codec.written(events, noon);
@@ -96,6 +97,5 @@ TEST_CASE("A snapshot read from its text releases the text before the events are
 
     const auto read = rig.codec.restored(std::move(text), rig.log);
 
-    REQUIRE(read.has_value());
-    CHECK(read->size() == 1);
+    CHECK(qvn::testing::present(read).size() == 1);
 }

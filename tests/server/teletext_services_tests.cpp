@@ -59,7 +59,7 @@ TEST_CASE("The teletext services serve the channels of the line-up that carry te
     const FixedLineup lineup({with_teletext(7, testing::teletext_pid), without_teletext(8)});
     const application::SystemSteadyClock steady;
     server::TeletextServices services(parts_of(streams, lineup, steady), server::TeletextServices::Options{testing::limits(), {}});
-    auto groups = services.routes();
+    const auto groups = services.routes();
     REQUIRE(groups.size() == 1U);
     testing::Served served(*groups.front());
 

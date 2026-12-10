@@ -20,7 +20,7 @@ std::vector<GuideEvent> FileGuidePersistence::load() noexcept
 {
     try {
         const std::scoped_lock lock(mutex_);
-        const auto read = SnapshotFiles().read(path_, limits_.bytes);
+        auto read = SnapshotFiles().read(path_, limits_.bytes);
         if (!read) { log_.warn_once(code_of(read.error())); return {}; }
         if (!*read) {
             log_.debug("no snapshot was found");

@@ -13,6 +13,7 @@
 #include <spdlog/sinks/null_sink.h>
 
 #include "../support/discard.hpp"
+#include "../support/present.hpp"
 #include "fake_backend.hpp"
 #include "host/owned_quirked_probe.hpp"
 #include "host/session_opener.hpp"
@@ -225,10 +226,10 @@ TEST_CASE("A host opens a session with the plan, the quirks and the failure coun
 
     REQUIRE(opened);
     const auto held = qvntuner::SessionAccess().hold(*opened);
-    REQUIRE(held.has_value());
-    CHECK(&held->roles->carrier_plan == parts.carrier_plan.get());
-    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(held->roles->probe) != nullptr);
-    CHECK(held->roles->log_failures() == 1);
+    const auto& roles = *testing::present(held).roles;
+    CHECK(&roles.carrier_plan == parts.carrier_plan.get());
+    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(roles.probe) != nullptr);
+    CHECK(roles.log_failures() == 1);
 }
 
 TEST_CASE("A host with no quirks and no plan of its own gets the platform probe and the first plan of its table", "[host][opener][parts]")
@@ -240,10 +241,12 @@ TEST_CASE("A host with no quirks and no plan of its own gets the platform probe 
 
     REQUIRE(opened);
     const auto held = qvntuner::SessionAccess().hold(*opened);
-    REQUIRE(held.has_value());
-    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(held->roles->probe) == nullptr);
-    CHECK(held->roles->log_failures() == 0);
-    CHECK(held->roles->carrier_plan.groups().size() == parts.plans->make(parts.plans->names().front()).value()->groups().size());
+    const auto& roles = *testing::present(held).roles;
+    const auto first = parts.plans->make(parts.plans->names().front());
+    REQUIRE(first);
+    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(roles.probe) == nullptr);
+    CHECK(roles.log_failures() == 0);
+    CHECK(roles.carrier_plan.groups().size() == (*first)->groups().size());
 }
 
 TEST_CASE("A host that brings no logger, no counter or no plan table is a violated precondition", "[host][opener][parts]")

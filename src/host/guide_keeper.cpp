@@ -28,7 +28,7 @@ qvntuner::SessionAccess::Hold held_of(const qvntuner::Session& session, const st
 
 } // namespace
 
-GuideKeeper::GuideKeeper(const qvntuner::Session& session, std::shared_ptr<spdlog::logger> log, const Options& options)
+GuideKeeper::GuideKeeper(const qvntuner::Session& session, const std::shared_ptr<spdlog::logger>& log, const Options& options)
     : held_(held_of(session, log)), options_(options), persistence_(persistence_of(held_, log, options)),
       checkpoint_(held_.roles->events, *persistence_, held_.roles->wall, *held_.roles->diagnostics), restored_(checkpoint_.restore())
 {
