@@ -51,11 +51,17 @@ public:
     /// @return `true` if the object retired, which no later user can undo.
     [[nodiscard]] bool retire_if_unused(Clock::time_point now, std::chrono::milliseconds idle) noexcept
     {
+        // Read the count first; release stores its instant before.
+        if (users_.load() != 0) { return false; }
         const Clock::time_point used{Clock::duration(last_used_.load())};
         if (now - used <= idle) { return false; }
         std::uint64_t none = 0;
         return users_.compare_exchange_strong(none, retired);
     }
+
+    /// @brief Retires the object whatever its users.
+    /// @details Counted users may still release.
+    void retire() noexcept { users_.fetch_or(retired); }
 
     /// @brief Gets how many users there are.
     /// @return The count, or nothing once the object has retired, which has no users to count.
@@ -66,7 +72,7 @@ public:
     }
 
     /// @brief Tells whether the object has retired.
-    /// @return `true` after a successful `retire_if_unused`.
+    /// @return `true` after a successful `retire_if_unused` or after `retire`.
     [[nodiscard]] bool retired_for_good() const noexcept { return users_.load() >= retired; }
 
 private:

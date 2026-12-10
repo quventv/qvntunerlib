@@ -353,3 +353,51 @@ TEST_CASE("The cache holds a bounded number of bytes", "[teletext][cache]")
 {
     CHECK(TeletextPageCache::max_pages * sizeof(TeletextPage) <= TeletextPageCache::max_bytes);
 }
+
+TEST_CASE("The latest changes keep the page they stored, even one a later change replaced", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    cache.page(page_of(1, 0x10, 0, U'a'));
+    cache.page(page_of(1, 0x10, 0, U'b'));
+
+    const auto changes = cache.changes_after(0).changes;
+
+    REQUIRE(changes.size() == 2);
+    REQUIRE(changes[0].page != nullptr);
+    REQUIRE(changes[1].page != nullptr);
+    CHECK(changes[0].page->at(1, 0).character == U'a');
+    CHECK(changes[1].page->at(1, 0).character == U'b');
+    CHECK(mark_of(cache.find(key_of(1, 0x10, 0))) == U'b');
+}
+
+TEST_CASE("Only the latest few changes keep their page, and a released cache keeps none", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    const std::size_t total = TeletextPageCache::retained_snapshots + 3;
+    for (std::size_t count = 0; count < total; ++count) { cache.page(page_of(1, 0x10, static_cast<std::uint16_t>(count))); }
+
+    const auto changes = cache.changes_after(0).changes;
+
+    REQUIRE(changes.size() == total);
+    for (std::size_t at = 0; at < total; ++at) {
+        INFO("change " << at);
+        CHECK((changes[at].page != nullptr) == (at >= total - TeletextPageCache::retained_snapshots));
+    }
+    cache.release();
+    for (const auto& change : cache.changes_after(0).changes) { CHECK(change.page == nullptr); }
+}
+
+TEST_CASE("A cache says whether it holds a page without listing them", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    CHECK(cache.empty());
+
+    cache.page(page_of(1, 0x10));
+    CHECK_FALSE(cache.empty());
+
+    cache.release();
+    CHECK(cache.empty());
+}

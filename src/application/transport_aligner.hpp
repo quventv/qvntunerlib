@@ -10,12 +10,10 @@
 
 #include "domain/transport_packet.hpp"
 
-namespace qvn::application::teletext {
+namespace qvn::application {
 
-/// @brief Cuts a byte stream into the packets of an MPEG transport stream, finding its sync again after a loss.
-/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte one packet on is also 0x47; once in sync,
-/// each next packet is taken at its sync byte as it completes. Bytes that start no packet are skipped and counted. Bytes
-/// that arrive whole packets at a time are read where they lie and only a started packet is copied.
+/// @brief Cuts a byte stream into transport packets, resyncing after a loss.
+/// @details Out of sync, a packet starts at a 0x47 byte that has another one packet on. Skipped bytes are counted.
 class TransportAligner final {
 public:
     /// @brief The size of a transport packet.
@@ -23,7 +21,7 @@ public:
 
     /// @brief Takes in bytes and hands over every packet they complete.
     /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
-    /// @param bytes The bytes, of any size and alignment.
+    /// @param bytes Bytes to take in.
     /// @param sink Takes each packet; the span is valid during the call.
     template <typename Sink>
         requires std::invocable<Sink&, std::span<const std::uint8_t>>
@@ -42,7 +40,7 @@ public:
         held_.assign(bytes.begin() + static_cast<std::ptrdiff_t>(used), bytes.end());
     }
 
-    /// @brief Hands over the packet held back, as when the stream ends.
+    /// @brief Hands over the packet held back.
     /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
     /// @param sink Takes the packet.
     template <typename Sink>
@@ -53,15 +51,15 @@ public:
         held_.clear();
     }
 
-    /// @brief Gets how many bytes were skipped because they started no packet.
+    /// @brief Gets the skipped byte count.
     /// @return The count.
     [[nodiscard]] std::uint64_t skipped_bytes() const noexcept { return skipped_; }
 
 private:
     static constexpr std::uint8_t sync_byte = domain::transport_sync_byte;
 
-    /// @brief Hands over the packets that start in the bytes and stops where a decision needs bytes not yet given.
-    /// @return The number of bytes read; those after it start at a sync byte and are kept for the next call.
+    /// @brief Hands over the packets starting in the bytes.
+    /// @return Bytes read; the rest are kept for the next call.
     template <typename Sink>
     std::size_t scan(std::span<const std::uint8_t> data, Sink& sink)
     {
@@ -92,4 +90,4 @@ private:
     bool synced_ = false;
 };
 
-} // namespace qvn::application::teletext
+} // namespace qvn::application

@@ -1,6 +1,7 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
 #include <thread>
 #include <vector>
 
@@ -110,4 +111,47 @@ TEST_CASE("Users arriving while the object retires are counted before the decisi
         if (retired.load()) { CHECK(use.try_acquire(start + 3h) == false); }
     }
     CHECK(counted_after_retirement.load() == 0);
+}
+
+TEST_CASE("A retired object refuses new users and lets those already counted release", "[teletext][usecount]")
+{
+    UseCount use(start);
+    REQUIRE(use.try_acquire(start));
+
+    use.retire();
+
+    CHECK(use.retired_for_good());
+    CHECK_FALSE(use.try_acquire(start + 1s));
+    CHECK_FALSE(use.users().has_value());
+    use.release(start + 2s);
+    use.release(start + 2s);
+    CHECK_FALSE(use.retire_if_unused(start + 1h, 1s));
+    CHECK_FALSE(use.try_acquire(start + 2h));
+}
+
+TEST_CASE("An object whose last user has just left is never retired by a decision that read its old instant", "[teletext][usecount]")
+{
+    constexpr int cycles = 20000;
+    std::atomic<std::int64_t> published{0};
+    std::atomic<bool> done{false};
+    std::atomic<int> retired_early{0};
+    UseCount use(start);
+    use.release(start);
+
+    std::thread deciding([&] {
+        while (!done.load()) {
+            const Clock::time_point now = start + std::chrono::hours(published.load());
+            if (use.retire_if_unused(now, 1s)) { ++retired_early; }
+        }
+    });
+    for (int cycle = 1; cycle <= cycles && retired_early.load() == 0; ++cycle) {
+        // A use begins an hour before it ends.
+        if (!use.try_acquire(start + std::chrono::hours(2 * cycle))) { break; }
+        published.store(2 * cycle + 1);
+        use.release(start + std::chrono::hours(2 * cycle + 1));
+    }
+    done = true;
+    deciding.join();
+
+    CHECK(retired_early.load() == 0);
 }

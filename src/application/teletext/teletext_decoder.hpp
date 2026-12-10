@@ -8,7 +8,7 @@
 #include "application/teletext/page_assembler.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "application/teletext/pes_reader.hpp"
-#include "application/teletext/transport_aligner.hpp"
+#include "application/transport_aligner.hpp"
 
 namespace qvn::application::teletext {
 

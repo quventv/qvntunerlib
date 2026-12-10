@@ -42,14 +42,21 @@ FeedOutcome TeletextFeed::follow()
         seen_ = changes.sequence;
         std::string text = changes.missed ? event_of("missed", "{}") : std::string();
         text += events_of(changes);
-        if (text.empty()) { return FeedIdle{}; }
+        if (text.empty()) { return quiet(); }
         return FeedText{std::move(text)};
     }
     if (cache_.closed()) {
         phase_ = Phase::ended;
         return FeedEnd{closing_events()};
     }
-    return FeedIdle{};
+    return quiet();
+}
+
+FeedOutcome TeletextFeed::quiet()
+{
+    std::string text = idle_events();
+    if (text.empty()) { return FeedIdle{}; }
+    return FeedText{std::move(text)};
 }
 
 std::string TeletextEventFeed::open_data(std::uint64_t sequence) const
@@ -66,8 +73,8 @@ std::string TeletextEventFeed::events_of(const application::teletext::TeletextCh
 }
 
 TeletextSubtitleFeed::TeletextSubtitleFeed(const application::teletext::TeletextPageCache& cache, std::uint8_t magazine, std::uint8_t page,
-    std::chrono::milliseconds keep_alive)
-    : TeletextFeed(cache, keep_alive), magazine_(magazine), page_(page), extractor_(magazine, page, cues_, stats_)
+    const application::SteadyClock& clock, std::chrono::milliseconds keep_alive, std::chrono::milliseconds cue_limit)
+    : TeletextFeed(cache, keep_alive), magazine_(magazine), clock_(clock), cue_limit_(cue_limit), page_(page), extractor_(magazine, page, cues_, stats_)
 {
 }
 
@@ -80,8 +87,13 @@ std::string TeletextSubtitleFeed::events_of(const application::teletext::Teletex
 {
     for (const auto& change : changes.changes) {
         if (change.key.magazine != magazine_ || change.key.page != page_) { continue; }
-        if (const auto stored = cache().find(change.key)) { extractor_.page(*stored); }
+        if (change.page) {
+            extractor_.page(*change.page);
+        } else if (const auto stored = cache().find(change.key)) {
+            extractor_.page(*stored);
+        }
     }
+    follow_cue();
     return take_cues();
 }
 
@@ -89,6 +101,23 @@ std::string TeletextSubtitleFeed::closing_events()
 {
     extractor_.flush();
     return take_cues();
+}
+
+std::string TeletextSubtitleFeed::idle_events()
+{
+    if (armed_start_.has_value() && clock_.now() - armed_at_ >= cue_limit_) {
+        extractor_.flush();
+        follow_cue();
+    }
+    return take_cues();
+}
+
+void TeletextSubtitleFeed::follow_cue()
+{
+    const auto showing = extractor_.showing();
+    if (showing == armed_start_) { return; }
+    armed_start_ = showing;
+    armed_at_ = clock_.now();
 }
 
 std::string TeletextSubtitleFeed::take_cues()

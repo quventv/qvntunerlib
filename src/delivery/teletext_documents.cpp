@@ -89,19 +89,27 @@ std::string TeletextDocuments::cue(const application::teletext::TeletextCue& sho
 
 std::shared_ptr<const std::string> TeletextRenderedPages::page(const application::teletext::TeletextPage& shown) const
 {
+    std::vector<std::shared_ptr<const Entry>> candidates;
     {
         const std::scoped_lock lock(mutex_);
-        const auto found = std::ranges::find_if(kept_, [&shown](const Entry& each) { return each.page == shown; });
-        if (found != kept_.end()) {
-            kept_.splice(kept_.begin(), kept_, found);
-            return kept_.front().document;
-        }
+        candidates.assign(kept_.begin(), kept_.end());
+    }
+    const auto found = std::ranges::find_if(candidates, [&shown](const auto& each) { return each->page == shown; });
+    if (found != candidates.end()) {
+        keep(*found);
+        return (*found)->document;
     }
     auto document = std::make_shared<const std::string>(TeletextDocuments().page(shown));
-    const std::scoped_lock lock(mutex_);
-    kept_.push_front(Entry{shown, document});
-    if (kept_.size() > capacity) { kept_.pop_back(); }
+    keep(std::make_shared<const Entry>(Entry{shown, document}));
     return document;
+}
+
+void TeletextRenderedPages::keep(const std::shared_ptr<const Entry>& entry) const
+{
+    const std::scoped_lock lock(mutex_);
+    kept_.remove(entry);
+    kept_.push_front(entry);
+    if (kept_.size() > capacity) { kept_.pop_back(); }
 }
 
 } // namespace qvn::delivery

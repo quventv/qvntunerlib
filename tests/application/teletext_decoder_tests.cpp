@@ -10,11 +10,12 @@
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
-#include "application/teletext/transport_aligner.hpp"
+#include "application/transport_aligner.hpp"
 #include "teletext_service_stream.hpp"
 
 using namespace qvn;
 using namespace qvn::application::teletext;
+using qvn::application::TransportAligner;
 
 namespace {
 

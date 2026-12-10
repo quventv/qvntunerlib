@@ -7,22 +7,30 @@ namespace qvn::application::teletext {
 void TeletextPageCache::page(const TeletextPage& stored)
 {
     const TeletextPageKey key{stored.header().magazine, stored.header().page, stored.header().subcode};
+    const auto snapshot = std::make_shared<const TeletextPage>(stored);
     {
         const std::scoped_lock lock(mutex_);
         if (closed_) { return; }
         if (const auto found = pages_.find(key); found != pages_.end()) {
-            found->second.page = stored;
+            found->second.page = snapshot;
         } else {
             if (pages_.size() >= max_pages) { drop_oldest(); }
-            pages_.emplace(key, Entry{stored});
+            pages_.emplace(key, Entry{snapshot});
         }
         recency_.touch(key);
         latest_[{key.magazine, key.page}] = key.subcode;
         ++sequence_;
-        changes_.push_back({sequence_, key});
+        changes_.push_back({sequence_, key, snapshot});
         if (changes_.size() > max_changes) { changes_.pop_front(); }
+        if (changes_.size() > retained_snapshots) { changes_[changes_.size() - 1 - retained_snapshots].page.reset(); }
     }
     changed_.notify_all();
+}
+
+bool TeletextPageCache::empty() const
+{
+    const std::scoped_lock lock(mutex_);
+    return pages_.empty();
 }
 
 std::vector<TeletextPageKey> TeletextPageCache::keys() const
@@ -39,7 +47,7 @@ std::optional<TeletextPage> TeletextPageCache::latest(std::uint8_t magazine, std
     const std::scoped_lock lock(mutex_);
     const auto subcode = latest_.find({magazine, page_number});
     if (subcode == latest_.end()) { return std::nullopt; }
-    return pages_.at({magazine, page_number, subcode->second}).page;
+    return *pages_.at({magazine, page_number, subcode->second}).page;
 }
 
 std::optional<TeletextPage> TeletextPageCache::find(const TeletextPageKey& key) const
@@ -47,7 +55,7 @@ std::optional<TeletextPage> TeletextPageCache::find(const TeletextPageKey& key) 
     const std::scoped_lock lock(mutex_);
     const auto found = pages_.find(key);
     if (found == pages_.end()) { return std::nullopt; }
-    return found->second.page;
+    return *found->second.page;
 }
 
 TeletextChanges TeletextPageCache::changes_after(std::uint64_t sequence) const
@@ -94,6 +102,7 @@ void TeletextPageCache::release()
         pages_.clear();
         latest_.clear();
         recency_.clear();
+        for (auto& change : changes_) { change.page.reset(); }
     }
     changed_.notify_all();
 }
