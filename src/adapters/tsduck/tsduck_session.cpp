@@ -1,4 +1,6 @@
 #include "adapters/tsduck/tsduck_session.hpp"
+#include "adapters/tsduck/live_acquisition.hpp"
+#include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/native_carrier_wire.hpp"
@@ -331,6 +333,20 @@ std::expected<void, TunerError> TsduckSession::verify_reception(const domain::Mu
     const auto announced = NitCarrierReader().read_live(state_->duck, state_->tuner, multiplex, state_->lock_wait);
     if (!announced) { return std::unexpected(announced.error()); }
     return verify_pipe(domain::Plp::from(wire.plp).value(), *announced, state_->platform.requires_pipe_confirmation());
+}
+
+std::expected<std::unique_ptr<ServiceProgrammes>, TunerError> TsduckSession::read_programmes(std::chrono::milliseconds budget)
+{
+    State& state = *state_;
+    state.report.clear();
+    if (!state.tuner.isOpen()) { return std::unexpected(TunerError::gone); }
+    if (!state.tuner.start()) { return std::unexpected(state.given_up(state.report.reason())); }
+    auto programmes = std::make_unique<ServiceProgrammes>(state.duck);
+    const auto acquired = acquire_live(state.tuner, *programmes, budget);
+    const bool stopped = state.tuner.stop(true);
+    if (!acquired) { return std::unexpected(acquired.error()); }
+    if (!stopped) { return std::unexpected(TunerError::failed); }
+    return programmes;
 }
 
 std::optional<application::SignalReading> TsduckSession::read_signal()

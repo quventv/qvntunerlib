@@ -15,7 +15,10 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
         nit_gap_tests.cpp
         platform_lifetime_tests.cpp
         scan_clock_tests.cpp
+        service_details_tests.cpp
         service_filter_tests.cpp
+        service_wire_tests.cpp
+        stream_component_reader_tests.cpp
         ts_file_tests.cpp)
     if(TARGET qvn_tsduck_native)
         set(_native qvn_tsduck_native)

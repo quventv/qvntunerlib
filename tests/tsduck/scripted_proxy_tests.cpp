@@ -62,6 +62,52 @@ private:
     adapters::TsduckBridgeBackend backend_;
 };
 
+/// @brief Names a component in one line, so a test compares whole components.
+class ComponentText final : public domain::ServiceComponentVisitor<std::string> {
+public:
+    std::string visit(const domain::VideoComponent& component) override
+    {
+        return "video " + std::to_string(component.pid()) + " " + std::to_string(static_cast<int>(component.codec()));
+    }
+    std::string visit(const domain::AudioComponent& component) override
+    {
+        return "audio " + std::to_string(component.pid()) + " " + std::to_string(static_cast<int>(component.codec())) + " " +
+            component.language() + " " + std::to_string(static_cast<int>(component.purpose()));
+    }
+    std::string visit(const domain::SubtitleComponent& component) override
+    {
+        return "subtitle " + std::to_string(component.pid()) + " " + component.language() + " " +
+            std::to_string(static_cast<int>(component.style())) + " " + std::to_string(component.composition_page()) + " " +
+            std::to_string(component.ancillary_page());
+    }
+    std::string visit(const domain::TeletextComponent& component) override
+    {
+        return "teletext " + std::to_string(component.pid()) + " " + component.language() + " " +
+            std::to_string(static_cast<int>(component.purpose())) + " " + std::to_string(component.page());
+    }
+    std::string visit(const domain::DataComponent& component) override
+    {
+        return "data " + std::to_string(component.pid()) + " " + std::to_string(component.stream_type());
+    }
+};
+
+[[nodiscard]] std::vector<std::string> texts_of(const domain::ServiceDetails& details)
+{
+    std::vector<std::string> texts;
+    ComponentText visitor;
+    for (const auto& component : details.components) { texts.push_back(component->accept(visitor)); }
+    return texts;
+}
+
+/// @brief Reads the services of a scripted tuner after a successful tune.
+[[nodiscard]] std::vector<application::ScannedService> services_of(ScriptedTuner& scripted)
+{
+    REQUIRE(scripted.tuner->tune(scripted.carrier, nullptr));
+    auto services = scripted.tuner->read_services();
+    REQUIRE(services);
+    return std::move(*services);
+}
+
 } // namespace
 
 TEST_CASE("A locked carrier gives its services, the carrier it holds and the ones its network announces", "[tsduck][proxy][scripted]")
@@ -170,4 +216,55 @@ TEST_CASE("The inventory keeps the identifiers a device has and leaves out the o
     CHECK(devices->back().systems.empty());
     CHECK_FALSE(devices->back().vendor_id.has_value());
     CHECK_FALSE(devices->back().product_id.has_value());
+}
+
+TEST_CASE("A service keeps its kind, provider, picture size, scrambling and every stream the bridge describes", "[tsduck][proxy][scripted]")
+{
+    ScriptedTuner scripted("locked");
+
+    const auto services = services_of(scripted);
+
+    REQUIRE(services.size() == 2);
+    const auto& television = services.front().details;
+    CHECK(television.service_type == 0x19);
+    CHECK(television.kind == domain::ServiceKind::television);
+    CHECK(television.provider == "Scripted provider");
+    CHECK(television.high_definition == true);
+    CHECK(television.scrambled == false);
+    CHECK(television.programme_read);
+    CHECK(television.skipped_descriptors == 3);
+    CHECK(texts_of(television) == std::vector<std::string>{"video 256 1", "audio 257 1 ita 3", "subtitle 258 ita 1 1 2",
+        "teletext 259 eng 1 777", "data 260 11"});
+    const auto& radio = services.back().details;
+    CHECK(radio.kind == domain::ServiceKind::radio);
+    CHECK(radio.scrambled == true);
+    CHECK_FALSE(radio.high_definition.has_value());
+    CHECK(radio.provider.empty());
+    CHECK(texts_of(radio) == std::vector<std::string>{"audio 513 0  0"});
+    CHECK(scripted.log().find("debug TSDuck described 2 of 2 services, 2 with a programme map, 3 descriptor entries skipped.") != std::string::npos);
+}
+
+TEST_CASE("Descriptions that cannot be read or matched leave the services as their identities gave them", "[tsduck][proxy][scripted]")
+{
+    struct Case {
+        const char* script;
+        const char* logged;
+    };
+    for (const auto& each : {Case{"unread-descriptions", "warning TSDuck service descriptions could not be read"},
+             Case{"null-description", "warning TSDuck service descriptions could not be read"},
+             Case{"malformed-descriptions", "warning TSDuck sent 1 service descriptions outside the contract"},
+             Case{"too-small-descriptions", "warning TSDuck sent 1 service descriptions outside the contract"},
+             Case{"unmatched-descriptions", "debug TSDuck described 0 of 2 services"}}) {
+        CAPTURE(each.script);
+        ScriptedTuner scripted(each.script);
+
+        const auto services = services_of(scripted);
+
+        REQUIRE(services.size() == 2);
+        CHECK(services.front().name == "Scripted one");
+        CHECK(services.front().details.kind == domain::ServiceKind::unclassified);
+        CHECK(services.front().details.components.empty());
+        CHECK_FALSE(services.front().details.programme_read);
+        CHECK(scripted.log().find(each.logged) != std::string::npos);
+    }
 }

@@ -17,7 +17,7 @@
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 4);
+    CHECK(qvn_td_minor_version() >= 5);
     const auto revision = qvn_td_source_commit();
     REQUIRE(revision.data);
     CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);
@@ -623,4 +623,91 @@ TEST_CASE("Tuner and stream creation enforce the inclusive lock wait bounds", "[
         }
         qvn_td_stream_destroy(stream);
     }
+}
+
+TEST_CASE("Service descriptions cross the C interface sized, borrowed and bounded", "[tsduck][abi]")
+{
+    struct Seen {
+        int calls{};
+        uint32_t size{};
+        uint32_t flags{};
+        uint8_t kind{};
+        uint8_t service_type{};
+        std::string provider;
+        uint64_t components{};
+    } seen;
+    const auto callback = [](void* raw, const qvn_td_service_details* details) noexcept {
+        auto& out = *static_cast<Seen*>(raw);
+        try {
+            ++out.calls;
+            out.size = details->size;
+            out.flags = details->flags;
+            out.kind = details->kind;
+            out.service_type = details->service_type;
+            out.provider.assign(details->provider.data, static_cast<std::size_t>(details->provider.size));
+            out.components = details->component_count;
+        } catch (...) {}
+    };
+    const std::array<uint8_t, 188> garbage{};
+    CHECK(qvn_td_describe_services_read(garbage.data(), garbage.size(), &seen, callback) == QVN_TD_NO_SIGNAL);
+    CHECK(qvn_td_describe_services_read(nullptr, 1, &seen, callback) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services_read(garbage.data(), UINT64_MAX, &seen, callback) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services_read(garbage.data(), garbage.size(), &seen, nullptr) == QVN_TD_INVALID_REQUEST);
+    CHECK(seen.calls == 0);
+
+    const auto valid = described_service({'T', 'V'});
+    CHECK(qvn_td_describe_services_read(valid.data(), valid.size(), &seen, callback) == QVN_TD_OK);
+
+    REQUIRE(seen.calls == 1);
+    CHECK(seen.size == sizeof(qvn_td_service_details));
+    CHECK(seen.service_type == 1);
+    CHECK(seen.kind == QVN_TD_SERVICE_TELEVISION);
+    CHECK(seen.provider == "P");
+    CHECK((seen.flags & QVN_TD_SERVICE_HAS_TYPE) != 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_SCRAMBLED_KNOWN) != 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_SCRAMBLED) == 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_PROGRAMME_READ) == 0);
+    CHECK(seen.components == 0);
+}
+
+TEST_CASE("A tuner that read no services describes none, and its callback is required", "[tsduck][abi]")
+{
+    const char path[] = "qvn-absent-abi-recording.ts";
+    auto* tuner = qvn_td_tuner_create({path, sizeof(path) - 1}, 100, 1);
+    REQUIRE(tuner);
+    int calls = 0;
+    const auto callback = [](void* raw, const qvn_td_service_details*) noexcept { ++*static_cast<int*>(raw); };
+
+    CHECK(qvn_td_describe_services(tuner, &calls, callback) == QVN_TD_OK);
+    CHECK(qvn_td_describe_services(tuner, &calls, nullptr) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services(nullptr, &calls, callback) == QVN_TD_FAILED);
+    CHECK(calls == 0);
+    qvn_td_tuner_destroy(tuner);
+}
+
+TEST_CASE("The event details receiver is set and cleared on a reader and refused on no handle", "[tsduck][abi]")
+{
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    const auto details = [](void*, const qvn_td_event_details*) noexcept {};
+
+    CHECK(qvn_td_event_reader_set_details_cb(reader, nullptr, details) == QVN_TD_OK);
+    CHECK(qvn_td_event_reader_set_details_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+    CHECK(qvn_td_event_reader_set_details_cb(nullptr, nullptr, details) == QVN_TD_FAILED);
+    CHECK(qvn_td_stream_set_details_cb(nullptr, nullptr, details) == QVN_TD_FAILED);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("The device topology read refuses a missing or short structure and an ordinal past the inventory", "[tsduck][abi]")
+{
+    qvn_td_device_topology topology{};
+    topology.size = sizeof(topology);
+    const auto network = [](void*, qvn_td_text) noexcept {};
+
+    CHECK(qvn_td_device_topology_read(0, nullptr, nullptr, network) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_device_topology_read(0, &topology, nullptr, nullptr) == QVN_TD_INVALID_REQUEST);
+    topology.size = 8;
+    CHECK(qvn_td_device_topology_read(0, &topology, nullptr, network) == QVN_TD_INVALID_REQUEST);
+    topology.size = sizeof(topology);
+    CHECK(qvn_td_device_topology_read(UINT64_MAX, &topology, nullptr, network) == QVN_TD_GONE);
 }

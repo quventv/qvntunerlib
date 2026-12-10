@@ -1,0 +1,319 @@
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "adapters/tsduck/service_details_reader.hpp"
+#include "adapters/tsduck/ts_file_tuner.hpp"
+#include "table_fixtures.hpp"
+#include "tsDuckContext.h"
+#include "tsPAT.h"
+#include "tsPMT.h"
+#include "tsSDT.h"
+#include "tsServiceDescriptor.h"
+
+// TSDuck's headers undefine CHECK: Catch comes after them.
+#include <catch2/catch_test_macros.hpp>
+
+using namespace qvn;
+using Bytes = std::vector<std::uint8_t>;
+
+namespace {
+
+constexpr std::uint16_t transport = 203;
+constexpr std::uint16_t network = 8572;
+
+const Bytes access_descriptor{0x09, 0x04, 0x06, 0x04, 0xE1, 0x00};
+const Bytes italian_audio{0x0A, 0x04, 'i', 't', 'a', 0x00};
+const Bytes subtitling{0x59, 0x08, 'i', 't', 'a', 0x10, 0x00, 0x01, 0x00, 0x01};
+const Bytes teletext{0x56, 0x05, 'i', 't', 'a', 0x09, 0x00};
+
+/// @brief Describes a service by type, provider and name in a service table.
+void describe(ts::SDT& table, std::uint16_t service, std::uint8_t type, const ts::UString& provider, const ts::UString& name, bool scrambled)
+{
+    ts::DuckContext duck;
+    table.services[service].descs.add(duck, ts::ServiceDescriptor(type, provider, name));
+    table.services[service].CA_controlled = scrambled;
+}
+
+void add_stream(ts::PMT& map, ts::PID pid, std::uint8_t type, const std::vector<Bytes>& descriptors = {})
+{
+    auto& stream = map.streams[pid];
+    stream.stream_type = type;
+    for (const auto& each : descriptors) { stream.descs.add(each.data(), each.size()); }
+}
+
+/// @brief Names a component in one line.
+class Text final : public domain::ServiceComponentVisitor<std::string> {
+public:
+    std::string visit(const domain::VideoComponent& component) override { return "video " + std::to_string(component.pid()); }
+    std::string visit(const domain::AudioComponent& component) override { return "audio " + std::to_string(component.pid()) + " " + component.language(); }
+    std::string visit(const domain::SubtitleComponent& component) override { return "subtitle " + std::to_string(component.pid()); }
+    std::string visit(const domain::TeletextComponent& component) override { return "teletext " + std::to_string(component.pid()); }
+    std::string visit(const domain::DataComponent& component) override { return "data " + std::to_string(component.pid()); }
+};
+
+std::vector<std::string> texts(const domain::ServiceDetails& details)
+{
+    std::vector<std::string> listed;
+    Text visitor;
+    for (const auto& component : details.components) { listed.push_back(component->accept(visitor)); }
+    return listed;
+}
+
+/// @brief Builds a multiplex of five services: a high definition one, a scrambled radio, an unknown type, a typeless and a bare one.
+Bytes multiplex()
+{
+    ts::SDT services(true, 1, true, transport, network);
+    describe(services, 1, 0x19, u"Rai", u"Uno HD", false);
+    describe(services, 2, 0x02, u"Rai", u"Radio", true);
+    describe(services, 3, 0x7E, u"Other", u"Odd", false);
+    describe(services, 4, 0x00, u"", u"No type", false);
+    services.services[5].CA_controlled = false;
+
+    ts::PAT association(1, true, transport, ts::PID_NIT);
+    association.pmts[1] = 0x100;
+    association.pmts[2] = 0x110;
+    association.pmts[3] = 0x120;
+
+    ts::PMT television(1, true, 1, 0x101);
+    add_stream(television, 0x101, 0x1B);
+    add_stream(television, 0x102, 0x0F, {italian_audio});
+    add_stream(television, 0x103, 0x06, {subtitling, teletext});
+    ts::PMT radio(1, true, 2, 0x111);
+    add_stream(radio, 0x111, 0x03);
+
+    Bytes bytes;
+    qvn::testing::append_tables(bytes, ts::PID_SDT, {&services});
+    qvn::testing::append_tables(bytes, ts::PID_PAT, {&association});
+    qvn::testing::append_tables(bytes, 0x100, {&television});
+    qvn::testing::append_tables(bytes, 0x110, {&radio});
+    return bytes;
+}
+
+std::vector<application::ScannedService> read(const Bytes& bytes)
+{
+    auto services = adapters::TsFileTuner::services(bytes);
+    REQUIRE(services);
+    return std::move(*services);
+}
+
+} // namespace
+
+TEST_CASE("A recording's services come with their kind, provider, picture size, scrambling and streams", "[tsduck][details]")
+{
+    const auto services = read(multiplex());
+
+    REQUIRE(services.size() == 5);
+    const auto& television = services[0].details;
+    CHECK(television.service_type == 0x19);
+    CHECK(television.kind == domain::ServiceKind::television);
+    CHECK(television.provider == "Rai");
+    CHECK(television.high_definition == true);
+    CHECK(television.scrambled == false);
+    CHECK(television.programme_read);
+    CHECK((texts(television) == std::vector<std::string>{"video 257", "audio 258 ita", "teletext 259", "subtitle 259"}));
+    const auto& radio = services[1].details;
+    CHECK(radio.kind == domain::ServiceKind::radio);
+    CHECK(radio.scrambled == true);
+    CHECK_FALSE(radio.high_definition.has_value());
+    CHECK((texts(radio) == std::vector<std::string>{"audio 273 "}));
+}
+
+TEST_CASE("A service whose programme map never arrives keeps what its service table says", "[tsduck][details]")
+{
+    const auto services = read(multiplex());
+
+    const auto& unknown = services[2].details;
+    CHECK(unknown.service_type == 0x7E);
+    CHECK(unknown.kind == domain::ServiceKind::unclassified);
+    CHECK_FALSE(unknown.high_definition.has_value());
+    CHECK_FALSE(unknown.programme_read);
+    CHECK(unknown.components.empty());
+    CHECK(unknown.provider == "Other");
+}
+
+TEST_CASE("A service type of zero or a missing service descriptor announces no type", "[tsduck][details]")
+{
+    const auto services = read(multiplex());
+
+    for (const auto index : {3u, 4u}) {
+        CAPTURE(index);
+        const auto& details = services[index].details;
+        CHECK_FALSE(details.service_type.has_value());
+        CHECK(details.kind == domain::ServiceKind::unclassified);
+        CHECK(details.provider.empty());
+        CHECK(details.scrambled == false);
+    }
+}
+
+TEST_CASE("A conditional access descriptor in a programme map scrambles a service the service table calls free", "[tsduck][details]")
+{
+    ts::SDT services(true, 1, true, transport, network);
+    describe(services, 1, 0x01, u"P", u"Free in the table", false);
+    describe(services, 2, 0x01, u"P", u"Free in the table", false);
+    ts::PAT association(1, true, transport, ts::PID_NIT);
+    association.pmts[1] = 0x100;
+    association.pmts[2] = 0x110;
+    ts::PMT at_stream(1, true, 1, 0x101);
+    add_stream(at_stream, 0x101, 0x1B, {access_descriptor});
+    ts::PMT at_programme(1, true, 2, 0x111);
+    add_stream(at_programme, 0x111, 0x1B);
+    at_programme.descs.add(access_descriptor.data(), access_descriptor.size());
+    Bytes bytes;
+    qvn::testing::append_tables(bytes, ts::PID_SDT, {&services});
+    qvn::testing::append_tables(bytes, ts::PID_PAT, {&association});
+    qvn::testing::append_tables(bytes, 0x100, {&at_stream});
+    qvn::testing::append_tables(bytes, 0x110, {&at_programme});
+
+    const auto listed = read(bytes);
+
+    REQUIRE(listed.size() == 2);
+    CHECK(listed[0].details.scrambled == true);
+    CHECK(listed[1].details.scrambled == true);
+}
+
+TEST_CASE("Every announced service type names a kind and only the high definition ones say so", "[tsduck][details]")
+{
+    struct Row {
+        std::uint8_t type;
+        domain::ServiceKind kind;
+        std::optional<bool> high_definition;
+    };
+    using domain::ServiceKind;
+    const std::vector<Row> rows{{0x01, ServiceKind::television, std::nullopt}, {0x02, ServiceKind::radio, std::nullopt},
+        {0x03, ServiceKind::data, std::nullopt}, {0x0A, ServiceKind::radio, std::nullopt}, {0x0C, ServiceKind::data, std::nullopt},
+        {0x11, ServiceKind::television, true}, {0x16, ServiceKind::television, false}, {0x19, ServiceKind::television, true},
+        {0x1C, ServiceKind::television, true}, {0x1F, ServiceKind::television, std::nullopt}, {0x7E, ServiceKind::unclassified, std::nullopt},
+        {0xFF, ServiceKind::unclassified, std::nullopt}};
+    ts::SDT services(true, 1, true, transport, network);
+    for (const auto& row : rows) { describe(services, row.type, row.type, u"P", u"N", false); }
+    Bytes bytes;
+    qvn::testing::append_tables(bytes, ts::PID_SDT, {&services});
+
+    const auto listed = read(bytes);
+
+    REQUIRE(listed.size() == rows.size());
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+        CAPTURE(static_cast<int>(rows[at].type));
+        CHECK(listed[at].details.kind == rows[at].kind);
+        CHECK(listed[at].details.high_definition == rows[at].high_definition);
+    }
+}
+
+TEST_CASE("A programme map for a service the service table omits still describes it", "[tsduck][details]")
+{
+    ts::SDT services(true, 1, true, transport, network);
+    describe(services, 1, 0x01, u"P", u"N", false);
+    ts::PAT association(1, true, transport, ts::PID_NIT);
+    association.pmts[1] = 0x100;
+    association.pmts[6] = 0x130;
+    ts::PMT known(1, true, 1, 0x101);
+    add_stream(known, 0x101, 0x1B);
+    ts::PMT extra(1, true, 6, 0x131);
+    add_stream(extra, 0x131, 0x03, {access_descriptor});
+    ts::DuckContext duck;
+    Bytes bytes;
+    qvn::testing::append_tables(bytes, ts::PID_PAT, {&association});
+    qvn::testing::append_tables(bytes, 0x100, {&known});
+    qvn::testing::append_tables(bytes, 0x130, {&extra});
+    adapters::ServiceProgrammes programmes(duck);
+    for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
+        ts::TSPacket packet;
+        std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+        programmes.feed(packet);
+    }
+
+    const auto described = adapters::ServiceDetailsReader().read(duck, &services, &programmes);
+
+    REQUIRE(described.size() == 2);
+    CHECK(described.at(6).programme_read);
+    CHECK(described.at(6).scrambled == true);
+    CHECK_FALSE(described.at(6).service_type.has_value());
+    CHECK((texts(described.at(6)) == std::vector<std::string>{"audio 305 "}));
+    CHECK(described.at(1).scrambled == false);
+}
+
+TEST_CASE("Without tables there is nothing to describe", "[tsduck][details]")
+{
+    ts::DuckContext duck;
+
+    CHECK(adapters::ServiceDetailsReader().read(duck, nullptr, nullptr).empty());
+}
+
+TEST_CASE("The programme collection is complete once every listed service has its map", "[tsduck][details]")
+{
+    ts::DuckContext duck;
+    ts::PAT association(1, true, transport, ts::PID_NIT);
+    association.pmts[1] = 0x100;
+    association.pmts[2] = 0x110;
+    ts::PMT first(1, true, 1, 0x101);
+    add_stream(first, 0x101, 0x1B);
+    ts::PMT second(1, true, 2, 0x111);
+    add_stream(second, 0x111, 0x03);
+    adapters::ServiceProgrammes programmes(duck);
+    const auto feed = [&](const Bytes& bytes) {
+        for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
+            ts::TSPacket packet;
+            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+            programmes.feed(packet);
+        }
+    };
+    Bytes pat_packets;
+    qvn::testing::append_tables(pat_packets, ts::PID_PAT, {&association});
+    Bytes first_packets;
+    qvn::testing::append_tables(first_packets, 0x100, {&first});
+    Bytes second_packets;
+    qvn::testing::append_tables(second_packets, 0x110, {&second});
+
+    CHECK_FALSE(programmes.complete());
+    feed(pat_packets);
+    CHECK_FALSE(programmes.complete());
+    feed(first_packets);
+    CHECK_FALSE(programmes.complete());
+    CHECK(programmes.programmes().size() == 1);
+    feed(second_packets);
+    CHECK(programmes.complete());
+    CHECK(programmes.programmes().size() == 2);
+}
+
+TEST_CASE("A new association table forgets the maps of services it drops or moves", "[tsduck][details]")
+{
+    ts::DuckContext duck;
+    ts::PAT before(1, true, transport, ts::PID_NIT);
+    before.pmts[1] = 0x100;
+    before.pmts[2] = 0x110;
+    ts::PAT after(2, true, transport, ts::PID_NIT);
+    after.pmts[1] = 0x200;
+    ts::PMT first(1, true, 1, 0x101);
+    add_stream(first, 0x101, 0x1B);
+    ts::PMT second(1, true, 2, 0x111);
+    add_stream(second, 0x111, 0x03);
+    Bytes associations;
+    qvn::testing::append_tables(associations, ts::PID_PAT, {&before});
+    qvn::testing::append_tables(associations, ts::PID_PAT, {&after}, 1);
+    REQUIRE(associations.size() == 2 * ts::PKT_SIZE);
+    Bytes maps;
+    qvn::testing::append_tables(maps, 0x100, {&first});
+    qvn::testing::append_tables(maps, 0x110, {&second});
+    adapters::ServiceProgrammes programmes(duck);
+    const auto feed = [&](const Bytes& bytes, std::size_t from, std::size_t count) {
+        for (std::size_t at = from; at < from + count; at += ts::PKT_SIZE) {
+            ts::TSPacket packet;
+            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+            programmes.feed(packet);
+        }
+    };
+    feed(associations, 0, ts::PKT_SIZE);
+    feed(maps, 0, maps.size());
+    REQUIRE(programmes.complete());
+    REQUIRE(programmes.programmes().size() == 2);
+
+    feed(associations, ts::PKT_SIZE, ts::PKT_SIZE);
+
+    CHECK(programmes.programmes().empty());
+    CHECK_FALSE(programmes.complete());
+}

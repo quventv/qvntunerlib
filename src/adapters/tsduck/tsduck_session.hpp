@@ -17,6 +17,7 @@ class TSScanner;
 namespace qvn::adapters {
 
 class TsduckPlatform;
+class ServiceProgrammes;
 
 /// @brief Holds one TSDuck tuner with what it needs around it: the COM thread, the context, the last failure.
 /// @details A session is made, used and destroyed on one thread.
@@ -63,6 +64,11 @@ public:
     /// @param observer Optional live measurements from the scanner-owned reception.
     /// @return The completed scanner, or the tune refusal.
     [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
+
+    /// @brief Starts the locked tuner again and collects the programme maps of its multiplex.
+    /// @param budget The most time to spend; the tuner is stopped again before the call returns.
+    /// @return The collection, complete or not; the refusal when the tuner would not start, or `cancelled`.
+    [[nodiscard]] std::expected<std::unique_ptr<ServiceProgrammes>, application::TunerError> read_programmes(std::chrono::milliseconds budget);
 
     /// @brief Reads calibrated platform signal information, if available.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();

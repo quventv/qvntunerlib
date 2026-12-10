@@ -1,0 +1,58 @@
+/// @file Fuzzes descriptor loops and programme maps with valid checksums.
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+#include "adapters/tsduck/service_details_reader.hpp"
+#include "adapters/tsduck/stream_component_reader.hpp"
+#include "tsDuckContext.h"
+#include "tsOneShotPacketizer.h"
+#include "tsPAT.h"
+#include "tsSection.h"
+#include "tsTSPacket.h"
+
+namespace {
+
+constexpr ts::PID map_pid = 0x100;
+
+void feed(qvn::adapters::ServiceProgrammes& programmes, ts::TSPacketVector& packets)
+{
+    for (const ts::TSPacket& packet : packets) { programmes.feed(packet); }
+}
+
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
+{
+    if (size == 0) { return 0; }
+    const std::size_t payload = std::min<std::size_t>(size, 4000);
+
+    // The bytes as a stream's descriptor loop, the first byte standing for its stream type.
+    const auto split = qvn::adapters::split_descriptors({data + 1, payload - 1});
+    const qvn::adapters::StreamComponentReader reader;
+    static_cast<void>(reader.read({map_pid, data[0], split.descriptors}));
+    static_cast<void>(reader.announces_conditional_access(split.descriptors));
+
+    // The bytes as the body of a programme map the association table points to.
+    ts::DuckContext duck;
+    ts::PAT association(1, true, 1, ts::PID_NIT);
+    association.pmts[1] = map_pid;
+    ts::OneShotPacketizer pat_packetizer(duck, ts::PID_PAT);
+    pat_packetizer.addTable(duck, association);
+    ts::TSPacketVector pat_packets;
+    pat_packetizer.getPackets(pat_packets);
+
+    const auto section = std::make_shared<ts::Section>(std::uint8_t(0x02), false, std::uint16_t(1), std::uint8_t(1), true,
+        std::uint8_t(0), std::uint8_t(0), data, payload, map_pid);
+    ts::OneShotPacketizer map_packetizer(duck, map_pid);
+    map_packetizer.addSection(section);
+    ts::TSPacketVector map_packets;
+    map_packetizer.getPackets(map_packets);
+
+    qvn::adapters::ServiceProgrammes programmes(duck);
+    feed(programmes, pat_packets);
+    feed(programmes, map_packets);
+    static_cast<void>(qvn::adapters::ServiceDetailsReader().read(duck, nullptr, &programmes));
+    return 0;
+}

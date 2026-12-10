@@ -10,6 +10,7 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
+#include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/failure_log_level.hpp"
 #include "adapters/native_carrier_wire.hpp"
@@ -25,7 +26,10 @@
 #include <atomic>
 #include <bit>
 #include <spdlog/spdlog.h>
+#include <functional>
 #include <limits>
+#include <map>
+#include <tuple>
 #include <stdexcept>
 #include <utility>
 
@@ -71,7 +75,8 @@ constexpr std::array notice_logs{
     X(tuner_create) X(tuner_destroy) X(tune) X(tune_observed) X(source_commit) X(services) X(last_failure) X(last_error) \
     X(actual_carrier) X(discoveries) X(set_notice_cb) X(inventory) X(stream_create) X(stream_destroy) X(stream_start) \
     X(stream_stop) X(filter_create) X(filter_destroy) X(filter_read) X(event_reader_create) X(event_reader_read) \
-    X(event_reader_destroy) X(services_read)
+    X(event_reader_destroy) X(services_read) X(describe_services) X(describe_services_read) \
+    X(event_reader_set_details_cb) X(stream_set_details_cb) X(device_topology_read)
 
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
@@ -230,6 +235,54 @@ std::expected<std::vector<ScannedService>, TunerError> services_of(Services outp
     return std::move(output.value);
 }
 
+struct Descriptions {
+    std::vector<ServiceDetailsWire::Described> read;
+    std::size_t refused = 0;
+    bool failed = false;
+};
+
+void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) noexcept
+{
+    auto& output = *static_cast<Descriptions*>(context);
+    if (output.failed) { return; }
+    if (!each) { output.failed = true; return; }
+    try {
+        if (auto described = ServiceDetailsWire().read(*each)) { output.read.push_back(std::move(*described)); }
+        else { ++output.refused; }
+    } catch (...) { output.failed = true; }
+}
+
+// Descriptions refine a service list; a refusal leaves the list as the identities gave it.
+template<typename Call>
+void attach_descriptions(std::vector<ScannedService>& services, Call&& call, const std::function<std::string()>& diagnostic)
+{
+    Descriptions output{};
+    const auto status = call(&output, on_details);
+    if (status != QVN_TD_OK || output.failed) {
+        bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service descriptions could not be read: {}.", diagnostic()); });
+        return;
+    }
+    using Identity = std::tuple<uint16_t, uint16_t, uint16_t>;
+    std::map<Identity, ScannedService*> by_identity;
+    for (auto& each : services) { by_identity.try_emplace(Identity{each.original_network, each.transport_stream, each.service.value()}, &each); }
+    std::size_t attached = 0;
+    std::size_t mapped = 0;
+    std::size_t skipped = 0;
+    for (auto& each : output.read) {
+        const auto found = by_identity.find(Identity{each.network, each.transport, each.service});
+        if (found == by_identity.end()) { continue; }
+        ++attached;
+        mapped += each.details.programme_read ? 1 : 0;
+        skipped += each.details.skipped_descriptors;
+        found->second->details = std::move(each.details);
+    }
+    bridge().report([&](spdlog::logger& logger) {
+        SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map, {} descriptor entries skipped.",
+            attached, services.size(), mapped, skipped);
+        if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
+    });
+}
+
 void store_event(GuideStore& store, const qvn_td_event& event)
 {
     static_cast<void>(store.put(GuideEvent{event.network, event.transport, domain::ServiceId(event.service), event.event,
@@ -280,7 +333,10 @@ public:
         Services output{};
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
-        if (!services) { report_refusal("service read", services.error()); }
+        if (!services) { report_refusal("service read", services.error()); return services; }
+        attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+            return bridge().describe_services(handle_.get(), context, callback);
+        }, [&] { return bridge().diagnostic(handle_.get()); });
         return services;
     }
     std::shared_ptr<const domain::Multiplex> actual_carrier() const override
@@ -578,7 +634,12 @@ std::expected<std::vector<ScannedService>, TunerError> TsduckDecoding::services(
 {
     Services output{};
     const auto status = bridge().services_read(packets.data(), packets.size(), &output, on_service);
-    return services_of(std::move(output), status);
+    auto services = services_of(std::move(output), status);
+    if (!services) { return services; }
+    attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        return bridge().describe_services_read(packets.data(), packets.size(), context, callback);
+    }, [] { return bridge().diagnostic(); });
+    return services;
 }
 
 } // namespace qvn::adapters

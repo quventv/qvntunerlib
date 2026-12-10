@@ -8,6 +8,7 @@
 
 #include "application/multiplex_key.hpp"
 #include "domain/lcn.hpp"
+#include "domain/service_details.hpp"
 #include "domain/service_id.hpp"
 
 namespace qvn::application {
@@ -26,6 +27,8 @@ struct ScannedService {
     std::string name;
     /// @brief The carrier found by the scan; absent for undecoded candidates.
     std::optional<MultiplexKey> carrier{};
+    /// @brief What the service is and carries; empty of facts when no table described it.
+    domain::ServiceDetails details{};
 };
 
 /// @brief Pairs a scanned service with the one number a viewer reaches it by.

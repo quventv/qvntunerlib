@@ -1,8 +1,10 @@
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <stdexcept>
 
+#include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
@@ -13,6 +15,13 @@
 namespace qvn::adapters {
 
 using application::TunerError;
+
+namespace {
+
+// Programme maps repeat several times a second; the cap bounds a multiplex that omits some.
+constexpr std::chrono::milliseconds programme_budget{3000};
+
+} // namespace
 
 TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform)
     : platform_(std::move(platform)), session_(platform_ ? std::make_unique<TsduckSession>(std::move(device), lock_wait, *platform_)
@@ -62,11 +71,20 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
         return std::unexpected(session_->last_failure().empty() ? TunerError::no_signal : session_->failure_reason());
     }
 
+    std::shared_ptr<ts::SDT> sdt;
+    scanner.getSDT(sdt);
+    // A refused restart leaves the descriptions to the service table alone.
+    const auto programmes = session_->read_programmes((std::min)(session_->lock_wait(), programme_budget));
+    const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes ? programmes->get() : nullptr);
+
     std::vector<application::ScannedService> services;
     for (const ts::Service& each : listed) {
         const auto lcn = each.hasLCN() ? domain::Lcn::from(each.getLCN()) : std::unexpected(domain::ValueError::below_range);
         services.push_back(application::ScannedService{each.getONId(), each.getTSId(), domain::ServiceId(each.getId()),
             lcn ? std::optional(*lcn) : std::nullopt, each.getName().toUTF8()});
+        if (const auto details = described.find(each.getId()); details != described.end()) {
+            services.back().details = details->second;
+        }
     }
     return services;
 }
