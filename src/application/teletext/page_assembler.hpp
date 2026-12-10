@@ -88,6 +88,7 @@ private:
     };
 
     void header(const TeletextPacket& packet);
+    [[nodiscard]] std::optional<TeletextPageHeader> read_header(const TeletextPacket& packet) const;
     void text_row(const TeletextPacket& packet, Magazine& magazine);
     void enhancement(const TeletextPacket& packet, Magazine& magazine);
     void page_designation(const TeletextPacket& packet, Magazine& magazine);

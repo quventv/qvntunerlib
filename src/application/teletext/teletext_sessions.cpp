@@ -160,33 +160,44 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::u
 {
     // Declared before the lock, so it is destroyed after the unlock.
     std::vector<std::shared_ptr<TeletextSession>> ended;
-    std::optional<std::uint16_t> pid;
+    std::uint16_t pid = 0;
     {
         std::unique_lock lock(mutex_);
-        std::optional<std::chrono::steady_clock::time_point> give_up;
-        for (;;) {
-            reap(ended);
-            if (const auto found = sessions_.find(channel); found != sessions_.end()) {
-                if (found->second->try_acquire()) { return TeletextLease(found->second); }
-                ended.push_back(std::move(found->second));
-                sessions_.erase(found);
-                continue;
-            }
-            if (opening_.contains(channel)) {
-                if (!give_up.has_value()) { give_up = std::chrono::steady_clock::now() + limits_.open_wait; }
-                if (opened_.wait_until(lock, *give_up) == std::cv_status::timeout && opening_.contains(channel)) {
-                    return std::unexpected(TeletextOpenError::opening);
-                }
-                continue;
-            }
-            pid = pids_.pid_of(channel);
-            if (!pid.has_value()) { return std::unexpected(TeletextOpenError::absent); }
-            if (sessions_.size() + opening_.size() >= limits_.max_sessions) { return std::unexpected(TeletextOpenError::session_limit); }
-            opening_.insert(channel);
-            break;
-        }
+        if (auto settled = claim(lock, channel, ended, pid); settled.has_value()) { return std::move(*settled); }
     }
+    return open_marked(channel, pid);
+}
 
+std::optional<std::expected<TeletextLease, TeletextOpenError>> TeletextSessions::claim(std::unique_lock<std::mutex>& lock,
+    std::uint32_t channel, std::vector<std::shared_ptr<TeletextSession>>& ended, std::uint16_t& pid)
+{
+    std::optional<std::chrono::steady_clock::time_point> give_up;
+    for (;;) {
+        reap(ended);
+        if (const auto found = sessions_.find(channel); found != sessions_.end()) {
+            if (found->second->try_acquire()) { return TeletextLease(found->second); }
+            ended.push_back(std::move(found->second));
+            sessions_.erase(found);
+            continue;
+        }
+        if (opening_.contains(channel)) {
+            if (!give_up.has_value()) { give_up = std::chrono::steady_clock::now() + limits_.open_wait; }
+            if (opened_.wait_until(lock, *give_up) == std::cv_status::timeout && opening_.contains(channel)) {
+                return std::unexpected(TeletextOpenError::opening);
+            }
+            continue;
+        }
+        const auto known = pids_.pid_of(channel);
+        if (!known.has_value()) { return std::unexpected(TeletextOpenError::absent); }
+        if (sessions_.size() + opening_.size() >= limits_.max_sessions) { return std::unexpected(TeletextOpenError::session_limit); }
+        pid = *known;
+        opening_.insert(channel);
+        return std::nullopt;
+    }
+}
+
+std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(std::uint32_t channel, std::uint16_t pid)
+{
     std::shared_ptr<TeletextSession> session;
     try {
         auto stream = streams_.open(channel);
@@ -194,7 +205,7 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::u
             end_opening(channel);
             return std::unexpected(refusal_of(stream.error()));
         }
-        session = std::make_shared<TeletextSession>(channel, *pid, std::move(*stream), now_, limits_, reporter_);
+        session = std::make_shared<TeletextSession>(channel, pid, std::move(*stream), now_, limits_, reporter_);
     } catch (...) {
         end_opening(channel);
         throw;
@@ -207,7 +218,6 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::u
     opened_.notify_all();
     return TeletextLease(std::move(session));
 }
-
 void TeletextSessions::end_opening(std::uint32_t channel)
 {
     {
@@ -216,6 +226,7 @@ void TeletextSessions::end_opening(std::uint32_t channel)
     }
     opened_.notify_all();
 }
+
 std::size_t TeletextSessions::size() const
 {
     const std::scoped_lock lock(mutex_);

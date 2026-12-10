@@ -38,6 +38,9 @@ public:
     void flush();
 
 private:
+    [[nodiscard]] bool admits(std::span<const std::uint8_t> packet);
+    [[nodiscard]] std::optional<std::size_t> payload_offset(std::span<const std::uint8_t> packet);
+    [[nodiscard]] bool continues(std::span<const std::uint8_t> packet);
     void append(std::span<const std::uint8_t> payload);
     void complete_if_stated();
     void finish();

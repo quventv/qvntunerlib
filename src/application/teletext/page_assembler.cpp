@@ -42,19 +42,39 @@ void TeletextPageAssembler::flush()
 
 void TeletextPageAssembler::header(const TeletextPacket& packet)
 {
+    const auto parsed = read_header(packet);
+    if (!parsed.has_value()) {
+        // The header that would have ended the page in progress is lost; its rows must not join the next page.
+        ++assembly_.unreadable_headers;
+        finish(magazines_[packet.magazine - 1U]);
+        return;
+    }
+    ++assembly_.headers;
+    if (parsed->serial) {
+        for (Magazine& each : magazines_) { finish(each); }
+    } else {
+        finish(magazines_[packet.magazine - 1U]);
+    }
+    if (parsed->page == filler_page) {
+        ++assembly_.filler_headers;
+        return;
+    }
+    Building building{};
+    building.content.header = *parsed;
+    building.content.rows[0] = packet.data;
+    building.content.pts = packet.pts;
+    magazines_[packet.magazine - 1U].building = std::move(building);
+}
+
+std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const TeletextPacket& packet) const
+{
     std::array<std::uint8_t, header_bytes> nibble{};
     for (std::size_t at = 0; at < header_bytes; ++at) {
         const auto read = nibbles_.decode(packet.data[at]);
-        if (!read.has_value()) {
-            // Close the page in progress; its rows must not join the next.
-            ++assembly_.unreadable_headers;
-            finish(magazines_[packet.magazine - 1U]);
-            return;
-        }
+        if (!read.has_value()) { return std::nullopt; }
         nibble[at] = *read;
     }
-    ++assembly_.headers;
-    const TeletextPageHeader parsed{.magazine = packet.magazine,
+    return TeletextPageHeader{.magazine = packet.magazine,
         .page = static_cast<std::uint8_t>((nibble[1] << 4) | nibble[0]),
         .subcode = static_cast<std::uint16_t>(nibble[2] | ((nibble[3] & 7U) << 4) | (unsigned{nibble[4]} << 8) | ((nibble[5] & 3U) << 12)),
         .erase = (nibble[3] & 8U) != 0,
@@ -66,22 +86,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet)
         .inhibit_display = (nibble[6] & 8U) != 0,
         .serial = (nibble[7] & 1U) != 0,
         .national_option = static_cast<std::uint8_t>((((nibble[7] >> 1) & 1U) << 2) | (((nibble[7] >> 2) & 1U) << 1) | ((nibble[7] >> 3) & 1U))};
-    if (parsed.serial) {
-        for (Magazine& each : magazines_) { finish(each); }
-    } else {
-        finish(magazines_[packet.magazine - 1U]);
-    }
-    if (parsed.page == filler_page) {
-        ++assembly_.filler_headers;
-        return;
-    }
-    Building building{};
-    building.content.header = parsed;
-    building.content.rows[0] = packet.data;
-    building.content.pts = packet.pts;
-    magazines_[packet.magazine - 1U].building = std::move(building);
 }
-
 void TeletextPageAssembler::text_row(const TeletextPacket& packet, Magazine& magazine)
 {
     if (!magazine.building.has_value()) {

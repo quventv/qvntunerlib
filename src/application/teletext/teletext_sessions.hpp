@@ -314,6 +314,9 @@ public:
 
 private:
     void reap(std::vector<std::shared_ptr<TeletextSession>>& ended);
+    [[nodiscard]] std::optional<std::expected<TeletextLease, TeletextOpenError>> claim(std::unique_lock<std::mutex>& lock,
+        std::uint32_t channel, std::vector<std::shared_ptr<TeletextSession>>& ended, std::uint16_t& pid);
+    [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::uint16_t pid);
     void end_opening(std::uint32_t channel);
 
     ChannelStreams& streams_;

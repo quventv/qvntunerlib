@@ -37,6 +37,8 @@ public:
 
 private:
     void serve(const httplib::Request& request, httplib::Response& response) const;
+    [[nodiscard]] std::optional<application::TunerDevice> find_device(std::size_t ordinal, httplib::Response& response) const;
+    void answer_passport(std::size_t ordinal, const application::TunerDevice& device, httplib::Response& response) const;
 
     const application::DeviceInventory& devices_;
     const application::DeviceCapabilityProbe& probe_;

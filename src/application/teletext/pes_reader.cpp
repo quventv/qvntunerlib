@@ -37,59 +37,71 @@ TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink
 void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
 {
     ++stats_.transport_packets;
-    if (packet.size() != transport_size || packet[0] != sync_byte) {
-        ++stats_.malformed_transport_packets;
-        return;
-    }
-    if (((static_cast<std::uint16_t>(packet[1] & 0x1FU) << 8) | packet[2]) != pid_) {
-        ++stats_.foreign_transport_packets;
-        return;
-    }
-    if ((packet[1] & 0x80U) != 0) {
-        ++stats_.errored_transport_packets;
-        drop();
-        last_counter_.reset();
-        return;
-    }
-    if ((packet[3] & 0xC0U) != 0) {
-        // A scrambled payload is ciphertext, not teletext.
-        ++stats_.scrambled_transport_packets;
-        drop();
-        last_counter_.reset();
-        return;
-    }
-    const bool starts = (packet[1] & 0x40U) != 0;
-    const unsigned control = (packet[3] >> 4) & 3U;
-    const std::uint8_t counter = packet[3] & 0x0FU;
-    if (control == 0) {
-        ++stats_.malformed_transport_packets;
-        return;
-    }
-    std::size_t payload_at = 4;
-    if ((control & 2U) != 0) { payload_at = 5 + std::size_t{packet[4]}; }
-    if (payload_at > transport_size) {
-        ++stats_.malformed_transport_packets;
-        drop();
-        return;
-    }
-    if ((control & 1U) == 0) { return; }
-    const bool announced = (control & 2U) != 0 && packet[4] > 0 && (packet[5] & 0x80U) != 0;
-    if (last_counter_.has_value() && !announced) {
-        if (counter == *last_counter_) { return; }
-        if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
-            ++stats_.continuity_gaps;
-            drop();
-        }
-    }
-    last_counter_ = counter;
-    const auto payload = packet.subspan(payload_at);
-    if (starts) {
+    if (!admits(packet)) { return; }
+    const auto payload_at = payload_offset(packet);
+    if (!payload_at.has_value() || !continues(packet)) { return; }
+    const auto payload = packet.subspan(*payload_at);
+    if ((packet[1] & 0x40U) != 0) {
         finish();
         collecting_ = true;
     }
     if (collecting_) { append(payload); }
 }
 
+bool TeletextPesReader::admits(std::span<const std::uint8_t> packet)
+{
+    if (packet.size() != transport_size || packet[0] != sync_byte) {
+        ++stats_.malformed_transport_packets;
+        return false;
+    }
+    if (((static_cast<std::uint16_t>(packet[1] & 0x1FU) << 8) | packet[2]) != pid_) {
+        ++stats_.foreign_transport_packets;
+        return false;
+    }
+    if ((packet[1] & 0x80U) != 0) {
+        ++stats_.errored_transport_packets;
+    } else if ((packet[3] & 0xC0U) != 0) {
+        // A scrambled payload is ciphertext, not teletext.
+        ++stats_.scrambled_transport_packets;
+    } else {
+        return true;
+    }
+    drop();
+    last_counter_.reset();
+    return false;
+}
+
+std::optional<std::size_t> TeletextPesReader::payload_offset(std::span<const std::uint8_t> packet)
+{
+    const unsigned control = (packet[3] >> 4) & 3U;
+    if (control == 0) {
+        ++stats_.malformed_transport_packets;
+        return std::nullopt;
+    }
+    const std::size_t at = (control & 2U) != 0 ? 5 + std::size_t{packet[4]} : 4;
+    if (at > transport_size) {
+        ++stats_.malformed_transport_packets;
+        drop();
+        return std::nullopt;
+    }
+    return (control & 1U) != 0 ? std::optional<std::size_t>(at) : std::nullopt;
+}
+
+bool TeletextPesReader::continues(std::span<const std::uint8_t> packet)
+{
+    const unsigned control = (packet[3] >> 4) & 3U;
+    const std::uint8_t counter = packet[3] & 0x0FU;
+    const bool announced = (control & 2U) != 0 && packet[4] > 0 && (packet[5] & 0x80U) != 0;
+    if (last_counter_.has_value() && !announced) {
+        if (counter == *last_counter_) { return false; }
+        if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
+            ++stats_.continuity_gaps;
+            drop();
+        }
+    }
+    last_counter_ = counter;
+    return true;
+}
 void TeletextPesReader::flush()
 {
     finish();

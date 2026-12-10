@@ -132,6 +132,77 @@ private:
     std::uint8_t previous_ = space_code;
 };
 
+/// @brief Applies the triplets of packets X/26 to a page, following the active position they move.
+class EnhancementWriter final {
+public:
+    EnhancementWriter(const CharacterSets& sets, bool g2_available, TeletextPage& page, TeletextRenderStats& stats) noexcept
+        : sets_(sets), g2_available_(g2_available), page_(page), stats_(stats)
+    {
+    }
+
+    /// @brief Carries out a triplet.
+    /// @param triplet The 18 decoded bits: six of address, five of mode and seven of data.
+    /// @return `false` when the triplet ends the enhancement data; otherwise, `true`.
+    [[nodiscard]] bool apply(std::uint32_t triplet)
+    {
+        const unsigned address = triplet & 0x3FU;
+        const unsigned mode = (triplet >> 6) & 0x1FU;
+        const auto data = static_cast<std::uint8_t>((triplet >> 11) & 0x7FU);
+        if (address >= first_row_address) { return command(address, mode); }
+        place(address, mode, data);
+        return true;
+    }
+
+private:
+    /// @brief The first address that names a row group and not a column.
+    static constexpr unsigned first_row_address = 40;
+
+    /// @brief Carries out a row group triplet: a new active row, a return to the origin, or the end of the data.
+    [[nodiscard]] bool command(unsigned address, unsigned mode)
+    {
+        if (mode == 0x1F && address == 63) { return false; }
+        if (mode == 0x04) {
+            row_ = address == first_row_address ? last_row : address - first_row_address;
+        } else if (mode == 0x07 && address == 63) {
+            row_ = 0;
+            column_ = 0;
+        } else {
+            ++stats_.ignored_triplets;
+        }
+        return true;
+    }
+
+    /// @brief Puts the character a column group triplet names at the active position.
+    void place(unsigned address, unsigned mode, std::uint8_t data)
+    {
+        column_ = address;
+        char32_t character = 0;
+        char32_t mark = 0;
+        if (mode == 0x0F && g2_available_) {
+            character = sets_.g2(data);
+        } else if (mode >= 0x10) {
+            const unsigned index = mode & 0x0FU;
+            character = (index == 0 && data == at_sign_code) ? U'@' : sets_.basic(data);
+            mark = sets_.combining(static_cast<std::uint8_t>(index));
+        } else {
+            ++stats_.ignored_triplets;
+            return;
+        }
+        if (data >= 0x20 && row_ < TeletextPage::rows) {
+            TeletextCell& cell = page_.at(row_, column_);
+            cell.character = character;
+            cell.combining = mark;
+            cell.mosaic = false;
+        }
+    }
+
+    const CharacterSets& sets_;
+    bool g2_available_;
+    TeletextPage& page_;
+    TeletextRenderStats& stats_;
+    std::size_t row_ = 0;
+    std::size_t column_ = 0;
+};
 /// @brief Determines whether a row of the page holds double height characters.
 bool has_double_height(const TeletextPage& page, std::size_t row)
 {
@@ -206,8 +277,7 @@ void TeletextPageRenderer::render_below_double_height(std::size_t row_index, Tel
 
 void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats, bool g2_available) const
 {
-    std::size_t row = 0;
-    std::size_t column = 0;
+    EnhancementWriter writer(sets_, g2_available, page, stats);
     for (const auto& packet : content.enhancements) {
         if (!packet.has_value()) { return; }
         for (std::size_t at = 1; at + 3 <= packet->size(); at += 3) {
@@ -217,42 +287,8 @@ void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextP
                 ++stats.triplet_errors;
                 continue;
             }
-            const unsigned address = *triplet & 0x3FU;
-            const unsigned mode = (*triplet >> 6) & 0x1FU;
-            const auto data = static_cast<std::uint8_t>((*triplet >> 11) & 0x7FU);
-            if (address >= 40) {
-                if (mode == 0x1F && address == 63) { return; }
-                if (mode == 0x04) {
-                    row = address == 40 ? last_row : address - 40;
-                } else if (mode == 0x07 && address == 63) {
-                    row = 0;
-                    column = 0;
-                } else {
-                    ++stats.ignored_triplets;
-                }
-                continue;
-            }
-            column = address;
-            char32_t character = 0;
-            char32_t mark = 0;
-            if (mode == 0x0F && g2_available) {
-                character = sets_.g2(data);
-            } else if (mode >= 0x10) {
-                const unsigned index = mode & 0x0FU;
-                character = (index == 0 && data == at_sign_code) ? U'@' : sets_.basic(data);
-                mark = sets_.combining(static_cast<std::uint8_t>(index));
-            } else {
-                ++stats.ignored_triplets;
-                continue;
-            }
-            if (data >= 0x20 && row < TeletextPage::rows) {
-                TeletextCell& cell = page.at(row, column);
-                cell.character = character;
-                cell.combining = mark;
-                cell.mosaic = false;
-            }
+            if (!writer.apply(*triplet)) { return; }
         }
     }
 }
-
 } // namespace qvn::application::teletext
