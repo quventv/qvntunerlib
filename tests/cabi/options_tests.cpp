@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "cabi/first_version.hpp"
 #include "cabi/log_relay.hpp"
 #include "cabi/options_reader.hpp"
 #include "cabi/publication.hpp"
@@ -145,4 +146,45 @@ TEST_CASE("A record is published whole, and a structure of the caller that is sm
     small.struct_size = sizeof(qvn_scan_band) - 1;
     CHECK(Publication().into(&small, record) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(small.frequency_hz == 0);
+}
+TEST_CASE("A structure of exactly the first version is read, and one larger than this library knows is read as far as it knows", "[cabi][options][compatibility]")
+{
+    struct Roomy {
+        qvn_options options;
+        std::uint64_t beyond;
+    };
+    Roomy roomy{};
+    REQUIRE(qvn_options_init(&roomy.options) == QVN_STATUS_OK);
+    roomy.options.backend = "recording";
+    roomy.options.lock_wait_ms = 2000;
+
+    roomy.options.struct_size = qvn::cabi::FirstVersion<qvn_options>::size;
+    roomy.beyond = 0xFFFFFFFFFFFFFFFFULL;
+    const auto exact = OptionsReader().read(roomy.options);
+    roomy.options.struct_size = sizeof(Roomy);
+    const auto larger = OptionsReader().read(roomy.options);
+
+    REQUIRE(exact);
+    CHECK(exact->options.backend == "recording");
+    CHECK(exact->options.lock_wait == std::chrono::milliseconds(2000));
+    REQUIRE(larger);
+    CHECK(larger->options.backend == "recording");
+    CHECK(larger->options.lock_wait == std::chrono::milliseconds(2000));
+    CHECK(larger->log == nullptr);
+}
+
+TEST_CASE("The first version has the sizes the header was released with", "[cabi][options][compatibility]")
+{
+    using qvn::cabi::FirstVersion;
+    CHECK(FirstVersion<qvn_options>::size == 64);
+    CHECK(FirstVersion<qvn_component>::size == 40);
+    CHECK(FirstVersion<qvn_channel>::size == 72);
+    CHECK(FirstVersion<qvn_scan_status>::size == 64);
+    CHECK(FirstVersion<qvn_scan_band>::size == 24);
+    CHECK(FirstVersion<qvn_channel_guide>::size == 24);
+    CHECK(FirstVersion<qvn_guide_event>::size == 56);
+    CHECK(FirstVersion<qvn_guide_rating>::size == 16);
+    CHECK(FirstVersion<qvn_clock_comparison>::size == 32);
+    CHECK(FirstVersion<qvn_guide_refresh_status>::size == 56);
+    CHECK(FirstVersion<qvn_signal_reading>::size == 64);
 }

@@ -22,7 +22,7 @@ A session outlives nothing it opened. Destroying it stops a running scan and end
 
 ## Structures
 
-Each structure starts with `struct_size`, which the caller sets to the `sizeof` it compiled with; `qvn_options_init` does it for the options. A function that fills a structure refuses one smaller than the first version. A later version of the library may add fields at the end and fills no more than the `struct_size` of the caller holds. Collections never sit inside a structure: a channel gives its number of components, and `qvn_channels_component` copies each one out, so the size of a component can grow without moving anything.
+Each structure starts with `struct_size`, which the caller sets to the `sizeof` it compiled with; `qvn_options_init` does it for the options. A function that fills a structure refuses one smaller than the first version. A later version of the library may add fields at the end. A program built with this header keeps working against it: a structure at least as large as the first version is accepted, the library reads no field the declared `struct_size` does not cover, and it fills no more than that size. Collections never sit inside a structure: a channel gives its number of components, and `qvn_channels_component` copies each one out, so the size of a component can grow without moving anything.
 
 ## Threads and the log
 
