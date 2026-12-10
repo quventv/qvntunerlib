@@ -14,7 +14,19 @@ target_link_libraries(consumer_cxx PRIVATE qvntuner::qvntuner qvntuner::server)
 add_executable(consumer_c main.c)
 target_link_libraries(consumer_c PRIVATE qvntuner::c_api)
 
+# A program that links the archives needs the bridges.
+set(bridges)
+if(WIN32 OR APPLE)
+    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/*qvn_*_bridge*)
+    if(NOT bridges)
+        message(FATAL_ERROR "The package holds no bridge in ${qvntuner_BRIDGE_DIR}.")
+    endif()
+endif()
 foreach(program IN ITEMS consumer_cxx consumer_c)
+    if(bridges)
+        add_custom_command(TARGET ${program} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${bridges} $<TARGET_FILE_DIR:${program}>)
+    endif()
     # Windows finds a library beside the program.
     if(WIN32)
         add_custom_command(TARGET ${program} POST_BUILD

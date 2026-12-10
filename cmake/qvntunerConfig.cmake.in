@@ -1,5 +1,8 @@
 @PACKAGE_INIT@
 
+# The folder of the bridges a program needs beside itself.
+set(qvntuner_BRIDGE_DIR "@PACKAGE_QVN_BRIDGE_INSTALL_DIR@")
+
 include(CMakeFindDependencyMacro)
 # A module the package installs finds TSDuck.
 set(_qvn_modules "${CMAKE_CURRENT_LIST_DIR}/modules")

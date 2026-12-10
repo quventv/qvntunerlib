@@ -149,9 +149,15 @@ install(TARGETS ${qvn_sdk_libraries} qvntuner_sdk qvntuner_server qvntuner_share
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+# Where the bridges go; a program copies them beside itself.
+if(WIN32)
+    set(QVN_BRIDGE_INSTALL_DIR ${CMAKE_INSTALL_BINDIR})
+else()
+    set(QVN_BRIDGE_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR})
+endif()
 foreach(bridge IN ITEMS qvn_tsduck_bridge qvn_satip_bridge)
-    if(TARGET ${bridge})
-        install(TARGETS ${bridge} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    if(TARGET ${bridge} AND (WIN32 OR APPLE))
+        install(TARGETS ${bridge} RUNTIME DESTINATION ${QVN_BRIDGE_INSTALL_DIR} LIBRARY DESTINATION ${QVN_BRIDGE_INSTALL_DIR})
     endif()
 endforeach()
 # The module finding TSDuck goes beside the configuration.
@@ -162,7 +168,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/qvntuner DESTINATION ${CMAKE_INS
 install(EXPORT qvntunerTargets NAMESPACE qvntuner:: DESTINATION ${QVN_INSTALL_CMAKEDIR})
 
 configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/qvntunerConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/qvntunerConfig.cmake
-    INSTALL_DESTINATION ${QVN_INSTALL_CMAKEDIR})
+    INSTALL_DESTINATION ${QVN_INSTALL_CMAKEDIR} PATH_VARS QVN_BRIDGE_INSTALL_DIR)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/qvntunerConfigVersion.cmake VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/qvntunerConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/qvntunerConfigVersion.cmake

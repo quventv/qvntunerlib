@@ -1,9 +1,12 @@
 // Uses the C++ interface of an installed package.
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <string_view>
 #include <vector>
 
 #include <qvntuner/catalog.hpp>
@@ -14,6 +17,15 @@ namespace {
 
 constexpr std::size_t packet_size = 188;
 constexpr int packets = 64;
+
+/// @brief Writes the lines of the library to the standard error, where the reason of a refusal is told.
+class ErrorSink final : public qvntuner::LogSink {
+public:
+    void write(Level, std::string_view message) noexcept override
+    {
+        std::fprintf(stderr, "%.*s\n", static_cast<int>(message.size()), message.data());
+    }
+};
 
 /// @brief Writes a stream of null packets, which a recording backend takes for a tuner.
 bool write_recording(const std::filesystem::path& file)
@@ -48,6 +60,7 @@ int main(int argc, char** argv)
     qvntuner::Options options;
     options.backend = "recording";
     options.source = recording.string();
+    options.log = std::make_shared<ErrorSink>();
     auto session = catalog.open(options);
     if (!session) {
         std::cerr << "The catalog opened no session on a recording: " << qvntuner::code_of(session.error()) << '\n';
