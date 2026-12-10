@@ -19,6 +19,7 @@ qvn_add_tests(qvn_delivery_tests
         seat_limit_tests.cpp
         teletext_cases_tests.cpp
         teletext_documents_tests.cpp
+        teletext_feeds_tests.cpp
         teletext_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
 target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")

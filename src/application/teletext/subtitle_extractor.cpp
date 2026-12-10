@@ -13,8 +13,14 @@ void TeletextSubtitleExtractor::page(const TeletextPage& page)
         ++stats_.untimed_pages;
         return;
     }
-    end(page.pts());
     auto lines = lines_of(page);
+    // The same text without erase is the subtitle still shown.
+    if (shown_.has_value() && !lines.empty() && !page.header().erase && lines == shown_->lines &&
+        (*page.pts() + pts_range - shown_->start) % pts_range < max_cue_ticks) {
+        ++stats_.repeated_pages;
+        return;
+    }
+    end(page.pts());
     if (lines.empty()) {
         ++stats_.clearing_pages;
         return;

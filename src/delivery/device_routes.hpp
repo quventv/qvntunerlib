@@ -10,6 +10,7 @@
 #include "application/device_capability_probe.hpp"
 #include "delivery/diagnostic_channel.hpp"
 #include "delivery/route_group.hpp"
+#include "delivery/seat_limit.hpp"
 
 namespace qvn::delivery {
 
@@ -20,10 +21,14 @@ public:
     /// @param devices The inventory whose ordinals the routes use; it must outlive the group.
     /// @param probe Reads the passport of a device; it must outlive the group.
     /// @param logger The logger of the host.
+    /// @param max_probes How many requests may list the devices and probe one at once; each holds a worker of the frontend.
     /// @exception std::invalid_argument The logger is null.
-    DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe, std::shared_ptr<spdlog::logger> logger);
+    DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe, std::shared_ptr<spdlog::logger> logger,
+        std::size_t max_probes = 2);
 
     /// @brief Mounts `GET /api/v1/devices/<n>/capabilities`, where `<n>` is the position of the device in `GET /api/v1/devices`.
+    /// @details The route reads only and asks for no token, so the probes in progress are limited: a request past the limit is refused
+    /// with 503 `device.busy` and lists and probes nothing.
     /// @param server The server of the native interface.
     void mount(httplib::Server& server, const BearerToken&) override;
 
@@ -38,6 +43,7 @@ private:
     std::shared_ptr<spdlog::logger> logger_;
     std::regex capabilities_;
     DiagnosticChannel diagnostic_;
+    mutable SeatLimit probes_;
 };
 
 } // namespace qvn::delivery

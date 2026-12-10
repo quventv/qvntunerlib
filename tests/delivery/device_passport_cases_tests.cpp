@@ -35,7 +35,7 @@ TEST_CASE("The shared passport cases are the documents the library writes", "[pa
 
 TEST_CASE("Every shared passport case is valid JSON that keeps the field order of the schema", "[passport][contract]")
 {
-    const std::vector<std::string> top{"schema", "library", "platform", "device", "systems", "measures", "sharedDemodulator", "probe", "notices", "trial"};
+    const std::vector<std::string> top{"schema", "library", "platform", "device", "systems", "measures", "probe", "notices", "trial"};
     const auto all = cases();
     for (std::size_t at = 0; at < all.at("documents").size(); ++at) {
         const auto document = nlohmann::ordered_json::parse(body_of(all, at));

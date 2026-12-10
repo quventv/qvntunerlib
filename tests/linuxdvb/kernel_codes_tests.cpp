@@ -40,8 +40,10 @@ TEST_CASE("The kernel modulation table has one bit and one modulation for each e
     CHECK(modulations.size() == kernel_modulations.size());
     CHECK(std::has_single_bit(can_fec_auto));
     CHECK(std::has_single_bit(can_multistream));
+    CHECK(std::has_single_bit(can_2g_modulation));
     CHECK_FALSE(bits.contains(can_fec_auto));
     CHECK_FALSE(bits.contains(can_multistream));
+    CHECK_FALSE(bits.contains(can_2g_modulation));
     for (const auto each : {Modulation::qpsk, Modulation::qam_16, Modulation::qam_32, Modulation::qam_64, Modulation::qam_128,
              Modulation::qam_256, Modulation::vsb_8, Modulation::vsb_16}) {
         CHECK(modulations.contains(each));

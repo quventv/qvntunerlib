@@ -53,6 +53,8 @@ struct TeletextCueStats {
     std::uint64_t capped_cues = 0;
     /// @brief The cues of no duration, which were dropped.
     std::uint64_t instant_cues = 0;
+    /// @brief The retransmissions of the subtitle on show, with the same text and no erase, which kept its cue whole.
+    std::uint64_t repeated_pages = 0;
 };
 
 /// @brief Turns the pages of one subtitle page number into timed text.

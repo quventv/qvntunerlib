@@ -29,7 +29,7 @@ TEST_CASE("A national option sub-set replaces the 13 positions and leaves every 
         Case{NationalOption::czech_slovak, 0x7E, 0x0161}, Case{NationalOption::polish, 0x24, 0x0144}, Case{NationalOption::polish, 0x5B, 0x017B},
         Case{NationalOption::turkish, 0x23, 0x20BA}, Case{NationalOption::turkish, 0x40, 0x0130}, Case{NationalOption::serbian_croatian_slovenian, 0x24, 0x00CB},
         Case{NationalOption::rumanian, 0x40, 0x0162}, Case{NationalOption::rumanian, 0x7C, 0x015F}, Case{NationalOption::estonian, 0x24, 0x00F5},
-        Case{NationalOption::lettish_lithuanian, 0x7E, 0x012F}, Case{NationalOption::swedish_finnish_hungarian, 0x5D, 0x00C5},
+        Case{NationalOption::lettish_lithuanian, 0x7E, 0x012F}, Case{NationalOption::lettish_lithuanian, 0x5E, 0x010D}, Case{NationalOption::lettish_lithuanian, 0x5F, 0x016B}, Case{NationalOption::swedish_finnish_hungarian, 0x5D, 0x00C5},
         Case{NationalOption::swedish_finnish_hungarian, 0x24, 0x00A4});
     INFO(static_cast<int>(each.option) << " " << static_cast<int>(each.code));
     CHECK(sets.national(each.option, each.code) == each.expected);
@@ -157,14 +157,17 @@ TEST_CASE("A reserved entry, a set without a table here and a value out of range
     CHECK_FALSE(sets.designate(each.group, each.option).latin_g0.has_value());
 }
 
-TEST_CASE("The G2 set is Latin except where table 32 pairs the G0 set with an Arabic G2", "[teletext][charset]")
+TEST_CASE("The G2 set is Latin only where tables 32 and 34 pair it with a Latin G0 set", "[teletext][charset]")
 {
-    CHECK(sets.designate(0, 0).latin_g2);
-    CHECK(sets.designate(4, 0).latin_g2);
-    CHECK(sets.designate(6, 7).latin_g2);
-    CHECK(sets.designate(11, 3).latin_g2);
-    CHECK_FALSE(sets.designate(8, 0).latin_g2);
-    CHECK_FALSE(sets.designate(8, 7).latin_g2);
-    CHECK_FALSE(sets.designate(9, 0).latin_g2);
-    CHECK_FALSE(sets.designate(10, 5).latin_g2);
+    struct Case {
+        unsigned group;
+        unsigned option;
+        bool latin;
+    };
+    const auto each = GENERATE(Case{0, 0, true}, Case{0, 7, true}, Case{3, 0, true}, Case{4, 0, false}, Case{4, 1, true}, Case{4, 4, false},
+        Case{4, 5, false}, Case{4, 6, true}, Case{5, 0, false}, Case{6, 6, true}, Case{6, 7, false}, Case{7, 0, false}, Case{8, 0, false},
+        Case{8, 4, false}, Case{9, 0, false}, Case{10, 5, false}, Case{11, 3, false});
+    INFO(each.group << "/" << each.option);
+
+    CHECK(sets.designate(each.group, each.option).latin_g2 == each.latin);
 }

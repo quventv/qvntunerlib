@@ -27,7 +27,7 @@ namespace qvn::testing {
     std::optional<std::uint32_t> group = std::nullopt)
 {
     auto passport = bare_passport();
-    passport.shared_demodulator_group = group;
+    passport.tuner_group = group;
     passport.systems.push_back({system, range, std::nullopt, {8'000'000}, {}, {.multiple_plp = false, .diseqc = std::nullopt, .fec_auto = std::nullopt}});
     return passport;
 }

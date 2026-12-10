@@ -1,8 +1,10 @@
 #include "application/teletext/teletext_sessions.hpp"
 
+#include <chrono>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "application/reception_watch.hpp"
 
@@ -146,25 +148,35 @@ TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSou
 
 TeletextSessions::~TeletextSessions()
 {
-    const std::scoped_lock lock(mutex_);
-    for (auto& [channel, session] : sessions_) { session->request_stop(); }
-    sessions_.clear();
+    // Destroyed after the unlock, so a reporter may read the table.
+    std::map<std::uint32_t, std::shared_ptr<TeletextSession>> doomed;
+    {
+        const std::scoped_lock lock(mutex_);
+        for (auto& [channel, session] : sessions_) { session->request_stop(); }
+        doomed.swap(sessions_);
+    }
 }
-
 std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::uint32_t channel)
 {
+    // Declared before the lock, so it is destroyed after the unlock.
+    std::vector<std::shared_ptr<TeletextSession>> ended;
     std::optional<std::uint16_t> pid;
     {
         std::unique_lock lock(mutex_);
+        std::optional<std::chrono::steady_clock::time_point> give_up;
         for (;;) {
-            reap();
+            reap(ended);
             if (const auto found = sessions_.find(channel); found != sessions_.end()) {
                 if (found->second->try_acquire()) { return TeletextLease(found->second); }
+                ended.push_back(std::move(found->second));
                 sessions_.erase(found);
                 continue;
             }
             if (opening_.contains(channel)) {
-                opened_.wait(lock);
+                if (!give_up.has_value()) { give_up = std::chrono::steady_clock::now() + limits_.open_wait; }
+                if (opened_.wait_until(lock, *give_up) == std::cv_status::timeout && opening_.contains(channel)) {
+                    return std::unexpected(TeletextOpenError::opening);
+                }
                 continue;
             }
             pid = pids_.pid_of(channel);
@@ -210,9 +222,16 @@ std::size_t TeletextSessions::size() const
     return sessions_.size();
 }
 
-void TeletextSessions::reap()
+void TeletextSessions::reap(std::vector<std::shared_ptr<TeletextSession>>& ended)
 {
-    std::erase_if(sessions_, [](const auto& each) { return each.second->finished(); });
+    for (auto each = sessions_.begin(); each != sessions_.end();) {
+        if (each->second->finished()) {
+            ended.push_back(std::move(each->second));
+            each = sessions_.erase(each);
+        } else {
+            ++each;
+        }
+    }
 }
 
 } // namespace qvn::application::teletext

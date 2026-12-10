@@ -12,6 +12,7 @@
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
+#include "../support/eventually.hpp"
 #include "served_routes.hpp"
 
 using namespace qvn;
@@ -26,6 +27,8 @@ public:
     std::expected<application::DevicePassport, TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
     {
         ++calls;
+        ++inside;
+        while (!released.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         last_ordinal = ordinal;
         last_name = device.name;
         if (throws) { throw std::runtime_error("fixture probe failure"); }
@@ -35,6 +38,8 @@ public:
     std::expected<application::DevicePassport, TunerError> result = testing::full_passport();
     bool throws = false;
     mutable std::atomic<int> calls{0};
+    mutable std::atomic<int> inside{0};
+    std::atomic<bool> released{true};
     mutable std::size_t last_ordinal = 99;
     mutable std::string last_name;
 };
@@ -238,4 +243,34 @@ TEST_CASE("A logger that throws does not change the answer of a route", "[delive
     CHECK(gone->body == R"({"code":"tuner.gone"})");
     REQUIRE(thrown);
     CHECK(thrown->body == R"({"code":"tuner.failed"})");
+}
+
+TEST_CASE("Probes in progress are limited and a request past the limit lists and probes nothing", "[delivery][devices][passport][limits]")
+{
+    Rig rig;
+    delivery::DeviceRoutes limited(rig.devices, rig.probe, rig.logger, 1);
+    Served served(limited);
+    rig.probe.released = false;
+    int first_status = 0;
+    std::thread probing([&] {
+        const auto answer = served.get("/api/v1/devices/0/capabilities");
+        first_status = answer ? answer->status : -1;
+    });
+    REQUIRE(testing::eventually([&] { return rig.probe.inside == 1; }));
+
+    const auto refused = served.get("/api/v1/devices/1/capabilities");
+    const auto unknown = served.get("/api/v1/devices/abc/capabilities");
+    rig.probe.released = true;
+    probing.join();
+    const auto later = served.get("/api/v1/devices/1/capabilities");
+
+    REQUIRE(refused);
+    CHECK(refused->status == 503);
+    CHECK(refused->body == R"({"code":"device.busy"})");
+    REQUIRE(unknown);
+    CHECK(unknown->status == 404);
+    CHECK(first_status == 200);
+    REQUIRE(later);
+    CHECK(later->status == 200);
+    CHECK(rig.probe.inside == 2);
 }

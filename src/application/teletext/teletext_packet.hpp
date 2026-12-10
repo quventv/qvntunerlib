@@ -57,6 +57,8 @@ struct TeletextReadStats {
     std::uint64_t foreign_transport_packets = 0;
     /// @brief The transport packets that were marked as having an error.
     std::uint64_t errored_transport_packets = 0;
+    /// @brief The transport packets whose scrambling control was not zero; their payload is not read.
+    std::uint64_t scrambled_transport_packets = 0;
     /// @brief The gaps of the continuity counter, each of which drops the PES packet in progress.
     std::uint64_t continuity_gaps = 0;
     /// @brief The PES packets that were handed to the data unit reader.

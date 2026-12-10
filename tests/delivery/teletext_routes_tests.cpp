@@ -22,15 +22,27 @@ namespace {
 
 constexpr std::uint16_t pid = testing::teletext_pid;
 
+/// @brief Makes the limits of the sessions of a case.
+application::teletext::TeletextSessionLimits sessions_with(std::chrono::milliseconds open_wait)
+{
+    auto made = testing::limits(30000ms);
+    made.open_wait = open_wait;
+    return made;
+}
+
 /// @brief Holds the table of sessions, its fakes, the logger and the routes.
 struct Rig {
-    explicit Rig(delivery::TeletextRouteTimes chosen = delivery::TeletextRouteTimes{2000ms, 50ms}) : times(chosen) { logger->set_level(spdlog::level::trace); }
+    explicit Rig(delivery::TeletextRouteTimes chosen = delivery::TeletextRouteTimes{2000ms, 50ms}, std::chrono::milliseconds open_wait = 10s)
+        : sessions_limits(sessions_with(open_wait)), times(chosen)
+    {
+        logger->set_level(spdlog::level::trace);
+    }
 
     std::ostringstream lines;
     std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
     testing::ScriptedStreams streams;
     testing::FixedPids pids;
-    application::teletext::TeletextSessionLimits sessions_limits = testing::limits(30000ms);
+    application::teletext::TeletextSessionLimits sessions_limits;
     application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
         sessions_limits, [](const application::teletext::TeletextSessionReport&) {}};
     delivery::TeletextRouteTimes times;
@@ -524,4 +536,68 @@ TEST_CASE("Waits past the limit are refused, a request that does not wait is not
     CHECK(again->status == 404);
     CHECK(again->body == R"({"code":"teletext.page_unknown"})");
     CHECK(rig.routes.waits_open() == 0);
+}
+
+TEST_CASE("A stream of a channel with no teletext is refused as absent even when every seat is taken", "[delivery][teletext][routes][limits]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms, 0, 0});
+    Served served(rig.routes);
+
+    const auto events = served.get("/api/v1/channels/99/teletext/events");
+    const auto subtitles = served.get("/api/v1/channels/99/teletext/subtitles/888");
+    const auto page = served.get("/api/v1/channels/99/teletext/110?wait=100");
+    const auto known = served.get("/api/v1/channels/7/teletext/events");
+
+    REQUIRE(events);
+    CHECK(events->status == 404);
+    CHECK(events->body == R"({"code":"teletext.absent"})");
+    REQUIRE(subtitles);
+    CHECK(subtitles->status == 404);
+    REQUIRE(page);
+    CHECK(page->status == 404);
+    REQUIRE(known);
+    CHECK(known->status == 503);
+    CHECK(known->body == R"({"code":"teletext.busy"})");
+}
+
+TEST_CASE("A stream opens with its first event at once on a channel that sends nothing", "[delivery][teletext][routes]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 10'000ms});
+    Served served(rig.routes);
+    const auto started = std::chrono::steady_clock::now();
+
+    Listening events(served, "/api/v1/channels/7/teletext/events");
+    const bool events_open = testing::eventually([&] { return events.collected.contains("event: open"); });
+    const auto events_after = std::chrono::steady_clock::now() - started;
+    Listening subtitles(served, "/api/v1/channels/7/teletext/subtitles/888");
+    const bool subtitles_open = testing::eventually([&] { return subtitles.collected.contains("event: open"); });
+    const auto subtitles_after = std::chrono::steady_clock::now() - started;
+    rig.streams.state_of(7)->end(application::StreamEnd::source_ended);
+
+    CHECK(events_open);
+    CHECK(events_after < 3s);
+    CHECK(subtitles_open);
+    CHECK(subtitles_after < 3s);
+}
+
+TEST_CASE("A request that waits for a channel to open too long is refused as opening", "[delivery][teletext][routes]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms}, 100ms);
+    Served served(rig.routes);
+    rig.streams.hold(7);
+    int first_status = 0;
+    std::thread opening([&] {
+        const auto answer = served.get("/api/v1/channels/7/teletext");
+        first_status = answer ? answer->status : -1;
+    });
+    REQUIRE(testing::eventually([&] { return rig.streams.entered == 1; }));
+
+    const auto second = served.get("/api/v1/channels/7/teletext");
+    rig.streams.release(7);
+    opening.join();
+
+    REQUIRE(second);
+    CHECK(second->status == 503);
+    CHECK(second->body == R"({"code":"teletext.opening"})");
+    CHECK(first_status == 200);
 }

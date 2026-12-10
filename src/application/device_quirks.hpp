@@ -37,6 +37,8 @@ enum class QuirkFault {
     no_systems,
     /// @brief The device already has a line.
     duplicate,
+    /// @brief The text, the number of lines or the number of words of a line is past what the reader takes.
+    too_large,
 };
 
 /// @brief Gets the stable code of a fault.
@@ -50,13 +52,14 @@ enum class QuirkFault {
     case QuirkFault::system: return "quirk.system";
     case QuirkFault::no_systems: return "quirk.no_systems";
     case QuirkFault::duplicate: return "quirk.duplicate";
+    case QuirkFault::too_large: return "quirk.too_large";
     }
     return "quirk.unknown";
 }
 
 /// @brief Tells which line of a quirk table was refused and why.
 struct QuirkError {
-    /// @brief The line, counted from 1.
+    /// @brief The line, counted from 1; zero for a fault of the text as a whole.
     std::size_t line;
     /// @brief The fault.
     QuirkFault fault;
@@ -92,11 +95,19 @@ private:
 /// @brief Reads a quirk table from text.
 /// @details One device for each line: `<vendor>:<product> without <system> [<system> ...]`, the identifiers four hexadecimal
 /// digits each and the systems named as in a passport (`DVB-C`, `DVB-T2`). A `#` starts a comment; blank lines are ignored.
+/// A text past `max_text_bytes`, more than `max_quirks` devices or a line of more than `max_words` words is refused.
 class DeviceQuirkReader final {
 public:
+    /// @brief The most bytes of text the reader takes.
+    static constexpr std::size_t max_text_bytes = 64U * 1024U;
+    /// @brief The most devices a table holds.
+    static constexpr std::size_t max_quirks = 256;
+    /// @brief The most words a line holds: the identifier, `without` and a system for each system, repeated ones included.
+    static constexpr std::size_t max_words = 2 + 2 * all_delivery_systems.size();
+
     /// @brief Reads a table.
     /// @param text The text, with `\n` or `\r\n` line ends.
-    /// @return The table, or the first line that is not valid.
+    /// @return The table, or the first line that is not valid, or line zero when the text as a whole is too large.
     [[nodiscard]] std::expected<DeviceQuirkTable, QuirkError> read(std::string_view text) const;
 };
 

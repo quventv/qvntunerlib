@@ -61,3 +61,13 @@ TEST_CASE("The shared limits are the defaults of the routes and the refusal they
     CHECK(limits.at("refusal").at("status").get<int>() == 503);
     CHECK(limits.at("refusal").at("code").get<std::string>() == "teletext.busy");
 }
+
+TEST_CASE("The shared opening refusal is the one a session gives after its open wait", "[teletext][contract]")
+{
+    const auto all = cases();
+    const auto& opening = all.at("limits").at("opening");
+
+    CHECK(opening.at("status").get<int>() == 503);
+    CHECK(opening.at("code").get<std::string>() == application::teletext::code_of(application::teletext::TeletextOpenError::opening));
+    CHECK(opening.at("openWaitMilliseconds").get<long long>() == application::teletext::TeletextSessionLimits().open_wait.count());
+}

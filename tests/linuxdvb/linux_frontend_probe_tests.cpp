@@ -100,7 +100,7 @@ TEST_CASE("A frontend that offers everything is read into a full passport", "[li
     CHECK(passport->device.model.view() == "Scripted DVB-T2 Frontend");
     CHECK_FALSE(passport->device.driver.name);
     CHECK_FALSE(passport->device.driver.version);
-    CHECK_FALSE(passport->shared_demodulator_group);
+    CHECK_FALSE(passport->tuner_group);
     CHECK_FALSE(passport->trial);
     CHECK(passport->notices.empty());
 
@@ -120,7 +120,7 @@ TEST_CASE("A frontend that offers everything is read into a full passport", "[li
     REQUIRE(passport->measures.size() == 3);
     CHECK(passport->measures[0] == application::Measure{MeasureKind::strength, MeasureUnit::dbm, MeasureScale::calibrated,
                                        application::MeasureSource::linux_dtv_stat});
-    CHECK(passport->measures[1] == application::Measure{MeasureKind::quality, MeasureUnit::percent, MeasureScale::uncalibrated,
+    CHECK(passport->measures[1] == application::Measure{MeasureKind::quality, MeasureUnit::raw, MeasureScale::uncalibrated,
                                        application::MeasureSource::linux_dtv_stat});
     CHECK(passport->measures[2] == application::Measure{MeasureKind::ber, MeasureUnit::count, MeasureScale::calibrated,
                                        application::MeasureSource::linux_dtv_stat});
@@ -164,6 +164,50 @@ TEST_CASE("Satellite frequencies are counted in kilohertz and only cable and sat
     CHECK(system_named(*passport, DeliverySystem::dvb_s2).features.fec_auto == false);
 }
 
+TEST_CASE("A relative statistic is a raw value on no calibrated scale, whatever it measures", "[linuxdvb][probe]")
+{
+    Script script;
+    script.statistics = StatisticsOffer{StatisticScale::relative, StatisticScale::relative, StatisticScale::not_available};
+    ScriptedOpener opener(script);
+
+    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+
+    REQUIRE(passport);
+    REQUIRE(passport->measures.size() == 2);
+    CHECK(passport->measures[0] == application::Measure{MeasureKind::strength, MeasureUnit::raw, MeasureScale::uncalibrated,
+                                       application::MeasureSource::linux_dtv_stat});
+    CHECK(passport->measures[1] == application::Measure{MeasureKind::quality, MeasureUnit::raw, MeasureScale::uncalibrated,
+                                       application::MeasureSource::linux_dtv_stat});
+}
+
+TEST_CASE("The constellations of a second generation frontend are listed for DVB-S2 alone", "[linuxdvb][probe]")
+{
+    Script script;
+    script.info = FrontendInfo{"Scripted Satellite Frontend", 950'000, 2'150'000, 1'000'000, 45'000'000, 0x400 | 0x10000000};
+    script.systems = std::vector<std::uint32_t>{5, 6, 16};
+    ScriptedOpener opener(script);
+
+    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+
+    REQUIRE(passport);
+    CHECK(system_named(*passport, DeliverySystem::dvb_s2).modulations ==
+          std::vector<Modulation>{Modulation::qpsk, Modulation::psk_8, Modulation::apsk_16, Modulation::apsk_32});
+    CHECK(system_named(*passport, DeliverySystem::dvb_s).modulations == std::vector<Modulation>{Modulation::qpsk});
+    CHECK(system_named(*passport, DeliverySystem::dvb_t2).modulations == std::vector<Modulation>{Modulation::qpsk});
+}
+
+TEST_CASE("A DVB-S2 frontend without the second generation bit lists the classic constellation alone", "[linuxdvb][probe]")
+{
+    Script script;
+    script.info = FrontendInfo{"Scripted Satellite Frontend", 950'000, 2'150'000, 1'000'000, 45'000'000, 0x400};
+    script.systems = std::vector<std::uint32_t>{6};
+    ScriptedOpener opener(script);
+
+    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+
+    REQUIRE(passport);
+    CHECK(system_named(*passport, DeliverySystem::dvb_s2).modulations == std::vector<Modulation>{Modulation::qpsk});
+}
 TEST_CASE("Vestigial sideband modulations belong to ATSC alone", "[linuxdvb][probe]")
 {
     Script script;

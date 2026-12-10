@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "../support/eventually.hpp"
 #include "application/teletext/teletext_sessions.hpp"
 
 namespace qvn::testing {
@@ -180,17 +181,6 @@ public:
     std::vector<TeletextSessionReport> reports;
     bool throws = false;
 };
-
-template <typename Predicate>
-inline bool eventually(Predicate predicate)
-{
-    const auto deadline = std::chrono::steady_clock::now() + 5s;
-    while (!predicate()) {
-        if (std::chrono::steady_clock::now() > deadline) { return false; }
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
 
 inline TeletextSessionLimits limits(std::chrono::milliseconds idle = 1000ms, std::chrono::milliseconds silence = 3'600'000ms)
 {

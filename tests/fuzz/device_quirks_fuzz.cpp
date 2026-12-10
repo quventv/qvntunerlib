@@ -12,7 +12,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::string_view text(reinterpret_cast<const char*>(data), size);
     const auto table = DeviceQuirkReader().read(text);
     if (!table.has_value()) {
-        if (table.error().line == 0) { std::abort(); }
+        if (table.error().line == 0 && table.error().fault != QuirkFault::too_large) { std::abort(); }
         return 0;
     }
     for (std::uint32_t vendor = 0; vendor < 3; ++vendor) {

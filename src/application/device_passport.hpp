@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -14,11 +16,18 @@ namespace qvn::application {
 /// @brief Holds a short text a driver gives, with everything that could identify a machine or a person cut away.
 /// @details The text keeps ASCII letters, digits, spaces and `.-_+()`. A path separator, `#`, `{`, `}` or `:` ends the
 /// text there, since a driver text can carry an instance path after the model; any other character is dropped. The text
-/// is at most 64 characters, and a text left empty reads `unknown`.
+/// is at most 64 characters, and a text left empty reads `unknown`. A run of six or more digits, which may be a serial number,
+/// is taken out; shorter runs, such as a model number or a USB identifier, stay.
 class DeviceText final {
 public:
     /// @brief The most characters a text keeps.
     static constexpr std::size_t max_length = 64;
+
+    /// @brief The longest run of digits a text keeps; a longer one is taken out whole.
+    static constexpr std::size_t longest_digit_run = 5;
+
+    /// @brief The most characters of a driver text that are read.
+    static constexpr std::size_t max_scanned = 1024;
 
     /// @brief Makes a text from what a driver gives.
     /// @param text The text as the driver gives it.
@@ -264,6 +273,19 @@ enum class DeliverySystem {
     return "unknown";
 }
 
+/// @brief Every delivery system, in the order of the enumeration; the one list the readers and the tables of the library walk.
+inline constexpr auto all_delivery_systems = std::to_array({DeliverySystem::dvb_s, DeliverySystem::dvb_s2, DeliverySystem::dvb_s_turbo,
+    DeliverySystem::dvb_t, DeliverySystem::dvb_t2, DeliverySystem::dvb_c, DeliverySystem::dvb_c_annex_b, DeliverySystem::dvb_c_annex_c,
+    DeliverySystem::dvb_c2, DeliverySystem::dvb_h, DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc,
+    DeliverySystem::atsc_mh, DeliverySystem::dtmb, DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss});
+static_assert(
+    [] {
+        for (std::size_t at = 0; at < all_delivery_systems.size(); ++at) {
+            if (static_cast<std::size_t>(all_delivery_systems[at]) != at) { return false; }
+        }
+        return all_delivery_systems.size() == static_cast<std::size_t>(DeliverySystem::dss) + 1;
+    }(),
+    "all_delivery_systems must list the enumeration in order");
 /// @brief Names a modulation a frontend is stated to receive.
 enum class Modulation {
     /// @brief QPSK.
@@ -282,6 +304,12 @@ enum class Modulation {
     vsb_8,
     /// @brief 16-VSB.
     vsb_16,
+    /// @brief 8PSK.
+    psk_8,
+    /// @brief 16APSK.
+    apsk_16,
+    /// @brief 32APSK.
+    apsk_32,
 };
 
 /// @brief Gets the name of a modulation.
@@ -298,6 +326,9 @@ enum class Modulation {
     case Modulation::qam_256: return "256-QAM";
     case Modulation::vsb_8: return "8-VSB";
     case Modulation::vsb_16: return "16-VSB";
+    case Modulation::psk_8: return "8PSK";
+    case Modulation::apsk_16: return "16APSK";
+    case Modulation::apsk_32: return "32APSK";
     }
     return "unknown";
 }
@@ -487,8 +518,9 @@ struct DevicePassport {
     std::vector<ReceptionSystem> systems;
     /// @brief The measurements the device offers.
     std::vector<Measure> measures;
-    /// @brief The group of tuners sharing one demodulator, only when the device topology says so.
-    std::optional<std::uint32_t> shared_demodulator_group;
+    /// @brief The number of the group of tuners the device topology puts this tuner in, as a fact; whether a group shares a
+    /// demodulator is for the reader to conclude.
+    std::optional<std::uint32_t> tuner_group;
     /// @brief How each step of the probe ended.
     std::vector<ProbeStep> steps;
     /// @brief The notices the vendor registry and the probe raised.

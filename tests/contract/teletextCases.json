@@ -1,6 +1,7 @@
 {
   "schema": 1,
-  "limits": {"streams": 4, "waits": 4, "longestWaitMilliseconds": 10000, "keepAliveMilliseconds": 15000, "refusal": {"status": 503, "code": "teletext.busy"}},
+  "limits": {"streams": 4, "waits": 4, "longestWaitMilliseconds": 10000, "keepAliveMilliseconds": 15000, "refusal": {"status": 503, "code": "teletext.busy"},
+    "opening": {"status": 503, "code": "teletext.opening", "openWaitMilliseconds": 10000}},
   "labels": [
     {"magazine": 1, "page": 0, "text": "100"},
     {"magazine": 8, "page": 165, "text": "8a5"}

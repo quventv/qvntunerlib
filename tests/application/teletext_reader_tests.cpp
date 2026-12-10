@@ -331,6 +331,41 @@ TEST_CASE("A transport packet marked in error drops the PES packet in progress",
     CHECK(stats.errored_transport_packets == 1);
 }
 
+TEST_CASE("A scrambled transport packet is counted and its payload is not read", "[teletext][reader]")
+{
+    const auto control = GENERATE(0x40U, 0x80U, 0xC0U);
+    testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    std::vector<std::vector<std::uint8_t>> units;
+    for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
+    auto packets = build.transport(pid, build.pes(units), 0);
+    packets[1][3] = static_cast<std::uint8_t>(packets[1][3] | control);
+
+    feed_all(reader, packets);
+
+    CHECK(sink.packets.empty());
+    CHECK(stats.scrambled_transport_packets == 1);
+    CHECK(stats.errored_transport_packets == 0);
+}
+
+TEST_CASE("A PES packet read after a scrambled one is read whole", "[teletext][reader]")
+{
+    testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    auto scrambled = build.transport(pid, build.pes({build.unit(1, 1, build.block(1))}), 0);
+    scrambled[0][3] = static_cast<std::uint8_t>(scrambled[0][3] | 0x80U);
+
+    feed_all(reader, scrambled);
+    feed_all(reader, build.transport(pid, build.pes({build.unit(1, 2, build.block(2))}), 5));
+
+    REQUIRE(sink.packets.size() == 1);
+    CHECK(sink.packets[0].row == 2);
+    CHECK(stats.scrambled_transport_packets == 1);
+}
 TEST_CASE("A packet that is not a transport packet of the PID is counted and left", "[teletext][reader]")
 {
     testing::TeletextStreamBuilder build;

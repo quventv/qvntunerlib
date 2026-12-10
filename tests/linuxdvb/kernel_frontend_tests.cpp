@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <cerrno>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -223,4 +224,57 @@ TEST_CASE("A session only reads: it asks no request that tunes or writes", "[lin
         static_cast<void>(session->statistics());
     }
     CHECK(kernel.requests == std::vector<unsigned long>{FE_GET_INFO, FE_GET_PROPERTY, FE_GET_PROPERTY});
+}
+
+TEST_CASE("An enumeration the kernel did not support is unsupported even though the call succeeded", "[linuxdvb][kernel]")
+{
+    ScriptedKernel kernel;
+    kernel.answer = [](unsigned long, void* argument) {
+        static_cast<dtv_properties*>(argument)->props[0].result = -EINVAL;
+        return 0;
+    };
+
+    const auto systems = open(kernel)->delivery_systems();
+
+    REQUIRE_FALSE(systems);
+    CHECK(systems.error() == FrontendFault::unsupported);
+}
+
+TEST_CASE("An enumeration that failed in the property is its own fault", "[linuxdvb][kernel]")
+{
+    ScriptedKernel kernel;
+    kernel.answer = [](unsigned long, void* argument) {
+        static_cast<dtv_properties*>(argument)->props[0].result = -ENODEV;
+        return 0;
+    };
+
+    const auto systems = open(kernel)->delivery_systems();
+
+    REQUIRE_FALSE(systems);
+    CHECK(systems.error() == FrontendFault::gone);
+}
+
+TEST_CASE("A statistic the kernel did not support is not available while the others are read", "[linuxdvb][kernel]")
+{
+    ScriptedKernel kernel;
+    kernel.answer = [](unsigned long, void* argument) {
+        const auto& set = *static_cast<dtv_properties*>(argument);
+        set.props[0].result = -EINVAL;
+        set.props[0].u.st.len = 1;
+        set.props[0].u.st.stat[0].scale = FE_SCALE_DECIBEL;
+        set.props[1].result = 0;
+        set.props[1].u.st.len = 1;
+        set.props[1].u.st.stat[0].scale = FE_SCALE_DECIBEL;
+        set.props[2].result = -EOPNOTSUPP;
+        set.props[2].u.st.len = 1;
+        set.props[2].u.st.stat[0].scale = FE_SCALE_COUNTER;
+        return 0;
+    };
+
+    const auto offer = open(kernel)->statistics();
+
+    REQUIRE(offer);
+    CHECK(offer->signal_strength == StatisticScale::not_available);
+    CHECK(offer->carrier_noise == StatisticScale::decibel);
+    CHECK(offer->error_bits == StatisticScale::not_available);
 }

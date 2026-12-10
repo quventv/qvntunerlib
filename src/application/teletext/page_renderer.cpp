@@ -22,6 +22,9 @@ struct Attributes {
     bool double_height = false;
 };
 
+/// The code of the spacing attribute Start Box, which opens a box only when sent twice in a row (clause 12.2, table 26).
+constexpr std::uint8_t start_box = 0x0B;
+
 /// @brief Reads the codes of one row in order and gives the cell of each, following the spacing attributes of clause 12.2.
 /// @details An attribute is set-at, which takes effect on its own cell, or set-after, which takes effect from the next one.
 class RowDecoder final {
@@ -50,6 +53,7 @@ public:
         cell.boxed = current_.boxed;
         cell.concealed = current_.concealed;
         cell.size = current_.double_height ? CellSize::double_height : CellSize::normal;
+        previous_ = code;
         if (after_.mosaic != current_.mosaic || after_.double_height != current_.double_height) { held_ = space_code; }
         current_ = after_;
         return cell;
@@ -93,7 +97,7 @@ private:
         case 0x08: after_.flash = true; break;
         case 0x09: current_.flash = false; after_.flash = false; break;
         case 0x0A: after_.boxed = false; break;
-        case 0x0B: after_.boxed = true; break;
+        case 0x0B: after_.boxed = after_.boxed || previous_ == start_box; break;
         case 0x0C:
             if (current_.double_height) { held_ = space_code; }
             current_.double_height = false;
@@ -125,6 +129,7 @@ private:
     Attributes after_;
     std::uint8_t held_ = space_code;
     bool held_separated_ = false;
+    std::uint8_t previous_ = space_code;
 };
 
 /// @brief Determines whether a row of the page holds double height characters.

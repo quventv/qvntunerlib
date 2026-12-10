@@ -1,5 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+#include <format>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -84,10 +87,7 @@ TEST_CASE("A system named twice on a line is kept once", "[quirks]")
 
 TEST_CASE("Every delivery system a passport names can be named in a table", "[quirks]")
 {
-    const auto system = GENERATE(DeliverySystem::dvb_s, DeliverySystem::dvb_s2, DeliverySystem::dvb_s_turbo, DeliverySystem::dvb_t, DeliverySystem::dvb_t2,
-        DeliverySystem::dvb_c, DeliverySystem::dvb_c_annex_b, DeliverySystem::dvb_c_annex_c, DeliverySystem::dvb_c2, DeliverySystem::dvb_h,
-        DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc, DeliverySystem::atsc_mh, DeliverySystem::dtmb,
-        DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss);
+    const auto system = GENERATE(from_range(all_delivery_systems));
     INFO(code_of(system));
 
     const auto table = DeviceQuirkReader().read("1234:abcd without " + std::string(code_of(system)));
@@ -125,6 +125,7 @@ TEST_CASE("Each fault has its own code", "[quirks]")
     CHECK(code_of(QuirkFault::system) == "quirk.system");
     CHECK(code_of(QuirkFault::no_systems) == "quirk.no_systems");
     CHECK(code_of(QuirkFault::duplicate) == "quirk.duplicate");
+    CHECK(code_of(QuirkFault::too_large) == "quirk.too_large");
 }
 
 TEST_CASE("A table refuses two quirks for one device", "[quirks]")
@@ -203,4 +204,63 @@ TEST_CASE("A refusal of the inner probe is passed on and the table is not consul
 
     REQUIRE_FALSE(passport.has_value());
     CHECK(passport.error() == TunerError::failed);
+}
+
+namespace {
+
+std::string lines_of_devices(std::size_t count)
+{
+    std::string text;
+    for (std::size_t each = 0; each < count; ++each) {
+        text += std::format("{:04x}:{:04x} without DVB-C\n", each / 256, each % 256);
+    }
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("A table of the most devices is read and one more is refused", "[quirks]")
+{
+    const auto full = DeviceQuirkReader().read(lines_of_devices(DeviceQuirkReader::max_quirks));
+    const auto over = DeviceQuirkReader().read(lines_of_devices(DeviceQuirkReader::max_quirks + 1));
+
+    REQUIRE(full.has_value());
+    CHECK(full->size() == DeviceQuirkReader::max_quirks);
+    REQUIRE_FALSE(over.has_value());
+    CHECK(over.error() == QuirkError{DeviceQuirkReader::max_quirks + 1, QuirkFault::too_large});
+}
+
+TEST_CASE("A text past the byte limit is refused as a whole", "[quirks]")
+{
+    const std::string text(DeviceQuirkReader::max_text_bytes + 1, '#');
+
+    const auto table = DeviceQuirkReader().read(text);
+
+    REQUIRE_FALSE(table.has_value());
+    CHECK(table.error() == QuirkError{0, QuirkFault::too_large});
+    CHECK(DeviceQuirkReader().read(std::string(DeviceQuirkReader::max_text_bytes, '#')).has_value());
+}
+
+TEST_CASE("A line of too many words is refused and one of the most words is read", "[quirks]")
+{
+    std::string line = "2040:8268 without";
+    for (std::size_t each = 0; each < DeviceQuirkReader::max_words - 2; ++each) { line += " DVB-C"; }
+
+    const auto read = DeviceQuirkReader().read(line);
+    const auto over = DeviceQuirkReader().read(line + " DVB-C");
+
+    REQUIRE(read.has_value());
+    CHECK(read->find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
+    REQUIRE_FALSE(over.has_value());
+    CHECK(over.error() == QuirkError{1, QuirkFault::too_large});
+}
+
+TEST_CASE("The list of delivery systems has each system once, in its own order", "[quirks]")
+{
+    std::set<std::string_view> codes;
+    for (const auto system : all_delivery_systems) { codes.insert(code_of(system)); }
+
+    CHECK(codes.size() == all_delivery_systems.size());
+    CHECK(all_delivery_systems.front() == DeliverySystem::dvb_s);
+    CHECK(all_delivery_systems.back() == DeliverySystem::dss);
 }

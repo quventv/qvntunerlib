@@ -148,6 +148,9 @@ private:
             const bool vestigial = each.modulation == application::Modulation::vsb_8 || each.modulation == application::Modulation::vsb_16;
             if ((info_->caps & each.bit) != 0 && vestigial == is_vestigial(system)) { described.modulations.push_back(each.modulation); }
         }
+        if (system == DeliverySystem::dvb_s2 && (info_->caps & can_2g_modulation) != 0) {
+            described.modulations.insert(described.modulations.end(), {application::Modulation::psk_8, application::Modulation::apsk_16, application::Modulation::apsk_32});
+        }
         if (has_pipes(system)) { described.features.multiple_plp = (info_->caps & can_multistream) != 0; }
         described.features.fec_auto = (info_->caps & can_fec_auto) != 0;
         return described;
@@ -158,7 +161,7 @@ private:
         if (scale == StatisticScale::decibel) {
             passport_.measures.push_back({MeasureKind::strength, MeasureUnit::dbm, MeasureScale::calibrated, MeasureSource::linux_dtv_stat});
         } else if (scale == StatisticScale::relative) {
-            passport_.measures.push_back({MeasureKind::strength, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
+            passport_.measures.push_back({MeasureKind::strength, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
         }
     }
 
@@ -167,7 +170,7 @@ private:
         if (scale == StatisticScale::decibel) {
             passport_.measures.push_back({MeasureKind::snr, MeasureUnit::db, MeasureScale::calibrated, MeasureSource::linux_dtv_stat});
         } else if (scale == StatisticScale::relative) {
-            passport_.measures.push_back({MeasureKind::quality, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
+            passport_.measures.push_back({MeasureKind::quality, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
         }
     }
 
@@ -204,7 +207,7 @@ std::expected<application::DevicePassport, application::TunerError> LinuxFronten
     application::DevicePassport passport{.platform = application::PassportPlatform::linux_dvb,
         .device = {.ordinal = ordinal, .vendor_id = device.vendor_id, .product_id = device.product_id,
             .model = application::DeviceText(""), .driver = {}},
-        .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+        .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
     passport.steps.push_back({ProbeStepKind::open, ProbeResult::ok, std::nullopt});
     FrontendReading reading(**session, passport, ordinal);
     reading.read_description_and_systems();

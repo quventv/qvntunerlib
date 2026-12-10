@@ -24,17 +24,33 @@ struct SimulatedCarrier {
     std::vector<std::uint8_t> packets;
 };
 
+/// @brief Says what the simulation makes of the group a passport numbers a tuner in.
+enum class TunerGroups {
+    /// @brief Tuners of one group hold the same carrier or none, as tuners on one demodulator do.
+    exclusive,
+    /// @brief The group is only a number; every tuner holds its own carrier.
+    independent,
+};
+
+/// @brief Chooses what the simulation does where the passport states only a fact.
+struct SimulatedRules {
+    /// @brief What a group means. The passport states it as a fact and draws no conclusion; the bench chooses one here.
+    TunerGroups groups = TunerGroups::exclusive;
+};
+
 /// @brief Holds the devices and the carriers of a simulated reception, and decides what each device can tune.
 /// @details A device tunes a carrier only if its passport lists the delivery system, the frequency, the bandwidth or symbol rate and,
-/// for a stream with a PLP, the multiple-PLP feature. Devices that share a demodulator in their passports cannot hold different
-/// carriers at once. Safe to call from several threads.
+/// for a stream with a DVB-T2 PLP, the multiple-PLP feature; a PLP of satellite or cable multistream is not modelled. Where the rules
+/// make groups exclusive, tuners of one group cannot hold different carriers at once. What holds a device is a holder, the object that
+/// tuned it, and only that object gives it up. Safe to call from several threads.
 class SimulatedAir final {
 public:
     /// @brief Makes the air.
     /// @param devices The passports of the devices, in the order of the tuner indices.
     /// @param carriers The carriers that exist.
+    /// @param rules What the simulation concludes from the passports.
     /// @exception std::invalid_argument Two carriers share a frequency.
-    SimulatedAir(std::vector<application::DevicePassport> devices, std::vector<SimulatedCarrier> carriers);
+    SimulatedAir(std::vector<application::DevicePassport> devices, std::vector<SimulatedCarrier> carriers, SimulatedRules rules = {});
 
     /// @brief Gets how many devices there are.
     /// @return The count.
@@ -48,21 +64,30 @@ public:
 
     /// @brief Tunes a device to a multiplex.
     /// @param index The tuner index.
+    /// @param holder The object that asks; it holds the device until it gives it up or another object tunes it.
     /// @param multiplex The multiplex.
     /// @return The carrier now held, or `gone` for an index past the last device, `failed` for what the passport does not list,
     /// `plp_unsupported` for a PLP the device cannot select, `busy` when a device sharing the demodulator holds another carrier,
     /// or `no_signal` when no carrier is on that frequency. A refusal leaves the device untuned.
-    [[nodiscard]] std::expected<const SimulatedCarrier*, application::TunerError> tune(std::size_t index, const domain::Multiplex& multiplex);
+    [[nodiscard]] std::expected<const SimulatedCarrier*, application::TunerError> tune(std::size_t index, const void* holder,
+        const domain::Multiplex& multiplex);
 
-    /// @brief Lets go of what a device holds.
+    /// @brief Lets go of what a holder holds on a device; a device held by another object is left as it is.
     /// @param index The tuner index.
-    void release(std::size_t index) noexcept;
+    /// @param holder The object that gives up.
+    void release(std::size_t index, const void* holder) noexcept;
 
 private:
     std::vector<application::DevicePassport> devices_;
     std::vector<SimulatedCarrier> carriers_;
+    struct Hold {
+        std::uint64_t frequency_hertz;
+        const void* holder;
+    };
+
+    SimulatedRules rules_;
     std::mutex mutex_;
-    std::map<std::size_t, std::uint64_t> held_;
+    std::map<std::size_t, Hold> held_;
 };
 
 } // namespace qvn::adapters

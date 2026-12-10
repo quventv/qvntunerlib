@@ -16,6 +16,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "application/channel_streams.hpp"
 #include "application/teletext/teletext_decoder.hpp"
@@ -58,6 +59,8 @@ enum class TeletextOpenError {
     cancelled,
     /// @brief The channel could not be opened for a reason this build does not name.
     failed,
+    /// @brief Another request is opening the channel and took longer than the open wait.
+    opening,
 };
 
 /// @brief Gets the stable code of a refusal to open a session.
@@ -75,6 +78,7 @@ enum class TeletextOpenError {
     case TeletextOpenError::plp_unsupported: return "tuner.plp_unsupported";
     case TeletextOpenError::cancelled: return "tuner.cancelled";
     case TeletextOpenError::failed: return "tuner.failed";
+    case TeletextOpenError::opening: return "teletext.opening";
     }
     return "teletext.unknown";
 }
@@ -121,6 +125,8 @@ struct TeletextSessionLimits {
     std::chrono::milliseconds read_wait{250};
     /// @brief The longest the stream may stay silent before the session is given up, as `ReceptionWatch` decides it.
     std::chrono::milliseconds silence_patience{10'000};
+    /// @brief The longest a request waits for another request to finish opening the same channel.
+    std::chrono::milliseconds open_wait{10'000};
 };
 
 /// @brief Tells how a session ended and what its decoder counted, for the host to report.
@@ -297,12 +303,17 @@ public:
     /// @return The lease, or why the session was not opened.
     [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> acquire(std::uint32_t channel);
 
+    /// @brief Tells whether a channel has a teletext PID, with nothing opened.
+    /// @param channel The channel number.
+    /// @return `true` if the PID source knows one.
+    [[nodiscard]] bool carries(std::uint32_t channel) const { return pids_.pid_of(channel).has_value(); }
+
     /// @brief Gets how many sessions the table holds, ended ones not yet replaced included.
     /// @return The count.
     [[nodiscard]] std::size_t size() const;
 
 private:
-    void reap();
+    void reap(std::vector<std::shared_ptr<TeletextSession>>& ended);
     void end_opening(std::uint32_t channel);
 
     ChannelStreams& streams_;

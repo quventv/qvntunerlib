@@ -46,7 +46,9 @@ void TeletextPageAssembler::header(const TeletextPacket& packet)
     for (std::size_t at = 0; at < header_bytes; ++at) {
         const auto read = nibbles_.decode(packet.data[at]);
         if (!read.has_value()) {
+            // Close the page in progress; its rows must not join the next.
             ++assembly_.unreadable_headers;
+            finish(magazines_[packet.magazine - 1U]);
             return;
         }
         nibble[at] = *read;

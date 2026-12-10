@@ -22,6 +22,7 @@ add_library(qvn_delivery STATIC
     recording_lease_documents.cpp
     scan_request_documents.cpp
     teletext_documents.cpp
+    teletext_feeds.cpp
     teletext_routes.cpp
     udp_socket.cpp)
 if(WIN32)

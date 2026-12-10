@@ -127,6 +127,7 @@ TEST_CASE("The refusals of a session have the codes the channel routes use", "[t
     CHECK(code_of(TeletextOpenError::plp_unsupported) == code_of(ChannelOpenError::plp_unsupported));
     CHECK(code_of(TeletextOpenError::cancelled) == code_of(ChannelOpenError::cancelled));
     CHECK(code_of(TeletextOpenError::failed) == code_of(ChannelOpenError::failed));
+    CHECK(code_of(TeletextOpenError::opening) == "teletext.opening");
 }
 
 TEST_CASE("No more sessions open than the limit, and a place frees when a session ends", "[teletext][sessions]")
@@ -466,4 +467,79 @@ TEST_CASE("A session that retires as idle is never handed to a request that race
     for (auto& user : users) { user.join(); }
 
     CHECK_FALSE(retired_under_a_lease.load());
+}
+
+TEST_CASE("A request that waits for an opening longer than the open wait is refused as opening", "[teletext][sessions]")
+{
+    auto chosen = limits();
+    chosen.open_wait = 100ms;
+    Rig rig(chosen);
+    rig.streams.hold(7);
+    auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+
+    const auto started = std::chrono::steady_clock::now();
+    const auto second = rig.sessions.acquire(7);
+    const auto waited = std::chrono::steady_clock::now() - started;
+    rig.streams.release(7);
+
+    REQUIRE_FALSE(second.has_value());
+    CHECK(second.error() == TeletextOpenError::opening);
+    CHECK(waited >= 90ms);
+    CHECK(waited < 4s);
+    CHECK(first.get().has_value());
+}
+
+TEST_CASE("A request that waits for an opening that ends in time shares its session", "[teletext][sessions]")
+{
+    auto chosen = limits();
+    chosen.open_wait = 5s;
+    Rig rig(chosen);
+    rig.streams.hold(7);
+    auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    std::this_thread::sleep_for(30ms);
+
+    rig.streams.release(7);
+
+    CHECK(first.get().has_value());
+    CHECK(second.get().has_value());
+    CHECK(rig.streams.opens == 1);
+}
+
+TEST_CASE("A channel is known to carry teletext without opening it", "[teletext][sessions]")
+{
+    Rig rig;
+
+    CHECK(rig.sessions.carries(7));
+    CHECK_FALSE(rig.sessions.carries(99));
+    CHECK(rig.streams.opens == 0);
+}
+
+TEST_CASE("A finished session is destroyed outside the table lock, so its reporter may read the table", "[teletext][sessions]")
+{
+    ScriptedStreams streams;
+    FixedPids pids;
+    std::atomic<TeletextSessions*> table{nullptr};
+    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(),
+        [&table](const TeletextSessionReport&) {
+            std::this_thread::sleep_for(100ms);
+            if (TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
+        });
+    table = &sessions;
+    std::optional<TeletextLease> lease;
+    {
+        auto taken = sessions.acquire(7);
+        REQUIRE(taken.has_value());
+        lease.emplace(std::move(*taken));
+    }
+    streams.state_of(7)->end(StreamEnd::source_ended);
+    REQUIRE((*lease)->wait_until_finished(5s));
+    lease.reset();
+
+    auto again = std::async(std::launch::async, [&] { return sessions.acquire(7).has_value(); });
+
+    CHECK(again.wait_for(5s) == std::future_status::ready);
+    table = nullptr;
 }

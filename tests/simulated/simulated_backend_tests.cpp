@@ -32,7 +32,9 @@ SimulatedBackend two_tuners()
     auto first = passport_of(DeliverySystem::dvb_t);
     first.device.vendor_id = 0x2040;
     first.device.product_id = 0x8268;
-    return SimulatedBackend({first, passport_of(DeliverySystem::dvb_c)}, {carrier_at(channel, 7)});
+    auto second = passport_of(DeliverySystem::dvb_c);
+    second.device.model = application::DeviceText("Cable stick");
+    return SimulatedBackend({first, second}, {carrier_at(channel, 7)});
 }
 
 } // namespace
@@ -183,4 +185,52 @@ TEST_CASE("The service filter keeps every packet it is given", "[simulated][back
 TEST_CASE("Two carriers on one frequency are refused by the backend", "[simulated][backend]")
 {
     CHECK_THROWS_AS(SimulatedBackend({passport_of(DeliverySystem::dvb_t)}, {carrier_at(channel, 7), carrier_at(channel, 8)}), std::invalid_argument);
+}
+
+TEST_CASE("Two devices of one model are told apart by position and one of its own model is not", "[simulated][backend]")
+{
+    SimulatedBackend backend({passport_of(DeliverySystem::dvb_t), passport_of(DeliverySystem::dvb_t), [] {
+                                  auto other = passport_of(DeliverySystem::dvb_c);
+                                  other.device.model = application::DeviceText("Cable stick");
+                                  return other;
+                              }()},
+        {carrier_at(channel, 7)});
+
+    const auto devices = backend.inventory()->list();
+
+    REQUIRE(devices.has_value());
+    REQUIRE(devices->size() == 3);
+    CHECK((*devices)[0].name == "Tuner #0");
+    CHECK((*devices)[1].name == "Tuner #1");
+    CHECK((*devices)[2].name == "Cable stick");
+}
+
+TEST_CASE("A tuner destroyed on the index of an active stream does not free the stream's carrier", "[simulated][backend]")
+{
+    SimulatedBackend backend({passport_of(DeliverySystem::dvb_t, {47'000'000, 862'000'000}, 1), passport_of(DeliverySystem::dvb_t, {47'000'000, 862'000'000}, 1)},
+        {carrier_at(channel, 7), carrier_at(channel + 8'000'000, 8)});
+    testing::RecordingTelemetry telemetry;
+    application::GuideStore events(8, telemetry);
+    application::SignalBoard signal(2);
+    const auto reception = backend.reception(events, signal);
+    application::PacketFanOut fan_out(1024);
+    auto stream = reception->stream(0, fan_out);
+    REQUIRE(stream->start(mux()).has_value());
+
+    backend.tuner(0).reset();
+
+    const auto other = backend.tuner(1)->tune(mux(channel + 8'000'000), nullptr);
+    REQUIRE_FALSE(other.has_value());
+    CHECK(other.error() == TunerError::busy);
+}
+
+TEST_CASE("A backend built with no exclusion of groups lets two tuners hold two carriers", "[simulated][backend]")
+{
+    SimulatedBackend backend({passport_of(DeliverySystem::dvb_t, {47'000'000, 862'000'000}, 1), passport_of(DeliverySystem::dvb_t, {47'000'000, 862'000'000}, 1)},
+        {carrier_at(channel, 7), carrier_at(channel + 8'000'000, 8)}, SimulatedRules{.groups = TunerGroups::independent});
+    const auto first = backend.tuner(0);
+    const auto second = backend.tuner(1);
+
+    REQUIRE(first->tune(mux(), nullptr).has_value());
+    CHECK(second->tune(mux(channel + 8'000'000), nullptr).has_value());
 }

@@ -178,23 +178,44 @@ TEST_CASE("Packets with no page in progress in their magazine are counted", "[te
     CHECK(rig.assembly.pages == 1);
 }
 
-TEST_CASE("A header with two wrong bits is left out and the page in progress goes on", "[teletext][assembler]")
+TEST_CASE("A header with two wrong bits ends the page in progress and the rows after it join no page", "[teletext][assembler]")
 {
     Rig rig;
     rig.feed(build.header(1, 0x10));
+    rig.feed(build.packet(1, 1, build.text("kept")));
     auto damaged = build.header(1, 0x11);
     damaged.data[0] ^= 0x03;
     rig.feed(damaged);
-    rig.feed(build.packet(1, 1, build.text("A")));
+    rig.feed(build.packet(1, 1, build.text("lost")));
+    rig.feed(build.packet(1, 2, build.text("lost")));
     rig.assembler.flush();
 
     REQUIRE(rig.sink.pages.size() == 1);
     CHECK(rig.sink.pages[0].header().page == 0x10);
-    CHECK(rig.sink.pages[0].at(1, 0).character == U'A');
+    CHECK(rig.sink.pages[0].at(1, 0).character == U'k');
+    CHECK(rig.sink.pages[0].at(1, 1).character == U'e');
+    CHECK(rig.sink.pages[0].at(2, 0).character == U' ');
     CHECK(rig.assembly.unreadable_headers == 1);
+    CHECK(rig.assembly.orphan_packets == 2);
     CHECK(rig.assembly.headers == 1);
 }
 
+TEST_CASE("A damaged header of one magazine leaves the page of another alone", "[teletext][assembler]")
+{
+    Rig rig;
+    rig.feed(build.header(1, 0x10));
+    rig.feed(build.header(2, 0x20));
+    auto damaged = build.header(1, 0x11);
+    damaged.data[0] ^= 0x03;
+    rig.feed(damaged);
+    rig.feed(build.packet(2, 1, build.text("two")));
+    rig.assembler.flush();
+
+    REQUIRE(rig.sink.pages.size() == 2);
+    CHECK(rig.sink.pages[0].header().magazine == 1);
+    CHECK(rig.sink.pages[1].header().magazine == 2);
+    CHECK(rig.sink.pages[1].at(1, 0).character == U't');
+}
 TEST_CASE("A header with one wrong bit in any of its eight bytes is mended", "[teletext][assembler]")
 {
     const auto byte = GENERATE(Catch::Generators::range(0, 8));
@@ -274,7 +295,7 @@ TEST_CASE("The default sets come from the most specific designation received", "
         bool x28_0;
         char32_t expected;
     };
-    // The sets: header bits German, M/29/4 Italian, M/29/0 French, X/28/4 Czech, X/28/0 Polish.
+    // Header German, M/29/4 Italian, M/29/0 French, X/28/4 Czech, X/28/0 Polish.
     const auto each = GENERATE(Case{false, false, false, false, 0x00E4}, Case{true, false, false, false, 0x00E0}, Case{true, true, false, false, 0x00E2},
         Case{true, true, true, false, 0x00E1}, Case{true, true, true, true, 0x017C}, Case{false, false, true, false, 0x00E1},
         Case{false, true, false, true, 0x017C});

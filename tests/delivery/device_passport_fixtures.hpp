@@ -13,7 +13,7 @@ namespace qvn::testing {
 {
     return application::DevicePassport{.platform = application::PassportPlatform::linux_dvb,
         .device = {.ordinal = 2, .vendor_id = std::nullopt, .product_id = std::nullopt, .model = application::DeviceText("Tuner"), .driver = {}},
-        .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+        .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
 }
 
 /// @brief Makes a passport with every field read, one value for each vocabulary the document uses.
@@ -30,7 +30,7 @@ namespace qvn::testing {
         {.multiple_plp = true, .diseqc = std::nullopt, .fec_auto = false}});
     passport.measures.push_back({application::MeasureKind::snr, application::MeasureUnit::db, application::MeasureScale::calibrated,
         application::MeasureSource::bda_vendor});
-    passport.shared_demodulator_group = 1;
+    passport.tuner_group = 1;
     passport.steps.push_back({application::ProbeStepKind::topology, application::ProbeResult::ok, std::nullopt});
     passport.steps.push_back({application::ProbeStepKind::statistics, application::ProbeResult::failed, application::TunerError::failed});
     passport.notices = {application::PassportNotice::bda_unknown};

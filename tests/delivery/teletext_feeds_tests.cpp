@@ -1,0 +1,198 @@
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <string>
+
+#include "../application/teletext_page_builder.hpp"
+#include "application/teletext/page_cache.hpp"
+#include "delivery/teletext_feeds.hpp"
+
+using namespace qvn;
+using namespace std::chrono_literals;
+using application::teletext::TeletextPage;
+using application::teletext::TeletextPageCache;
+
+namespace {
+
+const testing::TeletextPageBuilder build{};
+
+/// @brief Makes a page of a magazine and number, with a sub-code, a time stamp and boxed text of one row when asked.
+TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t subcode, std::optional<std::uint64_t> pts = std::nullopt,
+    const std::string& text = {})
+{
+    auto header = build.plain_header(magazine, number);
+    header.subcode = subcode;
+    header.subtitle = true;
+    TeletextPage page(header, pts);
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        auto& cell = page.at(20, 5 + at);
+        cell.character = static_cast<char32_t>(static_cast<unsigned char>(text[at]));
+        cell.boxed = true;
+    }
+    return page;
+}
+
+bool contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("An event feed opens at once and tells the sequence it starts from", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    cache.page(page_of(1, 0x10, 0));
+    delivery::TeletextEventFeed feed(cache, 5000ms);
+
+    const auto started = std::chrono::steady_clock::now();
+    const auto chunk = feed.next();
+
+    CHECK(std::chrono::steady_clock::now() - started < 1000ms);
+    CHECK(chunk.text == "event: open\ndata: {\"sequence\":1}\n\n");
+    CHECK_FALSE(chunk.done);
+}
+
+TEST_CASE("An event feed tells each page stored after it started and nothing it started from", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    cache.page(page_of(1, 0x10, 0));
+    delivery::TeletextEventFeed feed(cache, 5000ms);
+    static_cast<void>(feed.next());
+
+    cache.page(page_of(1, 0x11, 2));
+    const auto chunk = feed.next();
+
+    CHECK(chunk.text == "event: page\ndata: {\"page\":\"111\",\"subcode\":\"0002\",\"sequence\":2}\n\n");
+    CHECK_FALSE(chunk.done);
+}
+
+TEST_CASE("An idle event feed writes a comment line", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextEventFeed feed(cache, 20ms);
+    static_cast<void>(feed.next());
+
+    const auto chunk = feed.next();
+
+    CHECK(chunk.text == ": keep-alive\n\n");
+    CHECK_FALSE(chunk.done);
+}
+
+TEST_CASE("An event feed ends once the cache is closed and its changes were told", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextEventFeed feed(cache, 5000ms);
+    static_cast<void>(feed.next());
+    cache.page(page_of(1, 0x12, 0));
+    cache.close();
+
+    const auto last = feed.next();
+    const auto end = feed.next();
+
+    CHECK(contains(last.text, "event: page"));
+    CHECK_FALSE(last.done);
+    CHECK(end.text.empty());
+    CHECK(end.done);
+}
+
+TEST_CASE("An event feed that fell behind says missed and goes on from the latest change", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextEventFeed feed(cache, 5000ms);
+    static_cast<void>(feed.next());
+    for (std::size_t count = 0; count < TeletextPageCache::max_changes + 10; ++count) {
+        cache.page(page_of(1, static_cast<std::uint8_t>(count % 200), static_cast<std::uint16_t>(count / 200)));
+    }
+
+    const auto chunk = feed.next();
+    cache.page(page_of(2, 0x20, 0));
+    const auto next = feed.next();
+
+    CHECK(contains(chunk.text, "event: missed\ndata: {}\n\n"));
+    CHECK_FALSE(contains(next.text, "event: missed"));
+    CHECK(contains(next.text, "\"page\":\"220\""));
+}
+
+TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+
+    const auto started = std::chrono::steady_clock::now();
+    const auto chunk = feed.next();
+
+    CHECK(std::chrono::steady_clock::now() - started < 1000ms);
+    CHECK(chunk.text == "event: open\ndata: {\"page\":\"888\"}\n\n");
+}
+
+TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    static_cast<void>(feed.next());
+
+    cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
+    const auto shown = feed.next();
+    cache.page(page_of(8, 0x88, 2, 270'000));
+    const auto cleared = feed.next();
+
+    CHECK(shown.text == ": keep-alive\n\n");
+    CHECK(cleared.text == "event: cue\ndata: {\"start\":90000,\"duration\":180000,\"lines\":[\"Hi\"]}\n\n");
+}
+
+TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    static_cast<void>(feed.next());
+
+    cache.page(page_of(8, 0x77, 1, 90'000, "Hi"));
+    const auto chunk = feed.next();
+
+    CHECK(chunk.text == ": keep-alive\n\n");
+}
+
+TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, then ends", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    static_cast<void>(feed.next());
+    cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
+    static_cast<void>(feed.next());
+    cache.close();
+
+    const auto last = feed.next();
+
+    CHECK(contains(last.text, "\"lines\":[\"Hi\"]"));
+    CHECK(last.done);
+}
+
+TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
+    static_cast<void>(feed.next());
+    for (std::size_t count = 0; count < TeletextPageCache::max_changes + 10; ++count) {
+        cache.page(page_of(1, static_cast<std::uint8_t>(count % 200), static_cast<std::uint16_t>(count / 200)));
+    }
+
+    const auto chunk = feed.next();
+
+    CHECK(contains(chunk.text, "event: missed\ndata: {}\n\n"));
+    CHECK_FALSE(chunk.done);
+}
+
+TEST_CASE("An idle subtitle feed writes a comment line and a closed one with nothing to say ends", "[delivery][teletext][feeds]")
+{
+    TeletextPageCache cache;
+    delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 20ms);
+    static_cast<void>(feed.next());
+
+    const auto idle = feed.next();
+    cache.close();
+    const auto end = feed.next();
+
+    CHECK(idle.text == ": keep-alive\n\n");
+    CHECK(end.text.empty());
+    CHECK(end.done);
+}

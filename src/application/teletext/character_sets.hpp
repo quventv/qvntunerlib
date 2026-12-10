@@ -101,7 +101,8 @@ public:
     {
         if (group > 15 || option > 7) { return {std::nullopt, false}; }
         const std::int8_t entry = designations[group][option];
-        const bool latin_g2 = group != 8 && group != 9 && group != 10;
+        // Table 34: Latin G2 pairs with Latin G0, except in group 8.
+        const bool latin_g2 = group <= 3 || (entry >= 0 && group != 8);
         if (entry < 0) { return {std::nullopt, latin_g2}; }
         return {static_cast<NationalOption>(entry), latin_g2};
     }
@@ -146,7 +147,7 @@ private:
         // estonian
         {0x0023, 0x00F5, 0x0160, 0x00C4, 0x00D6, 0x017D, 0x00DC, 0x00D5, 0x0161, 0x00E4, 0x00F6, 0x017E, 0x00FC},
         // lettish, lithuanian
-        {0x0023, 0x0024, 0x0160, 0x0117, 0x0119, 0x017D, 0x010C, 0x016A, 0x0161, 0x0105, 0x0173, 0x017E, 0x012F},
+        {0x0023, 0x0024, 0x0160, 0x0117, 0x0119, 0x017D, 0x010D, 0x016B, 0x0161, 0x0105, 0x0173, 0x017E, 0x012F},
     }};
 
     /// @brief The Latin G2 supplementary set, codes 0x20 to 0x7F; column 4 holds the marks as spacing characters.

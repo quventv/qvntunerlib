@@ -15,18 +15,12 @@ namespace qvn::application {
 
 namespace {
 
-constexpr auto delivery_systems = std::to_array({DeliverySystem::dvb_s, DeliverySystem::dvb_s2, DeliverySystem::dvb_s_turbo, DeliverySystem::dvb_t,
-    DeliverySystem::dvb_t2, DeliverySystem::dvb_c, DeliverySystem::dvb_c_annex_b, DeliverySystem::dvb_c_annex_c, DeliverySystem::dvb_c2,
-    DeliverySystem::dvb_h, DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc, DeliverySystem::atsc_mh,
-    DeliverySystem::dtmb, DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss});
-static_assert(delivery_systems.size() == static_cast<std::size_t>(DeliverySystem::dss) + 1, "a delivery system is missing from the quirk reader");
-
 constexpr std::string_view blanks = " \t\r";
 
 std::optional<DeliverySystem> system_named(std::string_view word)
 {
-    const auto found = std::ranges::find_if(delivery_systems, [word](DeliverySystem each) { return code_of(each) == word; });
-    if (found == delivery_systems.end()) { return std::nullopt; }
+    const auto found = std::ranges::find_if(all_delivery_systems, [word](DeliverySystem each) { return code_of(each) == word; });
+    if (found == all_delivery_systems.end()) { return std::nullopt; }
     return *found;
 }
 
@@ -73,7 +67,9 @@ std::optional<DeviceQuirk> DeviceQuirkTable::find(std::optional<std::uint16_t> v
 
 std::expected<DeviceQuirkTable, QuirkError> DeviceQuirkReader::read(std::string_view text) const
 {
+    if (text.size() > max_text_bytes) { return std::unexpected(QuirkError{0, QuirkFault::too_large}); }
     std::vector<DeviceQuirk> quirks;
+    std::set<std::pair<std::uint16_t, std::uint16_t>> seen;
     std::size_t number = 0;
     while (!text.empty()) {
         const auto end = text.find('\n');
@@ -84,6 +80,7 @@ std::expected<DeviceQuirkTable, QuirkError> DeviceQuirkReader::read(std::string_
         const auto words = words_of(line);
         if (words.empty()) { continue; }
         const auto fail = [number](QuirkFault fault) { return std::unexpected(QuirkError{number, fault}); };
+        if (words.size() > max_words) { return fail(QuirkFault::too_large); }
         const auto ids = identifiers_of(words[0]);
         if (!ids.has_value()) { return fail(QuirkFault::identifier); }
         if (words.size() < 2 || words[1] != "without") { return fail(QuirkFault::directive); }
@@ -94,9 +91,8 @@ std::expected<DeviceQuirkTable, QuirkError> DeviceQuirkReader::read(std::string_
             if (!system.has_value()) { return fail(QuirkFault::system); }
             if (!std::ranges::contains(quirk.unusable, *system)) { quirk.unusable.push_back(*system); }
         }
-        if (std::ranges::any_of(quirks, [&](const DeviceQuirk& each) { return each.vendor_id == quirk.vendor_id && each.product_id == quirk.product_id; })) {
-            return fail(QuirkFault::duplicate);
-        }
+        if (!seen.emplace(quirk.vendor_id, quirk.product_id).second) { return fail(QuirkFault::duplicate); }
+        if (quirks.size() == max_quirks) { return fail(QuirkFault::too_large); }
         quirks.push_back(std::move(quirk));
     }
     return DeviceQuirkTable(std::move(quirks));

@@ -31,8 +31,8 @@ void refuse(httplib::Response& response, int status, std::string_view code)
 } // namespace
 
 DeviceRoutes::DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe,
-    std::shared_ptr<spdlog::logger> logger)
-    : devices_(devices), probe_(probe), logger_(std::move(logger)), capabilities_(capabilities_path)
+    std::shared_ptr<spdlog::logger> logger, std::size_t max_probes)
+    : devices_(devices), probe_(probe), logger_(std::move(logger)), capabilities_(capabilities_path), probes_(max_probes)
 {
     if (!logger_) { throw std::invalid_argument("device routes logger"); }
 }
@@ -52,6 +52,12 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
     const auto ordinal = application::DecimalText(request.matches[1].str()).as<std::size_t>();
     if (!ordinal) {
         refuse(response, httplib::StatusCode::NotFound_404, "device.unknown");
+        return;
+    }
+    const auto seat = probes_.take();
+    if (!seat.has_value()) {
+        diagnostic_.run([&] { SPDLOG_LOGGER_WARN(logger_, "The passport of tuner {} was refused: the probes in progress are at their limit.", *ordinal); });
+        refuse(response, httplib::StatusCode::ServiceUnavailable_503, "device.busy");
         return;
     }
     std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);

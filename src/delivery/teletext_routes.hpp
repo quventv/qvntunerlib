@@ -14,6 +14,7 @@
 #include "delivery/route_group.hpp"
 #include "delivery/seat_limit.hpp"
 #include "delivery/teletext_documents.hpp"
+#include "delivery/teletext_feeds.hpp"
 
 namespace qvn::delivery {
 
@@ -60,13 +61,17 @@ public:
     [[nodiscard]] std::size_t waits_open() const noexcept { return waits_.taken(); }
 
 private:
-    [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(const httplib::Request& request, httplib::Response& response) const;
+    [[nodiscard]] std::optional<std::uint32_t> channel_of(const httplib::Request& request, httplib::Response& response) const;
+    [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(std::uint32_t channel, httplib::Response& response) const;
     [[nodiscard]] std::chrono::milliseconds wait_of(const httplib::Request& request) const;
+    [[nodiscard]] std::optional<application::teletext::TeletextPage> wait_for_page(const application::teletext::TeletextPageCache& cache,
+        const application::teletext::TeletextPageKey& wanted, bool exact, std::chrono::milliseconds wait) const;
     void list(const httplib::Request& request, httplib::Response& response) const;
     void page(const httplib::Request& request, httplib::Response& response) const;
     void events(const httplib::Request& request, httplib::Response& response) const;
     void subtitles(const httplib::Request& request, httplib::Response& response) const;
-
+    void stream(httplib::Response& response, application::teletext::TeletextLease lease, SeatLimit::Seat seat,
+        std::unique_ptr<TeletextFeed> feed) const;
     application::teletext::TeletextSessions& sessions_;
     std::shared_ptr<spdlog::logger> logger_;
     TeletextRouteTimes times_;

@@ -51,6 +51,13 @@ void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
         last_counter_.reset();
         return;
     }
+    if ((packet[3] & 0xC0U) != 0) {
+        // A scrambled payload is ciphertext, not teletext.
+        ++stats_.scrambled_transport_packets;
+        drop();
+        last_counter_.reset();
+        return;
+    }
     const bool starts = (packet[1] & 0x40U) != 0;
     const unsigned control = (packet[3] >> 4) & 3U;
     const std::uint8_t counter = packet[3] & 0x0FU;

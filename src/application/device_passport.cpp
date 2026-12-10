@@ -1,6 +1,8 @@
 #include "application/device_passport.hpp"
 
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace qvn::application {
 
@@ -19,21 +21,43 @@ bool is_kept(unsigned char each) noexcept
            punctuation.find(static_cast<char>(each)) != std::string_view::npos;
 }
 
+bool is_digit(char each) noexcept
+{
+    return each >= '0' && each <= '9';
+}
+
 } // namespace
 
 DeviceText::DeviceText(std::string_view text)
 {
-    for (const char character : text) {
+    std::string kept;
+    for (const char character : text.substr(0, max_scanned)) {
         const auto each = static_cast<unsigned char>(character);
-        if (text_.size() == max_length || ends_name(each)) { break; }
+        if (ends_name(each)) { break; }
         if (each == ' ') {
-            if (!text_.empty() && text_.back() != ' ') { text_.push_back(' '); }
+            if (!kept.empty() && kept.back() != ' ') { kept.push_back(' '); }
         } else if (is_kept(each)) {
-            text_.push_back(character);
+            kept.push_back(character);
         }
     }
-    if (!text_.empty() && text_.back() == ' ') { text_.pop_back(); }
-    if (text_.empty()) { text_ = "unknown"; }
+    // A long digit run may be a serial number; drop it whole.
+    for (std::size_t at = 0; at < kept.size();) {
+        if (!is_digit(kept[at])) {
+            text_.push_back(kept[at++]);
+            continue;
+        }
+        std::size_t end = at;
+        while (end < kept.size() && is_digit(kept[end])) { ++end; }
+        if (end - at < longest_digit_run + 1) { text_.append(kept, at, end - at); }
+        at = end;
+    }
+    std::string tidy;
+    for (const char character : text_) {
+        if (tidy.size() == max_length) { break; }
+        if (character == ' ' && (tidy.empty() || tidy.back() == ' ')) { continue; }
+        tidy.push_back(character);
+    }
+    if (!tidy.empty() && tidy.back() == ' ') { tidy.pop_back(); }
+    text_ = tidy.empty() ? "unknown" : std::move(tidy);
 }
-
 } // namespace qvn::application
