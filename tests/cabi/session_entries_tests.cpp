@@ -1,0 +1,263 @@
+#include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <thread>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "fixtures.hpp"
+
+using namespace std::chrono_literals;
+using qvn::cabi::testing::handle_of;
+using qvn::cabi::testing::open_handle;
+using qvn::cabi::testing::three_channels;
+
+namespace {
+
+std::shared_ptr<qvn::testing::FakeBackendState> new_state()
+{
+    return std::make_shared<qvn::testing::FakeBackendState>();
+}
+
+template <typename Condition>
+bool within_two_seconds(Condition condition)
+{
+    const auto until = std::chrono::steady_clock::now() + 2s;
+    while (!condition() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(2ms); }
+    return condition();
+}
+
+} // namespace
+
+TEST_CASE("The line-up of a session is a snapshot in the order of the numbers, with the identity of each channel", "[cabi][session]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_channels* channels = nullptr;
+
+    REQUIRE(qvn_session_channels(session.get(), &channels) == QVN_STATUS_OK);
+
+    REQUIRE(qvn_channels_count(channels) == 3);
+    const std::uint32_t numbers[] = {3, 12, 40};
+    for (std::uint64_t index = 0; index < 3; ++index) {
+        qvn_channel channel{};
+        channel.struct_size = sizeof channel;
+        REQUIRE(qvn_channels_get(channels, index, &channel) == QVN_STATUS_OK);
+        CHECK(channel.number == numbers[index]);
+        CHECK(std::string(channel.name) == "Rete");
+        CHECK(channel.original_network == 1);
+        CHECK(channel.components_known == 0);
+        CHECK(channel.component_count == 0);
+    }
+    qvn_channel last{};
+    last.struct_size = sizeof last;
+    REQUIRE(qvn_channels_get(channels, 2, &last) == QVN_STATUS_OK);
+    CHECK(last.frequency_hz == 682'000'000);
+    qvn_channels_destroy(channels);
+}
+
+TEST_CASE("The origin of the line-up and the plans are read from the session", "[cabi][session]")
+{
+    const auto restored = open_handle(new_state(), three_channels());
+    const auto empty = open_handle(new_state());
+    std::uint32_t origin = 99;
+    qvn_strings* plans = nullptr;
+
+    CHECK(qvn_session_lineup_origin(restored.get(), &origin) == QVN_STATUS_OK);
+    CHECK(origin == QVN_LINEUP_RESTORED);
+    CHECK(qvn_session_lineup_origin(empty.get(), &origin) == QVN_STATUS_OK);
+    CHECK(origin == QVN_LINEUP_EMPTY);
+    REQUIRE(qvn_session_plans(empty.get(), &plans) == QVN_STATUS_OK);
+    REQUIRE(qvn_strings_count(plans) == 1);
+    CHECK(std::string(qvn_strings_get(plans, 0)) == "one");
+    qvn_strings_destroy(plans);
+}
+
+TEST_CASE("A scan runs, reports its bands and its preview, and ends with the line-up it found", "[cabi][session][scan]")
+{
+    const auto state = new_state();
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->lockable = {546'000'000};
+        state->services = {qvn::application::ScannedService{1, 1, qvn::domain::ServiceId(0x10), std::nullopt, "Prova"}};
+    }
+    const auto session = open_handle(state);
+
+    REQUIRE(qvn_session_start_scan(session.get(), "one") == QVN_STATUS_OK);
+    qvn_scan_status status{};
+    status.struct_size = sizeof status;
+    qvn_scan_report* report = nullptr;
+    REQUIRE(within_two_seconds([&] {
+        qvn_scan_report_destroy(report);
+        report = nullptr;
+        return qvn_session_scan_status(session.get(), &report) == QVN_STATUS_OK && qvn_scan_report_status(report, &status) == QVN_STATUS_OK &&
+            status.outcome != QVN_SCAN_NONE;
+    }));
+
+    CHECK(status.outcome == QVN_SCAN_COMPLETED);
+    CHECK(status.running == 0);
+    CHECK(status.services == 1);
+    CHECK(status.generation == 1);
+    REQUIRE(status.band_count == 1);
+    REQUIRE(status.preview_count == 1);
+    qvn_scan_band band{};
+    band.struct_size = sizeof band;
+    REQUIRE(qvn_scan_report_band(report, 0, &band) == QVN_STATUS_OK);
+    CHECK(band.frequency_hz == 546'000'000);
+    CHECK(band.has_services == 1);
+    CHECK(band.services == 1);
+    CHECK(std::string(qvn_scan_report_preview(report, 0)) == "Prova");
+    qvn_scan_report_destroy(report);
+    std::uint32_t origin = 0;
+    CHECK(qvn_session_lineup_origin(session.get(), &origin) == QVN_STATUS_OK);
+    CHECK(origin == QVN_LINEUP_SCANNED);
+}
+
+TEST_CASE("A scan is refused for a plan the table lacks, and stopping with none running is not a fault", "[cabi][session][scan]")
+{
+    const auto session = open_handle(new_state());
+
+    CHECK(qvn_session_start_scan(session.get(), "mars") == QVN_STATUS_UNKNOWN_PLAN);
+    CHECK(qvn_session_stop_scan(session.get()) == QVN_STATUS_OK);
+}
+
+TEST_CASE("A channel that is not in the line-up is not opened and leaves no handle", "[cabi][session][stream]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_stream* stream = reinterpret_cast<qvn_stream*>(1);
+
+    CHECK(qvn_session_open_channel(session.get(), 99, &stream) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(stream == nullptr);
+}
+
+TEST_CASE("The guide of a line-up with no event gives an entry for each channel with nothing on the air", "[cabi][session][guide]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_guide* guide = nullptr;
+    qvn_text* document = nullptr;
+
+    REQUIRE(qvn_session_guide_now(session.get(), &guide) == QVN_STATUS_OK);
+    REQUIRE(qvn_session_guide_xmltv(session.get(), &document) == QVN_STATUS_OK);
+
+    REQUIRE(qvn_guide_count(guide) == 3);
+    qvn_channel_guide entry{};
+    entry.struct_size = sizeof entry;
+    REQUIRE(qvn_guide_get(guide, 0, &entry) == QVN_STATUS_OK);
+    CHECK(entry.number == 3);
+    CHECK(entry.has_now == 0);
+    CHECK(entry.has_next == 0);
+    qvn_guide_event event{};
+    event.struct_size = sizeof event;
+    CHECK(qvn_guide_get_event(guide, 0, 0, &event) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(std::string(qvn_text_data(document)).contains("<tv"));
+    CHECK(std::strlen(qvn_text_data(document)) == qvn_text_size(document));
+    qvn_guide_destroy(guide);
+    qvn_text_destroy(document);
+}
+
+TEST_CASE("The clocks are not compared until a time table was read, and the refresh has not run", "[cabi][session][guide]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_clock_comparison clock{};
+    clock.struct_size = sizeof clock;
+    qvn_guide_refresh_status refresh{};
+    refresh.struct_size = sizeof refresh;
+
+    CHECK(qvn_session_clock_check(session.get(), &clock) == QVN_STATUS_OK);
+    CHECK(qvn_session_guide_refresh_status(session.get(), &refresh) == QVN_STATUS_OK);
+
+    CHECK(clock.available == 0);
+    CHECK(refresh.running == 0);
+    CHECK(refresh.outcome == QVN_REFRESH_NONE);
+    CHECK(refresh.has_refusal == 0);
+}
+
+TEST_CASE("A refresh of the guide is refused on an empty line-up, and stopping with none running is not a fault", "[cabi][session][guide]")
+{
+    const auto session = open_handle(new_state());
+
+    CHECK(qvn_session_start_guide_refresh(session.get()) == QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP);
+    CHECK(qvn_session_stop_guide_refresh(session.get()) == QVN_STATUS_OK);
+}
+
+TEST_CASE("The signal snapshot has an entry for each tuner and none is open yet", "[cabi][session][signal]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_signal* signal = nullptr;
+
+    REQUIRE(qvn_session_signal(session.get(), &signal) == QVN_STATUS_OK);
+
+    REQUIRE(qvn_signal_count(signal) == 1);
+    qvn_signal_reading reading{};
+    reading.struct_size = sizeof reading;
+    REQUIRE(qvn_signal_get(signal, 0, &reading) == QVN_STATUS_OK);
+    CHECK(reading.tuner == 0);
+    CHECK(reading.available == 0);
+    qvn_signal_destroy(signal);
+}
+
+TEST_CASE("A null session or a null address is refused by each function of the session", "[cabi][session][arguments]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_channels* channels = nullptr;
+    qvn_strings* plans = nullptr;
+    qvn_scan_report* report = nullptr;
+    qvn_stream* stream = nullptr;
+    qvn_guide* guide = nullptr;
+    qvn_text* document = nullptr;
+    qvn_signal* signal = nullptr;
+    std::uint32_t origin = 0;
+    qvn_clock_comparison clock{};
+    clock.struct_size = sizeof clock;
+    qvn_guide_refresh_status refresh{};
+    refresh.struct_size = sizeof refresh;
+
+    CHECK(qvn_session_lineup_origin(nullptr, &origin) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_lineup_origin(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_channels(nullptr, &channels) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_channels(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_plans(nullptr, &plans) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_plans(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_start_scan(nullptr, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_stop_scan(nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_scan_status(nullptr, &report) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_scan_status(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_open_channel(nullptr, 3, &stream) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_open_channel(session.get(), 3, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_now(nullptr, &guide) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_now(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_xmltv(nullptr, &document) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_xmltv(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_clock_check(nullptr, &clock) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_clock_check(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_start_guide_refresh(nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_stop_guide_refresh(nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_refresh_status(nullptr, &refresh) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_refresh_status(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_signal(nullptr, &signal) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_signal(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("A structure smaller than the first version is refused where a session fills one", "[cabi][session][arguments]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_clock_comparison clock{};
+    clock.struct_size = sizeof clock - 1;
+    qvn_guide_refresh_status refresh{};
+    refresh.struct_size = 8;
+
+    CHECK(qvn_session_clock_check(session.get(), &clock) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_refresh_status(session.get(), &refresh) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("A session that threw in a role answers with the status of the C++ interface, not a fault of the boundary", "[cabi][session][faults]")
+{
+    const auto state = new_state();
+    const auto session = open_handle(state, three_channels());
+    qvn_stream* stream = nullptr;
+    state->stream_fault = qvn::testing::Fault::runtime;
+
+    CHECK(qvn_session_open_channel(session.get(), 3, &stream) == QVN_STATUS_TUNER_FAILED);
+    CHECK(stream == nullptr);
+}

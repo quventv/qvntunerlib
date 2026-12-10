@@ -1,0 +1,75 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "cabi/catalog_source.hpp"
+#include "qvntuner/guide.hpp"
+#include "qvntuner/qvntuner.h"
+#include "qvntuner/session.hpp"
+#include "qvntuner/types.hpp"
+
+/// @file
+/// @brief Defines the handles the header of the C interface names; each holds the object of the C++ interface it stands for.
+
+/// @brief A catalog of the ways of receiving; it is shared with nothing, and sessions opened from it keep their own state.
+struct qvn_catalog {
+    /// @brief Names the backends and opens the sessions.
+    std::shared_ptr<const qvn::cabi::CatalogSource> source;
+};
+
+/// @brief A session, with the sink the caller gave it, which the session holds for as long as it lives.
+struct qvn_session {
+    /// @brief The session.
+    qvntuner::Session session;
+    /// @brief The relay of the log, or null when the caller gave no function.
+    std::shared_ptr<qvntuner::LogSink> log;
+};
+
+/// @brief The stream of a channel, with the sink of the session that opened it.
+struct qvn_stream {
+    /// @brief The stream.
+    qvntuner::ChannelStream stream;
+    /// @brief The relay of the log, or null.
+    std::shared_ptr<qvntuner::LogSink> log;
+};
+
+/// @brief A list of texts.
+struct qvn_strings {
+    /// @brief The texts.
+    std::vector<std::string> items;
+};
+
+/// @brief One text.
+struct qvn_text {
+    /// @brief The text.
+    std::string text;
+};
+
+/// @brief The channels of a line-up with the components of each, made once and never changed.
+struct qvn_channels {
+    /// @brief The channels; the texts of the components point into them, so the vector is never resized after it is built.
+    std::vector<qvntuner::Channel> channels;
+    /// @brief The components of each channel, in the order of `channels`.
+    std::vector<std::vector<qvn_component>> components;
+};
+
+/// @brief The state of a scan.
+struct qvn_scan_report {
+    /// @brief The state.
+    qvntuner::ScanStatus status;
+};
+
+/// @brief What each channel shows now and what follows.
+struct qvn_guide {
+    /// @brief One entry for each channel.
+    std::vector<qvntuner::ChannelGuide> entries;
+};
+
+/// @brief What each tuner measures.
+struct qvn_signal {
+    /// @brief One entry for each tuner.
+    std::vector<std::optional<qvntuner::SignalReading>> readings;
+};

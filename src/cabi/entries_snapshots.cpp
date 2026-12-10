@@ -1,0 +1,155 @@
+#include <cstddef>
+
+#include "cabi/arguments.hpp"
+#include "cabi/boundary.hpp"
+#include "cabi/handles.hpp"
+#include "cabi/publication.hpp"
+#include "cabi/records.hpp"
+#include "qvntuner/qvntuner.h"
+
+using qvn::cabi::Arguments;
+using qvn::cabi::Boundary;
+using qvn::cabi::Publication;
+using qvn::cabi::Records;
+
+namespace {
+
+/// @brief Gets the event of an entry of a guide snapshot, or nothing for a position or slot it does not have.
+const qvntuner::GuideEvent* event_of(const qvn_guide* guide, uint64_t index, uint32_t slot)
+{
+    if (guide == nullptr || index >= guide->entries.size() || slot > 1) { return nullptr; }
+    const auto& entry = guide->entries[static_cast<std::size_t>(index)];
+    const auto& held = slot == 0 ? entry.now : entry.next;
+    return held ? &*held : nullptr;
+}
+
+} // namespace
+
+uint64_t qvn_strings_count(const qvn_strings* strings)
+{
+    return strings == nullptr ? 0 : strings->items.size();
+}
+
+const char* qvn_strings_get(const qvn_strings* strings, uint64_t index)
+{
+    if (strings == nullptr || index >= strings->items.size()) { return nullptr; }
+    return strings->items[static_cast<std::size_t>(index)].c_str();
+}
+
+void qvn_strings_destroy(qvn_strings* strings)
+{
+    delete strings;
+}
+
+const char* qvn_text_data(const qvn_text* text)
+{
+    return text == nullptr ? nullptr : text->text.c_str();
+}
+
+uint64_t qvn_text_size(const qvn_text* text)
+{
+    return text == nullptr ? 0 : text->text.size();
+}
+
+void qvn_text_destroy(qvn_text* text)
+{
+    delete text;
+}
+
+uint64_t qvn_channels_count(const qvn_channels* channels)
+{
+    return channels == nullptr ? 0 : channels->channels.size();
+}
+
+qvn_status qvn_channels_get(const qvn_channels* channels, uint64_t index, qvn_channel* out)
+{
+    if (!Arguments().all(channels, out) || index >= channels->channels.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("channel record", [&]() -> qvn_status {
+        return Publication().into(out, Records().of(channels->channels[static_cast<std::size_t>(index)]));
+    });
+}
+
+qvn_status qvn_channels_component(const qvn_channels* channels, uint64_t channel, uint64_t component, qvn_component* out)
+{
+    if (!Arguments().all(channels, out) || channel >= channels->components.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    const auto& components = channels->components[static_cast<std::size_t>(channel)];
+    if (component >= components.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, components[static_cast<std::size_t>(component)]);
+}
+
+void qvn_channels_destroy(qvn_channels* channels)
+{
+    delete channels;
+}
+
+qvn_status qvn_scan_report_status(const qvn_scan_report* report, qvn_scan_status* out)
+{
+    if (!Arguments().all(report, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("scan report", [&]() -> qvn_status { return Publication().into(out, Records().of(report->status)); });
+}
+
+qvn_status qvn_scan_report_band(const qvn_scan_report* report, uint64_t index, qvn_scan_band* out)
+{
+    if (!Arguments().all(report, out) || index >= report->status.band.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(report->status.band[static_cast<std::size_t>(index)]));
+}
+
+const char* qvn_scan_report_preview(const qvn_scan_report* report, uint64_t index)
+{
+    if (report == nullptr || index >= report->status.preview.size()) { return nullptr; }
+    return report->status.preview[static_cast<std::size_t>(index)].c_str();
+}
+
+void qvn_scan_report_destroy(qvn_scan_report* report)
+{
+    delete report;
+}
+
+uint64_t qvn_guide_count(const qvn_guide* guide)
+{
+    return guide == nullptr ? 0 : guide->entries.size();
+}
+
+qvn_status qvn_guide_get(const qvn_guide* guide, uint64_t index, qvn_channel_guide* out)
+{
+    if (!Arguments().all(guide, out) || index >= guide->entries.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(guide->entries[static_cast<std::size_t>(index)]));
+}
+
+qvn_status qvn_guide_get_event(const qvn_guide* guide, uint64_t index, uint32_t slot, qvn_guide_event* out)
+{
+    const auto* event = event_of(guide, index, slot);
+    if (event == nullptr || out == nullptr) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(*event));
+}
+
+const char* qvn_guide_get_genre(const qvn_guide* guide, uint64_t index, uint32_t slot, uint32_t genre)
+{
+    const auto* event = event_of(guide, index, slot);
+    if (event == nullptr || genre >= event->genres.size()) { return nullptr; }
+    return event->genres[genre].c_str();
+}
+
+qvn_status qvn_guide_get_rating(const qvn_guide* guide, uint64_t index, uint32_t slot, uint32_t rating, qvn_guide_rating* out)
+{
+    const auto* event = event_of(guide, index, slot);
+    if (event == nullptr || out == nullptr || rating >= event->ratings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(event->ratings[rating]));
+}
+
+void qvn_guide_destroy(qvn_guide* guide)
+{
+    delete guide;
+}
+
+uint64_t qvn_signal_count(const qvn_signal* signal)
+{
+    return signal == nullptr ? 0 : signal->readings.size();
+}
+
+qvn_status qvn_signal_get(const qvn_signal* signal, uint64_t index, qvn_signal_reading* out)
+{
+    if (!Arguments().all(signal, out) || index >= signal->readings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    const auto position = static_cast<std::size_t>(index);
+    return Publication().into(out, Records().of(position, signal->readings[position]));
+}
