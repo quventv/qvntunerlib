@@ -4,14 +4,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [0.7.1] - 2026-12-10
 
-### Added
-- Write the guide again every minute and when the host stops, and remove at the start the temporary files an interrupted write left.
-
 ### Changed
 - Lower the baseline of the static analysis gate to the count measured after the fixes of the guide and service areas.
 
 ### Fixed
+- Keep the guide in `guide.json` between runs: the host never wrote the file in 0.7.0, so a restart still emptied the guide; it is now written every minute and when the host stops.
 - Mount the routes of the channel card, `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` and `/api/v1/guide/refresh` in the host, which answered 404 in 0.7.0; a test composes the host graph and fails when a route the interface document describes answers 404.
+- Remove at the start the temporary files an interrupted write of the guide left.
 
 ## [0.7.0] - 2026-12-10
 
