@@ -21,6 +21,7 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
         platform_lifetime_tests.cpp
         scan_clock_tests.cpp
         service_details_tests.cpp
+        session_tests.cpp
         service_filter_tests.cpp
         service_wire_tests.cpp
         stream_component_reader_tests.cpp
