@@ -2,13 +2,9 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-10
 
 ### Added
-- Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
-- Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
-- Name the product version as `FirmwareVersion` in `discover.json`.
-- Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 - Read the type, provider, scrambling, picture size and streams of each service from the service and programme tables: video, audio with language and purpose, DVB subtitles, teletext pages and data. The TSDuck bridge carries them from interface version 2.5, which also declares the event details and the device topology read.
 - Keep the kind, provider, scrambling, picture size and streams of each service in `lineup.json`, now version 3. Snapshots of versions 1 and 2 are still read.
 - Answer `GET /api/v1/channels/<number>` with the type, provider, scrambling, picture size and streams of a channel, and add the kind, provider, scrambling and picture size to each entry of `GET /api/v1/lineup`.
@@ -19,22 +15,29 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Compare the local clock with the time and date and time offset tables of the multiplex being read, report a clock more than two minutes off, and give the last comparison at `GET /api/v1/guide/clock`.
 - Read the demodulator nodes of a Windows tuner, whether it reports signal statistics, the provider and version of its driver, whether its model has an extension of its own and which filters stand on one receiver, without connecting a graph, for the device topology read.
 - Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again only when an event was stored.
+
+## [0.6.0] - 2026-12-10
+
+### Added
+- Build qvntuner for Windows on Arm with clang in MSYS2 CLANGARM64, with the bridges built by MSVC for ARM64. It is not one of the packages, and reception on Arm has not been verified.
+- Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
+- Name the product version as `FirmwareVersion` in `discover.json`.
+- Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 
 ### Changed
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
 - Name the files that stand in the way when a checkout is not clean enough to package.
-- Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
+- Build and run the tests on every core of the machine in the Windows and macOS builders, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 - End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
 - Answer at most fifty HDHomeRun discovery requests a second.
 - Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
-- Keep the TSDuck build and the vcpkg packages between runs of the workflow, and replace the run of an earlier push with the newer one.
-- Run the sanitizers, the fuzzing, macOS and CodeQL every Monday, on every version tag and on request.
 - Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
+- Refuse a rise in the findings of the static analysis: `cmake/ci/check-clang-tidy.ps1` counts them and compares the count with a baseline that only goes down.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
