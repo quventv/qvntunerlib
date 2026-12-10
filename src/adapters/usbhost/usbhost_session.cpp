@@ -32,6 +32,9 @@ using application::Diagnostics;
 using application::TunerError;
 
 constexpr std::string_view site = "usbhost.bridge";
+
+// The bridge protocol this client speaks; a server of another version is refused.
+constexpr int bridge_protocol = 3;
 using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
 constexpr std::size_t packet_size = 188;
@@ -255,7 +258,16 @@ private:
         }
         return std::optional<Json>(std::in_place, std::move(request));
     }
-    std::optional<Json> visit(const domain::CableMultiplex&) override { return std::nullopt; }
+    std::optional<Json> visit(const domain::CableMultiplex& mux) override
+    {
+        constexpr std::uint32_t lowest_rate = 100'000;
+        constexpr std::uint32_t highest_rate = 12'000'000;
+        if (mux.frequency().hertz() > 1'002'000'000 || mux.symbol_rate() < lowest_rate || mux.symbol_rate() > highest_rate) {
+            return std::nullopt;
+        }
+        return std::optional<Json>(std::in_place, Json{{"command", "tune"}, {"delivery_system", "DVBC"},
+            {"frequency_hz", mux.frequency().hertz()}, {"symbol_rate", mux.symbol_rate()}});
+    }
     std::optional<Json> visit(const domain::SatelliteMultiplex&) override { return std::nullopt; }
     std::optional<Json> visit(const domain::AtscMultiplex&) override { return std::nullopt; }
 };
@@ -284,6 +296,8 @@ std::optional<application::TunerDevice> described(const Json& message)
             received.emplace_back("DVB-T");
         } else if (system == "DVBT2") {
             received.emplace_back("DVB-T2");
+        } else if (system == "DVBC") {
+            received.emplace_back("DVB-C");
         }
     }
     return application::TunerDevice{name->get<std::string>(), "", std::move(received)};
@@ -297,12 +311,12 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
         return std::unexpected(TunerError::gone);
     }
     const auto deadline = Clock::now() + control_wait;
-    if (!socket.send(Json{{"protocol", 2}, {"role", role}}, deadline)) {
+    if (!socket.send(Json{{"protocol", bridge_protocol}, {"role", role}}, deadline)) {
         return std::unexpected(TunerError::gone);
     }
     const auto message = socket.line(deadline);
-    if (!message || !message->contains("protocol") || (*message)["protocol"] != 2) {
-        diagnostics.warning(site, "The bridge did not accept protocol version two.");
+    if (!message || !message->contains("protocol") || (*message)["protocol"] != bridge_protocol) {
+        diagnostics.warning(site, "The bridge did not accept protocol version {}.", bridge_protocol);
         return std::unexpected(TunerError::failed);
     }
     if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {

@@ -22,11 +22,14 @@ TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket
     adapters::UsbHostSession bridge("not a socket", 0, 10ms, diagnostics);
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     const auto width = bridge.start(domain::TerrestrialMultiplex(frequency, 9'000'000, std::nullopt));
-    const auto cable = bridge.start(domain::CableMultiplex(frequency, 6'900'000));
+    const auto slow_cable = bridge.start(domain::CableMultiplex(frequency, 99'999));
+    const auto fast_cable = bridge.start(domain::CableMultiplex(frequency, 12'000'001));
     REQUIRE_FALSE(width);
-    REQUIRE_FALSE(cable);
+    REQUIRE_FALSE(slow_cable);
+    REQUIRE_FALSE(fast_cable);
     CHECK(width.error() == application::TunerError::failed);
-    CHECK(cable.error() == application::TunerError::failed);
+    CHECK(slow_cable.error() == application::TunerError::failed);
+    CHECK(fast_cable.error() == application::TunerError::failed);
 }
 
 TEST_CASE("A bridge that is not running is reported absent without waiting for it")
@@ -63,7 +66,7 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 
 namespace {
 
-constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":2,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
+constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
 
 
 }
@@ -108,7 +111,7 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     CHECK(data[0] == 0x47);
     CHECK(data[188] == 0x47);
     peer.join();
-    CHECK(commands[0].find("\"protocol\":2") != std::string::npos);
+    CHECK(commands[0].find("\"protocol\":3") != std::string::npos);
     CHECK(commands[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
     CHECK(commands[1].find("\"plp\":7") != std::string::npos);
     CHECK(commands[2].find("\"command\":\"status\"") != std::string::npos);
@@ -249,6 +252,37 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
 }
+TEST_CASE("A cable tune names its symbol rate and no bandwidth")
+{
+    std::string request;
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        request = fake.line(control);
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
+    REQUIRE(bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000)));
+    bridge.stop();
+    peer.join();
+    CHECK(request.find("\"delivery_system\":\"DVBC\"") != std::string::npos);
+    CHECK(request.find("\"symbol_rate\":6900000") != std::string::npos);
+    CHECK(request.find("\"frequency_hz\":114000000") != std::string::npos);
+    CHECK(request.find("bandwidth_hz") == std::string::npos);
+    CHECK(request.find("\"plp\"") == std::string::npos);
+}
 TEST_CASE("USB inventory names the tuner with the systems it receives, also while another program uses it")
 {
     testing::FakeBridge peer;
@@ -258,15 +292,15 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
         static_cast<void>(fake.line(control));
         fake.send(control, std::string(greeting));
         static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"ATSC\",7],\"state\":\"idle\"}\n");
+        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"DVBC\",\"ATSC\",7],\"state\":\"idle\"}\n");
         fake.close(control);
         const auto turned_away = fake.accept();
         static_cast<void>(fake.line(turned_away));
-        fake.send(turned_away, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\",\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT2\"]}\n");
+        fake.send(turned_away, "{\"ok\":false,\"protocol\":3,\"error\":\"control.busy\",\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT2\",\"DVBC\"]}\n");
         fake.close(turned_away);
         const auto anonymous = fake.accept();
         static_cast<void>(fake.line(anonymous));
-        fake.send(anonymous, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\"}\n");
+        fake.send(anonymous, "{\"ok\":false,\"protocol\":3,\"error\":\"control.busy\"}\n");
         fake.close(anonymous);
     });
     testing::RecordingDiagnostics diagnostics;
@@ -277,10 +311,10 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
     peer.join();
     REQUIRE((idle && *idle));
     CHECK((**idle).name == "Demodulator");
-    CHECK((**idle).systems == std::vector<std::string>{"DVB-T"});
+    CHECK((**idle).systems == std::vector<std::string>{"DVB-T", "DVB-C"});
     REQUIRE((busy && *busy));
     CHECK((**busy).name == "Demodulator");
-    CHECK((**busy).systems == std::vector<std::string>{"DVB-T2"});
+    CHECK((**busy).systems == std::vector<std::string>{"DVB-T2", "DVB-C"});
     REQUIRE_FALSE(unnamed);
     CHECK(unnamed.error() == application::TunerError::failed);
 }
