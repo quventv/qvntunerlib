@@ -16,6 +16,8 @@ add_library(qvn_application STATIC
     plan_options.cpp
     scan_job.cpp
     scan_use_case.cpp
+    teletext/data_unit_reader.cpp
+    teletext/pes_reader.cpp
     tuned_channel_streams.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
