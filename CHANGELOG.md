@@ -4,6 +4,17 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+### Fixed
+- End a teletext session as `failed` when reading or decoding throws, where the exception stopped the process; keep every cue of a subtitle page that is rewritten between two reads, tell a cue that no page ended once it has been on show for ten seconds, refuse a new user once a session has decided to end, and let the table wait for its sessions before it goes, even those a lease still holds.
+- Ask for the first guide refresh again at the next poll, up to five times, when the worker could not be created; a single refusal gave it up.
+- Build the XMLTV document only when an event or the line-up changed; every request built it from the whole store.
+- End a guide refresh as completed when the stop comes after its last carrier; it ended as interrupted.
+- Read the origin of the line-up in the health answer as a value that may be absent, not as the text "unknown".
+- Count the events a full guide refuses; only the first was warned about.
+- Log the number of events left out when a guide snapshot passes its byte limit and is not written.
+
 ## [0.9.2] - 2026-12-10
 
 ### Fixed
