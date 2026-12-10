@@ -25,6 +25,13 @@ public:
         std::string message;
     };
 
+    /// @brief Sets the lowest level the fixture takes; the others are dropped before they are formatted.
+    /// @param level The lowest level taken.
+    void take_from(application::DiagnosticLevel level) noexcept { lowest_.store(level); }
+
+    /// @inheritdoc
+    [[nodiscard]] bool enabled(application::DiagnosticLevel level) const noexcept override { return level >= lowest_.load(); }
+
     /// @brief Gets the lines written so far.
     /// @return A copy, in the order they were written.
     [[nodiscard]] std::vector<Line> lines() const
@@ -82,6 +89,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<Line> lines_;
     std::atomic<std::size_t> dropped_{0};
+    std::atomic<application::DiagnosticLevel> lowest_{application::DiagnosticLevel::trace};
 };
 
 } // namespace qvn::testing

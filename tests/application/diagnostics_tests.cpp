@@ -1,3 +1,4 @@
+#include <atomic>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -17,7 +18,22 @@ namespace {
 /// @brief A value whose formatting fails, to show that a line is lost and never thrown.
 struct Unprintable {};
 
+/// @brief A value that counts how often it is formatted, to show that a dropped line is never formatted.
+struct Counted {
+    static inline std::atomic<unsigned> formatted{0};
+};
+
 } // namespace
+
+template <>
+struct std::formatter<Counted> {
+    constexpr auto parse(std::format_parse_context& context) { return context.begin(); }
+    auto format(const Counted&, std::format_context& context) const -> std::format_context::iterator
+    {
+        Counted::formatted.fetch_add(1);
+        return std::format_to(context.out(), "counted");
+    }
+};
 
 template <>
 struct std::formatter<Unprintable> {
@@ -74,6 +90,39 @@ TEST_CASE("An lvalue, a temporary and a view all format the same way", "[applica
     log.debug("a.kinds", "{}|{}|{}|{}", held, moved, std::string_view("view"), std::string("temporary"));
 
     CHECK(log.last_message("a.kinds") == "held|moved|view|temporary");
+}
+
+TEST_CASE("A line of a level that is not taken is dropped before it is formatted", "[application][diagnostics]")
+{
+    RecordingDiagnostics log;
+    log.take_from(DiagnosticLevel::info);
+    Counted::formatted = 0;
+
+    log.trace("a.trace", "{}", Counted{});
+    log.debug("a.debug", "{}", Counted{});
+    CHECK(Counted::formatted.load() == 0);
+    log.info("a.info", "{}", Counted{});
+    log.warning("a.warning", "{}", Counted{});
+    log.error("a.error", "{}", Counted{});
+
+    CHECK(Counted::formatted.load() == 3);
+    CHECK(log.lines().size() == 3);
+    CHECK(log.last_message("a.info") == "counted");
+}
+
+TEST_CASE("Raising and lowering the lowest level takes effect on the next line", "[application][diagnostics]")
+{
+    RecordingDiagnostics log;
+
+    log.take_from(DiagnosticLevel::error);
+    log.warning("a.warning", "dropped");
+    log.error("a.error", "kept");
+    log.take_from(DiagnosticLevel::trace);
+    log.trace("a.trace", "now kept");
+
+    CHECK(log.lines().size() == 2);
+    CHECK(log.count(DiagnosticLevel::warning) == 0);
+    CHECK(log.count(DiagnosticLevel::trace) == 1);
 }
 
 TEST_CASE("The names of the levels are the ones the sinks print", "[application][diagnostics]")

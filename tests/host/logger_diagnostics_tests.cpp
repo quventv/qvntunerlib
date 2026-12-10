@@ -153,3 +153,40 @@ TEST_CASE("The repeat cap counts one place of the code, whatever the text", "[ho
     CHECK(written.find("site.other: another place") != std::string::npos);
     CHECK(written.find("line 5") == std::string::npos);
 }
+
+TEST_CASE("A level the logger drops is not enabled and a warning or an error always is", "[host][diagnostics]")
+{
+    Fixture fixture;
+
+    fixture.logger->set_level(spdlog::level::info);
+
+    CHECK_FALSE(fixture.diagnostics.enabled(application::DiagnosticLevel::trace));
+    CHECK_FALSE(fixture.diagnostics.enabled(application::DiagnosticLevel::debug));
+    CHECK(fixture.diagnostics.enabled(application::DiagnosticLevel::info));
+    CHECK(fixture.diagnostics.enabled(application::DiagnosticLevel::warning));
+    CHECK(fixture.diagnostics.enabled(application::DiagnosticLevel::error));
+    fixture.diagnostics.trace("site.trace", "dropped");
+    CHECK(fixture.output.str().empty());
+}
+
+TEST_CASE("Sites past the limit share one allowance and the lines of the others still come through", "[host][diagnostics]")
+{
+    std::ostringstream output;
+    const auto text = std::make_shared<spdlog::sinks::ostream_sink_mt>(output);
+    const auto capped = std::make_shared<host::RepeatLogSink>(std::vector<spdlog::sink_ptr>{text},
+        [] { return host::RepeatGate::Clock::time_point(100s); });
+    const auto logger = std::make_shared<spdlog::logger>("capped", capped);
+    logger->set_pattern("%v");
+    logger->set_level(spdlog::level::trace);
+    Notices notices;
+    host::LoggerDiagnostics diagnostics(logger, notices, std::make_shared<Failures>());
+
+    for (std::size_t each = 0; each < host::LoggerDiagnostics::maximum_sites; ++each) {
+        diagnostics.info(std::string("site.").append(std::to_string(each)).c_str(), "kept");
+    }
+    for (int each = 0; each < 20; ++each) { diagnostics.info(std::string("late.").append(std::to_string(each)).c_str(), "shared"); }
+
+    std::size_t shared = 0;
+    for (auto at = output.str().find("shared"); at != std::string::npos; at = output.str().find("shared", at + 1)) { ++shared; }
+    CHECK(shared == host::RepeatGate::limit);
+}

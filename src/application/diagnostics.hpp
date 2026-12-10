@@ -41,7 +41,8 @@ enum class DiagnosticLevel {
 /// @brief Takes the lines a component writes about what it does, at five levels.
 /// @details A site is a constant that names where the line arose, so a sink can cap the repeats of one site; a message
 /// holds no file path, no channel name and nothing that names a person. A call never throws: a line that cannot be
-/// formatted or delivered is counted in `lost` and dropped.
+/// formatted or delivered is counted in `lost` and dropped. A line of a level the port does not take costs one call to
+/// `enabled` and is never formatted, so a component may write a line for every packet.
 class Diagnostics {
 public:
     /// @brief Destroys the port.
@@ -110,6 +111,11 @@ public:
         say(DiagnosticLevel::error, site, format, std::forward<Arguments>(arguments)...);
     }
 
+    /// @brief Tells whether a line of a level is taken.
+    /// @param level The level.
+    /// @return `true` if a line of the level would be delivered; `false` if it would be dropped before it is formatted.
+    [[nodiscard]] virtual bool enabled(DiagnosticLevel level) const noexcept = 0;
+
     /// @brief Gets how many lines were lost to a failure of formatting.
     /// @return The count since the port was made.
     [[nodiscard]] std::uint64_t lost() const noexcept { return lost_.load(std::memory_order_relaxed); }
@@ -128,6 +134,7 @@ private:
     template <typename... Arguments>
     void say(DiagnosticLevel level, std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) noexcept
     {
+        if (!enabled(level)) { return; }
         try {
             const auto message = std::format(format, std::forward<Arguments>(arguments)...);
             write(level, site, message);
