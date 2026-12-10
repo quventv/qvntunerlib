@@ -1,7 +1,8 @@
-# Checks which suffixes qvn_version_of takes; run with -P, and again with -DSUFFIX for a refused one.
+# Checks the suffixes qvn_version_of takes and refuses.
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/QvnVersion.cmake")
-if(DEFINED SUFFIX)
-    qvn_version_of(stated "0.9.9" "${SUFFIX}")
+if(DEFINED CANDIDATE)
+    file(READ "${CANDIDATE}" suffix)
+    qvn_version_of(stated "0.9.9" "${suffix}")
     return()
 endif()
 foreach(suffix IN ITEMS "" "-rc01" "-rc99")
@@ -10,10 +11,13 @@ foreach(suffix IN ITEMS "" "-rc01" "-rc99")
         message(FATAL_ERROR "The version '${stated}' is not 0.9.9 and '${suffix}'.")
     endif()
 endforeach()
-foreach(suffix IN ITEMS "-rc1" "-rc001" "rc01" "-beta" "-RC01" "-rc01 " "+rc01" "-rc0a" "-rc-1")
-    execute_process(COMMAND ${CMAKE_COMMAND} "-DSUFFIX=${suffix}" -P "${CMAKE_CURRENT_LIST_FILE}"
+set(candidate_file "${CMAKE_CURRENT_BINARY_DIR}/version_suffix_candidate.txt")
+foreach(suffix IN ITEMS "-rc1" "-rc001" "rc01" "-beta" "-RC01" "-rc01 " " -rc01" "-rc01\n" "+rc01" "-rc0a" "-rc-1")
+    file(WRITE "${candidate_file}" "${suffix}")
+    execute_process(COMMAND ${CMAKE_COMMAND} "-DCANDIDATE=${candidate_file}" -P "${CMAKE_CURRENT_LIST_FILE}"
         RESULT_VARIABLE refused OUTPUT_QUIET ERROR_QUIET)
     if(refused EQUAL 0)
         message(FATAL_ERROR "The suffix '${suffix}' was taken.")
     endif()
 endforeach()
+file(REMOVE "${candidate_file}")
