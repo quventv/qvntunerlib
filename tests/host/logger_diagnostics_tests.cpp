@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/logger.h>
+#include <spdlog/pattern_formatter.h>
 #include <spdlog/sinks/ostream_sink.h>
 
 #include "../support/rejecting_log_sink.hpp"
@@ -51,7 +52,7 @@ struct Fixture {
     Fixture() : sink(std::make_shared<spdlog::sinks::ostream_sink_mt>(output)), logger(std::make_shared<spdlog::logger>("fixture", sink)),
         failures(std::make_shared<Failures>()), diagnostics(logger, notices, failures)
     {
-        logger->set_pattern("%l|%v");
+        logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%l|%v", spdlog::pattern_time_type::local, "\n"));
         logger->set_level(spdlog::level::trace);
     }
 
@@ -138,7 +139,7 @@ TEST_CASE("The repeat cap counts one place of the code, whatever the text", "[ho
     const auto capped = std::make_shared<host::RepeatLogSink>(std::vector<spdlog::sink_ptr>{text},
         [] { return host::RepeatGate::Clock::time_point(100s); });
     const auto logger = std::make_shared<spdlog::logger>("capped", capped);
-    logger->set_pattern("%v");
+    logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v", spdlog::pattern_time_type::local, "\n"));
     logger->set_level(spdlog::level::trace);
     Notices notices;
     host::LoggerDiagnostics diagnostics(logger, notices, std::make_shared<Failures>());
@@ -176,7 +177,7 @@ TEST_CASE("Sites past the limit share one allowance and the lines of the others 
     const auto capped = std::make_shared<host::RepeatLogSink>(std::vector<spdlog::sink_ptr>{text},
         [] { return host::RepeatGate::Clock::time_point(100s); });
     const auto logger = std::make_shared<spdlog::logger>("capped", capped);
-    logger->set_pattern("%v");
+    logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v", spdlog::pattern_time_type::local, "\n"));
     logger->set_level(spdlog::level::trace);
     Notices notices;
     host::LoggerDiagnostics diagnostics(logger, notices, std::make_shared<Failures>());
