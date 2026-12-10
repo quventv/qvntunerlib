@@ -6,23 +6,23 @@ namespace qvn::application {
 
 namespace {
 
-/// @brief Holds a scan share for a refresh.
+/// @brief Holds a refresh share of a tuner.
 class SharedTuner final : public GuideTunerLease {
 public:
-    explicit SharedTuner(Lease<ScanClaim> lease) noexcept : lease_(std::move(lease)) {}
+    explicit SharedTuner(Lease<RefreshClaim> lease) noexcept : lease_(std::move(lease)) {}
 
     [[nodiscard]] std::size_t tuner() const override { return lease_.tuner(); }
     [[nodiscard]] bool revoked() const noexcept override { return lease_.revoked(); }
 
 private:
-    Lease<ScanClaim> lease_;
+    Lease<RefreshClaim> lease_;
 };
 
 } // namespace
 
 std::expected<std::unique_ptr<GuideTunerLease>, LeaseError> SharingGuideTuners::reserve()
 {
-    auto lease = sharing_.reserve();
+    auto lease = sharing_.reserve_for_refresh();
     if (!lease) { return std::unexpected(lease.error()); }
     return std::make_unique<SharedTuner>(std::move(*lease));
 }

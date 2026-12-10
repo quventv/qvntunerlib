@@ -78,3 +78,20 @@ TEST_CASE("A recording that takes the tuner of a refresh makes its lease revoked
 
     CHECK(revoked);
 }
+
+TEST_CASE("A viewer that takes the tuner of a refresh makes its lease revoked", "[application][guide][refresh]")
+{
+    MultiplexSharing sharing(1, 2s);
+    SharingGuideTuners tuners(sharing);
+    auto taken = tuners.reserve();
+    REQUIRE(taken);
+    const auto multiplex = MultiplexKeyReader().read(*terrestrial(474'000'000));
+    std::thread viewer([&] { static_cast<void>(sharing.lease<ViewerClaim>(multiplex)); });
+
+    for (int at = 0; at < 400 && !(*taken)->revoked(); ++at) { std::this_thread::sleep_for(5ms); }
+    const bool revoked = (*taken)->revoked();
+    taken->reset();
+    viewer.join();
+
+    CHECK(revoked);
+}

@@ -19,6 +19,19 @@ foreach(_adapter IN ITEMS tsduck hdhomerun satip usbhost)
 endforeach()
 qvn_target_warnings(qvn_host_backends)
 
+# The probe of a platform is built only where its interface exists.
+add_library(qvn_host_probe STATIC)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(qvn_host_probe PRIVATE platform_device_probe_linux.cpp)
+    target_link_libraries(qvn_host_probe PRIVATE qvn::linuxdvb)
+else()
+    target_sources(qvn_host_probe PRIVATE platform_device_probe_other.cpp)
+endif()
+add_library(qvn::host_probe ALIAS qvn_host_probe)
+target_include_directories(qvn_host_probe PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(qvn_host_probe PUBLIC qvn::application)
+qvn_target_warnings(qvn_host_probe)
+
 add_library(qvn_host_lifecycle STATIC host_lifecycles.cpp service_management.cpp stop_deadline.cpp)
 if(WIN32)
     target_sources(qvn_host_lifecycle PRIVATE host_lifecycles_windows.cpp service_management_windows.cpp)
@@ -79,7 +92,7 @@ qvn_target_warnings(qvn_host_sentry)
 
 add_executable(qvntuner main.cpp)
 target_compile_definitions(qvntuner PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
-target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_sentry qvn::delivery)
+target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
 qvn_stage_sentry_runtime(qvntuner)
 if(MSVC)
     # getenv is only read before any thread is started.

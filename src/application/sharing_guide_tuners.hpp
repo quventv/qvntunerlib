@@ -6,7 +6,7 @@
 namespace qvn::application {
 
 /// @brief Gives a refresh the tuners of a sharing that nobody holds.
-/// @details The share is a scan share: a recording takes it away, a viewer does not.
+/// @details The share is a refresh share: a viewer or a recording takes it away, and the lease says so.
 class SharingGuideTuners final : public GuideTunerSource {
 public:
     /// @brief Makes the source of a sharing.

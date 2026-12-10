@@ -1,8 +1,11 @@
+#include <atomic>
+#include <chrono>
 #include <optional>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include "refusal.hpp"
@@ -19,7 +22,7 @@ template<typename Claim>
 concept CanLeaseMultiplex = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.lease<Claim>(key); };
 struct UnknownClaim { [[maybe_unused]] static constexpr bool outranks_viewers = true; };
 static_assert(CanLeaseMultiplex<ViewerClaim> && CanLeaseMultiplex<RecordingClaim>);
-static_assert(!CanLeaseMultiplex<ScanClaim> && !CanLeaseMultiplex<UnknownClaim>);
+static_assert(!CanLeaseMultiplex<ScanClaim> && !CanLeaseMultiplex<RefreshClaim> && !CanLeaseMultiplex<UnknownClaim>);
 
 
 MultiplexKey mux(std::uint64_t hertz, std::optional<Plp> plp = std::nullopt)
@@ -278,4 +281,192 @@ TEST_CASE("Releasing a scan reports its revocation even while a recording waits"
     auto next = sharing.reserve();
     REQUIRE(next);
     CHECK_FALSE(sharing.release_scan(*next));
+}
+
+namespace {
+
+/// @brief Waits for a condition, giving up after two seconds.
+/// @param condition The condition.
+/// @return Whether it held in time.
+template<typename Condition>
+bool becomes(Condition condition)
+{
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!condition() && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    return condition();
+}
+
+} // namespace
+
+TEST_CASE("A guide refresh takes a tuner nobody holds and frees it on release", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(2, std::chrono::milliseconds(200));
+    const auto viewer = sharing.lease<ViewerClaim>(mux(546'000'000));
+    REQUIRE(viewer);
+
+    auto refresh = sharing.reserve_for_refresh();
+
+    REQUIRE(refresh);
+    CHECK(refresh->tuner() != viewer->tuner());
+    CHECK_FALSE(refresh->revoked());
+    CHECK_FALSE(sharing.locked_to(refresh->tuner()));
+    CHECK_FALSE(sharing.reserve());
+    CHECK_FALSE(sharing.release_refresh(*refresh));
+    CHECK(sharing.reserve());
+}
+
+TEST_CASE("A guide refresh is refused while every tuner is held", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(2, std::chrono::milliseconds(200));
+    const auto viewer = sharing.lease<ViewerClaim>(mux(546'000'000));
+    auto scan = sharing.reserve();
+    REQUIRE(viewer);
+    REQUIRE(scan);
+
+    CHECK(refusal_of(sharing.reserve_for_refresh()) == LeaseError::tuner_busy);
+    CHECK_FALSE(scan->revoked());
+    CHECK_FALSE(viewer->revoked());
+    CHECK(refusal_of(MultiplexSharing(0, std::chrono::milliseconds(200)).reserve_for_refresh()) == LeaseError::tuner_busy);
+}
+
+TEST_CASE("A scan is not taken by a viewer, and a refresh does not take a scan", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(1, std::chrono::milliseconds(20));
+    auto scan = sharing.reserve();
+    REQUIRE(scan);
+
+    CHECK(refusal_of(sharing.lease<ViewerClaim>(mux(546'000'000))) == LeaseError::tuner_busy);
+    CHECK(refusal_of(sharing.reserve_for_refresh()) == LeaseError::tuner_busy);
+    CHECK_FALSE(scan->revoked());
+}
+
+TEMPLATE_TEST_CASE("A viewer or a recording waits for a revoked refresh to close before holding its tuner",
+    "[application][sharing][refresh]", ViewerClaim, RecordingClaim)
+{
+    using namespace std::chrono_literals;
+    MultiplexSharing sharing(1, 5s);
+    auto refresh = sharing.reserve_for_refresh();
+    REQUIRE(refresh);
+    std::atomic<bool> finished{false};
+    std::atomic<bool> acquired{false};
+    std::jthread taker([&] {
+        const auto held = sharing.lease<TestType>(mux(546'000'000));
+        acquired = held.has_value();
+        finished = true;
+    });
+
+    REQUIRE(becomes([&] { return refresh->revoked(); }));
+    CHECK_FALSE(finished);
+    CHECK_FALSE(sharing.locked_to(0));
+    CHECK(refusal_of(sharing.reserve_for_refresh()) == LeaseError::tuner_busy);
+    CHECK(sharing.release_refresh(*refresh));
+    taker.join();
+
+    CHECK(acquired);
+    CHECK_FALSE(sharing.locked_to(0).has_value());
+    CHECK(sharing.reserve_for_refresh());
+}
+
+TEMPLATE_TEST_CASE("A refresh that closes too late is never retuned underneath", "[application][sharing][refresh]", ViewerClaim, RecordingClaim)
+{
+    MultiplexSharing sharing(1, std::chrono::milliseconds(20));
+    auto refresh = sharing.reserve_for_refresh();
+    REQUIRE(refresh);
+
+    const auto taker = sharing.lease<TestType>(mux(546'000'000));
+
+    REQUIRE_FALSE(taker);
+    CHECK(taker.error() == LeaseError::tuner_busy);
+    CHECK(refresh->revoked());
+    CHECK_FALSE(sharing.locked_to(0));
+    CHECK(sharing.release_refresh(*refresh));
+    CHECK(sharing.lease<ViewerClaim>(mux(546'000'000)));
+}
+
+TEST_CASE("A recording takes a refresh before it takes the tuner of a viewer", "[application][sharing][refresh]")
+{
+    using namespace std::chrono_literals;
+    MultiplexSharing sharing(2, 5s);
+    const auto viewer = sharing.lease<ViewerClaim>(mux(546'000'000));
+    auto refresh = sharing.reserve_for_refresh();
+    REQUIRE(viewer);
+    REQUIRE(refresh);
+    std::optional<std::size_t> recorded;
+    std::jthread recording([&] {
+        const auto held = sharing.lease<RecordingClaim>(mux(578'000'000));
+        if (held) { recorded = held->tuner(); }
+    });
+
+    REQUIRE(becomes([&] { return refresh->revoked(); }));
+    CHECK_FALSE(viewer->revoked());
+    const std::size_t refreshed = refresh->tuner();
+    CHECK(sharing.release_refresh(*refresh));
+    recording.join();
+
+    REQUIRE(recorded);
+    CHECK(*recorded == refreshed);
+    CHECK_FALSE(viewer->revoked());
+}
+
+TEST_CASE("A viewer of the carrier a refresh is on takes no tuner from it", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(2, std::chrono::milliseconds(200));
+    const auto first = sharing.lease<ViewerClaim>(mux(546'000'000));
+    auto refresh = sharing.reserve_for_refresh();
+    REQUIRE(first);
+    REQUIRE(refresh);
+
+    const auto second = sharing.lease<ViewerClaim>(mux(546'000'000));
+
+    REQUIRE(second);
+    CHECK(second->tuner() == first->tuner());
+    CHECK_FALSE(refresh->revoked());
+}
+
+TEST_CASE("Releasing a refresh of another sharing releases nothing", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(1, std::chrono::milliseconds(200));
+    MultiplexSharing other(1, std::chrono::milliseconds(200));
+    auto foreign = other.reserve_for_refresh();
+    REQUIRE(foreign);
+
+    CHECK_FALSE(sharing.release_refresh(*foreign));
+    CHECK_FALSE(other.reserve_for_refresh());
+    CHECK_FALSE(other.release_refresh(*foreign));
+    CHECK(other.reserve_for_refresh());
+}
+
+TEST_CASE("Refreshes, viewers and recordings contending leave every tuner free", "[application][sharing][refresh]")
+{
+    MultiplexSharing sharing(2, std::chrono::milliseconds(50));
+    {
+        std::vector<std::jthread> workers;
+        for (int worker = 0; worker < 9; ++worker) {
+            workers.emplace_back([&sharing, worker] {
+                for (int round = 0; round < 1000; ++round) {
+                    const auto key = mux(498'000'000 + 8'000'000 * static_cast<std::uint64_t>((worker + round) % 3));
+                    if (worker % 3 == 0) {
+                        auto refresh = sharing.reserve_for_refresh();
+                        for (int look = 0; refresh && look < 50 && !refresh->revoked(); ++look) {
+                            std::this_thread::yield();
+                        }
+                        if (refresh) { static_cast<void>(sharing.release_refresh(*refresh)); }
+                    } else if (worker % 3 == 1) {
+                        auto lease = sharing.lease<ViewerClaim>(key);
+                    } else {
+                        auto lease = sharing.lease<RecordingClaim>(key);
+                    }
+                }
+            });
+        }
+    }
+
+    CHECK_FALSE(sharing.locked_to(0).has_value());
+    CHECK_FALSE(sharing.locked_to(1).has_value());
+    const auto first = sharing.reserve_for_refresh();
+    const auto second = sharing.reserve_for_refresh();
+    CHECK(first);
+    CHECK(second);
 }

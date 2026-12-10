@@ -25,7 +25,9 @@
 #include "application/lineup_guide.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/scan_job.hpp"
+#include "delivery/device_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
+#include "delivery/scan_desk.hpp"
 #include "application/lineup_assembler.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
@@ -41,6 +43,7 @@
 #include "host/host_lifecycles.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
+#include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/host_options.hpp"
@@ -274,8 +277,15 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
-    delivery::NativeApiFrontend api(guide, lineup, scans, streams, token, signal, *inventory, log,
-        delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); });
+    const auto probe = host::PlatformDeviceProbe().make();
+    delivery::NativeApiFrontend::RouteGroups groups;
+    if (probe) {
+        groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));
+    } else {
+        SPDLOG_LOGGER_INFO(log, "This platform reads no tuner passport.");
+    }
+    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, log,
+        delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
     const auto api_port = api.start(options->listen, options->api_port);
     if (!api_port) {
         SPDLOG_LOGGER_ERROR(log, "The guide could not be served: {}.", delivery::code_of(api_port.error()));

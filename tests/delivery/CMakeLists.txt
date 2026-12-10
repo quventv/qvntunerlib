@@ -16,6 +16,7 @@ qvn_add_tests(qvn_delivery_tests
         native_api_cases_tests.cpp
         native_api_frontend_tests.cpp
         recording_lease_frontend_tests.cpp
+        scan_request_documents_tests.cpp
         service_documents_tests.cpp
         service_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
