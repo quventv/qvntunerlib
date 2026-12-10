@@ -150,9 +150,9 @@ TEST_CASE("Inventory reads a topology only when asked and keeps the devices that
         return std::vector<Candidate>{{{"One", "", {}}, "known"}, {{"Two", "", {}}, "other"}};
     });
 
-    const auto without = inventory.candidates(false);
+    const auto without = inventory.candidates();
     const auto asked_before = platform->asked;
-    const auto with = inventory.candidates(true);
+    const auto with = inventory.candidates_with_topology();
 
     REQUIRE(without);
     CHECK(asked_before == 0);
@@ -196,7 +196,7 @@ TEST_CASE("Filters of one receiver share a group number, in the order the receiv
             {{"E", "", {}}, "none:1"}, {{"F", "", {}}, "right:2"}, {{"G", "", {}}, ":1"}, {{"H", "", {}}, ":2"}, {{"I", "", {}}, "left:3"}};
     });
 
-    const auto read = inventory.candidates(true);
+    const auto read = inventory.candidates_with_topology();
 
     REQUIRE(read);
     REQUIRE(read->size() == 9);
@@ -212,6 +212,47 @@ TEST_CASE("Filters of one receiver share a group number, in the order the receiv
     CHECK(group(7) == 0);
 }
 
+TEST_CASE("A device and its topology come from one reading, even when the platform lists something else the next time", "[tsduck][inventory][topology]")
+{
+    const auto platform = std::make_shared<TopologyPlatform>();
+    using Candidate = adapters::TsduckDeviceInventory::Candidate;
+    auto reads = std::make_shared<int>(0);
+    const adapters::TsduckDeviceInventory inventory(platform, [reads](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> {
+        // First reading: known device first. Any other: last.
+        if (++*reads == 1) { return std::vector<Candidate>{{{"One", "", {}}, "known"}, {{"Two", "", {}}, "other"}}; }
+        return std::vector<Candidate>{{{"Two", "", {}}, "other"}, {{"One", "", {}}, "known"}};
+    });
+
+    const auto listed = inventory.selectable_with_topology();
+
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 2);
+    CHECK(*reads == 1);
+    CHECK((*listed)[0].device.name == "One");
+    CHECK((*listed)[0].topology.has_value());
+    CHECK((*listed)[1].device.name == "Two");
+    CHECK_FALSE((*listed)[1].topology.has_value());
+}
+
+TEST_CASE("Two devices of one name become selectable by their paths and keep their topologies", "[tsduck][inventory][topology]")
+{
+    const auto platform = std::make_shared<TopologyPlatform>();
+    using Candidate = adapters::TsduckDeviceInventory::Candidate;
+    const adapters::TsduckDeviceInventory inventory(platform, [](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> {
+        return std::vector<Candidate>{{{"Twin", "left", {}}, "known"}, {{"Twin", "right", {}}, "other"}};
+    });
+
+    const auto listed = inventory.selectable_with_topology();
+
+    REQUIRE(listed);
+    CHECK((*listed)[0].device.name == "known");
+    CHECK((*listed)[1].device.name == "other");
+    CHECK((*listed)[0].topology.has_value());
+    CHECK_FALSE((*listed)[1].topology.has_value());
+}
+
 TEST_CASE("A reader that fails or throws leaves no topology to read", "[tsduck][inventory][topology]")
 {
     const auto platform = std::make_shared<TopologyPlatform>();
@@ -221,8 +262,8 @@ TEST_CASE("A reader that fails or throws leaves no topology to read", "[tsduck][
     const adapters::TsduckDeviceInventory thrown(platform, [](const adapters::TsduckPlatform&)
         -> std::expected<std::vector<Candidate>, application::TunerError> { throw std::runtime_error("reader"); });
 
-    CHECK_FALSE(failed.candidates(true));
-    CHECK_FALSE(thrown.candidates(true));
+    CHECK_FALSE(failed.candidates_with_topology());
+    CHECK_FALSE(thrown.candidates_with_topology());
     CHECK(platform->asked == 0);
 }
 namespace {

@@ -133,7 +133,7 @@ public:
 private:
     using Component = std::shared_ptr<const domain::ServiceComponent>;
 
-    // The longest text, and the longest language code, a description may carry.
+    // The longest text and language code a description carries.
     static constexpr std::size_t longest_text = 1024 * 1024;
     static constexpr std::size_t longest_language = 16;
 
@@ -311,6 +311,7 @@ private:
 
     [[nodiscard]] static Component make_video(const qvn_td_component& wire, const std::string&)
     {
+        if (wire.purpose != 0) { return nullptr; }
         const auto codec = read_listed(domain::every_video_codec, wire.codec, write_video);
         return codec ? std::make_shared<const domain::VideoComponent>(wire.pid, *codec) : nullptr;
     }
@@ -324,22 +325,26 @@ private:
 
     [[nodiscard]] static Component make_subtitle(const qvn_td_component& wire, const std::string& language)
     {
+        if (wire.codec != 0) { return nullptr; }
         const auto style = read_listed(domain::every_subtitle_style, wire.purpose, write_style);
         return style ? std::make_shared<const domain::SubtitleComponent>(wire.pid, language, *style, wire.page, wire.ancillary_page) : nullptr;
     }
 
     [[nodiscard]] static Component make_teletext(const qvn_td_component& wire, const std::string& language)
     {
+        if (wire.codec != 0) { return nullptr; }
         const auto purpose = read_listed(domain::every_teletext_purpose, wire.purpose, write_teletext);
         return purpose ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, wire.page) : nullptr;
     }
 
     [[nodiscard]] static Component make_data(const qvn_td_component& wire, const std::string&)
     {
+        if (wire.purpose != 0) { return nullptr; }
         return std::make_shared<const domain::DataComponent>(wire.pid, wire.codec);
     }
 
-    // Every kind of component the bridge may send has a row here; a kind without one is refused.
+    // Unused fields must be zero; each factory refuses strays.
+    // Each wire kind has a row; others are refused.
     static constexpr std::array component_rows{
         ComponentRow{QVN_TD_COMPONENT_VIDEO, &make_video}, ComponentRow{QVN_TD_COMPONENT_AUDIO, &make_audio},
         ComponentRow{QVN_TD_COMPONENT_SUBTITLE, &make_subtitle}, ComponentRow{QVN_TD_COMPONENT_TELETEXT, &make_teletext},

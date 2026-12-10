@@ -11,6 +11,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <utility>
 
@@ -815,5 +816,59 @@ TEST_CASE("The instant of a time table reaches its receiver, and a reader with n
     CHECK(instants[0] == 1796644800);
     CHECK(qvn_td_event_reader_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
     CHECK(qvn_td_stream_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
+    qvn_td_event_reader_destroy(reader);
+}
+namespace {
+
+/// @brief Tells a receiver which registration its context belongs to, so a torn replacement shows.
+struct Registration {
+    unsigned kind;
+    std::atomic<unsigned>* mismatches;
+    std::atomic<unsigned>* calls;
+};
+
+void QVN_TD_CALL count_for(unsigned kind, void* raw) noexcept
+{
+    auto& registration = *static_cast<Registration*>(raw);
+    if (registration.kind != kind) { ++*registration.mismatches; }
+    ++*registration.calls;
+}
+
+} // namespace
+
+TEST_CASE("A receiver replaced while the reader runs is never seen half changed", "[tsduck][abi][threads]")
+{
+    std::atomic<unsigned> mismatches{0};
+    std::atomic<unsigned> first_calls{0};
+    std::atomic<unsigned> second_calls{0};
+    Registration first{1, &mismatches, &first_calls};
+    Registration second{2, &mismatches, &second_calls};
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    std::atomic<bool> done{false};
+    constexpr unsigned reads = 2000;
+    std::thread feeding([&] {
+        std::array<uint8_t, 188> packet{};
+        packet.fill(0xFF);
+        const std::array<uint8_t, 13> table{0x47, 0x40, 0x14, 0x10, 0x00, 0x70, 0x70, 0x05, 0xEF, 0xC5, 0x12, 0x00, 0x00};
+        std::copy(table.begin(), table.end(), packet.begin());
+        for (unsigned each = 0; each < reads; ++each) {
+            packet[3] = static_cast<uint8_t>(0x10 | (each & 0x0F));
+            static_cast<void>(qvn_td_event_reader_read(reader, packet.data(), packet.size()));
+        }
+        done = true;
+    });
+    unsigned replacements = 0;
+    while (!done) {
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, &first, [](void* raw, const qvn_td_network_time*) noexcept { count_for(1, raw); }) == QVN_TD_OK);
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, &second, [](void* raw, const qvn_td_network_time*) noexcept { count_for(2, raw); }) == QVN_TD_OK);
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+        ++replacements;
+    }
+    feeding.join();
+
+    CHECK(replacements > 0);
+    CHECK(mismatches == 0);
+    CHECK(first_calls + second_calls <= reads);
     qvn_td_event_reader_destroy(reader);
 }

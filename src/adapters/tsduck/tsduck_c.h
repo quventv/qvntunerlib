@@ -201,13 +201,18 @@ QVN_TD_API void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*);
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner*, void*, qvn_td_service_details_cb);
 /** @brief Decodes the descriptions of services from a stretch of transport packets synchronously. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t*, uint64_t, void*, qvn_td_service_details_cb);
-/** @brief Sets the receiver of event details for the next reads; a null callback clears it. */
+/** @brief Sets the receiver of event details for the next reads; a null callback clears it.
+ * @details The receiver is replaced whole. A call that had already started may still reach the previous receiver after this
+ * returns, at most one; no call that starts later does. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb);
-/** @brief Sets the receiver of event details of a stream, called on its reading thread; a null callback clears it. */
+/** @brief Sets the receiver of event details of a stream, called on its reading thread; a null callback clears it.
+ * @details As for the reader: replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream*, void*, qvn_td_event_details_cb);
-/** @brief Sets the receiver of the instants of time tables for the next reads; a null callback clears it. */
+/** @brief Sets the receiver of the instants of time tables for the next reads; a null callback clears it.
+ * @details Replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader*, void*, qvn_td_time_cb);
-/** @brief Sets the receiver of the instants of time tables of a stream, called on its reading thread; a null callback clears it. */
+/** @brief Sets the receiver of the instants of time tables of a stream, called on its reading thread; a null callback clears it.
+ * @details Replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream*, void*, qvn_td_time_cb);
 /** @brief Reads the topology of the device at an ordinal of the inventory without writing a property.
  * @details The tuner types of the device arrive one per call of the callback, named as the inventory names its systems.

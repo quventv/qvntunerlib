@@ -41,27 +41,63 @@ struct qvn_td_tuner {
     // Services of the last read, described on request.
     std::vector<application::ScannedService> listed;
 };
-/// @brief Holds where the details of events go; the reading thread and the call that sets it share one.
-struct DetailsReceiver {
-    void* context = nullptr;
-    qvn_td_event_details_cb callback = nullptr;
+/// @brief Holds where one kind of notice goes, replaced whole so that the reading thread never sees half of a replacement.
+/// @tparam Callback A pointer to the function the caller registered.
+template <typename Callback>
+    requires std::is_pointer_v<Callback> && std::is_function_v<std::remove_pointer_t<Callback>>
+class ReceiverSlot final {
+public:
+    /// @brief The context and the function of one registration; never changed once made.
+    struct Target {
+        void* context;
+        Callback callback;
+    };
+
+    /// @brief Replaces the registration.
+    /// @param context The caller context.
+    /// @param callback The function, or null to clear the registration.
+    void set(void* context, Callback callback)
+    {
+        auto next = callback ? std::make_shared<const Target>(Target{context, callback}) : nullptr;
+        const std::scoped_lock lock(mutex_);
+        target_ = std::move(next);
+    }
+
+    /// @brief Gets the registration a call holds for its whole length.
+    /// @return The registration, or null when none is set.
+    [[nodiscard]] std::shared_ptr<const Target> current() const
+    {
+        const std::scoped_lock lock(mutex_);
+        return target_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::shared_ptr<const Target> target_;
 };
 
-/// @brief Holds where the instants of time tables go; the reading thread and the call that sets it share one.
+/// @brief Holds where the details of events go; the reading thread and the call that sets it share one.
+using DetailsReceiver = ReceiverSlot<qvn_td_event_details_cb>;
+
+/// @brief Holds where the instants of time tables go, and takes them from the reception as an observer.
 struct TimeReceiver final : application::TimeObserver {
-    void* context = nullptr;
-    qvn_td_time_cb callback = nullptr;
+    ReceiverSlot<qvn_td_time_cb> slot;
+
+    /// @brief Replaces the registration.
+    /// @param context The caller context.
+    /// @param callback The function, or null to clear the registration.
+    void set(void* context, qvn_td_time_cb callback) { slot.set(context, callback); }
 
     /// @brief Hands the instant to the registered callback, if any.
     /// @param network The instant a time table announced.
     void observe(std::chrono::sys_seconds network) noexcept override
     {
-        if (!callback) { return; }
+        const auto target = slot.current();
+        if (!target) { return; }
         const qvn_td_network_time wire{sizeof(qvn_td_network_time), 0, network.time_since_epoch().count()};
-        callback(context, &wire);
+        target->callback(target->context, &wire);
     }
 };
-
 struct qvn_td_stream {
     std::unique_ptr<application::MultiplexStream> value;
     adapters::BoundedDiagnostic<256> diagnostic;
@@ -311,11 +347,26 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
 }
 
 // Details go first, so the receiver holds them.
+/// @brief Replaces the registration held by a handle through the member that names it.
+/// @param handle The handle.
+/// @param receiver The member of the handle that holds the receiver.
+/// @param context The caller context.
+/// @param callback The function, or null to clear the registration.
+/// @return The status of the call.
+template <typename Handle, typename Receiver, typename Callback>
+int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*receiver, void* context, Callback callback)
+{
+    return call(handle, [&]() -> int32_t {
+        ((*handle).*receiver)->set(context, callback);
+        return QVN_TD_OK;
+    });
+}
+
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
     const adapters::EventDetailsWire wire;
-    if (details.callback && wire.has_details(event)) {
-        wire.write(event, [&](const qvn_td_event_details& described) { details.callback(details.context, &described); });
+    if (const auto target = details.current(); target && wire.has_details(event)) {
+        wire.write(event, [&](const qvn_td_event_details& described) { target->callback(target->context, &described); });
     }
     const qvn_td_event value{event.original_network, event.transport_stream, event.service.value(), event.event,
         event.starts.time_since_epoch().count(), event.lasts.count(), text(event.title), text(event.description)};
@@ -576,53 +627,35 @@ int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t* data, uint64_t 
 
 int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader* handle, void* context, qvn_td_event_details_cb callback)
 {
-    return call(handle, [&]() -> int32_t {
-        handle->details->context = callback ? context : nullptr;
-        handle->details->callback = callback;
-        return QVN_TD_OK;
-    });
+    return replace_receiver(handle, &qvn_td_event_reader::details, context, callback);
 }
 
 int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream* handle, void* context, qvn_td_event_details_cb callback)
 {
-    return call(handle, [&]() -> int32_t {
-        handle->details->context = callback ? context : nullptr;
-        handle->details->callback = callback;
-        return QVN_TD_OK;
-    });
+    return replace_receiver(handle, &qvn_td_stream::details, context, callback);
 }
 
 int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader* handle, void* context, qvn_td_time_cb callback)
 {
-    return call(handle, [&]() -> int32_t {
-        handle->time->context = callback ? context : nullptr;
-        handle->time->callback = callback;
-        return QVN_TD_OK;
-    });
+    return replace_receiver(handle, &qvn_td_event_reader::time, context, callback);
 }
 
 int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream* handle, void* context, qvn_td_time_cb callback)
 {
-    return call(handle, [&]() -> int32_t {
-        handle->time->context = callback ? context : nullptr;
-        handle->time->callback = callback;
-        return QVN_TD_OK;
-    });
+    return replace_receiver(handle, &qvn_td_stream::time, context, callback);
 }
-
 int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_topology* out, void* context, qvn_td_text_cb network_type)
 {
     return call([&]() -> int32_t {
         if (!out || !network_type || out->size < offsetof(qvn_td_device_topology, driver_name)) { throw std::invalid_argument("topology request"); }
         // No inventory holds this ordinal; the platform is not asked.
         if (ordinal >= adapters::TsduckDeviceInventory::most_devices) { return QVN_TD_GONE; }
-        const auto inventory = adapters::TsduckDeviceInventory(bridge_composition.platform);
-        const auto listed = inventory.list();
+        const auto listed = adapters::TsduckDeviceInventory(bridge_composition.platform).selectable_with_topology();
         if (!listed) { create_error.set("tuner.inventory_failed"); return status(listed.error()); }
         if (ordinal >= listed->size()) { return QVN_TD_GONE; }
-        const auto& device = (*listed)[static_cast<std::size_t>(ordinal)];
-        const auto candidates = inventory.candidates(true);
-        const auto topology = candidates && ordinal < candidates->size() ? (*candidates)[static_cast<std::size_t>(ordinal)].topology : std::nullopt;
+        const auto& found = (*listed)[static_cast<std::size_t>(ordinal)];
+        const auto& device = found.device;
+        const auto& topology = found.topology;
         qvn_td_device_topology wire{};
         wire.size = sizeof(wire);
         wire.flags = QVN_TD_TOPOLOGY_READ_WITHOUT_GRAPH;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -267,6 +268,30 @@ TEST_CASE("A refused description says why, and every reason has a name", "[tsduc
         CHECK(names.insert(adapters::code_of(each.why)).second);
     }
     CHECK(names.size() == 7);
+}
+TEST_CASE("A field a kind of component does not use must arrive as zero", "[tsduck][wire]")
+{
+    struct Case {
+        std::uint8_t kind;
+        void (*spoil)(qvn_td_component&);
+    };
+    const Case cases[]{
+        {QVN_TD_COMPONENT_VIDEO, [](qvn_td_component& each) { each.purpose = 1; }},
+        {QVN_TD_COMPONENT_SUBTITLE, [](qvn_td_component& each) { each.codec = 1; }},
+        {QVN_TD_COMPONENT_TELETEXT, [](qvn_td_component& each) { each.codec = 1; }},
+        {QVN_TD_COMPONENT_DATA, [](qvn_td_component& each) { each.purpose = 1; }},
+    };
+    for (const auto& each : cases) {
+        CAPTURE(static_cast<int>(each.kind));
+        auto spoiled = write(service_of(everything()));
+        spoiled.wire.components = spoiled.components.data();
+        spoiled.wire.provider = {spoiled.provider.data(), spoiled.provider.size()};
+        const auto found = std::ranges::find(spoiled.components, each.kind, &qvn_td_component::kind);
+        REQUIRE(found != spoiled.components.end());
+        each.spoil(*found);
+
+        CHECK_FALSE(ServiceDetailsWire().read(spoiled.wire).has_value());
+    }
 }
 TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
 {

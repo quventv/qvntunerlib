@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -69,7 +70,10 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
 #endif
 }
 
-[[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> selectable_devices(
+/// @brief Makes the names of the devices selectable: a name two devices share is replaced by the path of each.
+/// @param candidates The devices.
+/// @return The devices with selectable names, or a failure when a name stays empty or shared.
+[[nodiscard]] std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> selectable(
     std::vector<TsduckDeviceInventory::Candidate> candidates)
 {
     if (candidates.size() > TsduckDeviceInventory::most_devices) { return std::unexpected(application::TunerError::failed); }
@@ -80,8 +84,6 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
             return same_selector(candidate.device.name, other.device.name);
         }) > 1);
     }
-    std::vector<application::TunerDevice> devices;
-    devices.reserve(candidates.size());
     for (std::size_t index = 0; index < candidates.size(); ++index) {
         auto& candidate = candidates[index];
         auto& device = candidate.device;
@@ -90,12 +92,12 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
             device.detail = device.detail.empty() ? device.name : device.name + " / " + device.detail;
             device.name = std::move(candidate.path);
         }
-        if (device.name.empty() || std::ranges::any_of(devices, [&](const auto& other) {
-            return same_selector(device.name, other.name);
-        })) { return std::unexpected(application::TunerError::failed); }
-        devices.push_back(std::move(device));
+        const auto earlier = std::span(candidates).first(index);
+        if (device.name.empty() || std::ranges::any_of(earlier, [&](const auto& other) { return same_selector(device.name, other.device.name); })) {
+            return std::unexpected(application::TunerError::failed);
+        }
     }
-    return devices;
+    return candidates;
 }
 
 } // namespace
@@ -109,14 +111,14 @@ TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatfor
     if (!platform_ || !reader_) { throw std::invalid_argument("inventory dependencies"); }
 }
 
-std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::candidates(bool with_topology) const
+std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::read(Reading reading) const
 {
     std::expected<std::vector<Candidate>, application::TunerError> result = std::unexpected(application::TunerError::failed);
     // COM initialization is local to the listing thread.
-    std::jthread([this, with_topology, &result] {
+    std::jthread([this, reading, &result] {
         try {
             result = reader_(*platform_);
-            if (result && with_topology) {
+            if (result && reading == Reading::devices_and_topology) {
                 const auto thread = platform_->enter_thread(NULLREP);
                 for (auto& candidate : *result) { candidate.topology = platform_->topology(candidate.path); }
                 number_groups(*result);
@@ -130,11 +132,33 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
     return result;
 }
 
+std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::candidates() const
+{
+    return read(Reading::devices);
+}
+
+std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::candidates_with_topology() const
+{
+    return read(Reading::devices_and_topology);
+}
+
+std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerError> TsduckDeviceInventory::selectable_with_topology() const
+{
+    auto found = candidates_with_topology();
+    if (!found) { return std::unexpected(found.error()); }
+    return selectable(std::move(*found));
+}
+
 std::expected<std::vector<application::TunerDevice>, application::TunerError> TsduckDeviceInventory::list() const
 {
-    auto read = candidates(false);
-    if (!read) { return std::unexpected(read.error()); }
-    return selectable_devices(std::move(*read));
+    auto found = candidates();
+    if (!found) { return std::unexpected(found.error()); }
+    auto selectable_devices = selectable(std::move(*found));
+    if (!selectable_devices) { return std::unexpected(selectable_devices.error()); }
+    std::vector<application::TunerDevice> devices;
+    devices.reserve(selectable_devices->size());
+    for (auto& candidate : *selectable_devices) { devices.push_back(std::move(candidate.device)); }
+    return devices;
 }
 
 } // namespace qvn::adapters

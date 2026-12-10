@@ -43,11 +43,27 @@ public:
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override;
 
     /// @brief Gets the devices as the platform reports them, with their selectors, asking on a thread of its own.
-    /// @param with_topology Whether to read the topology of each device too, on that thread with the platform entered.
-    /// @return The devices in the order `list` gives them, or why they could not be read.
-    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> candidates(bool with_topology) const;
+    /// @return The devices in the order `list` gives them before it makes their names selectable, or why they could not be read.
+    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> candidates() const;
+
+    /// @brief Gets the devices as `candidates` does and reads the topology of each on that thread, with the platform entered.
+    /// @return The devices with their topologies and the groups of the receivers they share, or why they could not be read.
+    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> candidates_with_topology() const;
+
+    /// @brief Gets the devices as `list` gives them, each with its topology, from one reading of the platform.
+    /// @return The devices whose names are selectable and whose topologies were read, in the order `list` gives them, or why they
+    /// could not be read or named.
+    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> selectable_with_topology() const;
 
 private:
+    /// @brief Names whether a reading asks the platform for the topology of each device.
+    enum class Reading { devices, devices_and_topology };
+
+    /// @brief Reads the devices on a thread of its own.
+    /// @param reading What to read.
+    /// @return The devices, or why they could not be read.
+    [[nodiscard]] std::expected<std::vector<Candidate>, application::TunerError> read(Reading reading) const;
+
     std::shared_ptr<const TsduckPlatform> platform_;
     Reader reader_;
 };
