@@ -152,6 +152,7 @@ TEST_CASE("The guide of an earlier run is back before anything is served", "[hos
     Host host(folder.path());
 
     CHECK(host.services.restored() == 2);
+    CHECK(host.services.saving());
     CHECK(host.events.size() == 2);
     std::error_code ignored;
     std::filesystem::remove_all(folder.path(), ignored);
@@ -180,4 +181,5 @@ TEST_CASE("Without a data folder no snapshot is kept and nothing is restored", "
     Host host;
 
     CHECK(host.services.restored() == 0);
+    CHECK_FALSE(host.services.saving());
 }

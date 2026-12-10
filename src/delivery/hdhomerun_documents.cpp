@@ -43,7 +43,7 @@ std::string HdHomeRunDocuments::lineup_status(const application::ScanStatus& sca
     if (!scan.running) {
         return R"({"ScanInProgress":0,"ScanPossible":1,"Source":"Antenna","SourceList":["Antenna"]})";
     }
-    const std::size_t asked = std::min(scan.asked, scan.total);
+    const std::size_t asked = (std::min)(scan.asked, scan.total);
     // Past this count, a hundredfold product overflows.
     constexpr std::size_t widest = std::numeric_limits<std::size_t>::max() / 100;
     const std::size_t progress = scan.total == 0 ? 0 : asked > widest ? asked / (scan.total / 100) : asked * 100 / scan.total;

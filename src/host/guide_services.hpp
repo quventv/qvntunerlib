@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 
 #include <spdlog/logger.h>
 
@@ -27,7 +28,8 @@ namespace qvn::host {
 
 /// @brief What the guide of a host is made of: its snapshot, the refresh of its events and the routes that serve them.
 /// @details The host builds it once the line-up and the reception exist. The snapshot is restored when it is made, saved on
-/// an interval and once more when it is destroyed, and a refresh runs on tuners nobody holds. Destroy it after the frontend
+/// an interval and once more when it is destroyed, and a refresh runs on tuners nobody holds. Without a data folder there is
+/// nothing to save to, so no thread saves. Destroy it after the frontend
 /// that mounts its routes.
 class GuideServices final {
 public:
@@ -77,6 +79,10 @@ public:
     /// @return The count of events the store took.
     [[nodiscard]] std::size_t restored() const noexcept { return restored_; }
 
+    /// @brief Tells whether the guide is being saved.
+    /// @return `false` without a data folder, where nothing is kept and no thread is started to try.
+    [[nodiscard]] bool saving() const noexcept { return saver_.has_value(); }
+
     /// @brief Makes the groups of routes of the line-up, the guide and its refresh.
     /// @return The groups, each holding references to these services.
     [[nodiscard]] delivery::NativeApiFrontend::RouteGroups routes();
@@ -89,7 +95,7 @@ private:
     application::LineupCarriers carriers_;
     application::SharingGuideTuners tuners_;
     // Declared before the refresh, so the last save follows it.
-    application::GuideSaver saver_;
+    std::optional<application::GuideSaver> saver_;
     application::GuideRefreshJob refresh_;
 };
 

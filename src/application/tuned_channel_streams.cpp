@@ -131,7 +131,7 @@ public:
                 return std::unexpected(StreamEnd::source_ended);
             }
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
-            const auto packets = reader_->read_into(incoming_, std::max(left, std::chrono::milliseconds::zero()));
+            const auto packets = reader_->read_into(incoming_, (std::max)(left, std::chrono::milliseconds::zero()));
             if (revoked()) {
                 return std::unexpected(StreamEnd::source_ended);
             }
@@ -421,7 +421,7 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
         const auto generation = generation_;
         const auto changed = [&] { return generation_ != generation; };
         if (earliest && now) {
-            const auto wait = *earliest <= *now ? Clock::duration::zero() : std::min(*earliest, expires_after(*now)) - *now;
+            const auto wait = *earliest <= *now ? Clock::duration::zero() : (std::min)(*earliest, expires_after(*now)) - *now;
             changed_.wait_for(lock, stop, wait, changed);
         } else {
             changed_.wait(lock, stop, changed);

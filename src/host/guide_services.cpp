@@ -23,9 +23,9 @@ GuideServices::GuideServices(const Parts& parts, const Options& options)
     : parts_(parts), persistence_(persistence_of(parts, options)),
       checkpoint_(parts.events, *persistence_, parts.wall, *parts.diagnostics), restored_(checkpoint_.restore()),
       carriers_(parts.lineup), tuners_(parts.sharing),
-      saver_(checkpoint_, parts.steady, *parts.diagnostics, options.save_interval),
       refresh_(carriers_, tuners_, parts.reception, parts.events, *parts.diagnostics, parts.steady)
 {
+    if (!options.data.empty()) { saver_.emplace(checkpoint_, parts.steady, *parts.diagnostics, options.save_interval); }
 }
 
 delivery::NativeApiFrontend::RouteGroups GuideServices::routes()

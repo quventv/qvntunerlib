@@ -14,7 +14,7 @@ std::expected<std::size_t, application::StreamEnd> OpenStream::read(std::span<st
     QVN_EXPECTS(into.size() >= domain::transport_packet_size);
     const std::scoped_lock reading(read_mutex_);
     if (const auto ready = make_ready(wait); !ready) { return std::unexpected(ready.error()); }
-    std::size_t count = std::min(carry_.size() - carried_, into.size());
+    std::size_t count = (std::min)(carry_.size() - carried_, into.size());
     if (count >= domain::transport_packet_size) { count -= count % domain::transport_packet_size; }
     std::copy_n(carry_.begin() + static_cast<std::ptrdiff_t>(carried_), count, into.begin());
     carried_ += count;

@@ -199,7 +199,7 @@ void ScanJob::publish_progress(const ScanProgress& step)
     }
     for (std::size_t at = status_.services; at < step.services && status_.preview.size() < max_preview_names; ++at) {
         const auto& name = checkpoint_.found[at].name;
-        std::size_t length = std::min(name.size(), max_preview_name_bytes);
+        std::size_t length = (std::min)(name.size(), max_preview_name_bytes);
         if (length < name.size()) {
             while (length != 0 && (static_cast<unsigned char>(name[length]) & 0xc0u) == 0x80u) { --length; }
         }

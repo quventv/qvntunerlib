@@ -66,8 +66,8 @@ std::optional<std::uint16_t> UdpSocket::bind_shared(const std::string& host, std
 
 bool UdpSocket::join_group(const std::string& group, const std::string& interface_address) noexcept
 {
-    const auto group_address = address(group, 0);
-    const auto local = address(interface_address, 0);
+    const auto group_address = UdpAddresses().address(group, 0);
+    const auto local = UdpAddresses().address(interface_address, 0);
     if (!valid() || !group_address || !local) {
         return false;
     }
@@ -79,7 +79,7 @@ bool UdpSocket::join_group(const std::string& group, const std::string& interfac
 
 std::optional<std::uint16_t> UdpSocket::bind_as(const std::string& host, std::uint16_t port, Ownership ownership) noexcept
 {
-    const auto local = address(host, port);
+    const auto local = UdpAddresses().address(host, port);
     if (!valid() || !local) {
         return std::nullopt;
     }

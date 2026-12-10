@@ -9,7 +9,7 @@
 #include "delivery/satip_frontend.hpp"
 
 #include <spdlog/sinks/null_sink.h>
-#include <spdlog/sinks/base_sink.h>
+#include <mutex>
 
 namespace {
 using namespace qvn;
@@ -39,24 +39,31 @@ void notice(qvn_si_callbacks callbacks, SatIpLastError& error, std::int32_t stat
     catch (...) { error.fail(QVN_SI_FAILED, "bridge.notice_failed"); }
 }
 
-class CallbackErrorSink final : public spdlog::sinks::base_sink<std::mutex> {
+/// @brief Tells the host of the bridge that the frontend failed, for each line of the error level and none of the others.
+class CallbackErrorDiagnostics final : public application::Diagnostics {
 public:
-    CallbackErrorSink(qvn_si_callbacks callbacks, SatIpLastError& error) : callbacks_(callbacks), error_(error) {}
-private:
-    void sink_it_(const spdlog::details::log_msg& message) override
+    CallbackErrorDiagnostics(qvn_si_callbacks callbacks, SatIpLastError& error) noexcept : callbacks_(callbacks), error_(error) {}
+
+    /// @inheritdoc
+    [[nodiscard]] bool enabled(application::DiagnosticLevel level) const noexcept override { return level >= application::DiagnosticLevel::error; }
+
+protected:
+    /// @inheritdoc
+    void write(application::DiagnosticLevel, std::string_view, std::string_view) noexcept override
     {
-        if (message.level >= spdlog::level::err) {
-            notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.internal_failure");
-        }
+        const std::scoped_lock lock(mutex_);
+        notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.internal_failure");
     }
-    void flush_() override {}
+
+private:
+    std::mutex mutex_;
     qvn_si_callbacks callbacks_;
     SatIpLastError& error_;
 };
 
-std::shared_ptr<spdlog::logger> server_log(qvn_si_callbacks callbacks, SatIpLastError& error)
+std::shared_ptr<application::Diagnostics> server_diagnostics(qvn_si_callbacks callbacks, SatIpLastError& error)
 {
-    return std::make_shared<spdlog::logger>("SAT>IP bridge", std::make_shared<CallbackErrorSink>(callbacks, error));
+    return std::make_shared<CallbackErrorDiagnostics>(callbacks, error);
 }
 
 class CallbackStream final : public application::ChannelStream {
@@ -157,7 +164,7 @@ struct qvn_si_client {
 
 struct qvn_si_server {
     qvn_si_server(qvn_si_callbacks callbacks, std::size_t tuners)
-        : streams(callbacks, tuners, error), signal(callbacks, tuners), frontend(streams, signal, server_log(callbacks, error)) {}
+        : streams(callbacks, tuners, error), signal(callbacks, tuners), frontend(streams, signal, server_diagnostics(callbacks, error)) {}
     SatIpLastError error;
     CallbackStreams streams;
     CallbackReadings signal;

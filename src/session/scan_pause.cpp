@@ -34,7 +34,7 @@ void ScanPause::wait()
     const auto until = seen + length_;
     for (; !woken.stop_requested() && seen < until; seen = clock_.now()) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - seen);
-        clock_.pause(seen, std::max(left, std::chrono::milliseconds(1)), woken);
+        clock_.pause(seen, (std::max)(left, std::chrono::milliseconds(1)), woken);
     }
 }
 

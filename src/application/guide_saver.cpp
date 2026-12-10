@@ -21,7 +21,7 @@ void GuideSaver::run(const std::stop_token& stop)
     while (!stop.stop_requested()) {
         const auto seen = clock_.now();
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(last + interval_ - seen);
-        clock_.pause(seen, std::max(left, std::chrono::milliseconds(1)), stop);
+        clock_.pause(seen, (std::max)(left, std::chrono::milliseconds(1)), stop);
         if (!stop.stop_requested() && clock_.now() - last >= interval_) {
             save();
             last = clock_.now();

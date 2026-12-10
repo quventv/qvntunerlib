@@ -49,7 +49,7 @@ void RepeatLogSink::sink_it_(const spdlog::details::log_msg& message)
     const auto budget = maximum_payload_bytes - suffix.size();
     const std::string_view payload(message.payload.data(), message.payload.size());
     std::string bounded;
-    bounded.reserve(std::min(payload.size(), budget));
+    bounded.reserve((std::min)(payload.size(), budget));
     for (std::size_t at = 0; at < payload.size() && bounded.size() < budget;) {
         const auto byte = static_cast<unsigned char>(payload[at]);
         if (byte < 0x80) {
