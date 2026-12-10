@@ -46,5 +46,11 @@ std::string GuideDocuments::now(std::span<const application::ChannelNow> answers
     document += ']';
     return document;
 }
+std::string GuideDocuments::refresh(const application::GuideRefreshStatus& status) const
+{
+    return std::format(R"({{"running":{},"total":{},"visited":{},"skipped":{},"events":{},"outcome":"{}","refusal":{}}})", status.running, status.total,
+        status.visited, status.skipped, status.events, application::code_of(status.outcome),
+        status.start_refusal ? JsonText().quoted(application::code_of(*status.start_refusal)) : std::string("null"));
+}
 
 } // namespace qvn::delivery

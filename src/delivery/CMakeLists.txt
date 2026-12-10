@@ -13,6 +13,7 @@ add_library(qvn_delivery STATIC
     device_passport_documents.cpp
     device_routes.cpp
     guide_documents.cpp
+    guide_refresh_routes.cpp
     guide_routes.cpp
     hdhomerun_discovery.cpp
     hdhomerun_discovery_responder.cpp

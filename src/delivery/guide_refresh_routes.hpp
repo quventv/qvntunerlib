@@ -1,0 +1,36 @@
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <string_view>
+
+#include <spdlog/spdlog.h>
+
+#include "application/guide_refresh.hpp"
+#include "delivery/route_group.hpp"
+
+namespace qvn::delivery {
+
+/// @brief Serves the start, the status and the stop of a guide refresh.
+class GuideRefreshRoutes final : public RouteGroup {
+public:
+    /// @brief Makes the routes.
+    /// @param refresh The refresh asked; it outlives this object.
+    /// @param logger The logger requests are written to.
+    /// @exception std::invalid_argument The logger is null.
+    GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<spdlog::logger> logger);
+
+    /// @brief Mounts `POST`, `GET` and `DELETE` of `/api/v1/guide/refresh`.
+    /// @param server The server of the native interface.
+    /// @param token The secret the requests that start and stop a refresh carry.
+    void mount(httplib::Server& server, const BearerToken& token) override;
+
+    /// @inheritdoc
+    [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
+
+private:
+    application::GuideRefreshControl& refresh_;
+    std::shared_ptr<spdlog::logger> logger_;
+};
+
+} // namespace qvn::delivery

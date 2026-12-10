@@ -11,6 +11,8 @@ qvn_add_tests(qvn_application_tests
         guide_assembler_tests.cpp
         guide_checkpoint_tests.cpp
         guide_now_tests.cpp
+        guide_refresh_job_tests.cpp
+        guide_refresh_sources_tests.cpp
         guide_store_tests.cpp
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
