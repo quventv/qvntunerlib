@@ -27,6 +27,12 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/server.hpp` | `Server`, `ServerOptions`, `DiscoveryOptions` and `SatIpOptions`, in the `qvntuner::server` component. |
 | `qvntuner/export.hpp` | `QVNTUNER_API`. |
 
+## Installing and finding the library
+
+`cmake --install <build> --prefix <folder>` installs the shared library with its import library, the archives of the C++ interface, every header of `include/qvntuner` and the files that find them: `qvntunerConfig.cmake`, its version file and `qvntuner.pc`. A project finds the package with `find_package(qvntuner CONFIG REQUIRED)`; the version file accepts any version of the same major number. Three targets come with it: `qvntuner::c_api`, the shared library with the C interface, which is the one surface that is stable in binary; `qvntuner::qvntuner`, the session and the catalog of the C++ interface; and `qvntuner::server`, the component of `qvntuner/server.hpp`, which `find_package(qvntuner CONFIG REQUIRED COMPONENTS server)` names. The C++ interface is stable in source for the compiler that built the archives, which is GCC 16.2 for the packages that are guaranteed; it exports no symbol from the shared library, so a program of another compiler uses the C interface. The packages that the archives link (`spdlog`, `nlohmann_json`, `httplib`, `unofficial-live555` and `Threads`) are found by `find_package` itself. The bridges to TSDuck and SAT>IP are installed beside the library and are loaded from its folder; the libraries they need are not part of the install.
+
+`pkg-config --cflags --libs qvntuner` gives the flags of the C interface. `cmake --build <build> --target docs` writes the documentation of the public headers with Doxygen into `<build>/docs/html`, and a public name, parameter or return value without a comment is an error. `ctest -R package` installs the build into a folder, then builds and runs a project outside the tree that finds the package, in C and in C++, and builds the documentation.
+
 ## Moved-from objects
 
 A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved from may only be destroyed or assigned to. Any other call on it fails a precondition and ends the program; the check is in every build. A function with a precondition is not `noexcept`, since a violation must be observable by a handler that throws; `noexcept` stays on destructors and moves.

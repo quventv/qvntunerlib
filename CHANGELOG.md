@@ -2,6 +2,12 @@
 
 All notable changes to qvntuner are documented in this file. Versions follow Semantic Versioning. The native HTTP interface retains its independent API version.
 
+## [Unreleased]
+
+### Added
+- Install the library with `cmake --install`: the shared library of the C interface, the archives and headers of the C++ interface, `qvntunerConfig.cmake` with its version file (any version of the same major number), `qvntuner.pc`, and the targets `qvntuner::c_api`, `qvntuner::qvntuner` and `qvntuner::server`. A test installs the build and compiles a project outside the tree against it, in C and in C++.
+- Write the documentation of the public headers with `cmake --build <build> --target docs`; a name, parameter or return value that lacks a comment fails it.
+
 ## [0.9.0] - 2026-12-10
 
 ### Added
