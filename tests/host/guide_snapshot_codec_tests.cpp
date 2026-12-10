@@ -170,3 +170,16 @@ TEST_CASE("A snapshot of a version this reader does not know is refused after it
 
     CHECK_FALSE(rig.codec.restored(text, rig.log).has_value());
 }
+TEST_CASE("An object that stands anywhere but in the list of events is not an event, though it looks like one", "[host][guide][codec]")
+{
+    Rig rig;
+    const auto written = rig.codec.written(std::vector{event(1)}, noon);
+    const auto first = written.find('[') + 1;
+    const auto last = written.find("],\"savedAt\"");
+    const auto entry = written.substr(first, last - first);
+
+    CHECK(rig.codec.restored(R"({"events":[],"savedAt":0,"version":1})", rig.log).has_value());
+    CHECK_FALSE(rig.codec.restored(R"({"events":[],"extra":{"a":)" + entry + R"(},"savedAt":0,"version":1})", rig.log).has_value());
+    CHECK_FALSE(rig.codec.restored(R"({"events":[],"extra":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
+    CHECK(rig.codec.restored(R"({"events":[)" + entry + R"(],"savedAt":0,"version":1})", rig.log).has_value());
+}

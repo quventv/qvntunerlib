@@ -133,11 +133,13 @@ public:
     }
 };
 
-/// @brief Joins the pieces of the long description that follow one another from the first.
+/// @brief Joins the pieces of the long description that follow one another from the first, taking their text.
+/// @details The text of the first piece is moved into the result, so the pieces of that language are left with their text
+/// emptied or moved from and must not be read again; the caller owns them and reads no more than their language afterwards.
 /// @param pieces The pieces in any order.
 /// @param language The language to join.
 /// @return The text of the pieces numbered 0, 1, 2 and so on up to the first number missing.
-std::string joined(std::vector<EventFacts::ExtendedPiece>& pieces, const domain::LanguageCode& language)
+std::string take_joined(std::vector<EventFacts::ExtendedPiece>& pieces, const domain::LanguageCode& language)
 {
     std::vector<EventFacts::ExtendedPiece*> chosen;
     std::size_t total = 0;
@@ -179,7 +181,7 @@ EventReading composed(EventFacts facts)
     }
     if (!facts.extended.empty()) {
         const bool spoken = std::ranges::any_of(facts.extended, [&](const auto& piece) { return piece.language == language; });
-        reading.details.extended_description = joined(facts.extended, spoken ? language : facts.extended.front().language);
+        reading.details.extended_description = take_joined(facts.extended, spoken ? language : facts.extended.front().language);
     }
     reading.details.content = std::move(facts.content);
     reading.details.ratings = std::move(facts.ratings);

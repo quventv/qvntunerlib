@@ -15,8 +15,8 @@ namespace qvn::host {
 /// @details Only the files of the persistence library include this header, which names the JSON library.
 class BoundedJson final {
 public:
-    /// @brief Receives an element of the document the moment it is complete.
-    using Element = std::function<void(nlohmann::json&)>;
+    /// @brief Receives an element of the document the moment it is complete, with the key of the value that holds it.
+    using Element = std::function<void(const std::string&, nlohmann::json&)>;
 
     /// @brief Parses a document.
     /// @param contents The text.
@@ -35,7 +35,7 @@ public:
     /// @param contents The text.
     /// @param deepest The deepest nesting allowed.
     /// @param depth The depth of the objects to hand over: zero is the document, one the values of its keys, two the objects of an array so held.
-    /// @param element Receives each object of that depth once it is complete; what it throws leaves this function.
+    /// @param element Receives each object of that depth once it is complete, with the key at the depth above it, which names the list or the object that holds it, or an empty text at the depth zero; what it throws leaves this function.
     /// @return The document without those objects.
     /// @exception std::invalid_argument The nesting is deeper than allowed, an object repeats a key, or `element` refused an object.
     /// @exception nlohmann::json::exception The text is not JSON, or `element` met a value it could not read.
@@ -49,15 +49,17 @@ private:
     {
         using Json = nlohmann::json;
         std::map<int, std::set<std::string>> object_keys;
-        auto bounded = [&object_keys, deepest, element, depth](int at, Json::parse_event_t event, Json& parsed) {
+        std::map<int, std::string> last_key;
+        auto bounded = [&object_keys, &last_key, deepest, element, depth](int at, Json::parse_event_t event, Json& parsed) {
             if (at > deepest) { throw std::invalid_argument("snapshot nesting exceeds bound"); }
             if (event == Json::parse_event_t::object_start) { object_keys[at + 1].clear(); }
-            if (event == Json::parse_event_t::key && !object_keys[at].insert(parsed.get<std::string>()).second) {
-                throw std::invalid_argument("duplicate snapshot key");
+            if (event == Json::parse_event_t::key) {
+                last_key[at] = parsed.get<std::string>();
+                if (!object_keys[at].insert(last_key[at]).second) { throw std::invalid_argument("duplicate snapshot key"); }
             }
             if (event == Json::parse_event_t::object_end) { object_keys.erase(at + 1); }
             if (element != nullptr && event == Json::parse_event_t::object_end && at == depth) {
-                (*element)(parsed);
+                (*element)(depth > 0 ? last_key[depth - 1] : std::string(), parsed);
                 return false;
             }
             return true;

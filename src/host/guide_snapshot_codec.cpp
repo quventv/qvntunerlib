@@ -192,7 +192,8 @@ private:
     [[nodiscard]] std::vector<GuideEvent> read(const std::string& contents, std::string* spent) const
     {
         std::vector<GuideEvent> events;
-        const auto document = BoundedJson().parse(contents, 8, event_depth, [&](Json& entry) {
+        const auto document = BoundedJson().parse(contents, 8, event_depth, [&](const std::string& container, Json& entry) {
+            if (container != "events") { throw std::invalid_argument("snapshot event outside the list of events"); }
             if (events.size() >= limits_.events) { throw std::invalid_argument("snapshot event count outside bound"); }
             events.push_back(read_event(entry));
         });
