@@ -26,7 +26,7 @@ The C interface supports 64-bit targets only, and the layout of each structure i
 
 ## The C++ interface
 
-The public names are those of namespace `qvntuner` that the headers in `include/qvntuner/*.hpp` declare, and `QVNTUNER_API` marks what the shared library exports. Namespace `qvn`, the sources and every header outside `include/qvntuner/` are internal.
+The public names are those of namespace `qvntuner` that the headers in `include/qvntuner/*.hpp` declare. The C++ interface is supplied as static libraries with these headers, so a program links it into itself; the shared library `qvntuner` exports the functions of the C interface and nothing else, as `src/cabi/exports.txt` lists them. `QVNTUNER_API` marks the symbols of a build of the C++ interface as a shared library, which no build makes. Namespace `qvn`, the sources and every header outside `include/qvntuner/` are internal.
 
 From 1.0.0, within a major version, these stay as released: the names and signatures of the functions, classes and enumerations; the meaning of each function as [sdk.md](sdk.md) states it, threads and lifetimes included; the values of `Error` and the text `code_of` gives each one. An enumeration gains values at its end only. A structure of the interface gains a member only at its end and with a default value, so a caller that names its fields keeps compiling.
 
@@ -102,6 +102,7 @@ Three negative statuses belong to the boundary and have no value in `Error`: `QV
 | C interface | Any compiler for C11 or C23, or C++, on a 64-bit target; the header includes only `stdint.h`. |
 
 The guarantee on GCC 16.2 is the one the C++ interface needs, since its binary form depends on the compiler and the standard library. The C interface does not depend on either.
+
 ## Deprecation
 
 A function, constant or field is deprecated in a minor release: the header marks it, the changelog names it under Deprecated, and it keeps working until the next major release removes it. Nothing a documented use depends on is removed in a minor release. A deprecated item is removed no sooner than the next major version, whose changelog lists it under Removed. Nothing is deprecated in 0.9.0.
