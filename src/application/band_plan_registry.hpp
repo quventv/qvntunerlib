@@ -16,7 +16,8 @@ namespace qvn::application {
 /// @brief Names the band plans of a table and hands each out by name.
 /// @details A table is text, one plan per line: `name kind first/width*channels ...`. The name is lowercase letters,
 /// digits and hyphens; the kind selects the leaf that makes the plan; each block is the centre of its first channel,
-/// the channel width and the channel count, in hertz. Text from `#` to the end of a line is a comment.
+/// the channel width and the channel count, in hertz. The `cable` kind also takes `symbols=a,b,...`, the symbol rates
+/// to try on each channel, most likely first. Text from `#` to the end of a line is a comment.
 class BandPlanRegistry final {
 public:
     /// @brief The most bytes a table may hold.

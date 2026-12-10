@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <utility>
 #include <vector>
 
@@ -34,6 +37,33 @@ public:
 
 private:
     ChannelGrid grid_;
+};
+
+/// @brief Offers each channel of a grid as a DVB-C carrier at each listed symbol rate, in the order listed.
+/// @details The modulation is left to the tuner.
+class CableGridPlan final : public CarrierPlan {
+public:
+    /// @brief The most symbol rates a plan lists.
+    static constexpr std::size_t max_symbol_rates = 8;
+
+    /// @brief Makes a plan over a grid.
+    /// @param grid The channels to ask.
+    /// @param symbol_rates The rates to try on each channel, in symbols per second, most likely first.
+    /// @return The plan, or `BandPlanError::range` when no rate is listed, more than `max_symbol_rates` are, a rate is
+    /// zero, repeated, or not below the width of every channel.
+    [[nodiscard]] static std::expected<CableGridPlan, BandPlanError> make(ChannelGrid grid, std::vector<std::uint32_t> symbol_rates);
+
+    /// @inheritdoc
+    [[nodiscard]] std::vector<CarrierAlternatives> groups() const override;
+
+private:
+    CableGridPlan(ChannelGrid grid, std::vector<std::uint32_t> symbol_rates) noexcept
+        : grid_(std::move(grid)), symbol_rates_(std::move(symbol_rates))
+    {
+    }
+
+    ChannelGrid grid_;
+    std::vector<std::uint32_t> symbol_rates_;
 };
 
 } // namespace qvn::application

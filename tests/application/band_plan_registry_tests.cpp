@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <map>
 #include <set>
 #include <string>
 
@@ -81,12 +82,16 @@ TEST_CASE("A name that is not in the table is refused, whatever its spelling", "
 
 TEST_CASE("Every kind a table may name makes a plan", "[band][registry]")
 {
+    const std::map<std::string_view, std::string_view> samples{
+        {"terrestrial", one_block}, {"atsc", one_block}, {"cable", "474000000/8000000*1 symbols=6900000"}};
     const auto kinds = BandPlanRegistry::kinds();
     REQUIRE_FALSE(kinds.empty());
     CHECK(std::set<std::string_view>(kinds.begin(), kinds.end()).size() == kinds.size());
+    CHECK(samples.size() == kinds.size());
     for (const auto kind : kinds) {
-        const auto parsed = BandPlanRegistry::parse("x " + std::string(kind) + " " + std::string(one_block));
         INFO(kind);
+        REQUIRE(samples.contains(kind));
+        const auto parsed = BandPlanRegistry::parse("x " + std::string(kind) + " " + std::string(samples.at(kind)));
         REQUIRE(parsed);
         const auto plan = parsed->make("x");
         REQUIRE(plan);
@@ -152,6 +157,64 @@ TEST_CASE("A table line is refused with its number and the reason", "[band][regi
     REQUIRE_FALSE(parsed);
     CHECK(parsed.error().error == bad.error);
     CHECK(parsed.error().line == bad.line);
+}
+
+TEST_CASE("A cable line offers each symbol rate on each channel in the order listed", "[band][registry][cable]")
+{
+    const auto swapped = BandPlanRegistry::parse("kabel cable symbols=6900000,6875000 114000000/8000000*2 130000000/8000000*1");
+    REQUIRE(swapped);
+    const auto groups = (*swapped->make("kabel"))->groups();
+    REQUIRE(groups.size() == 3);
+    const std::uint64_t expected[]{114'000'000, 122'000'000, 130'000'000};
+    for (std::size_t at = 0; at < groups.size(); ++at) {
+        const auto candidates = groups[at].candidates();
+        REQUIRE(candidates.size() == 2);
+        const auto& first = dynamic_cast<const domain::CableMultiplex&>(*candidates[0]);
+        const auto& second = dynamic_cast<const domain::CableMultiplex&>(*candidates[1]);
+        CHECK(first.frequency().hertz() == expected[at]);
+        CHECK(second.frequency().hertz() == expected[at]);
+        CHECK(first.symbol_rate() == 6'900'000);
+        CHECK(second.symbol_rate() == 6'875'000);
+    }
+}
+
+TEST_CASE("A symbols option is refused where the kind or the list does not take it", "[band][registry][cable]")
+{
+    struct Case {
+        std::string text;
+        BandPlanError error;
+    };
+    const auto bad = GENERATE(
+        Case{"a cable 474000000/8000000*1", BandPlanError::syntax},
+        Case{"a terrestrial 474000000/8000000*1 symbols=6900000", BandPlanError::syntax},
+        Case{"a atsc 473000000/6000000*1 symbols=6900000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=6900000,", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=,6900000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=6900000,,6875000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=69e5", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=-1", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=6900000 symbols=6875000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 speed=6900000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 =6900000", BandPlanError::syntax},
+        Case{"a cable 474000000/8000000*1 symbols=4294967296", BandPlanError::range},
+        Case{"a cable 474000000/8000000*1 symbols=0", BandPlanError::range},
+        Case{"a cable 474000000/8000000*1 symbols=8000000", BandPlanError::range},
+        Case{"a cable 474000000/8000000*1 symbols=6900000,6900000", BandPlanError::range},
+        Case{"a cable 474000000/8000000*1 114000000/6000000*1 symbols=6900000", BandPlanError::range},
+        Case{"a cable 474000000/8000000*1 symbols=1,2,3,4,5,6,7,8,9", BandPlanError::range});
+    INFO(bad.text);
+    const auto parsed = BandPlanRegistry::parse(bad.text);
+    REQUIRE_FALSE(parsed);
+    CHECK(parsed.error().error == bad.error);
+    CHECK(parsed.error().line == 1);
+}
+
+TEST_CASE("A cable line takes the most rates a plan admits and a rate just under the width", "[band][registry][cable]")
+{
+    const auto parsed = BandPlanRegistry::parse("a cable 474000000/8000000*1 symbols=7999999,1,2,3,4,5,6,7");
+    REQUIRE(parsed);
+    CHECK((*parsed->make("a"))->groups().front().candidates().size() == 8);
 }
 
 TEST_CASE("A table without a plan is empty, however much it holds", "[band][registry]")

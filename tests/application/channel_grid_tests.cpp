@@ -94,6 +94,21 @@ TEST_CASE("The terrestrial leaf offers DVB-T and then DVB-T2 on each channel", "
     CHECK(as_plan.carriers().size() == 6);
 }
 
+TEST_CASE("The cable leaf refuses a rate list that cannot fit a channel", "[band][grid][cable]")
+{
+    const auto eight = *grid_of({{474'000'000, 8'000'000, 1}});
+    const auto mixed = *grid_of({{474'000'000, 8'000'000, 1}, {114'000'000, 6'000'000, 1}});
+    CHECK(application::CableGridPlan::make(eight, {7'999'999}));
+    CHECK(application::CableGridPlan::make(mixed, {5'999'999}));
+    CHECK(application::CableGridPlan::make(eight, {}).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(eight, {0}).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(eight, {8'000'000}).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(mixed, {7'000'000}).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(eight, {6'900'000, 6'875'000, 6'900'000}).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(eight, std::vector<std::uint32_t>(9, 1)).error() == BandPlanError::range);
+    CHECK(application::CableGridPlan::make(eight, {1, 2, 3, 4, 5, 6, 7, 8}));
+}
+
 TEST_CASE("The ATSC leaf offers one carrier on each channel", "[band][grid]")
 {
     const application::AtscGridPlan plan(*grid_of({{473'000'000, 6'000'000, 2}}));
