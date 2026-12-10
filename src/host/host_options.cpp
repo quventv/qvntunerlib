@@ -9,7 +9,7 @@
 #include <set>
 
 #include "application/carrier_grammar.hpp"
-#include "application/european_band_plan.hpp"
+#include "application/band_plan_registry.hpp"
 #include "application/tuner.hpp"
 
 namespace qvn::host {
@@ -18,6 +18,8 @@ namespace {
 
 constexpr std::size_t longest_name = 64;
 constexpr std::string_view emulated_carrier = "474000000";
+// The plan a host scans when it names none.
+constexpr std::string_view default_plan = "europe";
 constexpr std::uint16_t longest_guide_listen = 600;
 
 /// @brief Parses an entire unsigned integer.
@@ -112,6 +114,8 @@ constexpr std::array value_options{
         return {};
     }},
     ValueOption{"--emulate", read_text<&HostOptions::emulate>},
+    ValueOption{"--plan", read_text<&HostOptions::plan>},
+    ValueOption{"--plan-file", read_text<&HostOptions::plan_file>},
     ValueOption{"--backend", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
         const bool word = std::ranges::all_of(value, [](char each) { return each >= 'a' && each <= 'z'; });
         if (value.empty() || value.size() > longest_name || !word) { return std::unexpected(ValueRefusal{}); }
@@ -201,8 +205,30 @@ constexpr std::array switches{
     return {};
 }
 
-[[nodiscard]] std::expected<HostOptions, std::string> finish(HostOptions options, bool named_backend, std::vector<std::string> carrier_specs)
+/// @brief Holds what the arguments and the configuration said before it is checked as a whole.
+struct Collected {
+    HostOptions options;
+    bool named_backend = false;
+    std::vector<std::string> carrier_specs;
+};
+
+/// @brief Reads the plan table of the host: the compiled one, or the text of `--plan-file`.
+/// @param table The text of the file, or nothing for the compiled table.
+/// @return The registry, or the refusal naming the code and the line.
+[[nodiscard]] std::expected<application::BandPlanRegistry, std::string> plans_of(std::optional<std::string_view> table)
 {
+    if (!table) { return application::BandPlanRegistry::embedded(); }
+    auto parsed = application::BandPlanRegistry::parse(*table);
+    if (parsed) { return std::move(*parsed); }
+    const auto line = parsed.error().line == 0 ? std::string() : " at line " + std::to_string(parsed.error().line);
+    return std::unexpected("--plan-file: " + std::string(application::code_of(parsed.error().error)) + line);
+}
+
+[[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table)
+{
+    auto& options = collected.options;
+    auto& carrier_specs = collected.carrier_specs;
+    const bool named_backend = collected.named_backend;
     if (!options.emulate.empty() && !carrier_specs.empty()) {
         return std::unexpected("--emulate takes the place of --carrier");
     }
@@ -215,8 +241,19 @@ constexpr std::array switches{
         // The recording is one multiplex: a nominal carrier names it.
         carrier_specs.emplace_back(emulated_carrier);
     }
+    if (!options.plan.empty() && !carrier_specs.empty()) {
+        return std::unexpected("--plan takes the place of --carrier and --emulate");
+    }
+    if (options.plan_file.empty() != !plan_table.has_value()) {
+        return std::unexpected("--plan-file cannot read");
+    }
+    auto plans = plans_of(plan_table);
+    if (!plans) { return std::unexpected(plans.error()); }
+    options.plans = std::make_shared<const application::BandPlanRegistry>(std::move(*plans));
     if (carrier_specs.empty()) {
-        options.carrier_plan = std::make_shared<application::EuropeanBandPlan>();
+        auto plan = options.plans->make(options.plan.empty() ? default_plan : std::string_view(options.plan));
+        if (!plan) { return std::unexpected("--plan: " + std::string(application::code_of(plan.error()))); }
+        options.carrier_plan = std::move(*plan);
     } else {
         auto plan = application::ExplicitCarrierPlan::parse(carrier_specs);
         if (!plan) { return std::unexpected("--carrier: " + std::string(application::code_of(plan.error()))); }
@@ -240,10 +277,34 @@ constexpr std::array switches{
         options.satip_port == options.satip_description_port)) {
         return std::unexpected("SAT>IP ports must be distinct from each other and the HTTP ports");
     }
-    return options;
+    return std::move(options);
 }
 
 constexpr std::size_t maximum_configuration_bytes = 65536;
+
+/// @brief Reads a file of the host up to a limit.
+/// @param file The path.
+/// @param limit The most bytes read; one more is read to tell a longer file.
+/// @param option The option that named the file, for the refusal.
+/// @return The contents, at most `limit + 1` bytes, or the refusal.
+[[nodiscard]] std::expected<std::string, std::string> contents_of(const std::string& file, std::size_t limit, std::string_view option)
+{
+    std::error_code file_error;
+    if (!std::filesystem::is_regular_file(file, file_error)) {
+        return std::unexpected(std::string(option) + " is not a readable regular file");
+    }
+    std::ifstream input(file, std::ios::binary);
+    if (!input) {
+        return std::unexpected(std::string(option) + " cannot open");
+    }
+    std::string contents(limit + 1, '\0');
+    input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    contents.resize(static_cast<std::size_t>(input.gcount()));
+    if (input.bad() || (!input.eof() && input.fail())) {
+        return std::unexpected(std::string(option) + " cannot read");
+    }
+    return contents;
+}
 
 [[nodiscard]] std::string_view trim(std::string_view value)
 {
@@ -256,12 +317,13 @@ constexpr std::size_t maximum_configuration_bytes = 65536;
 
 } // namespace
 
-std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments) const
-{
-    return read(arguments, {});
-}
+namespace {
 
-std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments, std::string_view configuration) const
+/// @brief Applies the configuration text, then the arguments over it.
+/// @param arguments Arguments without --config.
+/// @param configuration Key=value text.
+/// @return What was said, or a named refusal.
+[[nodiscard]] std::expected<Collected, std::string> collect(std::span<const std::string_view> arguments, std::string_view configuration)
 {
     if (configuration.size() > maximum_configuration_bytes) {
         return std::unexpected("--config exceeds 65536 bytes");
@@ -321,7 +383,22 @@ std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const 
     if (const auto parsed = apply(options, named_backend, carrier_specs, arguments); !parsed) {
         return std::unexpected(parsed.error());
     }
-    return finish(std::move(options), named_backend, std::move(carrier_specs));
+    return Collected{std::move(options), named_backend, std::move(carrier_specs)};
+}
+
+} // namespace
+
+std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments) const
+{
+    return read(arguments, {});
+}
+
+std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments, std::string_view configuration,
+    std::optional<std::string_view> plan_table) const
+{
+    auto collected = collect(arguments, configuration);
+    if (!collected) { return std::unexpected(collected.error()); }
+    return finish(std::move(*collected), plan_table);
 }
 
 std::expected<HostOptions, std::string> HostOptionsReader::read_with_file(std::span<const std::string_view> arguments) const
@@ -341,24 +418,18 @@ std::expected<HostOptions, std::string> HostOptionsReader::read_with_file(std::s
             file = arguments[++at];
         }
     }
-    if (!file) {
-        return read(command);
+    std::string configuration;
+    if (file) {
+        auto contents = contents_of(*file, maximum_configuration_bytes, "--config");
+        if (!contents) { return std::unexpected(contents.error()); }
+        configuration = std::move(*contents);
     }
-    std::error_code file_error;
-    if (!std::filesystem::is_regular_file(*file, file_error)) {
-        return std::unexpected("--config is not a readable regular file");
-    }
-    std::ifstream input(*file, std::ios::binary);
-    if (!input) {
-        return std::unexpected("--config cannot open");
-    }
-    std::string contents(maximum_configuration_bytes + 1, '\0');
-    input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
-    contents.resize(static_cast<std::size_t>(input.gcount()));
-    if (input.bad() || (!input.eof() && input.fail())) {
-        return std::unexpected("--config cannot read");
-    }
-    return read(command, contents);
+    auto collected = collect(command, configuration);
+    if (!collected) { return std::unexpected(collected.error()); }
+    if (collected->options.plan_file.empty()) { return finish(std::move(*collected), std::nullopt); }
+    const auto table = contents_of(collected->options.plan_file, application::BandPlanRegistry::max_text_bytes, "--plan-file");
+    if (!table) { return std::unexpected(table.error()); }
+    return finish(std::move(*collected), *table);
 }
 
 } // namespace qvn::host

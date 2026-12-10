@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "application/band_plan_registry.hpp"
 #include "application/carrier_plan.hpp"
 
 namespace qvn::host {
@@ -49,7 +51,13 @@ struct HostOptions {
     std::string name = "Quven tuner";
     /// @brief Whether detail is logged.
     bool verbose = false;
-    /// @brief The effective carrier plan, explicit, European default or a recording.
+    /// @brief The band plan to scan, by its name in the plan table; empty for the European one.
+    std::string plan;
+    /// @brief A file whose plan table takes the place of the compiled one; empty for none.
+    std::string plan_file;
+    /// @brief The plan table in effect, compiled or read from `plan_file`.
+    std::shared_ptr<const application::BandPlanRegistry> plans;
+    /// @brief The effective carrier plan: explicit carriers, a recording, or the named band plan.
     std::shared_ptr<const application::CarrierPlan> carrier_plan;
 };
 
@@ -58,7 +66,7 @@ class HostOptionsReader final {
 public:
     /// @brief The options the host accepts, one per line.
     static constexpr std::string_view usage =
-        "usage: qvntuner [--child <parent-pid>] [--data <folder>] [--carrier <spec>... | --emulate <file.ts>] [--backend <name>] [--device <name>] [--listen <ipv4>] [--port <1-65535>]\n"
+        "usage: qvntuner [--child <parent-pid>] [--data <folder>] [--carrier <spec>... | --emulate <file.ts> | --plan <name>] [--plan-file <file>] [--backend <name>] [--device <name>] [--listen <ipv4>] [--port <1-65535>]\n"
         "                [--api-port <1-65535>] [--guide-seconds <0-600>] [--lock-wait-ms <1-60000>] [--device-id <8 hex digits>] [--name <text>]\n"
         "                [--satip | --no-satip] [--satip-port <1-65535>] [--satip-description-port <1-65535>] [--discovery | --no-discovery] [--verbose | --no-verbose] [--config <file>]\n"
         "       qvntuner --service --config <file>\n"
@@ -79,8 +87,10 @@ public:
     /// @brief Reads configuration text before applying command line overrides.
     /// @param arguments Arguments without --config.
     /// @param configuration Key=value text.
+    /// @param plan_table The text of the file `--plan-file` names; required exactly when the option is given.
     /// @return Effective options or a named refusal.
-    [[nodiscard]] std::expected<HostOptions, std::string> read(std::span<const std::string_view> arguments, std::string_view configuration) const;
+    [[nodiscard]] std::expected<HostOptions, std::string> read(std::span<const std::string_view> arguments, std::string_view configuration,
+        std::optional<std::string_view> plan_table = std::nullopt) const;
 };
 
 } // namespace qvn::host

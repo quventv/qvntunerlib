@@ -44,6 +44,8 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 | `--device <name>` | Device to open | `:0` |
 | `--carrier <spec>` | Carrier to receive, repeatable (see below) | European band plan |
 | `--emulate <file.ts>` | Receive from a recorded stream | |
+| `--plan <name>` | Band plan to scan: `europe`, `uk`, `france` or `usa` | `europe` |
+| `--plan-file <file>` | Plan table that takes the place of the built-in one | |
 | `--data <folder>` | Line-up, logs and state | |
 | `--listen <ipv4>` | Address of the HTTP servers | `127.0.0.1` |
 | `--port`, `--api-port` | HDHomeRun port and HTTP interface port | 5004, 5005 |

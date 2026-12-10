@@ -8,6 +8,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
 - Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
 - Name the product version as `FirmwareVersion` in `discover.json`.
+- Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 
 ### Changed
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.

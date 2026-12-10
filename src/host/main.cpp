@@ -270,6 +270,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     const application::LineupGuide guide(lineup, events);
     const application::ChannelNumbering numbering;
     const application::ScanUseCase rescan(numbering, [] { std::this_thread::sleep_for(busy_wait); });
+    SPDLOG_LOGGER_INFO(log, "A scan asks {} carrier groups; the plan table names {} plans.", options->carrier_plan->groups().size(), options->plans->names().size());
     application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);

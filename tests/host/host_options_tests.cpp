@@ -1,5 +1,6 @@
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,7 +64,7 @@ TEST_CASE("Every option the usage names has a reader of its own", "[host][option
         named.emplace_back(host_usage.substr(at, end - at));
         at = host_usage.find("--", end);
     }
-    REQUIRE(named.size() == 22);
+    REQUIRE(named.size() == 24);
 
     for (const std::string& option : named) {
         CAPTURE(option);
@@ -331,4 +332,74 @@ TEST_CASE("SAT>IP is opt-in, has a distinct port, and cannot be enabled in child
     const auto disabled = read({"--satip", "--no-satip"});
     REQUIRE(disabled);
     CHECK_FALSE(disabled->satip);
+}
+
+TEST_CASE("A host scans the European plan unless a plan is named", "[host][options][plan]")
+{
+    const auto unnamed = read({});
+    const auto named = read({"--plan", "usa"});
+    const std::vector<std::string_view> none;
+    const auto configured = HostOptionsReader().read(none, "plan = uk\n");
+
+    REQUIRE(unnamed.has_value());
+    CHECK(unnamed->carrier_plan->groups().size() == 36);
+    REQUIRE(unnamed->plans);
+    REQUIRE(named.has_value());
+    CHECK(named->carrier_plan->groups().size() == 35);
+    CHECK(named->carrier_plan->carriers().front()->frequency().hertz() == 57'000'000);
+    REQUIRE(configured.has_value());
+    CHECK(configured->carrier_plan->groups().size() == 28);
+}
+
+TEST_CASE("A plan that is unknown or given beside explicit carriers is refused by name", "[host][options][plan]")
+{
+    CHECK(refusal_of(read({"--plan", "atlantis"})) == "--plan: band_plan.unknown_plan");
+    CHECK(refusal_of(read({"--plan", "uk", "--carrier", "546000000"})) == "--plan takes the place of --carrier and --emulate");
+    CHECK(refusal_of(read({"--plan", "uk", "--emulate", "recording.ts"})) == "--plan takes the place of --carrier and --emulate");
+    CHECK(refusal_of(read({"--plan"})) == "missing value of --plan");
+}
+
+TEST_CASE("A plan file takes the place of the compiled table, whole", "[host][options][plan]")
+{
+    const std::vector<std::string_view> cable{"--plan-file", "plans.txt", "--plan", "cable-eu"};
+    const std::vector<std::string_view> unnamed{"--plan-file", "plans.txt"};
+    constexpr std::string_view table = "# operator grid\ncable-eu cable 114000000/8000000*94 symbols=6900000,6875000\n";
+
+    const auto chosen = HostOptionsReader().read(cable, {}, table);
+
+    REQUIRE(chosen.has_value());
+    CHECK(chosen->carrier_plan->groups().size() == 94);
+    CHECK(chosen->carrier_plan->carriers().size() == 188);
+    CHECK(chosen->plans->names() == std::vector<std::string_view>{"cable-eu"});
+    CHECK(refusal_of(HostOptionsReader().read(unnamed, {}, table)) == "--plan: band_plan.unknown_plan");
+    CHECK(refusal_of(HostOptionsReader().read(unnamed, {}, "europe terrestrial 474000000/8000000*28\nbroken\n")) ==
+        "--plan-file: band_plan.syntax at line 2");
+    CHECK(refusal_of(HostOptionsReader().read(unnamed, {}, "")) == "--plan-file: band_plan.empty");
+    CHECK(refusal_of(HostOptionsReader().read(unnamed, {})) == "--plan-file cannot read");
+    const std::vector<std::string_view> none;
+    CHECK(refusal_of(HostOptionsReader().read(none, {}, table)) == "--plan-file cannot read");
+}
+
+TEST_CASE("A plan file is read from disk within its limit and refused when it is no regular file", "[host][options][plan]")
+{
+    const auto folder = std::filesystem::temp_directory_path() / ("qvn-plan-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(folder);
+    const auto file = (folder / "plans.txt").string();
+    { std::ofstream(file, std::ios::binary) << "north terrestrial 474000000/8000000*4\n"; }
+    const auto large = (folder / "large.txt").string();
+    { std::ofstream(large, std::ios::binary) << std::string(qvn::application::BandPlanRegistry::max_text_bytes + 1, '#'); }
+    const std::string directory = folder.string();
+
+    const std::vector<std::string_view> read_file{"--plan-file", file, "--plan", "north"};
+    const std::vector<std::string_view> too_large{"--plan-file", large};
+    const std::vector<std::string_view> not_a_file{"--plan-file", directory};
+    const auto options = HostOptionsReader().read_with_file(read_file);
+    const auto oversized = HostOptionsReader().read_with_file(too_large);
+    const auto folder_named = HostOptionsReader().read_with_file(not_a_file);
+    std::filesystem::remove_all(folder);
+
+    REQUIRE(options.has_value());
+    CHECK(options->carrier_plan->groups().size() == 4);
+    CHECK(refusal_of(oversized) == "--plan-file: band_plan.too_large");
+    CHECK(refusal_of(folder_named) == "--plan-file is not a readable regular file");
 }
