@@ -295,6 +295,52 @@ TEST_CASE("A scan that finds nothing, or loses its tuner, keeps the line-up", "[
     CHECK(fixture.lineup.services().size() == 2);
 }
 
+namespace {
+
+Channel restored_channel()
+{
+    return Channel{NumberedService{ScannedService{1, 1, ServiceId(9), std::nullopt, "old"}, 7},
+        std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(474'000'000).value(), 8'000'000u, std::nullopt)};
+}
+
+} // namespace
+
+TEST_CASE("A background scan over a restored line-up leaves it served until the scan completes, then replaces it", "[application][scan][job][startup]")
+{
+    Fixture fixture;
+    fixture.lineup.replace_restored({restored_channel()});
+    fixture.hold();
+
+    REQUIRE(fixture.job.start().has_value());
+    REQUIRE(fixture.script.tuning.try_acquire_for(2s));
+    CHECK(fixture.lineup.origin() == LineupOrigin::restored);
+    REQUIRE(fixture.lineup.services().size() == 1);
+    CHECK(fixture.lineup.services()[0].number == 7);
+
+    fixture.script.may_tune.release(2);
+    CHECK(fixture.ended().outcome == ScanOutcome::completed);
+    CHECK(fixture.lineup.origin() == LineupOrigin::scanned);
+    CHECK(fixture.lineup.services().size() == 2);
+}
+
+TEST_CASE("A background scan that finds nothing or is interrupted leaves the restored line-up as it was", "[application][scan][job][startup]")
+{
+    Fixture fixture;
+    fixture.lineup.replace_restored({restored_channel()});
+
+    fixture.script.silent = true;
+    REQUIRE(fixture.job.start().has_value());
+    CHECK(fixture.ended().outcome == ScanOutcome::nothing_found);
+    CHECK(fixture.lineup.origin() == LineupOrigin::restored);
+    CHECK(fixture.lineup.services().size() == 1);
+
+    fixture.script.silent = false;
+    fixture.script.refusal = TunerError::gone;
+    REQUIRE(fixture.job.start().has_value());
+    CHECK(fixture.ended().outcome == ScanOutcome::interrupted);
+    CHECK(fixture.lineup.origin() == LineupOrigin::restored);
+    CHECK(fixture.lineup.services().size() == 1);
+}
 TEST_CASE("Destroying the job during a scan stops it after its carrier", "[application][scan][job]")
 {
     Fixture fixture;

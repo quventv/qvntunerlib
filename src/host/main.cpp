@@ -45,6 +45,7 @@
 #include "host/file_lineup_persistence.hpp"
 #include "host/guide_services.hpp"
 #include "host/host_lifecycles.hpp"
+#include "host/initial_scan.hpp"
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
@@ -168,10 +169,9 @@ std::string token_from_environment(spdlog::logger& log)
     return token;
 }
 
-int serve(const host::HostOptions& settings, application::HostLifecycle& lifecycle, bool service = false)
+int serve(const host::HostOptions& settings, application::HostLifecycle& lifecycle, host::HostMode mode)
 {
     const auto* options = &settings;
-    const bool child = options->parent != 0;
     std::vector<spdlog::sink_ptr> sinks{std::make_shared<spdlog::sinks::stderr_sink_mt>()};
     bool data_log_failed = false;
     if (!options->data.empty()) {
@@ -203,7 +203,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         SPDLOG_LOGGER_WARN(log, "Data log unavailable; continuing on stderr.");
     }
     const std::string token = token_from_environment(*log);
-    if (child && token.empty()) {
+    if (mode == host::HostMode::child && token.empty()) {
         SPDLOG_LOGGER_ERROR(log, "Child mode requires QVNTUNER_TOKEN.");
         return 2;
     }
@@ -236,8 +236,9 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
     application::Lineup lineup;
     lineup.replace_restored(persistence->load());
+    const auto initial = host::InitialScanChoice().of(mode, lineup.origin());
     std::optional<application::ScanStartError> initial_refusal;
-    if (!service && !child) {
+    if (initial == host::InitialScan::before_serving) {
         const auto generation = persistence->begin_scan(lineup.snapshot());
         if (!generation) {
             initial_refusal = application::scan_start_error(generation.error());
@@ -260,7 +261,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         return 0;
     }
     const std::size_t channels = lineup.services().size();
-    if (channels == 0 && !service && !child) {
+    if (channels == 0 && initial == host::InitialScan::before_serving) {
         SPDLOG_LOGGER_ERROR(log, "The scan found no channel: nothing to serve.");
         return 1;
     }
@@ -282,7 +283,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
             .reception = reception, .diagnostics = diagnostics, .log = log},
         {.data = options->data, .most_events = most_guide_events});
-    if (!child && !service) {
+    if (initial == host::InitialScan::before_serving) {
         listen_for_guide(*options, lineup, reception, events, *log, lifecycle);
     }
     guide_services.start_saving();
@@ -363,9 +364,9 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
 #endif
     lifecycle.ready(application::ReadyNotice{delivery::NativeApiFrontend::version, *port, *api_port});
-    if (service && !lifecycle.stop_requested()) {
+    if (initial == host::InitialScan::in_background && !lifecycle.stop_requested()) {
         if (const auto started = scans.start(); !started) {
-            SPDLOG_LOGGER_WARN(log, "The service could not start its initial scan: {}.", application::code_of(started.error()));
+            SPDLOG_LOGGER_WARN(log, "The host could not start its initial scan: {}.", application::code_of(started.error()));
         }
     }
     while (!lifecycle.stop_requested()) {
@@ -459,7 +460,7 @@ int main(int argc, char* argv[]) try
             return 2;
         }
         const auto outcome = platform_service.run(stop_asked, [&options](application::HostLifecycle& lifecycle) {
-            return serve(*options, lifecycle, true);
+            return serve(*options, lifecycle, host::HostMode::service);
         });
         if (!outcome) {
             std::cerr << outcome.error() << '\n';
@@ -469,7 +470,7 @@ int main(int argc, char* argv[]) try
     }
     if (options->parent == 0) {
         host::ConsoleLifecycle lifecycle(stop_asked);
-        return serve(*options, lifecycle);
+        return serve(*options, lifecycle, host::HostMode::console);
     }
     auto child = host::ChildLifecycle::watch(options->parent, stop_asked, std::cout);
     if (!child) {
@@ -478,7 +479,7 @@ int main(int argc, char* argv[]) try
     }
     // A stuck driver must not leave an orphan process.
     const host::StopDeadline watchdog([&child] { return (**child).parent_gone(); }, [] { std::_Exit(3); });
-    const int outcome = serve(*options, **child);
+    const int outcome = serve(*options, **child, host::HostMode::child);
     return (**child).parent_gone() ? 3 : outcome;
 } catch (...) {
     try { std::cerr << "The tuner host failed: " << qvn::application::HandledException().text() << '\n'; }
