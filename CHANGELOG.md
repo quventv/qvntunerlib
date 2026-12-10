@@ -5,7 +5,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [Unreleased]
 
 ### Added
-- Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
+- Build qvntuner for Windows on Arm with clang in MSYS2 CLANGARM64 and MSVC for ARM64. It is not a guaranteed payload and no job gates it.
 - Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
 - Name the product version as `FirmwareVersion` in `discover.json`.
 - Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
@@ -13,6 +13,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 
 ### Changed
+- Guarantee the Windows and Linux payloads only when GCC 16.2 builds them; the macOS payload stays on AppleClang. Windows on Arm is no longer a guaranteed payload, and the Linux builder compiles GCC 16.2.0 from its released sources instead of taking a March 2026 snapshot of the toolchain PPA.
+- Name the hardening options of a release build in one switch, `QVN_HARDENING`, and the `hardened` preset that turns it on.
+- Read the versions and checksums of the tools the Linux builders download from one file, and build the TSDuck fork in the manual workflow's Linux job instead of installing the upstream package, so those jobs run the decoder the product ships.
+- Let the Linux builder read a local clone of the TSDuck fork through `QVN_TSDUCK_SOURCE`, which spares its clone from GitHub.
+- Read the size and the sync byte of a transport packet from one definition.
+- Remove `EuropeanBandPlan`: select the plan by name from the plan table; its `europe` entry is the former plan.
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
 - Name the files that stand in the way when a checkout is not clean enough to package.
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.

@@ -2,11 +2,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <map>
+#include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 
 #include "application/band_plan_registry.hpp"
-#include "application/european_band_plan.hpp"
 #include "application/multiplex_key.hpp"
 
 using namespace qvn;
@@ -16,14 +17,6 @@ using application::BandPlanRegistry;
 namespace {
 
 constexpr std::string_view one_block = "474000000/8000000*1";
-
-std::vector<application::MultiplexKey> keys_of(const application::CarrierPlan& plan)
-{
-    application::MultiplexKeyReader reader;
-    std::vector<application::MultiplexKey> keys;
-    for (const auto& carrier : plan.carriers()) { keys.push_back(reader.read(*carrier)); }
-    return keys;
-}
 
 BandPlanError refusal_of(const std::string& text)
 {
@@ -47,13 +40,38 @@ TEST_CASE("The compiled table names each region once and resolves every name", "
     }
 }
 
-TEST_CASE("The europe entry is the plan the host used before tables existed", "[band][registry]")
+TEST_CASE("The europe entry groups two delivery alternatives at each of 36 frequencies", "[band][registry]")
 {
     const auto plan = BandPlanRegistry::embedded().make("europe");
     REQUIRE(plan);
-    const application::EuropeanBandPlan european;
-    CHECK(keys_of(**plan) == keys_of(european));
-    CHECK((*plan)->groups().size() == 36);
+    const auto groups = (*plan)->groups();
+    REQUIRE(groups.size() == 36);
+    std::set<application::MultiplexKey> seen;
+    application::MultiplexKeyReader reader;
+    for (std::size_t at = 0; at < groups.size(); ++at) {
+        const auto candidates = groups[at].candidates();
+        REQUIRE(candidates.size() == 2);
+        const auto expected = at < 8 ? 177500000ULL + at * 7000000ULL : 474000000ULL + (at - 8) * 8000000ULL;
+        for (std::size_t candidate = 0; candidate < candidates.size(); ++candidate) {
+            const auto& mux = dynamic_cast<const domain::TerrestrialMultiplex&>(*candidates[candidate]);
+            CHECK(mux.frequency().hertz() == expected);
+            CHECK(mux.bandwidth_hertz() == (at < 8 ? 7000000u : 8000000u));
+            CHECK(mux.generation() == (candidate == 0 ? domain::TerrestrialGeneration::first : domain::TerrestrialGeneration::second));
+            CHECK_FALSE(mux.plp());
+            CHECK(seen.insert(reader.read(mux)).second);
+        }
+    }
+    CHECK(groups.back().candidates().front()->frequency().hertz() == 690000000);
+    CHECK((*plan)->carriers().size() == 72);
+}
+
+TEST_CASE("A carrier group cannot hide a different frequency behind its band entry", "[band][registry]")
+{
+    const auto one = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
+    const auto other = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(554000000).value(), 8000000, std::nullopt);
+    CHECK_THROWS_AS(application::CarrierAlternatives(nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(application::CarrierAlternatives(one, {other}), std::invalid_argument);
+    CHECK_NOTHROW(application::CarrierAlternatives(one, {one}));
 }
 
 TEST_CASE("The usa entry covers VHF 2 to 13 and UHF 14 to 36 as ATSC", "[band][registry]")

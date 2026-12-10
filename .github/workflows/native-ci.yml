@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # GCC in MSYS2 UCRT64 builds the x64 host; MSYS2 has no GCC for Arm64, so clang in CLANGARM64 builds that one.
+          # GCC in MSYS2 UCRT64 builds the x64 host, the only Windows payload that is guaranteed.
           # No MSYS2 git: the runner's Git for Windows checks the TSDuck fork out with CRLF, which MSYS2's git reads as changes.
           - runner: windows-2025-vs2026
             rid: win-x64
@@ -29,17 +29,6 @@ jobs:
               mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-nlohmann-json
               mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
               mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-brotli
-          - runner: windows-11-arm
-            rid: win-arm64
-            msvc: arm64
-            msystem: CLANGARM64
-            packages: >-
-              mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-lld
-              mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-cmake
-              mingw-w64-clang-aarch64-ninja mingw-w64-clang-aarch64-catch
-              mingw-w64-clang-aarch64-spdlog mingw-w64-clang-aarch64-nlohmann-json
-              mingw-w64-clang-aarch64-openssl mingw-w64-clang-aarch64-zlib
-              mingw-w64-clang-aarch64-zstd mingw-w64-clang-aarch64-brotli
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -100,7 +89,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/qvn-cache
-          key: native-${{ matrix.rid }}-${{ hashFiles('vcpkg.json', 'cmake/ci/linux-jammy.Dockerfile') }}
+          key: native-${{ matrix.rid }}-${{ hashFiles('vcpkg.json', 'cmake/ci/linux-jammy.Dockerfile', 'cmake/ci/tool-pins.sh', 'cmake/ci/build-tsduck-fork.sh') }}
           restore-keys: native-${{ matrix.rid }}-
       - name: Build, test and package
         shell: bash

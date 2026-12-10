@@ -21,6 +21,7 @@
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_COMPILER": "g++" }
     },
+    { "name": "hardened", "inherits": "gcc", "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "QVN_HARDENING": "ON" } },
     { "name": "gcc-asan", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" } },
     { "name": "gcc-tsan", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer" } },
     { "name": "gcc-coverage", "inherits": "gcc", "cacheVariables": { "CMAKE_CXX_FLAGS": "--coverage -O0 -fno-inline", "CMAKE_EXE_LINKER_FLAGS": "--coverage" } },
@@ -42,6 +43,7 @@
     { "name": "msvc", "configurePreset": "msvc" },
     { "name": "msvc-fuzz", "configurePreset": "msvc-fuzz" },
     { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "hardened", "configurePreset": "hardened" },
     { "name": "gcc-asan", "configurePreset": "gcc-asan" },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan" },
     { "name": "gcc-coverage", "configurePreset": "gcc-coverage" },
@@ -53,6 +55,7 @@
   "testPresets": [
     { "name": "msvc", "configurePreset": "msvc", "output": { "outputOnFailure": true } },
     { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true } },
+    { "name": "hardened", "configurePreset": "hardened", "output": { "outputOnFailure": true } },
     { "name": "gcc-asan", "configurePreset": "gcc-asan", "output": { "outputOnFailure": true } },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan", "output": { "outputOnFailure": true } },
     { "name": "gcc-coverage", "configurePreset": "gcc-coverage", "output": { "outputOnFailure": true } },

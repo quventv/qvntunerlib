@@ -94,7 +94,7 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 | Platform | State |
 |---|---|
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
-| Windows Arm64 | Builds with clang in MSYS2 CLANGARM64 and MSVC for ARM64, tests and packages on GitHub's Windows on Arm runner; reception not verified |
+| Windows Arm64 | Not a guaranteed payload. The code builds with clang in MSYS2 CLANGARM64 and MSVC for ARM64, but no job builds or tests it and reception is not verified |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder; reception not verified |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) for Apple silicon, and for Intel under Rosetta on the same Mac, signed and notarized when an identity is given; reception verified through [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) on a WinTV-soloHD with Apple silicon |
 | Linux arm64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder, natively on an ARM host or under emulation; reception not verified |
@@ -103,7 +103,7 @@ The Windows `LocalService` account and the systemd dynamic account have not been
 
 ## Building
 
-The reference compiler is GCC 16; Windows on Arm, for which MSYS2 has no GCC, builds with clang. On Windows, TSDuck and LIVE555 are built first with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
+The payloads of Windows x64 and Linux are guaranteed only when built with GCC 16.2; the macOS payload is built with AppleClang. Any other compiler, clang for Windows on Arm among them, is at the risk of the person who uses it. On Windows, TSDuck and LIVE555 are built first with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
 
 ```powershell
 cmake --preset msvc
@@ -116,7 +116,7 @@ On macOS, TSDuck is built first with AppleClang behind the same C interface; see
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts and publish nothing: `native-ci.yml` builds, tests and packages the four Windows and Linux identifiers on every push to `master` and every pull request, and `native-manual.yml` adds the Linux arm64 distribution compiler, macOS, the sanitizers, the fuzz harnesses and CodeQL every Monday, on every version tag and on request.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts and publish nothing: `native-ci.yml` builds, tests and packages the guaranteed Windows and Linux identifiers on every push to `master` and every pull request, and `native-manual.yml` adds the Linux arm64 distribution compiler, macOS, the sanitizers, the fuzz harnesses and CodeQL every Monday, on every version tag and on request.
 
 ## Source layout
 
