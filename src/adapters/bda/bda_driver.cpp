@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include <windows.h>
 #include <setupapi.h>

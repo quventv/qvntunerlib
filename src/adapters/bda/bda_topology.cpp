@@ -1,8 +1,10 @@
 #include "adapters/bda/bda_topology.hpp"
 
 #include <array>
+#include <cstdint>
 #include <expected>
 #include <string>
+#include <string_view>
 
 #include <windows.h>
 #if defined(_MSC_VER)
@@ -88,6 +90,6 @@ std::expected<BdaTopology, BdaTopologyError> BdaTopologyReader::read(std::string
     if (const HRESULT result = topology->GetNodeTypes(&count, max_nodes, types.data()); FAILED(result)) {
         return failed_at(BdaTopologyStep::node_types, result);
     }
-    return counted(*topology, types, count);
+    return counted(*topology.Get(), types, count);
 }
 } // namespace qvn::adapters
