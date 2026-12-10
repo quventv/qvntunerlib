@@ -10,6 +10,7 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
+#include "adapters/tsduck/tsduck_event_wire.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/failure_log_level.hpp"
@@ -282,12 +283,50 @@ void attach_descriptions(std::vector<ScannedService>& services, Call&& call, con
     });
 }
 
-void store_event(GuideStore& store, const qvn_td_event& event)
+/// @brief Holds the details of an event that the bridge sends just before the event.
+class PendingDetails final {
+public:
+    /// @brief Keeps the details of the next event.
+    /// @param wire The details as the bridge wrote them; null or outside the contract keeps nothing.
+    /// @return False when the details were null or refused.
+    [[nodiscard]] bool hold(const qvn_td_event_details* wire)
+    {
+        held_.reset();
+        if (!wire) { return false; }
+        held_ = EventDetailsWire().read(*wire);
+        return held_.has_value();
+    }
+
+    /// @brief Gives the details of an event and forgets them.
+    /// @param event The event that arrived.
+    /// @return The details held for that event, or none when the ones held belong to another.
+    [[nodiscard]] domain::EventDetails take(const qvn_td_event& event)
+    {
+        domain::EventDetails details;
+        if (held_ && held_->network == event.network && held_->transport == event.transport && held_->service == event.service &&
+            held_->event == event.event) {
+            details = std::move(held_->details);
+        }
+        held_.reset();
+        return details;
+    }
+
+private:
+    std::optional<EventDetailsWire::Described> held_;
+};
+
+void store_event(GuideStore& store, const qvn_td_event& event, PendingDetails& pending)
 {
-    static_cast<void>(store.put(GuideEvent{event.network, event.transport, domain::ServiceId(event.service), event.event,
+    GuideEvent value{event.network, event.transport, domain::ServiceId(event.service), event.event,
         std::chrono::sys_seconds(std::chrono::seconds(event.starts)), std::chrono::seconds(event.lasts),
-        as_string(event.title), as_string(event.description)},
-        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+        as_string(event.title), as_string(event.description)};
+    value.details = pending.take(event);
+    static_cast<void>(store.put(std::move(value), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+}
+
+void report_refused_details() noexcept
+{
+    bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent event details outside the contract."); });
 }
 
 void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexcept
@@ -451,12 +490,19 @@ public:
             auto& self = *static_cast<EventProxy*>(context);
             if (self.failed_) { return; }
             if (!event) { self.failed_ = true; return; }
-            try { store_event(self.events_, *event); } catch (...) { self.failed_ = true; }
+            try { store_event(self.events_, *event, self.pending_); } catch (...) { self.failed_ = true; }
         }))
     {
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event reader creation refused: {}.", bridge().diagnostic()); });
             throw std::runtime_error("TSDuck event reader creation failed");
+        }
+        if (bridge().event_reader_set_details_cb(handle_.get(), this, [](void* context, const qvn_td_event_details* details) noexcept {
+                auto& self = *static_cast<EventProxy*>(context);
+                try { if (!self.pending_.hold(details)) { report_refused_details(); } } catch (...) { self.failed_ = true; }
+            }) != QVN_TD_OK) {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event details receiver refused: {}.", bridge().diagnostic(handle_.get())); });
+            throw std::runtime_error("TSDuck event details receiver failed");
         }
     }
     ~EventProxy() override = default;
@@ -473,6 +519,7 @@ public:
 private:
     GuideStore& events_;
     bool failed_ = false;
+    PendingDetails pending_;
     NativeHandle<qvn_td_event_reader, &Bridge::event_reader_destroy> handle_;
 };
 
@@ -486,6 +533,10 @@ public:
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream creation refused: {}.", bridge().diagnostic()); });
             throw std::runtime_error("TSDuck stream creation failed");
+        }
+        if (bridge().stream_set_details_cb(handle_.get(), this, on_event_details) != QVN_TD_OK) {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream details receiver refused: {}.", bridge().diagnostic(handle_.get())); });
+            throw std::runtime_error("TSDuck stream details receiver failed");
         }
     }
 
@@ -534,8 +585,14 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (!event) { throw std::invalid_argument("TSDuck event callback"); }
-            store_event(self.events_, *event);
+            store_event(self.events_, *event, self.pending_);
         });
+    }
+
+    static void QVN_TD_CALL on_event_details(void* context, const qvn_td_event_details* details) noexcept
+    {
+        auto& self = *static_cast<StreamProxy*>(context);
+        self.deliver([&] { if (!self.pending_.hold(details)) { report_refused_details(); } });
     }
 
     static void QVN_TD_CALL on_signal(void* context, const qvn_td_signal* signal) noexcept
@@ -561,6 +618,7 @@ private:
     GuideStore& events_;
     SignalBoard& signal_;
     std::size_t tuner_;
+    PendingDetails pending_;
     DeliveryGuard delivery_;
     NativeHandle<qvn_td_stream, &Bridge::stream_destroy> handle_;
 };

@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "adapters/tsduck/event_descriptor_reader.hpp"
 #include "tsDuckContext.h"
 #include "tsSection.h"
 #include "tsSectionDemux.h"
@@ -19,7 +20,6 @@ namespace {
 constexpr ts::PID event_information_pid = 0x0012;
 constexpr std::uint8_t first_event_table = 0x4E;
 constexpr std::uint8_t last_event_table = 0x6F;
-constexpr std::uint8_t short_event_tag = 0x4D;
 constexpr std::size_t event_header = 12;
 // Modified Julian date of 1970-01-01.
 constexpr int unix_epoch_day = 40587;
@@ -57,7 +57,8 @@ constexpr int unix_epoch_day = 40587;
 class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
     explicit Sections(std::function<void(application::GuideEvent)> accept)
-        : accept_(std::move(accept)), demux_(duck_, nullptr, this)
+        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
+          descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); })
     {
         demux_.addPID(event_information_pid);
     }
@@ -101,42 +102,23 @@ private:
             if (start && length) {
                 application::GuideEvent read{original_network, transport_stream, domain::ServiceId(service), word(event),
                     std::chrono::sys_days(std::chrono::days(word(event + 2) - unix_epoch_day)) + *start, *length, {}, {}};
-                read_text(payload + at, descriptors, read);
+                read_descriptors({payload + at, descriptors}, read);
                 accept_(std::move(read));
             }
             at += descriptors;
         }
     }
 
-    /// @brief Reads the first complete short event descriptor.
-    /// @param descriptors The descriptor bytes.
-    /// @param size The byte count.
-    /// @param event The destination event.
-    void read_text(const std::uint8_t* descriptors, std::size_t size, application::GuideEvent& event) const
+    /// @brief Reads the descriptors of one event into it.
+    /// @param loop The bytes of the descriptor loop.
+    /// @param event The event to complete.
+    void read_descriptors(std::span<const std::uint8_t> loop, application::GuideEvent& event) const
     {
-        for (std::size_t at = 0; at + 2 <= size;) {
-            const std::uint8_t tag = descriptors[at];
-            const std::size_t length = descriptors[at + 1];
-            const std::uint8_t* const body = descriptors + at + 2;
-            at += 2 + length;
-            if (at > size) {
-                return;
-            }
-            if (tag != short_event_tag || length < 5) {
-                continue;
-            }
-            const std::size_t title = body[3];
-            if (4 + title + 1 > length) {
-                continue;
-            }
-            const std::size_t text = body[4 + title];
-            if (4 + title + 1 + text > length) {
-                continue;
-            }
-            event.title = decoded(body + 4, title);
-            event.description = decoded(body + 5 + title, text);
-            return;
-        }
+        const auto split = split_descriptors(loop);
+        auto reading = descriptors_.read(split.descriptors);
+        event.title = std::move(reading.title);
+        event.description = std::move(reading.description);
+        event.details = std::move(reading.details);
     }
 
     /// @brief Decodes broadcast text and replaces line breaks with spaces.
@@ -154,6 +136,7 @@ private:
     std::function<void(application::GuideEvent)> accept_;
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
+    EventDescriptorReader descriptors_;
 };
 
 TsduckEventReader::TsduckEventReader(application::GuideStore& events, std::function<std::chrono::sys_seconds()> clock)

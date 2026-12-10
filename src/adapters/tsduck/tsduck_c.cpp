@@ -27,6 +27,7 @@
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_service_filter.hpp"
+#include "adapters/tsduck/tsduck_event_wire.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
@@ -40,11 +41,16 @@ struct qvn_td_tuner {
     // Services of the last read, described on request.
     std::vector<application::ScannedService> listed;
 };
+/// @brief Holds where the details of events go; the reading thread and the call that sets it share one.
+struct DetailsReceiver {
+    void* context = nullptr;
+    qvn_td_event_details_cb callback = nullptr;
+};
+
 struct qvn_td_stream {
     std::unique_ptr<application::MultiplexStream> value;
     adapters::BoundedDiagnostic<256> diagnostic;
-    void* details_context;
-    qvn_td_event_details_cb details_callback;
+    std::shared_ptr<DetailsReceiver> details;
 };
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
@@ -53,8 +59,7 @@ struct qvn_td_filter {
 struct qvn_td_event_reader {
     adapters::TsduckEventReader value;
     adapters::BoundedDiagnostic<256> diagnostic;
-    void* details_context;
-    qvn_td_event_details_cb details_callback;
+    std::shared_ptr<DetailsReceiver> details;
 };
 
 namespace {
@@ -288,8 +293,13 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
-void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback)
+// The details of an event go first, so that the receiver holds them when the event itself arrives.
+void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
+    const adapters::EventDetailsWire wire;
+    if (details.callback && wire.has_details(event)) {
+        wire.write(event, [&](const qvn_td_event_details& described) { details.callback(details.context, &described); });
+    }
     const qvn_td_event value{event.original_network, event.transport_stream, event.service.value(), event.event,
         event.starts.time_since_epoch().count(), event.lasts.count(), text(event.title), text(event.description)};
     callback(context, &value);
@@ -448,9 +458,10 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
     return create<qvn_td_stream>([&] {
         if (wait_ms == 0 || wait_ms > application::maximum_lock_wait_ms) { return static_cast<qvn_td_stream*>(nullptr); }
         if (!packets || !events || !signal || !end) { return static_cast<qvn_td_stream*>(nullptr); }
+        const auto details = std::make_shared<DetailsReceiver>();
         adapters::StreamOutput output{
             [=](std::span<const uint8_t> read) { packets(context, read.data(), read.size()); },
-            [=](application::GuideEvent event) { event_to(event, context, events); },
+            [=](application::GuideEvent event) { event_to(event, context, events, *details); },
             [=](const application::SignalReading& reading) {
                 const qvn_td_signal value = adapters::SignalWire().write(reading);
                 signal(context, &value);
@@ -464,7 +475,7 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
         else if (source_kind == QVN_TD_SOURCE_DEVICE) { stream = std::make_unique<adapters::TsduckMultiplexStream>(std::move(named),
             std::chrono::milliseconds(wait_ms), std::move(output), bridge_composition.platform); }
         else { return static_cast<qvn_td_stream*>(nullptr); }
-        return new qvn_td_stream{std::move(stream), {}, nullptr, nullptr};
+        return new qvn_td_stream{std::move(stream), {}, details};
     });
 }
 
@@ -508,9 +519,10 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void* context, qvn_t
 {
     return create<qvn_td_event_reader>([=] {
         if (!callback) { return static_cast<qvn_td_event_reader*>(nullptr); }
+        const auto details = std::make_shared<DetailsReceiver>();
         return new qvn_td_event_reader{adapters::TsduckEventReader([=](application::GuideEvent event) {
-            event_to(event, context, callback);
-        }), {}, nullptr, nullptr};
+            event_to(event, context, callback, *details);
+        }), {}, details};
     });
 }
 
@@ -545,8 +557,8 @@ int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t* data, uint64_t 
 int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader* handle, void* context, qvn_td_event_details_cb callback)
 {
     return call(handle, [&]() -> int32_t {
-        handle->details_context = callback ? context : nullptr;
-        handle->details_callback = callback;
+        handle->details->context = callback ? context : nullptr;
+        handle->details->callback = callback;
         return QVN_TD_OK;
     });
 }
@@ -554,8 +566,8 @@ int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader* hand
 int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream* handle, void* context, qvn_td_event_details_cb callback)
 {
     return call(handle, [&]() -> int32_t {
-        handle->details_context = callback ? context : nullptr;
-        handle->details_callback = callback;
+        handle->details->context = callback ? context : nullptr;
+        handle->details->callback = callback;
         return QVN_TD_OK;
     });
 }

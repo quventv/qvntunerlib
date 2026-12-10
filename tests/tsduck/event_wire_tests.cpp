@@ -1,0 +1,161 @@
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "adapters/tsduck/tsduck_event_wire.hpp"
+
+using namespace qvn;
+using adapters::EventDetailsWire;
+
+namespace {
+
+/// @brief Writes an event and keeps a copy of the structure and its arrays beyond the call.
+struct Written {
+    qvn_td_event_details wire{};
+    std::vector<std::uint8_t> content;
+    std::vector<qvn_td_rating> ratings;
+    std::vector<qvn_td_event_component> components;
+    std::string description;
+};
+
+application::GuideEvent event_with(domain::EventDetails details)
+{
+    return {8572, 203, domain::ServiceId(1551), 0x1234, std::chrono::sys_seconds{}, std::chrono::seconds(60), "title", "short", std::move(details)};
+}
+
+Written write(const application::GuideEvent& event)
+{
+    Written written;
+    EventDetailsWire().write(event, [&](const qvn_td_event_details& wire) {
+        written.wire = wire;
+        written.description.assign(wire.extended_description.data ? wire.extended_description.data : "", static_cast<std::size_t>(wire.extended_description.size));
+        written.content.assign(wire.content, wire.content + wire.content_count * 2);
+        for (std::uint64_t at = 0; at < wire.rating_count; ++at) { written.ratings.push_back(wire.ratings[at]); }
+        for (std::uint64_t at = 0; at < wire.component_count; ++at) { written.components.push_back(wire.components[at]); }
+    });
+    // The copies stand in for the borrowed texts and arrays.
+    written.wire.extended_description = {written.description.data(), written.description.size()};
+    written.wire.content = written.content.empty() ? nullptr : written.content.data();
+    written.wire.ratings = written.ratings.empty() ? nullptr : written.ratings.data();
+    written.wire.components = written.components.empty() ? nullptr : written.components.data();
+    return written;
+}
+
+domain::EventDetails everything()
+{
+    domain::EventDetails details;
+    details.extended_description = "Il testo lungo";
+    details.content = {{1, 3, 7}, {10, 0, 255}};
+    details.ratings = {{"ITA", 5}, {"DEU", 15}};
+    details.components = {{5, 0x0B, 3, "ita"}, {2, 3, 4, ""}};
+    return details;
+}
+
+} // namespace
+
+TEST_CASE("The details of an event survive the boundary with the event they belong to", "[tsduck][wire][event]")
+{
+    const auto written = write(event_with(everything()));
+
+    const auto read = EventDetailsWire().read(written.wire);
+
+    REQUIRE(read);
+    CHECK(read->network == 8572);
+    CHECK(read->transport == 203);
+    CHECK(read->service == 1551);
+    CHECK(read->event == 0x1234);
+    CHECK(read->details.extended_description == "Il testo lungo");
+    CHECK((read->details.content == everything().content));
+    CHECK((read->details.ratings == everything().ratings));
+    CHECK((read->details.components == everything().components));
+}
+
+TEST_CASE("Only an event that has details has any to send", "[tsduck][wire][event]")
+{
+    domain::EventDetails text;
+    text.extended_description = "x";
+    domain::EventDetails genre;
+    genre.content = {{1, 0, 0}};
+
+    CHECK_FALSE(EventDetailsWire().has_details(event_with({})));
+    CHECK(EventDetailsWire().has_details(event_with(text)));
+    CHECK(EventDetailsWire().has_details(event_with(genre)));
+}
+
+TEST_CASE("A structure written with empty arrays points at none and counts none", "[tsduck][wire][event]")
+{
+    domain::EventDetails only_text;
+    only_text.extended_description = "x";
+
+    const auto written = write(event_with(only_text));
+
+    CHECK(written.wire.size == sizeof(qvn_td_event_details));
+    CHECK(written.wire.content == nullptr);
+    CHECK(written.wire.content_count == 0);
+    CHECK(written.wire.ratings == nullptr);
+    CHECK(written.wire.components == nullptr);
+    CHECK(written.wire.rating_size == sizeof(qvn_td_rating));
+    CHECK(written.wire.component_size == sizeof(qvn_td_event_component));
+}
+
+TEST_CASE("Ratings and components are read by the stride the bridge declares", "[tsduck][wire][event]")
+{
+    constexpr std::size_t rating_stride = sizeof(qvn_td_rating) + 8;
+    constexpr std::size_t component_stride = sizeof(qvn_td_event_component) + 4;
+    auto written = write(event_with(everything()));
+    std::vector<std::byte> ratings(written.ratings.size() * rating_stride, std::byte{0xEE});
+    for (std::size_t at = 0; at < written.ratings.size(); ++at) { std::memcpy(ratings.data() + at * rating_stride, &written.ratings[at], sizeof(qvn_td_rating)); }
+    std::vector<std::byte> components(written.components.size() * component_stride, std::byte{0xEE});
+    for (std::size_t at = 0; at < written.components.size(); ++at) { std::memcpy(components.data() + at * component_stride, &written.components[at], sizeof(qvn_td_event_component)); }
+    written.wire.ratings = reinterpret_cast<const qvn_td_rating*>(ratings.data());
+    written.wire.rating_size = rating_stride;
+    written.wire.components = reinterpret_cast<const qvn_td_event_component*>(components.data());
+    written.wire.component_size = component_stride;
+
+    const auto read = EventDetailsWire().read(written.wire);
+
+    REQUIRE(read);
+    CHECK((read->details.ratings == everything().ratings));
+    CHECK((read->details.components == everything().components));
+}
+
+TEST_CASE("Details outside the contract are refused whole", "[tsduck][wire][event]")
+{
+    REQUIRE(EventDetailsWire().read(write(event_with(everything())).wire));
+    struct Case {
+        const char* what;
+        void (*spoil)(Written&);
+    };
+    const Case cases[]{
+        {"structure smaller than the contract", [](Written& w) { w.wire.size = sizeof(qvn_td_event_details) - 1; }},
+        {"rating stride smaller than the contract", [](Written& w) { w.wire.rating_size = sizeof(qvn_td_rating) - 1; }},
+        {"component stride smaller than the contract", [](Written& w) { w.wire.component_size = sizeof(qvn_td_event_component) - 1; }},
+        {"too many genres", [](Written& w) { w.wire.content_count = EventDetailsWire::most_entries + 1; }},
+        {"too many ratings", [](Written& w) { w.wire.rating_count = EventDetailsWire::most_entries + 1; }},
+        {"too many components", [](Written& w) { w.wire.component_count = EventDetailsWire::most_entries + 1; }},
+        {"genres counted but absent", [](Written& w) { w.wire.content = nullptr; }},
+        {"ratings counted but absent", [](Written& w) { w.wire.ratings = nullptr; }},
+        {"components counted but absent", [](Written& w) { w.wire.components = nullptr; }},
+        {"text counted but absent", [](Written& w) { w.wire.extended_description = {nullptr, 3}; }},
+        {"text beyond its bound", [](Written& w) { w.wire.extended_description = {w.description.data(), 1024 * 1024 + 1}; }},
+        {"a country in lower case", [](Written& w) { w.ratings[0].country[0] = 'i'; w.wire.ratings = w.ratings.data(); }},
+        {"a country of two letters", [](Written& w) { w.ratings[0].country[2] = '\0'; w.wire.ratings = w.ratings.data(); }},
+        {"a country that does not end", [](Written& w) { w.ratings[0].country[3] = 'X'; w.wire.ratings = w.ratings.data(); }},
+        {"a language in upper case", [](Written& w) { w.components[0].language[0] = 'I'; w.wire.components = w.components.data(); }},
+        {"a language of one letter", [](Written& w) { w.components[0].language[1] = '\0'; w.wire.components = w.components.data(); }},
+    };
+    for (const auto& each : cases) {
+        CAPTURE(each.what);
+        auto spoiled = write(event_with(everything()));
+        spoiled.wire.ratings = spoiled.ratings.data();
+        spoiled.wire.components = spoiled.components.data();
+        spoiled.wire.extended_description = {spoiled.description.data(), spoiled.description.size()};
+        each.spoil(spoiled);
+
+        CHECK_FALSE(EventDetailsWire().read(spoiled.wire).has_value());
+    }
+}

@@ -336,3 +336,40 @@ TEST_CASE("Broadcast events spanning DST transitions retain UTC times in the ass
     CHECK(assembled->find("start=\"20261025003000 +0000\" stop=\"20261025023000 +0000\"") != std::string::npos);
     CHECK(assembled->find("Spring") < assembled->find("Autumn"));
 }
+
+TEST_CASE("An event keeps its long text, genres, ratings and components beside its title", "[tsduck][guide][details]")
+{
+    Bytes descriptors = short_event(text("Titolo"), text("Breve"));
+    const Bytes extended{0x4E, 0x0E, 0x00, 'i', 't', 'a', 0x00, 0x08, 'T', 'e', 's', 't', 'o', ' ', 'l', 'u'};
+    const Bytes second{0x4E, 0x09, 0x10, 'i', 't', 'a', 0x00, 0x03, 'n', 'g', 'o'};
+    const Bytes content{0x54, 0x04, 0x13, 0x00, 0x40, 0x01};
+    const Bytes rating{0x55, 0x04, 'I', 'T', 'A', 0x07};
+    const Bytes component{0x50, 0x06, 0x05, 0x0B, 0x01, 'i', 't', 'a'};
+    for (const Bytes& each : {extended, second, content, rating, component}) { descriptors.insert(descriptors.end(), each.begin(), each.end()); }
+    Air air;
+    air.section(0x4E, 1551, {event(0x1234, {0x20, 0x30, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].title == "Titolo");
+    CHECK(events[0].description == "Breve");
+    CHECK(events[0].details.extended_description == "Testo lungo");
+    CHECK((events[0].details.content == std::vector<qvn::domain::ContentNibble>{{1, 3, 0}, {4, 0, 1}}));
+    CHECK((events[0].details.ratings == std::vector<qvn::domain::ParentalRating>{{"ITA", 7}}));
+    CHECK((events[0].details.components == std::vector<qvn::domain::EventComponent>{{5, 0x0B, 1, "ita"}}));
+}
+
+TEST_CASE("Long text in the broadcast encoding arrives as UTF-8", "[tsduck][guide][details]")
+{
+    Bytes descriptors = short_event(text("T"));
+    const Bytes extended{0x4E, 0x0D, 0x00, 'i', 't', 'a', 0x00, 0x07, 'C', 'i', 't', 't', 0xC1, 'a', '!'};
+    descriptors.insert(descriptors.end(), extended.begin(), extended.end());
+    Air air;
+    air.section(0x4E, 1, {event(1, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, descriptors)});
+
+    const auto events = read(air.bytes);
+
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].details.extended_description == "Citt\xC3\xA0!");
+}

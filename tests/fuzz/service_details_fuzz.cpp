@@ -3,7 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
 
+#include "adapters/tsduck/event_descriptor_reader.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/stream_component_reader.hpp"
 #include "tsDuckContext.h"
@@ -33,6 +36,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const qvn::adapters::StreamComponentReader reader;
     static_cast<void>(reader.read({map_pid, data[0], split.descriptors}));
     static_cast<void>(reader.announces_conditional_access(split.descriptors));
+    const qvn::adapters::EventDescriptorReader events([](std::span<const std::uint8_t> bytes) { return std::string(bytes.begin(), bytes.end()); });
+    static_cast<void>(events.read(split.descriptors));
 
     // Bytes as the body of a listed programme map.
     ts::DuckContext duck;

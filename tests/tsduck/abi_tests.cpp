@@ -711,3 +711,71 @@ TEST_CASE("The device topology read refuses a missing or short structure and an 
     topology.size = sizeof(topology);
     CHECK(qvn_td_device_topology_read(UINT64_MAX, &topology, nullptr, network) == QVN_TD_GONE);
 }
+
+TEST_CASE("Event details reach their receiver before the event and carry the long text, genres and ratings", "[tsduck][abi]")
+{
+    struct Seen {
+        std::vector<std::string> order;
+        std::string text;
+        uint64_t genres = 0;
+        std::string country;
+        uint8_t rating = 0;
+        uint16_t event = 0;
+    } seen;
+    auto* reader = qvn_td_event_reader_create(&seen, [](void* raw, const qvn_td_event* event) noexcept {
+        try { static_cast<Seen*>(raw)->order.push_back("event " + std::to_string(event->event)); } catch (...) {}
+    });
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_details_cb(reader, &seen, [](void* raw, const qvn_td_event_details* details) noexcept {
+        auto& out = *static_cast<Seen*>(raw);
+        try {
+            out.order.push_back("details");
+            out.text.assign(details->extended_description.data, static_cast<std::size_t>(details->extended_description.size));
+            out.genres = details->content_count;
+            out.event = details->event;
+            if (details->rating_count != 0) {
+                out.country.assign(details->ratings[0].country);
+                out.rating = details->ratings[0].rating;
+            }
+        } catch (...) {}
+    }) == QVN_TD_OK);
+    const std::vector<uint8_t> descriptors{
+        0x4D, 0x07, 'i', 't', 'a', 0x01, 'T', 0x01, 'D',
+        0x4E, 0x0B, 0x00, 'i', 't', 'a', 0x00, 0x05, 'l', 'u', 'n', 'g', 'o',
+        0x54, 0x02, 0x13, 0x00,
+        0x55, 0x04, 'I', 'T', 'A', 0x05};
+    std::vector<uint8_t> section{0x4E, 0, 0, 0x06, 0x0F, 0xC1, 0, 0, 0, 0xCB, 0x21, 0x7C, 0, 0x4E, 0x12, 0x34, 0x9E, 0x8B,
+        0x01, 0x02, 0x03, 0x01, 0, 0, 0x80, static_cast<uint8_t>(descriptors.size())};
+    section.insert(section.end(), descriptors.begin(), descriptors.end());
+    const auto packet = raw_section(0x12, std::move(section));
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    CHECK(seen.order == std::vector<std::string>{"details", "event 4660"});
+    CHECK(seen.text == "lungo");
+    CHECK(seen.genres == 1);
+    CHECK(seen.country == "ITA");
+    CHECK(seen.rating == 5);
+    CHECK(seen.event == 0x1234);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][abi]")
+{
+    unsigned details = 0;
+    unsigned events = 0;
+    struct Counts {
+        unsigned* details;
+        unsigned* events;
+    } counts{&details, &events};
+    auto* reader = qvn_td_event_reader_create(&counts, [](void* raw, const qvn_td_event*) noexcept { ++*static_cast<Counts*>(raw)->events; });
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_details_cb(reader, &counts, [](void* raw, const qvn_td_event_details*) noexcept { ++*static_cast<Counts*>(raw)->details; }) == QVN_TD_OK);
+    const auto packet = announced_event(1551, {'T', 'V'}, 0);
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    CHECK(events == 1);
+    CHECK(details == 0);
+    qvn_td_event_reader_destroy(reader);
+}
