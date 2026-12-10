@@ -1,4 +1,10 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
+
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+
 #include "adapters/bda/bda_driver.hpp"
 #include "adapters/bda/bda_topology.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"

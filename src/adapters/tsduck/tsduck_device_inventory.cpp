@@ -1,11 +1,17 @@
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <expected>
+#include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "tsDeliverySystem.h"
 #include "tsDuckContext.h"

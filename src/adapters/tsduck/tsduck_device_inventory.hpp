@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstddef>
+#include <expected>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
-#include <functional>
+#include <string>
 #include <utility>
 #include <vector>
+
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "application/device_inventory.hpp"
 
