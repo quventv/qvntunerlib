@@ -40,15 +40,11 @@ if(NOT QVN_SOURCE_COMMIT STREQUAL "dev" AND (NOT QVN_SOURCE_COMMIT MATCHES "^[0-
     message(FATAL_ERROR "QVN_SOURCE_COMMIT must be dev or a full lowercase checkout SHA")
 endif()
 
-# C++26 where the compiler offers it, C++23 otherwise. MSVC names no such dialect and takes its latest.
+# C++23 everywhere; MSVC names no such dialect.
 if(MSVC)
-    set(CMAKE_CXX_STANDARD 23)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/std:c++latest>)
-elseif("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-    set(CMAKE_CXX_STANDARD 26)
-else()
-    set(CMAKE_CXX_STANDARD 23)
 endif()
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # No source is a module: the scan for them costs a pass per file and flags other tools do not read.
@@ -107,7 +103,9 @@ if(QVN_EXAMPLES)
 endif()
 if(QVN_C_ABI)
     add_subdirectory(src/cabi)
+    include(QvnPackage)
 endif()
+include(QvnDocs)
 
 if(QVN_FUZZ)
     add_subdirectory(tests/fuzz)
@@ -127,6 +125,7 @@ if(BUILD_TESTING)
     add_subdirectory(tests/server)
     if(QVN_C_ABI)
         add_subdirectory(tests/cabi)
+        add_subdirectory(tests/package)
     endif()
     # An adapter's cases join the build with the adapter.
     foreach(_adapter IN ITEMS bda hdhomerun linuxdvb packetinput satip simulated usbhost)

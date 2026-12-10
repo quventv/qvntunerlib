@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+@QVN_PACKAGE_DEPENDENCIES@
+
+include("${CMAKE_CURRENT_LIST_DIR}/qvntunerTargets.cmake")
+# The server is part of the package.
+set(qvntuner_server_FOUND TRUE)
+check_required_components(qvntuner)

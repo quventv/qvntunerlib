@@ -35,7 +35,7 @@ endif()
 
 add_library(qvntuner_shared SHARED $<TARGET_OBJECTS:qvn_cabi_objects>)
 add_library(qvn::c_api ALIAS qvntuner_shared)
-target_include_directories(qvntuner_shared PUBLIC ${PROJECT_SOURCE_DIR}/include)
+target_include_directories(qvntuner_shared PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 target_link_libraries(qvntuner_shared PRIVATE qvn::host_library)
 set_target_properties(qvntuner_shared PROPERTIES OUTPUT_NAME qvntuner VERSION ${PROJECT_VERSION} SOVERSION ${QVN_ABI_MAJOR}
     LINKER_LANGUAGE CXX CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
@@ -62,7 +62,7 @@ endif()
 # The C example also proves the header compiles.
 add_executable(qvn_example_c ${PROJECT_SOURCE_DIR}/examples/c/list_channels.c)
 target_link_libraries(qvn_example_c PRIVATE qvntuner_shared)
-set_target_properties(qvn_example_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF OUTPUT_NAME qvn_list_channels)
+set_target_properties(qvn_example_c PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF OUTPUT_NAME qvn_list_channels)
 qvn_target_warnings(qvn_example_c)
 if(WIN32)
     add_custom_command(TARGET qvn_example_c POST_BUILD

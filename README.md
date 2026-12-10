@@ -4,7 +4,7 @@
 
 [![Version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Fquventv%2Fqvntunerlib%2Fmaster%2FCMakeLists.txt&search=qvntuner%20VERSION%20(%5B0-9.%5D%2B)&replace=%241&label=version)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/quventv/qvntunerlib?label=licence)](LICENSE)
-![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white)
+![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)
 ![GCC 16](https://img.shields.io/badge/GCC-16-A42E2B?logo=gnu&logoColor=white)
 ![CMake 3.31+](https://img.shields.io/badge/CMake-3.31%2B-064F8C?logo=cmake&logoColor=white)
 ![Windows, Linux and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-555555)
@@ -14,7 +14,7 @@
 
 qvntuner serves the TV tuners of a computer over the network. It answers as an HDHomeRun device, publishes the programme guide it reads from the broadcast as XMLTV and has an HTTP interface for scanning, signal readings and recording leases. [Quven](https://quven.tv) runs it for live television, and other software that reads HDHomeRun devices can use it too.
 
-The program is written in C++26. The repository is `qvntunerlib` and the binary is `qvntuner`.
+The program is written in C++23. The repository is `qvntunerlib` and the binary is `qvntuner`.
 
 ## Usage
 
