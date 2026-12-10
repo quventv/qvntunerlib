@@ -1,0 +1,103 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "application/teletext/page_assembler.hpp"
+
+namespace qvn::application::teletext {
+
+/// @brief Holds one subtitle: the lines it shows, from when and for how long.
+struct TeletextCue {
+    /// @brief The presentation time stamp of the page that showed it, in 90 kHz ticks of 33 bits.
+    std::uint64_t start_pts;
+    /// @brief How long it is shown, in 90 kHz ticks.
+    std::uint64_t duration_ticks;
+    /// @brief The lines of text, in UTF-8, none empty.
+    std::vector<std::string> lines;
+
+    /// @brief Compares two cues.
+    /// @param left The first cue.
+    /// @param right The second cue.
+    /// @return `true` if every field is equal.
+    [[nodiscard]] friend bool operator==(const TeletextCue& left, const TeletextCue& right) noexcept = default;
+};
+
+/// @brief Receives the subtitles an extractor finds, in the order they were shown.
+class TeletextCueSink {
+public:
+    virtual ~TeletextCueSink() = default;
+
+    /// @brief Takes one cue.
+    /// @param cue The cue, valid during the call.
+    virtual void cue(const TeletextCue& cue) = 0;
+
+protected:
+    TeletextCueSink() = default;
+    TeletextCueSink(const TeletextCueSink&) = default;
+    TeletextCueSink& operator=(const TeletextCueSink&) = default;
+};
+
+/// @brief Counts what the extraction of subtitles did, for the caller to report.
+struct TeletextCueStats {
+    /// @brief The cues handed to the sink.
+    std::uint64_t cues = 0;
+    /// @brief The pages of the chosen number that had no time stamp and were left out.
+    std::uint64_t untimed_pages = 0;
+    /// @brief The pages of the chosen number with no boxed text, which clear the subtitle shown.
+    std::uint64_t clearing_pages = 0;
+    /// @brief The cues cut to `TeletextSubtitleExtractor::max_cue_ticks` because no page ended them.
+    std::uint64_t capped_cues = 0;
+    /// @brief The cues of no duration, which were dropped.
+    std::uint64_t instant_cues = 0;
+};
+
+/// @brief Turns the pages of one subtitle page number into timed text.
+/// @details A page of the chosen magazine and number gives its boxed text, line by line, with the sextants of mosaics
+/// and concealed characters shown as spaces; the lower half of a double height character adds nothing. A page with no
+/// boxed text clears the subtitle shown. A subtitle ends at the time stamp of the next page of that number, or after
+/// `max_cue_ticks` when none comes. Time stamps count 33 bits and may wrap.
+class TeletextSubtitleExtractor final : public TeletextPageSink {
+public:
+    /// @brief The longest a subtitle is shown when no page ends it: ten seconds of the 90 kHz clock.
+    static constexpr std::uint64_t max_cue_ticks = 10ULL * 90'000ULL;
+    /// @brief The size of the time stamp range: 33 bits.
+    static constexpr std::uint64_t pts_range = 1ULL << 33;
+
+    /// @brief Makes an extractor.
+    /// @param magazine The magazine of the subtitle page, 1 to 8.
+    /// @param page_number The number of the subtitle page.
+    /// @param sink Takes the cues; it must outlive the extractor.
+    /// @param stats Counts what was done; it must outlive the extractor.
+    TeletextSubtitleExtractor(std::uint8_t magazine, std::uint8_t page_number, TeletextCueSink& sink, TeletextCueStats& stats) noexcept
+        : magazine_(magazine), page_number_(page_number), sink_(sink), stats_(stats)
+    {
+    }
+
+    /// @brief Takes one page.
+    /// @param page The page; pages of another number are left.
+    void page(const TeletextPage& page) override;
+
+    /// @brief Ends the subtitle shown, as when the stream ends.
+    void flush();
+
+private:
+    struct Shown {
+        std::uint64_t start;
+        std::vector<std::string> lines;
+    };
+
+    [[nodiscard]] std::vector<std::string> lines_of(const TeletextPage& page) const;
+    void end(std::optional<std::uint64_t> at);
+
+    std::uint8_t magazine_;
+    std::uint8_t page_number_;
+    TeletextCueSink& sink_;
+    TeletextCueStats& stats_;
+    std::optional<Shown> shown_;
+};
+
+} // namespace qvn::application::teletext

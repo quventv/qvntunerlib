@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <httplib.h>
+#include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <stdexcept>
@@ -62,6 +63,13 @@ private:
     httplib::Server server_;
     std::thread worker_;
     int port_ = 0;
+};
+
+/// @brief Fails on every line it is given.
+class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
+protected:
+    void sink_it_(const spdlog::details::log_msg&) override { throw std::runtime_error("fixture sink failure"); }
+    void flush_() override {}
 };
 
 /// @brief Holds a logger that keeps its lines, and the inventory and the probe a group reads.
@@ -158,6 +166,7 @@ TEST_CASE("An inventory that throws is a failure of the tuner and is logged as a
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.probe.calls == 0);
     CHECK(rig.lines.str().find("[error]") != std::string::npos);
+    CHECK(rig.lines.str().find("fixture inventory failure") != std::string::npos);
 }
 
 TEST_CASE("A probe that fails is a service refusal with the tuner code", "[delivery][devices][passport]")
@@ -186,6 +195,7 @@ TEST_CASE("A probe that throws is a failure of the tuner and is logged as an err
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.lines.str().find("[error]") != std::string::npos);
+    CHECK(rig.lines.str().find("fixture probe failure") != std::string::npos);
 }
 
 TEST_CASE("The log names a tuner by its position and never by its device node", "[delivery][devices][passport]")
@@ -226,4 +236,32 @@ TEST_CASE("A group without a logger is refused", "[delivery][devices][passport]"
     ScriptedProbe probe;
 
     CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), std::invalid_argument);
+}
+
+TEST_CASE("A logger that throws does not change the answer of a route", "[delivery][devices][passport]")
+{
+    auto logger = std::make_shared<spdlog::logger>("throwing", std::make_shared<ThrowingSink>());
+    logger->set_level(spdlog::level::trace);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("fixture log failure"); });
+    testing::SettableDevices devices;
+    devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
+    ScriptedProbe probe;
+    delivery::DeviceRoutes routes(devices, probe, logger);
+    Served served(routes);
+
+    const auto served_passport = served.get("/api/v1/devices/0/capabilities");
+    const auto past = served.get("/api/v1/devices/5/capabilities");
+    probe.result = std::unexpected(TunerError::gone);
+    const auto gone = served.get("/api/v1/devices/0/capabilities");
+    devices.throws = true;
+    const auto thrown = served.get("/api/v1/devices/0/capabilities");
+
+    REQUIRE(served_passport);
+    CHECK(served_passport->status == 200);
+    REQUIRE(past);
+    CHECK(past->status == 404);
+    REQUIRE(gone);
+    CHECK(gone->body == R"({"code":"tuner.gone"})");
+    REQUIRE(thrown);
+    CHECK(thrown->body == R"({"code":"tuner.failed"})");
 }

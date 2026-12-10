@@ -8,6 +8,7 @@
 #include <spdlog/spdlog.h>
 
 #include "application/device_capability_probe.hpp"
+#include "delivery/diagnostic_channel.hpp"
 #include "delivery/route_group.hpp"
 
 namespace qvn::delivery {
@@ -36,6 +37,7 @@ private:
     const application::DeviceCapabilityProbe& probe_;
     std::shared_ptr<spdlog::logger> logger_;
     std::regex capabilities_;
+    DiagnosticChannel diagnostic_;
 };
 
 } // namespace qvn::delivery
