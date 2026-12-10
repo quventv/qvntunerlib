@@ -99,3 +99,74 @@ TEST_CASE("A snapshot read from its text releases the text before the events are
 
     CHECK(qvn::testing::present(read).size() == 1);
 }
+
+TEST_CASE("A store full of heavy events writes a snapshot that fits the file, whole", "[host][guide][codec][bounds]")
+{
+    Rig rig;
+    auto heavy = event(1);
+    heavy.title = std::string(60, 't');
+    heavy.description = std::string(160, 'd');
+    heavy.details.extended_description = std::string(400, 'e');
+    heavy.details.content = {{1, 2, 3}, {10, 0, 255}};
+    heavy.details.ratings = {{*domain::CountryCode::from("ITA"), 14}};
+    heavy.details.components = {{5, 1, 2, *domain::LanguageCode::from("ita")}, {5, 1, 3, *domain::LanguageCode::from("eng")}};
+    const std::vector<application::GuideEvent> events(application::guide_event_capacity, heavy);
+
+    const auto text = rig.codec.written(events, noon);
+
+    CHECK(text.size() <= rig.limits.bytes);
+    CHECK(text.ends_with(R"(,"version":1})"));
+    CHECK(rig.limits.events == application::guide_event_capacity);
+}
+
+TEST_CASE("An event with every field and quoted text is read back equal", "[host][guide][codec]")
+{
+    Rig rig;
+    auto full = event(7);
+    full.title = "Il \"titolo\" \\ con\ttab";
+    full.description = "Breve\nsu due righe";
+    full.details.extended_description = std::string(300, 'e') + " accentata: \xC3\xA0";
+    full.details.content = {{1, 2, 3}, {10, 0, 255}};
+    full.details.ratings = {{*domain::CountryCode::from("ITA"), 14}, {*domain::CountryCode::from("FRA"), 0}};
+    full.details.components = {{5, 1, 2, *domain::LanguageCode::from("ita")}};
+    const std::vector events{full, event(8)};
+
+    const auto read = rig.codec.restored(rig.codec.written(events, noon), rig.log);
+
+    REQUIRE(read.has_value());
+    CHECK(*read == events);
+}
+
+TEST_CASE("Events are read one at a time, and a list that holds anything else is refused", "[host][guide][codec]")
+{
+    Rig rig;
+
+    CHECK_FALSE(rig.codec.restored(R"({"version":1,"savedAt":0,"events":[1]})", rig.log).has_value());
+    CHECK_FALSE(rig.codec.restored(R"({"version":1,"savedAt":0,"events":{"a":{}}})", rig.log).has_value());
+    CHECK_FALSE(rig.codec.restored(R"({"version":1,"savedAt":0})", rig.log).has_value());
+    CHECK(rig.codec.restored(R"({"version":1,"savedAt":0,"events":[]})", rig.log).has_value());
+}
+
+TEST_CASE("A snapshot with more events than the limit of the reader is refused", "[host][guide][codec]")
+{
+    Rig writer;
+    Rig reader;
+    reader.limits.events = 1;
+    const std::vector events{event(1), event(2)};
+
+    CHECK_FALSE(reader.codec.restored(writer.codec.written(events, noon), reader.log).has_value());
+    reader.limits.events = 2;
+    CHECK(reader.codec.restored(writer.codec.written(events, noon), reader.log).has_value());
+}
+
+TEST_CASE("A snapshot of a version this reader does not know is refused after its events were read", "[host][guide][codec]")
+{
+    Rig rig;
+    const std::vector events{event(1)};
+    auto text = rig.codec.written(events, noon);
+    const auto at = text.rfind(R"("version":1)");
+    REQUIRE(at != std::string::npos);
+    text.replace(at, 11, R"("version":2)");
+
+    CHECK_FALSE(rig.codec.restored(text, rig.log).has_value());
+}

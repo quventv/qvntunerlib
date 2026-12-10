@@ -18,6 +18,8 @@ using Json = nlohmann::json;
 using application::GuideEvent;
 
 constexpr unsigned version = 1;
+/// The depth of the events in the document: the document, its list of events, one event.
+constexpr int event_depth = 2;
 constexpr std::uint64_t largest_nibble = 15;
 constexpr std::uint64_t largest_byte = 255;
 constexpr std::uint64_t largest_word = 65'535;
@@ -82,9 +84,7 @@ public:
     {
         try {
             if (contents.size() > limits_.bytes) { throw std::invalid_argument("snapshot oversized"); }
-            const auto document = BoundedJson().parse(contents);
-            if (spent != nullptr) { *spent = std::string(); }
-            return read(document);
+            return read(contents, spent);
         } catch (const Json::exception&) {
             // Parser text quotes its input; only the kind is logged.
             log.note_cause("malformed JSON");
@@ -189,15 +189,18 @@ private:
         return event;
     }
 
-    [[nodiscard]] std::vector<GuideEvent> read(const Json& document) const
+    [[nodiscard]] std::vector<GuideEvent> read(const std::string& contents, std::string* spent) const
     {
+        std::vector<GuideEvent> events;
+        const auto document = BoundedJson().parse(contents, 8, event_depth, [&](Json& entry) {
+            if (events.size() >= limits_.events) { throw std::invalid_argument("snapshot event count outside bound"); }
+            events.push_back(read_event(entry));
+        });
+        if (spent != nullptr) { *spent = std::string(); }
         if (unsigned_value(document.at("version"), std::numeric_limits<unsigned>::max()) != version) { throw std::invalid_argument("snapshot version unsupported"); }
         static_cast<void>(signed_value(document.at("savedAt")));
         const auto& entries = document.at("events");
-        if (!entries.is_array() || entries.size() > limits_.events) { throw std::invalid_argument("snapshot event count outside bound"); }
-        std::vector<GuideEvent> events;
-        events.reserve(entries.size());
-        for (const auto& entry : entries) { events.push_back(read_event(entry)); }
+        if (!entries.is_array() || !entries.empty()) { throw std::invalid_argument("snapshot events outside snapshot range"); }
         return events;
     }
 

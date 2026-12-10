@@ -331,7 +331,7 @@ TEST_CASE("A text of the longest length restores and one byte more refuses the s
 TEST_CASE("More events than the bound are refused before anything is written", "[host][guide][persistence][bounds]")
 {
     Fixture fixture;
-    const std::vector<GuideEvent> many(200'001, event(1));
+    const std::vector<GuideEvent> many(application::guide_event_capacity + 1, event(1));
 
     const auto saved = fixture.store.save(many, noon);
 
@@ -359,7 +359,7 @@ TEST_CASE("The limits of the host are the ones its documentation states", "[host
     const host::GuideSnapshotLimits limits;
 
     CHECK(limits.bytes == 64u * 1024 * 1024);
-    CHECK(limits.events == 200'000);
+    CHECK(limits.events == application::guide_event_capacity);
     CHECK(limits.text == 65'536);
     CHECK(limits.entries == 256);
 }

@@ -17,6 +17,11 @@
 
 namespace qvn::application {
 
+/// @brief The most events the guide holds in memory and in a snapshot, one number for both.
+/// @details A snapshot of a full store has to fit the byte limit of its file, so the number is that limit divided by what a
+/// heavy event takes as text, about a kilobyte; a case of the codec fills a store with such events and writes them.
+inline constexpr std::size_t guide_event_capacity = 60'000;
+
 /// @brief Names the outcome of an announced guide event.
 enum class GuidePutResult {
     /// @brief The event was stored.

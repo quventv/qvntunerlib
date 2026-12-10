@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "application/guide_persistence.hpp"
+#include "application/guide_store.hpp"
 #include "host/snapshot_log.hpp"
 
 namespace qvn::host {
@@ -17,7 +18,7 @@ struct GuideSnapshotLimits {
     /// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
     std::size_t bytes = std::size_t{64} * 1024 * 1024;
     /// @brief The most events a snapshot holds, the capacity of the guide store of the host.
-    std::size_t events = 200'000;
+    std::size_t events = application::guide_event_capacity;
     /// @brief The longest text of a title or a description, far above what a broadcast event carries.
     std::size_t text = 65'536;
     /// @brief The most genres, ratings or components of one event, more than any descriptor loop holds.

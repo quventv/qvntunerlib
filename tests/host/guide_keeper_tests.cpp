@@ -151,7 +151,7 @@ TEST_CASE("The snapshot holds at most the events the store of the session keeps"
     std::filesystem::create_directories(folder.path());
     const Kept kept(folder.path());
 
-    CHECK(kept.events().capacity() == 200000);
+    CHECK(kept.events().capacity() == application::guide_event_capacity);
     std::error_code ignored;
     std::filesystem::remove_all(folder.path(), ignored);
 }

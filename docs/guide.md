@@ -16,7 +16,7 @@ The descriptors of an event give its fields:
 | Parental rating (`0x55`) | an age code for each country |
 | Component (`0x50`) | the kind, the type, the tag and the language of a stream of the event |
 
-An event is identified by its service and its number; a later section with the same identifiers replaces the earlier one. An event that has already ended, one with a start or a length that cannot be represented, and any event once the store holds 200000 are refused, each counted and reported once.
+An event is identified by its service and its number; a later section with the same identifiers replaces the earlier one. An event that has already ended, one with a start or a length that cannot be represented, and any event once the store holds 60000 are refused, each counted and reported once.
 
 A text is decoded by the character set the broadcaster names, with the default of the standard where it names none. A descriptor that is cut short adds nothing to the event, and neither does a rating that names a country that is not a code of three letters; each is counted and written at trace level.
 
@@ -54,7 +54,7 @@ The guide fills in three ways:
 
 ## Keeping the guide
 
-With `--data`, the guide is kept in `guide.json` beside the line-up: the events that have not ended are read back when the host starts, and the snapshot is written again every minute and when the host stops, only if an event was stored since the last write. The file holds at most 64 MiB and 200000 events; a snapshot with a text longer than 64 KiB, or more than 256 genres, ratings or streams for one event, is refused as a whole. A snapshot that is malformed, in another version, or outside these limits is kept aside as `guide.json.rejected` and the guide starts empty. Temporary files left by an interrupted write are removed at the start once they are a minute old.
+With `--data`, the guide is kept in `guide.json` beside the line-up: the events that have not ended are read back when the host starts, and the snapshot is written again every minute and when the host stops, only if an event was stored since the last write. The file holds at most 64 MiB and 60000 events; a snapshot with a text longer than 64 KiB, or more than 256 genres, ratings or streams for one event, is refused as a whole. A snapshot that is malformed, in another version, or outside these limits is kept aside as `guide.json.rejected` and the guide starts empty. Temporary files left by an interrupted write are removed at the start once they are a minute old.
 
 ## Reading it
 

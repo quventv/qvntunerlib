@@ -137,19 +137,28 @@ public:
 /// @param pieces The pieces in any order.
 /// @param language The language to join.
 /// @return The text of the pieces numbered 0, 1, 2 and so on up to the first number missing.
-std::string joined(const std::vector<EventFacts::ExtendedPiece>& pieces, const domain::LanguageCode& language)
+std::string joined(std::vector<EventFacts::ExtendedPiece>& pieces, const domain::LanguageCode& language)
 {
-    std::vector<const EventFacts::ExtendedPiece*> chosen;
-    for (const auto& piece : pieces) {
-        if (piece.language == language) { chosen.push_back(&piece); }
+    std::vector<EventFacts::ExtendedPiece*> chosen;
+    std::size_t total = 0;
+    for (auto& piece : pieces) {
+        if (piece.language == language) {
+            chosen.push_back(&piece);
+            total += piece.text.size();
+        }
     }
     std::ranges::stable_sort(chosen, {}, [](const EventFacts::ExtendedPiece* piece) { return piece->number; });
     std::string text;
     std::uint8_t expected = 0;
-    for (const auto* piece : chosen) {
+    for (auto* piece : chosen) {
         if (piece->number < expected) { continue; }
         if (piece->number != expected) { break; }
-        text += piece->text;
+        if (expected == 0) {
+            text = std::move(piece->text);
+            if (chosen.size() > 1) { text.reserve(total); }
+        } else {
+            text += piece->text;
+        }
         ++expected;
     }
     return text;
