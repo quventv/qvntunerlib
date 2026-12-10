@@ -119,13 +119,14 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     REQUIRE(session.start(carrier));
     const auto reading = session.signal();
     REQUIRE(reading);
-    CHECK(reading.value().locked);
-    REQUIRE(reading.value().strength);
-    CHECK(qvn::testing::present(qvn::testing::present(reading).strength).value == 70);
-    CHECK_FALSE(reading.value().noise_ratio);
-    REQUIRE(reading.value().quality);
-    CHECK(qvn::testing::present(qvn::testing::present(reading).quality).value == 65);
-    CHECK(qvn::testing::present(qvn::testing::present(reading).quality).unit == application::SignalUnit::percent);
+    const auto& measured = *reading;
+    CHECK(measured.locked);
+    REQUIRE(measured.strength);
+    CHECK(qvn::testing::present(measured.strength).value == 70);
+    CHECK_FALSE(measured.noise_ratio);
+    REQUIRE(measured.quality);
+    CHECK(qvn::testing::present(measured.quality).value == 65);
+    CHECK(qvn::testing::present(measured.quality).unit == application::SignalUnit::percent);
     const auto until = std::chrono::steady_clock::now() + 2s;
     std::vector<std::uint8_t> bytes;
     while (bytes.empty() && std::chrono::steady_clock::now() < until) {
