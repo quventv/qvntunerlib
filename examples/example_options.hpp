@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "qvntuner/catalog.hpp"
 #include "qvntuner/qvntuner.hpp"
 
 /// @brief The exit codes of the examples: a failure at run time, a command line that cannot be used, a guide that could not be written.
@@ -45,7 +46,7 @@ public:
     /// @return The session, or the message that says why it did not open.
     [[nodiscard]] std::expected<qvntuner::Session, std::string> open() const
     {
-        auto session = qvntuner::Session::open(options);
+        auto session = qvntuner::BackendCatalog().open(options);
         if (!session) { return std::unexpected("The session did not open: " + std::string(qvntuner::code_of(session.error()))); }
         return std::move(*session);
     }

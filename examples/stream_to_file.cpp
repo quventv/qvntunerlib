@@ -11,6 +11,13 @@
 
 #include "example_options.hpp"
 
+namespace {
+
+/// @brief The size of a packet of a transport stream in bytes, which every read of a channel gives a whole number of.
+constexpr std::size_t transport_packet_size = 188;
+
+} // namespace
+
 int main(int argc, char** argv)
 {
     const auto arguments = ExampleArguments::read(argc, argv);
@@ -41,7 +48,7 @@ int main(int argc, char** argv)
         return exit_failure;
     }
     // One buffer serves every read; a steady read allocates nothing.
-    std::array<std::uint8_t, 188 * 64> buffer{};
+    std::array<std::uint8_t, transport_packet_size * 64> buffer{};
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;
     while (std::chrono::steady_clock::now() < until) {
