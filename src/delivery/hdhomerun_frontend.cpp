@@ -72,6 +72,15 @@ bool valid_authority(std::string_view host)
     const auto colon = host.find(':');
     return valid_dns(host.substr(0, colon)) && (colon == std::string_view::npos || valid_port(host.substr(colon + 1)));
 }
+/// @brief Reads the number of a channel from the digits of its path.
+/// @return The number, or nothing for text that is not one or for zero.
+std::optional<std::uint32_t> channel_number_of(const std::string& digits)
+{
+    std::uint32_t number = 0;
+    const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), number);
+    if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || number == 0) { return std::nullopt; }
+    return number;
+}
 } // namespace
 
 HdHomeRunFrontend::HdHomeRunFrontend(DeviceIdentity device, const application::LineupSource& lineup,
@@ -98,108 +107,132 @@ std::string_view HdHomeRunFrontend::log_route(const httplib::Request& request) c
 
 void HdHomeRunFrontend::mount(httplib::Server& server)
 {
-    server.Get("/discover.json", [this](const httplib::Request& request, httplib::Response& response) {
-        const auto device = device_reached_by(request);
-        if (!device) {
-            response.status = httplib::StatusCode::BadRequest_400;
-            return;
-        }
-        response.set_content(documents_.discover(*device), json);
-    });
-    server.Get("/lineup.json", [this](const httplib::Request& request, httplib::Response& response) {
-        const auto device = device_reached_by(request);
-        if (!device) {
-            response.status = httplib::StatusCode::BadRequest_400;
-            return;
-        }
-        const auto services = lineup_.services();
-        response.set_content(documents_.lineup(*device, services), json);
-    });
-    server.Get("/lineup_status.json", [this](const httplib::Request&, httplib::Response& response) {
-        response.set_content(documents_.lineup_status(scans_.status()), json);
-    });
-    server.Get(R"(/auto/v(\d{1,10}))", [this](const httplib::Request& request, httplib::Response& response) {
-        const std::string digits = request.matches[1];
-        std::uint32_t number = 0;
-        const bool recording = request.has_param("lease");
-        const std::string_view audience = recording ? "recording" : "viewer";
-        const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), number);
-        if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || number == 0) {
-            response.status = httplib::StatusCode::NotFound_404;
-            return;
-        }
-        const auto query = std::string_view(request.target).substr(request.target.find('?') + 1);
-        if (recording && (request.get_param_value_count("lease") != 1 || query != "lease=" + request.get_param_value("lease"))) {
-            RecordingLeaseDocuments().refuse(application::ChannelOpenError::lease_unknown, response);
-            return;
-        }
-        auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
-        // A viewer that has just left is noticed at its next write, so a busy tuner is asked again before the refusal.
-        for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
-             && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
-            std::this_thread::sleep_for(departure_poll);
-            opened = streams_.open(number);
-        }
-        if (recording) {
-            response.set_header("Cache-Control", "no-store");
-        }
-        if (opened && !*opened) { opened = std::unexpected(application::ChannelOpenError::failed); }
-        if (!opened) {
-            if (recording || opened.error() == application::ChannelOpenError::plp_required
-                || opened.error() == application::ChannelOpenError::plp_unsupported
-                || opened.error() == application::ChannelOpenError::cancelled) {
-                RecordingLeaseDocuments().refuse(opened.error(), response);
-                return;
-            }
-            const bool unknown = opened.error() == application::ChannelOpenError::unknown_channel;
-            response.status = unknown ? httplib::StatusCode::NotFound_404 : httplib::StatusCode::ServiceUnavailable_503;
-            if (opened.error() == application::ChannelOpenError::tuner_busy) {
-                response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
-            }
-            diagnostics().warning("hdhomerun.channel_was_not_opened", "Channel {} was not opened: {}.", number, application::code_of(opened.error()));
-            return;
-        }
-
-        diagnostics().info("hdhomerun.channel_opened_for_a", "Channel {} opened for a {}.", number, audience);
-        const auto stream = std::make_shared<DeadlineStream>(std::move(*opened), write_deadline);
-        response.set_chunked_content_provider(
-            transport_stream,
-            [this, stream, number, audience, idle_since = std::optional<std::chrono::steady_clock::time_point>()](
-                std::size_t, httplib::DataSink& sink) mutable {
-                try {
-                    const auto answer = stream->read(longest_read);
-                    if (!answer) {
-                        return false;
-                    }
-                    const auto& bytes = *answer;
-                    if (bytes) {
-                        idle_since.reset();
-                        return stream->write([&] { return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size()); });
-                    }
-                    if (bytes.error() == application::StreamEnd::idle) {
-                        const auto now = std::chrono::steady_clock::now();
-                        if (!idle_since) { idle_since = now; }
-                        if (now - *idle_since < bounds_.idle) { return sink.is_writable(); }
-                    }
-                    diagnostics().info("hdhomerun.channel_ended_for_a", "Channel {} ended for a {}: {}.", number, audience, application::code_of(bytes.error()));
-                    sink.done();
-                    return true;
-                } catch (...) {
-                    diagnostics().error("hdhomerun.channel_stream_could_not", "Channel stream could not continue.");
-                    return false;
-                }
-            },
-            [this, stream, number, audience](bool) {
-                // Release the tuner when the response ends.
-                if (stream->expired()) {
-                    diagnostics().warning("hdhomerun.channel_released_for_a", "Channel {} released for a {}: its reader took nothing for the write deadline.", number, audience);
-                }
-                stream->release();
-                diagnostics().debug("hdhomerun.channel_stream_closed_for", "Channel {} stream closed for a {}.", number, audience);
-            });
-    });
+    server.Get("/discover.json", [this](const httplib::Request& request, httplib::Response& response) { serve_discover(request, response); });
+    server.Get("/lineup.json", [this](const httplib::Request& request, httplib::Response& response) { serve_lineup(request, response); });
+    server.Get("/lineup_status.json", [this](const httplib::Request&, httplib::Response& response) { serve_lineup_status(response); });
+    server.Get(R"(/auto/v(\d{1,10}))", [this](const httplib::Request& request, httplib::Response& response) { serve_channel(request, response); });
 }
 
+void HdHomeRunFrontend::serve_discover(const httplib::Request& request, httplib::Response& response) const
+{
+    const auto device = device_reached_by(request);
+    if (!device) {
+        response.status = httplib::StatusCode::BadRequest_400;
+        return;
+    }
+    response.set_content(documents_.discover(*device), json);
+}
+
+void HdHomeRunFrontend::serve_lineup(const httplib::Request& request, httplib::Response& response) const
+{
+    const auto device = device_reached_by(request);
+    if (!device) {
+        response.status = httplib::StatusCode::BadRequest_400;
+        return;
+    }
+    const auto services = lineup_.services();
+    response.set_content(documents_.lineup(*device, services), json);
+}
+
+void HdHomeRunFrontend::serve_lineup_status(httplib::Response& response) const
+{
+    response.set_content(documents_.lineup_status(scans_.status()), json);
+}
+
+void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::Response& response) const
+{
+    const auto number = channel_number_of(request.matches[1]);
+    if (!number) {
+        response.status = httplib::StatusCode::NotFound_404;
+        return;
+    }
+    const bool recording = request.has_param("lease");
+    const std::string_view audience = recording ? "recording" : "viewer";
+    const auto query = std::string_view(request.target).substr(request.target.find('?') + 1);
+    if (recording && (request.get_param_value_count("lease") != 1 || query != "lease=" + request.get_param_value("lease"))) {
+        RecordingLeaseDocuments().refuse(application::ChannelOpenError::lease_unknown, response);
+        return;
+    }
+    auto opened = open_channel(*number, request, recording);
+    if (recording) {
+        response.set_header("Cache-Control", "no-store");
+    }
+    if (opened && !*opened) { opened = std::unexpected(application::ChannelOpenError::failed); }
+    if (!opened) {
+        refuse_channel(opened.error(), recording, *number, response);
+        return;
+    }
+    diagnostics().info("hdhomerun.channel_opened_for_a", "Channel {} opened for a {}.", *number, audience);
+    stream_channel(response, std::move(*opened), *number, audience);
+}
+
+std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> HdHomeRunFrontend::open_channel(
+    std::uint32_t number, const httplib::Request& request, bool recording) const
+{
+    auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
+    // A viewer that has just left is noticed at its next write, so a busy tuner is asked again before the refusal.
+    for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
+         && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
+        std::this_thread::sleep_for(departure_poll);
+        opened = streams_.open(number);
+    }
+    return opened;
+}
+
+void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, bool recording, std::uint32_t number, httplib::Response& response) const
+{
+    if (recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
+        || error == application::ChannelOpenError::cancelled) {
+        RecordingLeaseDocuments().refuse(error, response);
+        return;
+    }
+    response.status = error == application::ChannelOpenError::unknown_channel ? httplib::StatusCode::NotFound_404 : httplib::StatusCode::ServiceUnavailable_503;
+    if (error == application::ChannelOpenError::tuner_busy) {
+        response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
+    }
+    diagnostics().warning("hdhomerun.channel_was_not_opened", "Channel {} was not opened: {}.", number, application::code_of(error));
+}
+
+void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,
+    std::string_view audience) const
+{
+    const auto stream = std::make_shared<DeadlineStream>(std::move(opened), write_deadline);
+    response.set_chunked_content_provider(
+        transport_stream,
+        [this, stream, number, audience, idle_since = std::optional<std::chrono::steady_clock::time_point>()](
+            std::size_t, httplib::DataSink& sink) mutable {
+            try {
+                const auto answer = stream->read(longest_read);
+                if (!answer) {
+                    return false;
+                }
+                const auto& bytes = *answer;
+                if (bytes) {
+                    idle_since.reset();
+                    return stream->write([&] { return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size()); });
+                }
+                if (bytes.error() == application::StreamEnd::idle) {
+                    const auto now = std::chrono::steady_clock::now();
+                    if (!idle_since) { idle_since = now; }
+                    if (now - *idle_since < bounds_.idle) { return sink.is_writable(); }
+                }
+                diagnostics().info("hdhomerun.channel_ended_for_a", "Channel {} ended for a {}: {}.", number, audience, application::code_of(bytes.error()));
+                sink.done();
+                return true;
+            } catch (...) {
+                diagnostics().error("hdhomerun.channel_stream_could_not", "Channel stream could not continue.");
+                return false;
+            }
+        },
+        [this, stream, number, audience](bool) {
+            // Release the tuner when the response ends.
+            if (stream->expired()) {
+                diagnostics().warning("hdhomerun.channel_released_for_a", "Channel {} released for a {}: its reader took nothing for the write deadline.", number, audience);
+            }
+            stream->release();
+            diagnostics().debug("hdhomerun.channel_stream_closed_for", "Channel {} stream closed for a {}.", number, audience);
+        });
+}
 std::optional<DeviceIdentity> HdHomeRunFrontend::device_reached_by(const httplib::Request& request) const
 {
     const std::string host = request.get_header_value("Host");

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <string>
@@ -50,6 +52,24 @@ private:
     /// @param request The request carrying the Host authority.
     /// @return The device, or none for an invalid authority.
     [[nodiscard]] std::optional<DeviceIdentity> device_reached_by(const httplib::Request& request) const;
+
+    void serve_discover(const httplib::Request& request, httplib::Response& response) const;
+    void serve_lineup(const httplib::Request& request, httplib::Response& response) const;
+    void serve_lineup_status(httplib::Response& response) const;
+
+    /// @brief Opens the channel a request names and streams it, or says why it cannot.
+    void serve_channel(const httplib::Request& request, httplib::Response& response) const;
+
+    /// @brief Opens a viewer stream, asking again a short while when the tuner is busy, or the stream of a recording lease.
+    [[nodiscard]] std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> open_channel(
+        std::uint32_t number, const httplib::Request& request, bool recording) const;
+
+    /// @brief Writes the refusal of a channel that did not open.
+    void refuse_channel(application::ChannelOpenError error, bool recording, std::uint32_t number, httplib::Response& response) const;
+
+    /// @brief Streams an opened channel until it ends, the reader leaves or the reader takes nothing for the deadline.
+    void stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,
+        std::string_view audience) const;
 
     DeviceIdentity device_;
     const application::LineupSource& lineup_;
