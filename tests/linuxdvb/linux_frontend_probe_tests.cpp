@@ -342,7 +342,7 @@ TEST_CASE("A frontend that cannot be opened is a tuner failure and a name that i
 {
     Script script;
     const ScriptedOpener opener(script);
-    const LinuxFrontendProbe probe(opener);
+    const LinuxFrontendProbe probe(opener, quiet);
 
     for (const auto& [fault, expected] : {std::pair{FrontendFault::gone, TunerError::gone}, std::pair{FrontendFault::busy, TunerError::busy},
              std::pair{FrontendFault::failed, TunerError::failed}, std::pair{FrontendFault::unsupported, TunerError::failed}}) {

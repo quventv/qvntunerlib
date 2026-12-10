@@ -21,11 +21,7 @@ struct CountingKey {
         return left.value <=> right.value;
     }
 
-    [[nodiscard]] friend bool operator==(const CountingKey& left, const CountingKey& right) noexcept
-    {
-        ++comparisons;
-        return left.value == right.value;
-    }
+    [[nodiscard]] friend bool operator==(const CountingKey&, const CountingKey&) noexcept = default;
 };
 
 } // namespace

@@ -214,7 +214,7 @@ TEST_CASE("Another device, or one with no identifier, is read as the inner probe
 
 TEST_CASE("A refusal of the inner probe is passed on and the table is not consulted", "[quirks]")
 {
-    const FixedProbe inner(std::unexpected(TunerError::failed));
+    const FixedProbe inner{std::unexpected(TunerError::failed)};
     const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
 
     const auto passport = probe.probe(device(0x2040, 0x8268), 2);
