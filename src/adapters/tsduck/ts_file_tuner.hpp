@@ -1,7 +1,8 @@
 #pragma once
 
+#include <expected>
 #include <filesystem>
-#include <span>
+#include <vector>
 
 #include "application/tuner.hpp"
 
@@ -24,9 +25,6 @@ public:
     /// @return The services; `TunerError::no_signal` when no description table is found.
     [[nodiscard]] std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override;
 
-    /// @brief Decodes the description of services in whole transport packets.
-    [[nodiscard]] static std::expected<std::vector<application::ScannedService>, application::TunerError>
-        services(std::span<const std::uint8_t> packets);
 
 private:
     std::filesystem::path recording_;

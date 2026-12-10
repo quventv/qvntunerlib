@@ -1,3 +1,4 @@
+#include "../support/scratch_path.hpp"
 #include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <algorithm>
@@ -42,8 +43,7 @@ const TerrestrialMultiplex any_carrier(Frequency::from_hertz(474'000'000).value(
 class Recording final {
 public:
     explicit Recording(const Bytes& bytes, const std::string& name)
-        : directory_(std::filesystem::temp_directory_path() / ("qvn-" + name + "-" +
-            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + "-" + std::to_string(std::random_device{}()))),
+        : directory_(qvn::testing::ScratchPath("qvn-" + name).path()),
           path_(directory_ / "recording.ts")
     {
         if (!std::filesystem::create_directory(directory_)) { throw std::runtime_error("Cannot reserve recording fixture directory"); }

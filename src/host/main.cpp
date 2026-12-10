@@ -26,7 +26,7 @@
 #include "application/lineup_persistence.hpp"
 #include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
-#include "delivery/device_routes.hpp"
+#include "application/steady_clock.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "application/lineup_assembler.hpp"
@@ -42,11 +42,14 @@
 #include "delivery/system_recording_lease_ids.hpp"
 #include "host/backend_catalogue.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "host/guide_services.hpp"
 #include "host/host_lifecycles.hpp"
 #include "host/logger_telemetry.hpp"
 #include "application/log_failure_counter.hpp"
 #include "host/logger_diagnostics.hpp"
-#include "host/platform_device_probe.hpp"
+#include "host/native_routes.hpp"
+#include "host/passport_services.hpp"
+#include "host/teletext_services.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/host_options.hpp"
@@ -266,14 +269,21 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::GuideStore events(most_guide_events, telemetry);
     application::SignalBoard signal(backend.tuners());
     const application::SystemWallClock wall_clock;
+    const application::SystemSteadyClock monotonic;
     application::NetworkClock network_clock(wall_clock, *diagnostics);
     const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(
         {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = *diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
+    // Built after sharing and reception; destroyed after the frontend.
+    host::GuideServices guide_services(
+        {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
+            .reception = reception, .diagnostics = diagnostics, .log = log},
+        {.data = options->data, .most_events = most_guide_events});
     if (!child && !service) {
         listen_for_guide(*options, lineup, reception, events, *log, lifecycle);
     }
+    guide_services.start_saving();
     if (lifecycle.stop_requested()) {
         return 0;
     }
@@ -284,9 +294,12 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
-    const auto probe = host::PlatformDeviceProbe().make({diagnostics, options->device, options->lock_wait});
-    delivery::NativeApiFrontend::RouteGroups groups;
-    groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, diagnostics));
+    // Built after the inventory; destroyed after the frontend.
+    host::PassportServices passports({*inventory, diagnostics}, {options->device, options->lock_wait, options->quirks});
+    // Built after the streams it opens, before the frontend.
+    // Its sessions then end before the streams do.
+    host::TeletextServices teletext({streams, lineup, monotonic, diagnostics});
+    delivery::NativeApiFrontend::RouteGroups groups = host::native_routes(guide_services, passports, teletext);
     delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, log,
         delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
     const auto api_port = api.start(options->listen, options->api_port);

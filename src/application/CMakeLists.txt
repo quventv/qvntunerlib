@@ -11,6 +11,7 @@ add_library(qvn_application STATIC
     guide_checkpoint.cpp
     guide_now.cpp
     guide_refresh_job.cpp
+    guide_saver.cpp
     guide_store.cpp
     lineup.cpp
     lineup_assembler.cpp

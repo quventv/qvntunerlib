@@ -53,7 +53,7 @@ target_include_directories(qvn_host_lifecycle PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(qvn_host_lifecycle PUBLIC qvn::application)
 qvn_target_warnings(qvn_host_lifecycle)
 
-add_library(qvn_host_persistence STATIC file_guide_persistence.cpp file_lineup_persistence.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
+add_library(qvn_host_persistence STATIC atomic_snapshot_leftovers.cpp file_guide_persistence.cpp file_lineup_persistence.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
 if(WIN32)
     target_sources(qvn_host_persistence PRIVATE atomic_snapshot_file_windows.cpp)
 else()
@@ -99,10 +99,11 @@ add_library(qvn::host_sentry ALIAS qvn_host_sentry)
 target_include_directories(qvn_host_sentry PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 qvn_target_warnings(qvn_host_sentry)
 
-add_library(qvn_host_services STATIC passport_services.cpp teletext_services.cpp)
+# The guide, passports and teletext the host serves.
+add_library(qvn_host_services STATIC guide_services.cpp native_routes.cpp passport_services.cpp teletext_services.cpp)
 add_library(qvn::host_services ALIAS qvn_host_services)
 target_include_directories(qvn_host_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(qvn_host_services PUBLIC qvn::host_probe qvn::delivery qvn::application spdlog::spdlog)
+target_link_libraries(qvn_host_services PUBLIC qvn::host_persistence qvn::host_probe qvn::delivery qvn::application spdlog::spdlog)
 qvn_target_warnings(qvn_host_services)
 
 add_executable(qvntuner main.cpp)

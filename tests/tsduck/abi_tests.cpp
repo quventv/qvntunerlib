@@ -1,5 +1,6 @@
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/native_signal_wire.hpp"
+#include "../support/scratch_path.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
@@ -159,8 +160,7 @@ TEST_CASE("C ABI validation refuses null arguments, oversized text and partial p
 TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[tsduck][abi]")
 {
     using namespace std::chrono_literals;
-    const auto path = std::filesystem::temp_directory_path() /
-        ("qvn-abi-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
+    const auto path = qvn::testing::ScratchPath("qvn-abi", ".ts").path();
     struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
@@ -368,8 +368,7 @@ TEST_CASE("Recording inventory has no USB identity and clearing a notice receive
 TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe refusals across the DLL", "[tsduck][abi]")
 {
     using namespace std::chrono_literals;
-    const auto base = std::filesystem::temp_directory_path() /
-        ("qvn-abi-t2-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto base = qvn::testing::ScratchPath("qvn-abi-t2").path();
     auto xml = base, recording = base;
     xml += ".xml";
     recording += ".ts";
@@ -478,8 +477,7 @@ TEST_CASE("TSDuck ABI 2.1 retains a bounded diagnostic for each native handle", 
 TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback failure", "[tsduck][abi][stream-notice]")
 {
     using namespace std::chrono_literals;
-    const auto path = std::filesystem::temp_directory_path() /
-        ("qvn-abi-notice-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
+    const auto path = qvn::testing::ScratchPath("qvn-abi-notice", ".ts").path();
     struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
@@ -534,8 +532,7 @@ TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback f
 TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", "[tsduck][abi][stream-notice]")
 {
     using namespace std::chrono_literals;
-    const auto path = std::filesystem::temp_directory_path() /
-        ("qvn-abi-drain-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
+    const auto path = qvn::testing::ScratchPath("qvn-abi-drain", ".ts").path();
     struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }

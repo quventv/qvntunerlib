@@ -1,0 +1,8 @@
+C:/r/src/application/x.hpp:12:5: warning: a message with: colons and [brackets] [bugprone-foo]
+C:/r/src/delivery/../application/y.hpp:7:3: warning: second finding [misc-bar]
+C:/r/src/application/y.hpp:7:3: warning: second finding reached by another path [misc-bar]
+C:\r\src\application\..\adapters\z.hpp:9:1: error: third finding with backslashes [cert-baz]
+C:/r/src/host/../application/../delivery/w.hpp:2:8: warning: two folders to collapse [readability-qux]
+C:/r/tests/t.cpp:3:2: warning: a finding in a test [performance-quux]
+C:/r/src/x.cpp:1:1: note: a note is no finding
+1 warning generated.

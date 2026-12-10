@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-#include <spdlog/spdlog.h>
+#include "application/diagnostics.hpp"
 
 #include "application/lineup_source.hpp"
 #include "delivery/route_group.hpp"
@@ -16,9 +16,9 @@ class ServiceRoutes final : public RouteGroup {
 public:
     /// @brief Makes the routes.
     /// @param lineup The line-up served; it outlives this object.
-    /// @param logger The logger refusals are written to.
-    /// @exception std::invalid_argument The logger is null.
-    ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<spdlog::logger> logger);
+    /// @param diagnostics The port refusals are written to.
+    /// @exception std::invalid_argument The port is null.
+    ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `GET /api/v1/channels/<number>`.
     /// @param server The server of the native interface.
@@ -30,7 +30,7 @@ public:
 
 private:
     const application::LineupSource& lineup_;
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 
 } // namespace qvn::delivery
