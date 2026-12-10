@@ -22,7 +22,7 @@ using namespace std::chrono_literals;
 class SatIpFrontend::Runtime final {
 public:
     Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, application::Diagnostics& diagnostics)
-        : streams_(streams), signal_(signal), diagnostics_(diagnostics),
+        : bridge_(diagnostics), streams_(streams), signal_(signal), diagnostics_(diagnostics),
           server_(bridge_, bridge_.server_create({this, open, read, close, Runtime::signal, notice}, signal_.tuners())) {}
     ~Runtime()
     {

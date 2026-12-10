@@ -40,6 +40,19 @@ bool write_recording(const std::filesystem::path& file)
     return static_cast<bool>(out);
 }
 
+/// @brief Lists the backends the bridges of the package bring on this system.
+std::vector<std::string_view> expected_backends()
+{
+    std::vector<std::string_view> names;
+#if defined(QVN_EXPECT_TSDUCK)
+    names.emplace_back("tsduck");
+#endif
+#if defined(QVN_EXPECT_SATIP)
+    names.emplace_back("satip");
+#endif
+    return names;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -51,6 +64,13 @@ int main(int argc, char** argv)
     if (refused || refused.error() != qvntuner::Error::unknown_backend) {
         std::cerr << "A name the catalog does not hold was not refused as unknown.\n";
         return 1;
+    }
+    // A loaded bridge makes its backend held.
+    for (const std::string_view brought : expected_backends()) {
+        if (!catalog.holds(brought)) {
+            std::cerr << "The catalog does not hold the backend " << brought << ", which a bridge of the package brings.\n";
+            return 1;
+        }
     }
     const auto recording = std::filesystem::path(argc > 1 ? argv[1] : ".") / "consumer.ts";
     if (!write_recording(recording)) {

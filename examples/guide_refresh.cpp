@@ -1,6 +1,3 @@
-/// Refreshes the guide on the tuners nobody holds and shows how far it has come; Ctrl+C stops it.
-///
-/// guide_refresh [--backend <name>] [--source <device>] [--data <folder>]
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -13,6 +10,9 @@ namespace {
 
 static_assert(std::atomic_bool::is_always_lock_free);
 
+/// @brief What `--help` shows for this example.
+constexpr ExampleUsage usage{"guide_refresh", "Refreshes the guide on the tuners nobody holds and shows the progress; Ctrl+C stops it.", ""};
+
 /// @brief Tells that Ctrl+C was pressed; a handler may only set a flag that is lock free.
 std::atomic_bool interrupted{false};
 
@@ -22,17 +22,13 @@ extern "C" void on_interrupt(int)
     interrupted = true;
 }
 
-} // namespace
-
-int main(int argc, char** argv)
+/// @brief Refreshes the guide until the refresh ends or Ctrl+C stops it.
+/// @param arguments The command line.
+/// @return The exit status.
+int refresh_guide(const ExampleArguments& arguments)
 {
     using namespace std::chrono_literals;
-    const auto arguments = ExampleArguments::read(argc, argv);
-    if (!arguments) {
-        std::cerr << arguments.error() << '\n';
-        return exit_usage;
-    }
-    auto session = arguments->open();
+    auto session = arguments.open();
     if (!session) {
         std::cerr << session.error() << '\n';
         return exit_failure;
@@ -57,4 +53,11 @@ int main(int argc, char** argv)
     std::cout << "The refresh " << qvntuner::code_of(last.outcome) << ": " << last.visited << " carriers read, " << last.skipped << " given up, "
               << last.events << " events in the guide.\n";
     return last.outcome == qvntuner::GuideRefreshOutcome::failed ? exit_failure : 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    return run_example(argc, argv, usage, refresh_guide);
 }

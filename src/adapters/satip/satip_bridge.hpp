@@ -3,6 +3,7 @@
 #include "adapters/native_bridge_library.hpp"
 #include "adapters/satip/satip_c.h"
 #include "adapters/native_diagnostic_text.hpp"
+#include "application/diagnostics.hpp"
 
 #include <cstdint>
 #include <string>
@@ -18,9 +19,13 @@ public:
     X(client_signal) X(client_stop) X(server_create) X(server_start) X(server_stop) X(server_destroy) X(last_error)
 
     /// @brief Loads the bridge and resolves every procedure.
+    /// @param diagnostics Receives a warning when the bridge came from the folder of the executable; it outlives the call.
     /// @exception std::runtime_error The module is absent, of another version, or lacks a procedure.
-    SatIpBridge()
+    explicit SatIpBridge(application::Diagnostics& diagnostics)
     {
+        if (library_.beside_executable()) {
+            diagnostics.warning("satip.bridge_folder", "The folder of the library could not be read; {} was loaded from the folder of the executable.", library_.label());
+        }
         library_.require_minor("qvn_si_minor_version", QVN_SI_ABI_MINOR);
 #define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_si_" #name);
         QVN_SI_PROCEDURES(QVN_RESOLVE)

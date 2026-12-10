@@ -1,6 +1,3 @@
-/// Prints what each channel shows now and what follows, after the comparison of the clock of the machine with the broadcast.
-///
-/// now_and_next [--backend <name>] [--source <device>] [--data <folder>]
 #include <chrono>
 #include <cstddef>
 #include <format>
@@ -11,6 +8,9 @@
 #include "example_options.hpp"
 
 namespace {
+
+/// @brief What `--help` shows for this example.
+constexpr ExampleUsage usage{"now_and_next", "Prints what each channel shows now and what follows, after comparing the clock of the machine with the broadcast.", ""};
 
 /// @brief Says how the clock of the machine stands against the broadcast time.
 /// @param comparison The last comparison, or nothing before a time table was read.
@@ -37,16 +37,12 @@ std::string event_line(const qvntuner::GuideEvent& event)
     return line;
 }
 
-} // namespace
-
-int main(int argc, char** argv)
+/// @brief Prints the event now and the next one of each channel.
+/// @param arguments The command line.
+/// @return The exit status.
+int print_now_and_next(const ExampleArguments& arguments)
 {
-    const auto arguments = ExampleArguments::read(argc, argv);
-    if (!arguments) {
-        std::cerr << arguments.error() << '\n';
-        return exit_usage;
-    }
-    const auto session = arguments->open();
+    const auto session = arguments.open();
     if (!session) {
         std::cerr << session.error() << '\n';
         return exit_failure;
@@ -63,4 +59,11 @@ int main(int argc, char** argv)
         std::cout << "  next: " << (channel.next ? event_line(*channel.next) : "nothing in the guide") << '\n';
     }
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    return run_example(argc, argv, usage, print_now_and_next);
 }

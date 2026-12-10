@@ -7,6 +7,7 @@
 #include "adapters/tsduck/notice_delivery.hpp"
 #include "adapters/tsduck/delivery_guard.hpp"
 #include "../support/rejecting_log_sink.hpp"
+#include "../support/bridge_log_scope.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
@@ -136,14 +137,10 @@ TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic de
     const auto utf8 = path.u8string();
     const adapters::TsFileBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(utf8.begin(), utf8.end()), 100ms});
     auto tuner = backend.tuner(0);
-    const struct RestoreLogger final {
-        std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
-        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
-    } restore;
     const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
     const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
     logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    spdlog::set_default_logger(logger);
+    const qvn::testing::BridgeLogScope scope(logger);
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);
     const auto locked = tuner->tune(carrier, nullptr);
     REQUIRE_FALSE(locked);
@@ -160,14 +157,9 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
     std::ostringstream messages;
-    const auto previous = spdlog::default_logger();
-    const struct RestoreLogger {
-        std::shared_ptr<spdlog::logger> previous;
-        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
-    } restore{previous};
     const auto logger = std::make_shared<spdlog::logger>("stream-test", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
     logger->set_level(spdlog::level::debug);
-    spdlog::set_default_logger(logger);
+    const qvn::testing::BridgeLogScope scope(logger);
     const auto path = qvn::testing::ScratchPath("qvn-proxy", ".ts").path();
     const struct Cleanup {
         std::filesystem::path path;

@@ -1,6 +1,3 @@
-/// Lists the channels of the line-up with what the tables say of each service and of its streams.
-///
-/// channels [--backend <name>] [--source <device>] [--data <folder>]
 #include <cstddef>
 #include <format>
 #include <iostream>
@@ -12,6 +9,9 @@
 #include "example_options.hpp"
 
 namespace {
+
+/// @brief What `--help` shows for this example.
+constexpr ExampleUsage usage{"channels", "Lists the channels of the line-up with what the tables say of each service and of its streams.", ""};
 
 /// @brief Writes a tri-state fact the tables may not have given.
 /// @param fact The fact.
@@ -53,16 +53,12 @@ struct StreamLine {
     }
 };
 
-} // namespace
-
-int main(int argc, char** argv)
+/// @brief Lists the channels with their details and streams.
+/// @param arguments The command line.
+/// @return The exit status.
+int list_channels(const ExampleArguments& arguments)
 {
-    const auto arguments = ExampleArguments::read(argc, argv);
-    if (!arguments) {
-        std::cerr << arguments.error() << '\n';
-        return exit_usage;
-    }
-    const auto session = arguments->open();
+    const auto session = arguments.open();
     if (!session) {
         std::cerr << session.error() << '\n';
         return exit_failure;
@@ -79,4 +75,11 @@ int main(int argc, char** argv)
         for (const auto& stream : *details.streams) { std::cout << "  " << std::visit(StreamLine{}, stream) << '\n'; }
     }
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    return run_example(argc, argv, usage, list_channels);
 }

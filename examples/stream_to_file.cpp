@@ -1,6 +1,3 @@
-/// Records a channel to a file for a number of seconds.
-///
-/// stream_to_file [--backend <name>] [--source <device>] [--data <folder>] <channel> <file> <seconds>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -16,23 +13,22 @@ namespace {
 /// @brief The size of a packet of a transport stream in bytes, which every read of a channel gives a whole number of.
 constexpr std::size_t transport_packet_size = 188;
 
-} // namespace
+/// @brief What `--help` shows for this example.
+constexpr ExampleUsage usage{"stream_to_file", "Records a channel to a file for a number of seconds.", "<channel> <file> <seconds>"};
 
-int main(int argc, char** argv)
+/// @brief Records a channel to a file.
+/// @param arguments The command line.
+/// @return The exit status.
+int record(const ExampleArguments& arguments)
 {
-    const auto arguments = ExampleArguments::read(argc, argv);
-    if (!arguments) {
-        std::cerr << arguments.error() << '\n';
-        return exit_usage;
-    }
-    const auto channel = arguments->number(0, "channel");
-    const auto seconds = arguments->number(2, "number of seconds");
-    if (!channel || !seconds || arguments->rest.size() != 3) {
+    const auto channel = arguments.number(0, "channel");
+    const auto seconds = arguments.number(2, "number of seconds");
+    if (!channel || !seconds || arguments.rest.size() != 3) {
         std::cerr << (!channel ? channel.error() : !seconds ? seconds.error() : std::string("Three arguments are needed.")) << '\n'
-                  << "usage: stream_to_file <channel> <file> <seconds>\n";
+                  << usage.line() << '\n';
         return exit_usage;
     }
-    auto session = arguments->open();
+    auto session = arguments.open();
     if (!session) {
         std::cerr << session.error() << '\n';
         return exit_failure;
@@ -42,9 +38,9 @@ int main(int argc, char** argv)
         std::cerr << "The channel did not open: " << qvntuner::code_of(stream.error()) << '\n';
         return exit_failure;
     }
-    std::ofstream file(arguments->rest[1], std::ios::binary);
+    std::ofstream file(arguments.rest[1], std::ios::binary);
     if (!file) {
-        std::cerr << "The file " << arguments->rest[1] << " could not be opened for writing.\n";
+        std::cerr << "The file " << arguments.rest[1] << " could not be opened for writing.\n";
         return exit_failure;
     }
     // One buffer serves every read; a steady read allocates nothing.
@@ -72,4 +68,11 @@ int main(int argc, char** argv)
     }
     std::cout << written << " bytes written\n";
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    return run_example(argc, argv, usage, record);
 }

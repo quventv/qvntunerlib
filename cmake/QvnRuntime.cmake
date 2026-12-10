@@ -27,7 +27,7 @@ function(qvn_tsduck_bridge_files result)
     elseif(QVN_TSDUCK_BRIDGE_DIR AND APPLE)
         list(APPEND files "${QVN_TSDUCK_BRIDGE_DIR}/${QVN_TSDUCK_BRIDGE_FILE}")
     elseif(QVN_TSDUCK_BRIDGE_DIR)
-        file(GLOB configuration "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.xml"
+        file(GLOB configuration CONFIGURE_DEPENDS "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.xml"
             "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.xml")
         list(APPEND files "${QVN_TSDUCK_BRIDGE_DIR}/qvn_tsduck_bridge.dll" "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.dll"
             "${QVN_TSDUCK_BRIDGE_DIR}/tscore.dll" ${configuration})
@@ -92,7 +92,7 @@ endfunction()
 function(qvn_satip_bridge_files result)
     set(files)
     if(WIN32 AND NOT MSVC AND QVN_SATIP_BRIDGE_DIR)
-        file(GLOB files LIST_DIRECTORIES false "${QVN_SATIP_BRIDGE_DIR}/*.dll")
+        file(GLOB files LIST_DIRECTORIES false CONFIGURE_DEPENDS "${QVN_SATIP_BRIDGE_DIR}/*.dll")
     endif()
     set(${result} "${files}" PARENT_SCOPE)
 endfunction()

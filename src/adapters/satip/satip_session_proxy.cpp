@@ -22,7 +22,7 @@ constexpr std::string_view site = "satip.session";
 class SatIpSession::Connection final {
 public:
     Connection(const std::string& source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
-        : handle_(bridge_, bridge_.client_create({source.data(), source.size()}, index, static_cast<std::uint64_t>(wait.count()))),
+        : bridge_(diagnostics), handle_(bridge_, bridge_.client_create({source.data(), source.size()}, index, static_cast<std::uint64_t>(wait.count()))),
           diagnostics_(diagnostics) {}
     ~Connection() { bridge_.client_stop(handle_.get()); }
 

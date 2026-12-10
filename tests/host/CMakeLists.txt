@@ -3,7 +3,7 @@ qvn_add_tests(qvn_host_tests
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe)
 qvn_add_tests(qvn_host_library_tests
     SERIAL
-    SOURCES backend_catalog_tests.cpp session_opener_tests.cpp
+    SOURCES backend_catalog_tests.cpp session_opener_tests.cpp library_logger_tests.cpp
     LIBS qvn::host_library qvn::host_backends qvn::host_persistence)
 qvn_stage_tsduck_runtime(qvn_host_library_tests)
 qvn_stage_satip_runtime(qvn_host_library_tests)
@@ -33,6 +33,16 @@ if(QVN_SENTRY)
     target_compile_definitions(qvn_host_tests PRIVATE QVN_VERSION="${PROJECT_VERSION}" QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
     target_link_libraries(qvn_host_tests PRIVATE qvn::host_sentry)
     qvn_stage_sentry_runtime(qvn_host_tests)
+endif()
+# Each example answers --help and refuses an unreadable command line.
+if(TARGET qvn_example_scan)
+    set(_qvn_example_files)
+    foreach(_example IN ITEMS channels guide guide_refresh now_and_next scan signal stream_to_file)
+        list(APPEND _qvn_example_files $<TARGET_FILE:qvn_example_${_example}>)
+    endforeach()
+    list(JOIN _qvn_example_files "|" _qvn_example_joined)
+    add_test(NAME examples_help COMMAND ${CMAKE_COMMAND} "-DPROGRAMS=${_qvn_example_joined}" -P ${CMAKE_CURRENT_SOURCE_DIR}/RunExampleHelp.cmake)
+    set_tests_properties(examples_help PROPERTIES TIMEOUT 60)
 endif()
 find_program(QVN_HOST_POWERSHELL NAMES pwsh)
 if(QVN_HOST_POWERSHELL)

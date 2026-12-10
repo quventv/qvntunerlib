@@ -1,18 +1,28 @@
 @PACKAGE_INIT@
 
-# The folder of the bridges a program needs beside itself.
+# The bridges a program that links the archives copies beside itself, with the files they need.
+# On macOS a bridge searches the TSDuck libraries where the build found them; the package does not copy them.
 set(qvntuner_BRIDGE_DIR "@PACKAGE_QVN_BRIDGE_INSTALL_DIR@")
+include("${CMAKE_CURRENT_LIST_DIR}/qvntunerBridges.cmake")
+set(qvntuner_BRIDGE_FILES)
+foreach(_qvn_name IN LISTS qvntuner_BRIDGE_NAMES)
+    list(APPEND qvntuner_BRIDGE_FILES "${qvntuner_BRIDGE_DIR}/${_qvn_name}")
+endforeach()
+# On Windows the folder also holds every DLL the library and the bridges import.
+set(qvntuner_RUNTIME_FILES)
+if(WIN32)
+    file(GLOB qvntuner_RUNTIME_FILES "${qvntuner_BRIDGE_DIR}/*.dll" "${qvntuner_BRIDGE_DIR}/ts*.names" "${qvntuner_BRIDGE_DIR}/ts*.xml")
+endif()
 
 include(CMakeFindDependencyMacro)
 # A module the package installs finds TSDuck.
 set(_qvn_modules "${CMAKE_CURRENT_LIST_DIR}/modules")
+set(_qvn_saved_module_path "${CMAKE_MODULE_PATH}")
 if(EXISTS "${_qvn_modules}")
     list(PREPEND CMAKE_MODULE_PATH "${_qvn_modules}")
 endif()
 @QVN_PACKAGE_DEPENDENCIES@
-if(EXISTS "${_qvn_modules}")
-    list(REMOVE_ITEM CMAKE_MODULE_PATH "${_qvn_modules}")
-endif()
+set(CMAKE_MODULE_PATH "${_qvn_saved_module_path}")
 
 include("${CMAKE_CURRENT_LIST_DIR}/qvntunerTargets.cmake")
 # The server is part of the package.

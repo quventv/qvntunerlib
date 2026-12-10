@@ -4,6 +4,7 @@
 
 #include "domain/contract.hpp"
 #include "host/built_in_backends.hpp"
+#include "host/library_logger.hpp"
 #include "host/session_opener.hpp"
 
 namespace qvntuner {
@@ -19,7 +20,7 @@ BackendCatalog::BackendCatalog()
 {
     qvn::session::BackendCatalogue catalogue;
     // A name added twice stops the program.
-    const auto composed = qvn::host::BuiltInBackends().add_to(catalogue, {}, qvn::host::Composition::lenient);
+    const auto composed = qvn::host::BuiltInBackends(qvn::host::LibraryLogger().make()).add_to(catalogue, {}, qvn::host::Composition::lenient);
     QVN_EXPECTS(composed.has_value());
     state_ = std::make_shared<const State>(std::move(catalogue));
 }

@@ -19,24 +19,63 @@ foreach(package IN LISTS QVN_PACKAGE_NAMES)
         list(APPEND consumer_arguments -D${package}_DIR=${${package}_DIR})
     endif()
 endforeach()
+# The consumer links the sanitizer or coverage runtime too.
+if(NOT MSVC)
+    foreach(flags IN ITEMS CMAKE_CXX_FLAGS CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS)
+        if(${flags})
+            list(APPEND consumer_arguments "-D${flags}=${${flags}}")
+        endif()
+    endforeach()
+    if(CMAKE_CXX_FLAGS)
+        list(APPEND consumer_arguments "-DCMAKE_C_FLAGS=${CMAKE_CXX_FLAGS}")
+    endif()
+endif()
 string(REPLACE ";" "|" consumer_arguments "${consumer_arguments}")
-string(REPLACE ";" "|" package_table "${QVN_PACKAGE_OF_NAMESPACE}")
 
+# A fuzzing build instruments libraries the consumer does not.
+if(QVN_FUZZ)
+    message(STATUS "The package tests are not registered in a fuzzing build.")
+    return()
+endif()
 add_test(NAME package_consumer
     COMMAND ${CMAKE_COMMAND}
         -DBUILD_DIR=${CMAKE_BINARY_DIR}
+        -DSOURCE_ROOT=${PROJECT_SOURCE_DIR}
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/consumer
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/consumer
         -DCONFIG=$<CONFIG>
         -DVERSION=${PROJECT_VERSION}
         -DARGUMENTS=${consumer_arguments}
-        "-DTABLE=${package_table}"
+        -DMODULE=${PROJECT_SOURCE_DIR}/cmake/QvnPackageClosure.cmake
         -DGENERATOR=${CMAKE_GENERATOR}
         -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
         -DC_COMPILER=${CMAKE_C_COMPILER}
         -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/RunConsumer.cmake)
-set_tests_properties(package_consumer PROPERTIES TIMEOUT 600 LABELS package)
+set_tests_properties(package_consumer PROPERTIES TIMEOUT 60 LABELS package)
+
+# Targets made for the purpose test the package names.
+add_test(NAME package_dependencies
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/dependencies
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/dependencies
+        -DMODULE=${PROJECT_SOURCE_DIR}/cmake/QvnPackageClosure.cmake
+        -DGENERATOR=${CMAKE_GENERATOR}
+        -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/RunDependencies.cmake)
+set_tests_properties(package_dependencies PROPERTIES TIMEOUT 90 LABELS package)
+
+# TSDuck on Windows keeps a folder per configuration.
+if(WIN32)
+    add_test(NAME package_find_tsduck
+        COMMAND ${CMAKE_COMMAND}
+            -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tsduck
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tsduck
+            -DMODULE_PATH=${PROJECT_SOURCE_DIR}/cmake
+            -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/RunFindTsduck.cmake)
+    set_tests_properties(package_find_tsduck PROPERTIES TIMEOUT 90 LABELS package)
+endif()
 
 # A missing comment in a header fails the documentation.
 if(TARGET docs)

@@ -4,12 +4,14 @@
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/native_handle.hpp"
 #include "adapters/bounded_diagnostic.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn::adapters;
 
 TEST_CASE("The SAT>IP C ABI rejects incomplete handles and validates the shared signal representation", "[satip][bridge]")
 {
-    SatIpBridge bridge;
+    qvn::application::SilentDiagnostics diagnostics;
+    SatIpBridge bridge(diagnostics);
     const auto revision = bridge.source_commit();
     REQUIRE(revision.data);
     CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);

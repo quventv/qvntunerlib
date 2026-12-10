@@ -9,8 +9,6 @@
 #include <string_view>
 #include <type_traits>
 
-#include <spdlog/spdlog.h>
-
 #include "adapters/module_directory.hpp"
 
 #if defined(_WIN32)
@@ -138,9 +136,6 @@ public:
         if (const auto opened = module_.open(label_, expected_); !opened) {
             throw std::runtime_error(label_ + opened.error());
         }
-        if (module_.beside_executable()) {
-            SPDLOG_LOGGER_WARN(spdlog::default_logger_raw(), "The folder of the library could not be read; {} was loaded from the folder of the executable.", label_);
-        }
         const auto actual = load<NativeVersionFunction>(version_symbol)();
         if (actual != expected_) {
             throw std::runtime_error(label_ + ": found " + std::to_string(actual) + ", expected " + std::to_string(expected_));
@@ -149,6 +144,14 @@ public:
     ~NativeBridgeLibrary() = default;
     NativeBridgeLibrary(const NativeBridgeLibrary&) = delete;
     NativeBridgeLibrary& operator=(const NativeBridgeLibrary&) = delete;
+
+    /// @brief Tells whether the folder of the library could not be read, so that the bridge came from the folder of the executable.
+    /// @return True when it did.
+    [[nodiscard]] bool beside_executable() const noexcept { return module_.beside_executable(); }
+
+    /// @brief Gets the file name of the bridge.
+    /// @return The name, without a path.
+    [[nodiscard]] const std::string& label() const noexcept { return label_; }
 
     /// @brief Requires an additive ABI minor version.
     /// @param symbol The exported minor version function.

@@ -77,7 +77,7 @@ struct Options {
     std::string plan;
     /// @brief The text of a plan table that replaces the compiled one; empty keeps the compiled one.
     std::string plan_table;
-    /// @brief Receives the lines the library writes; when empty, nothing is written.
+    /// @brief Receives the lines the library writes; when empty, the session writes nothing and the native bridges write to the standard error.
     std::shared_ptr<LogSink> log;
 };
 
