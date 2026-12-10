@@ -712,6 +712,19 @@ TEST_CASE("The device topology read refuses a missing or short structure and an 
     CHECK(qvn_td_device_topology_read(UINT64_MAX, &topology, nullptr, network) == QVN_TD_GONE);
 }
 
+TEST_CASE("An ordinal no inventory can hold is gone, and one it could hold is asked of the inventory", "[tsduck][abi]")
+{
+    qvn_td_device_topology topology{};
+    topology.size = sizeof(topology);
+    const auto network = [](void*, qvn_td_text) noexcept {};
+
+    CHECK(qvn_td_device_topology_read(256, &topology, nullptr, network) == QVN_TD_GONE);
+    CHECK(qvn_td_device_topology_read(1ULL << 32, &topology, nullptr, network) == QVN_TD_GONE);
+    const auto asked = qvn_td_device_topology_read(255, &topology, nullptr, network);
+    CHECK(asked != QVN_TD_INVALID_REQUEST);
+    CHECK((asked == QVN_TD_GONE || asked == QVN_TD_FAILED || asked == QVN_TD_OK));
+}
+
 TEST_CASE("Event details reach their receiver before the event and carry the long text, genres and ratings", "[tsduck][abi]")
 {
     struct Seen {

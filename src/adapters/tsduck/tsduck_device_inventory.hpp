@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <stdexcept>
 #include <functional>
@@ -13,6 +14,9 @@ namespace qvn::adapters {
 /// @brief Lists tuners with the injected platform's USB identification.
 class TsduckDeviceInventory final : public application::DeviceInventory {
 public:
+    /// @brief The most devices an inventory lists; a platform that reports more is refused as a whole.
+    static constexpr std::size_t most_devices = 256;
+
     /// @brief A discovered tuner and its independently selectable device path.
     struct Candidate {
         /// @brief The reported device metadata.

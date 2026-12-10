@@ -612,6 +612,8 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
 {
     return call([&]() -> int32_t {
         if (!out || !network_type || out->size < offsetof(qvn_td_device_topology, driver_name)) { throw std::invalid_argument("topology request"); }
+        // No inventory holds this ordinal, so the platform is not asked.
+        if (ordinal >= adapters::TsduckDeviceInventory::most_devices) { return QVN_TD_GONE; }
         const auto inventory = adapters::TsduckDeviceInventory(bridge_composition.platform);
         const auto listed = inventory.list();
         if (!listed) { create_error.set("tuner.inventory_failed"); return status(listed.error()); }

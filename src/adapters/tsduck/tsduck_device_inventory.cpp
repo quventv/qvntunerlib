@@ -50,7 +50,7 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
 [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> selectable_devices(
     std::vector<TsduckDeviceInventory::Candidate> candidates)
 {
-    if (candidates.size() > 256) { return std::unexpected(application::TunerError::failed); }
+    if (candidates.size() > TsduckDeviceInventory::most_devices) { return std::unexpected(application::TunerError::failed); }
     std::vector<bool> ambiguous;
     ambiguous.reserve(candidates.size());
     for (const auto& candidate : candidates) {
