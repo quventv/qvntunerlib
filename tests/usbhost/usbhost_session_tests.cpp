@@ -320,6 +320,64 @@ TEST_CASE("A cable tune names its symbol rate and no bandwidth")
     CHECK(request.find("bandwidth_hz") == std::string::npos);
     CHECK(request.find("\"plp\"") == std::string::npos);
 }
+TEST_CASE("A bridge that says no signal while a lock is awaited is waited on until the lock wait ends")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"no_signal\"}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":3,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 2s, diagnostics);
+
+    const auto started = bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000));
+
+    CHECK(started.has_value());
+    bridge.stop();
+    peer.join();
+}
+
+TEST_CASE("A bridge that never locks ends the start with no signal after the lock wait")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        for (int at = 0; at < 100; ++at) {
+            if (fake.line(control).empty()) { break; }
+            fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"no_signal\"}\n");
+        }
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 200ms, diagnostics);
+
+    const auto started = bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000));
+
+    REQUIRE_FALSE(started.has_value());
+    CHECK(started.error() == application::TunerError::no_signal);
+    bridge.stop();
+    peer.join();
+}
+
 TEST_CASE("USB inventory names the tuner with the systems it receives, also while another program uses it")
 {
     testing::FakeBridge peer;

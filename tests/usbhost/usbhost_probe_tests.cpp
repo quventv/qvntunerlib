@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -83,6 +84,24 @@ TEST_CASE("The probe of a bridge reads the identity, the systems and the limits 
     CHECK(passport->steps[0] == application::ProbeStep{application::ProbeStepKind::open, application::ProbeResult::ok, std::nullopt});
     CHECK(passport->steps[2] == application::ProbeStep{application::ProbeStepKind::delivery_systems, application::ProbeResult::ok, std::nullopt});
     CHECK(passport->steps[3] == application::ProbeStep{application::ProbeStepKind::statistics, application::ProbeResult::skipped, std::nullopt});
+}
+
+TEST_CASE("A name and a driver the bridge states leave the machine without a serial number or a folder", "[usbhost][probe]")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    answer_info(peer, "{\"id\":1,\"ok\":true,\"name\":\"Silicon Labs Si2168 SN1234567890\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\","
+                      "\"capabilities\":{\"driver\":\"si2168 /Users/someone/driver\"}}\n");
+    testing::RecordingDiagnostics diagnostics;
+
+    const auto passport = probe_of(peer, diagnostics);
+    peer.join();
+
+    REQUIRE(passport);
+    CHECK(passport->device.model.view().find("1234567") == std::string_view::npos);
+    REQUIRE(passport->device.driver.name.has_value());
+    CHECK(passport->device.driver.name->view().find_first_of("/\\") == std::string_view::npos);
+    CHECK(passport->device.driver.name->view().find("someone") == std::string_view::npos);
 }
 
 TEST_CASE("A bridge that states no capabilities gives a passport with the systems and nothing else", "[usbhost][probe]")

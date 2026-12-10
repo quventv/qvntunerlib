@@ -48,6 +48,7 @@ qvn_add_tests(qvn_application_tests
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
+        lineup_teletext_pids_tests.cpp
         topology_passport_probe_tests.cpp
         unavailable_device_probe_tests.cpp
         tuned_channel_streams_tests.cpp

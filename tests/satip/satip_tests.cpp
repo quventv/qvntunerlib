@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/pattern_formatter.h>
 #include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 
@@ -183,7 +184,7 @@ TEST_CASE("A diagnostics port over a logger writes each level with its site and 
 {
     std::ostringstream text;
     auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
-    logger->set_pattern("%l %v");
+    logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%l %v", spdlog::pattern_time_type::local, "\n"));
     logger->set_level(spdlog::level::info);
     const auto failures = std::make_shared<application::LogFailureCounter<>>();
     adapters::SpdlogDiagnostics diagnostics(logger, failures);

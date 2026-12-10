@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <expected>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -89,6 +90,29 @@ TEST_CASE("The passport of a Windows device states what the topology read and no
     CHECK(step_of(*passport, ProbeStepKind::statistics).result == ProbeResult::ok);
     CHECK(step_of(*passport, ProbeStepKind::vendor_registry).result == ProbeResult::ok);
     CHECK(diagnostics.count(DiagnosticLevel::info, "passport.topology") == 1U);
+}
+
+TEST_CASE("A friendly name or a driver text with a serial number or a device path leaves the machine without them", "[passport][topology]")
+{
+    DeviceTopologyFacts facts;
+    facts.driver_name = "Maker 98765432 C:\\Drivers\\Maker";
+    facts.driver_version = "1.2.3 \\\\?\\USB#VID_2040&PID_8268#5&1234567";
+    const ScriptedReading reading{facts};
+    qvn::testing::RecordingDiagnostics diagnostics;
+    auto device = device_with({});
+    device.name = "WinTV-dualHD SN1234567890 #0 {4D36E96E-E325-11CE-BFC1-08002BE10318}";
+
+    const auto passport = TopologyPassportProbe(reading, diagnostics).probe(device, 0);
+
+    REQUIRE(passport.has_value());
+    for (const auto text : {passport->device.model.view(), qvn::testing::present(passport->device.driver.name).view(),
+             qvn::testing::present(passport->device.driver.version).view()}) {
+        INFO(text);
+        CHECK(text.find("1234567") == std::string_view::npos);
+        CHECK(text.find("98765432") == std::string_view::npos);
+        CHECK(text.find_first_of("\\/#{}:") == std::string_view::npos);
+    }
+    CHECK(passport->device.model.view().starts_with("WinTV-dualHD"));
 }
 
 TEST_CASE("A device whose topology says nothing keeps the identifiers of the inventory and records each step as unsupported", "[passport][topology]")

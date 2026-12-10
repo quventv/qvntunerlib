@@ -17,6 +17,7 @@
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
 #include "application/reception_parts.hpp"
+#include "application/handled_exception.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner_backend.hpp"
 
@@ -158,7 +159,8 @@ private:
         }
     }
 
-    std::shared_ptr<application::Diagnostics> diagnostics_;    Session session_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
+    Session session_;
     std::shared_ptr<const application::MultiplexDecoding> decoder_;
     PacketInputTiming timing_;
     bool tuned_ = false;
@@ -261,7 +263,10 @@ private:
                     std::this_thread::sleep_for(timing_.idle_pause);
                 }
             }
-        } catch (...) { reception.failure = application::TunerError::failed; }
+        } catch (...) {
+            diagnostics_->debug(packet_input_site, "A reception ended on a fault: {}.", application::HandledException().text());
+            reception.failure = application::TunerError::failed;
+        }
         return reception;
     }
 

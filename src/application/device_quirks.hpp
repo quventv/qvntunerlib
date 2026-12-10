@@ -117,6 +117,9 @@ public:
     /// @param table The quirks of the known devices.
     QuirkedDeviceProbe(const DeviceCapabilityProbe& inner, DeviceQuirkTable table) : inner_(inner), table_(std::move(table)) {}
 
+    /// @inheritdoc
+    [[nodiscard]] PassportSupport support() const noexcept override { return inner_.support(); }
+
     /// @brief Reads a passport and applies the quirk of the device.
     /// @param device The device.
     /// @param ordinal The position of the device in the inventory.

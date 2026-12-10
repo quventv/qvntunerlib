@@ -25,6 +25,7 @@ add_library(qvn_application STATIC
     sharing_guide_tuners.cpp
     teletext/data_unit_reader.cpp
     teletext/page_assembler.cpp
+    teletext/lineup_teletext_pids.cpp
     teletext/page_cache.cpp
     teletext/page_renderer.cpp
     teletext/pes_reader.cpp

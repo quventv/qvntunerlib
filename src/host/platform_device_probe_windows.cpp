@@ -40,9 +40,10 @@ private:
 
 } // namespace
 
-std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(std::shared_ptr<application::Diagnostics> diagnostics) const
+std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(DeviceProbeRequest request) const
 {
-    QVN_EXPECTS(diagnostics != nullptr);
+    QVN_EXPECTS(request.diagnostics != nullptr);
+    const auto diagnostics = request.diagnostics;
     try {
         return std::make_unique<OwningBridgeProbe>(diagnostics);
     } catch (...) {

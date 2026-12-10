@@ -38,9 +38,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(std::shared_ptr<application::Diagnostics> diagnostics) const
+std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(DeviceProbeRequest request) const
 {
-    return std::make_unique<OwningLinuxProbe>(std::move(diagnostics));
+    return std::make_unique<OwningLinuxProbe>(std::move(request.diagnostics));
 }
 
 } // namespace qvn::host

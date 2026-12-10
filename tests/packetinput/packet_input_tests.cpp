@@ -6,6 +6,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/packetinput/packet_input.hpp"
@@ -560,4 +561,8 @@ TEST_CASE("A reception that fails with no outcome receiver writes the failure at
     CHECK(diagnostics->count(application::DiagnosticLevel::error, "packetinput") == 1);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 0);
     CHECK(diagnostics->last_message("packetinput").find("failed") != std::string::npos);
+    const auto lines = diagnostics->lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) {
+        return line.level == application::DiagnosticLevel::debug && line.message.find("Guide reader failed") != std::string::npos;
+    }));
 }

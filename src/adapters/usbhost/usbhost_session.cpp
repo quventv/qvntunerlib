@@ -229,10 +229,26 @@ private:
         FD_SET(socket_, &sockets);
 #if defined(_WIN32)
         constexpr int nfds = 0;
+        fd_set refused;
+        FD_ZERO(&refused);
+        FD_SET(socket_, &refused);
+        // A refused non-blocking connect is reported in the exception set.
+        fd_set* const failed = waiting == SocketWait::writable ? &refused : nullptr;
 #else
         const int nfds = socket_ + 1;
+        fd_set* const failed = nullptr;
 #endif
-        return ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, nullptr, &timeout) > 0;
+        return ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, failed, &timeout) > 0;
+    }
+
+    /// @brief Tells whether the last receive failed only because nothing was there yet or a signal came in.
+    [[nodiscard]] bool receive_again() const noexcept
+    {
+#if defined(_WIN32)
+        return ::WSAGetLastError() == WSAEWOULDBLOCK || ::WSAGetLastError() == WSAEINTR;
+#else
+        return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+#endif
     }
 
     [[nodiscard]] bool fill(Clock::time_point deadline)
@@ -246,6 +262,9 @@ private:
 #else
         const auto n = ::recv(socket_, chunk.data(), chunk.size(), 0);
 #endif
+        if (n < 0 && receive_again()) {
+            return false;
+        }
         if (n <= 0) {
             ended_ = true;
             return false;
@@ -497,11 +516,12 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
     const auto deadline = Clock::now() + wait_;
     do {
         const auto status = signal();
-        if (!status) {
+        // The bridge keeps listening after no_signal.
+        if (!status && status.error() != TunerError::no_signal) {
             stop();
             return std::unexpected(status.error());
         }
-        if (status->locked) {
+        if (status && status->locked) {
             if (auto stream = greet(connection_->stream, source_, "stream", diagnostics_); !stream) {
                 stop();
                 return stream;
