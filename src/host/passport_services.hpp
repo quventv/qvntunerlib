@@ -39,7 +39,7 @@ public:
     /// @brief Makes the probe of the platform and the quirks over it.
     /// @param parts What the passports read.
     /// @param options How the probe is made.
-    /// @exception std::invalid_argument The diagnostics port is null.
+    /// @pre The diagnostics port is not null.
     PassportServices(const Parts& parts, const Options& options);
 
     PassportServices(const PassportServices&) = delete;
@@ -50,7 +50,8 @@ public:
     [[nodiscard]] const application::DeviceCapabilityProbe& probe() const noexcept;
 
     /// @brief Makes the group of device routes.
-    /// @return The group, which holds a reference to these services.
+    /// @details Call it once: the group holds a reference to these services.
+    /// @return The group.
     [[nodiscard]] delivery::NativeApiFrontend::RouteGroups routes();
 
 private:

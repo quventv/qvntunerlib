@@ -20,7 +20,7 @@ public:
     /// @param probe Reads the passport of a device; it must outlive the group.
     /// @param diagnostics The port the refusals and failures are written to.
     /// @param max_probes How many requests may list the devices and probe one at once; each holds a worker of the frontend.
-    /// @exception std::invalid_argument The port is null.
+    /// @pre The port is not null.
     DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe,
         std::shared_ptr<application::Diagnostics> diagnostics, std::size_t max_probes = 2);
 
@@ -38,9 +38,9 @@ private:
     [[nodiscard]] std::optional<application::TunerDevice> find_device(std::size_t ordinal, httplib::Response& response) const;
     void answer_passport(std::size_t ordinal, const application::TunerDevice& device, httplib::Response& response) const;
 
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     const application::DeviceInventory& devices_;
     const application::DeviceCapabilityProbe& probe_;
-    std::shared_ptr<application::Diagnostics> diagnostics_;
     std::regex capabilities_;
     mutable SeatLimit probes_;
 };

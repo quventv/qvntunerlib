@@ -413,6 +413,16 @@ std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const 
     return read(arguments, {});
 }
 
+std::vector<std::string_view> HostOptionsReader::option_names() const
+{
+    std::vector<std::string_view> names;
+    names.reserve(value_options.size() + switches.size() + 1);
+    for (const auto& option : value_options) { names.push_back(option.name); }
+    for (const auto& flag : switches) { names.push_back(flag.name); }
+    names.emplace_back("--config");
+    return names;
+}
+
 std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments, std::string_view configuration,
     std::optional<std::string_view> plan_table, std::optional<std::string_view> quirk_table) const
 {

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -66,7 +67,19 @@ TEST_CASE("Every option the usage names has a reader of its own", "[host][option
         named.emplace_back(host_usage.substr(at, end - at));
         at = host_usage.find("--", end);
     }
-    REQUIRE(named.size() == 24);
+    const auto registered = HostOptionsReader().option_names();
+    std::vector<std::string> without_usage;
+    for (const auto name : registered) {
+        if (std::ranges::find(named, name) == named.end()) { without_usage.emplace_back(name); }
+    }
+    std::vector<std::string> without_reader;
+    for (const std::string& option : named) {
+        if (std::ranges::find(registered, std::string_view(option)) == registered.end()) { without_reader.push_back(option); }
+    }
+    CHECK(without_usage.empty());
+    CHECK(without_reader.empty());
+    REQUIRE_FALSE(named.empty());
+    CHECK(named.size() == registered.size());
 
     for (const std::string& option : named) {
         CAPTURE(option);

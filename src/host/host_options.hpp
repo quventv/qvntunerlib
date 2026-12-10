@@ -79,6 +79,10 @@ public:
         "       qvntuner --remove-service [--user]\n"
         "       qvntuner --version | --build-info | --check-runtime\n";
 
+    /// @brief Gets every option the reader takes, which the usage must name once each.
+    /// @return The names, with their dashes, from the tables the reader reads its arguments through.
+    [[nodiscard]] std::vector<std::string_view> option_names() const;
+
     /// @brief Reads the arguments that follow the program name.
     /// @param arguments The arguments.
     /// @return Effective options or a named refusal. Standalone mode requires distinct nonzero ports.

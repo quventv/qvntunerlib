@@ -16,6 +16,7 @@
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
 #include "../support/eventually.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "served_routes.hpp"
 
@@ -272,12 +273,13 @@ TEST_CASE("The group is logged by one fixed route name", "[delivery][devices][pa
     CHECK_FALSE(rig.routes.log_route(request));
 }
 
-TEST_CASE("A group without a diagnostics port is refused", "[delivery][devices][passport]")
+TEST_CASE("A group needs a diagnostics port", "[delivery][devices][passport]")
 {
+    const qvn::testing::PreconditionTrap trap;
     testing::SettableDevices devices;
     ScriptedProbe probe;
 
-    CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("Probes in progress are limited and a request past the limit lists and probes nothing", "[delivery][devices][passport][limits]")

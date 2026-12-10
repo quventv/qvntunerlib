@@ -1,17 +1,21 @@
 #include "host/teletext_services.hpp"
 
-#include <stdexcept>
 #include <utility>
+
+#include "domain/contract.hpp"
 
 namespace qvn::host {
 
 namespace {
 
-/// @brief Gives the diagnostics port of the parts, refusing a null one before anything is built on it.
-application::Diagnostics& checked(const TeletextServices::Parts& parts)
+/// @brief Checks the port of the parts before anything is built on it.
+/// @param parts The parts.
+/// @return The parts.
+/// @pre The diagnostics port is not null.
+const TeletextServices::Parts& required(const TeletextServices::Parts& parts)
 {
-    if (!parts.diagnostics || !parts.log) { throw std::invalid_argument("teletext services diagnostics"); }
-    return *parts.diagnostics;
+    QVN_EXPECTS(parts.diagnostics != nullptr);
+    return parts;
 }
 
 } // namespace
@@ -19,14 +23,14 @@ application::Diagnostics& checked(const TeletextServices::Parts& parts)
 TeletextServices::TeletextServices(const Parts& parts) : TeletextServices(parts, Options{}) {}
 
 TeletextServices::TeletextServices(const Parts& parts, const Options& options)
-    : parts_(parts), options_(options), pids_(parts.lineup), reports_(checked(parts)),
-      sessions_(parts.streams, pids_, parts.steady, options.limits, reports_, *parts.diagnostics)
+    : parts_(required(parts)), times_(options.times), pids_(parts.lineup), reports_(*parts_.diagnostics),
+      sessions_(parts.streams, pids_, parts.steady, options.limits, reports_, *parts_.diagnostics)
 {
 }
 
 delivery::NativeApiFrontend::RouteGroups TeletextServices::routes()
 {
-    return {std::make_shared<delivery::TeletextRoutes>(sessions_, parts_.log, options_.times)};
+    return {std::make_shared<delivery::TeletextRoutes>(sessions_, parts_.diagnostics, times_)};
 }
 
 } // namespace qvn::host

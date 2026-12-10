@@ -4,14 +4,13 @@
 #include <fstream>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
-#include <spdlog/sinks/ostream_sink.h>
-#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "delivery/teletext_routes.hpp"
 #include "served_routes.hpp"
@@ -33,16 +32,22 @@ application::teletext::TeletextSessionLimits sessions_with(std::chrono::millisec
     return made;
 }
 
-/// @brief Holds the table of sessions, its fakes, the logger and the routes.
+/// @brief Joins the text of every line a port recorded.
+std::string text_of(const testing::RecordingDiagnostics& diagnostics)
+{
+    std::string text;
+    for (const auto& line : diagnostics.lines()) { text += line.message + "\n"; }
+    return text;
+}
+
+/// @brief Holds the table of sessions, its fakes, the port of the routes and the routes.
 struct Rig {
     explicit Rig(delivery::TeletextRouteTimes chosen = delivery::TeletextRouteTimes{2000ms, 50ms}, std::chrono::milliseconds open_wait = 10s)
         : sessions_limits(sessions_with(open_wait)), times(chosen)
     {
-        logger->set_level(spdlog::level::trace);
     }
 
-    std::ostringstream lines;
-    std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    std::shared_ptr<testing::RecordingDiagnostics> route_log = std::make_shared<testing::RecordingDiagnostics>();
     testing::ScriptedStreams streams;
     testing::FixedPids pids;
     application::teletext::TeletextSessionLimits sessions_limits;
@@ -51,7 +56,7 @@ struct Rig {
     application::SystemSteadyClock clock;
     application::teletext::TeletextSessions sessions{streams, pids, clock, sessions_limits, observer, diagnostics};
     delivery::TeletextRouteTimes times;
-    delivery::TeletextRoutes routes{sessions, logger, times};
+    delivery::TeletextRoutes routes{sessions, route_log, times};
 };
 
 /// @brief Reads the body of a stream as it arrives and tells when a text has been seen.
@@ -320,13 +325,12 @@ TEST_CASE("A channel that cannot be opened because the table throws answers a fa
     };
     Throwing streams;
     const testing::FixedPids pids;
-    std::ostringstream lines;
-    auto logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    const auto route_log = std::make_shared<testing::RecordingDiagnostics>();
     application::teletext::SilentSessionObserver observer;
     testing::RecordingDiagnostics sessions_diagnostics;
     const application::SystemSteadyClock clock;
     application::teletext::TeletextSessions sessions{streams, pids, clock, testing::limits(), observer, sessions_diagnostics};
-    delivery::TeletextRoutes routes{sessions, logger};
+    delivery::TeletextRoutes routes{sessions, route_log};
     Served served(routes);
 
     const auto answer = served.get("/api/v1/channels/7/teletext");
@@ -334,7 +338,7 @@ TEST_CASE("A channel that cannot be opened because the table throws answers a fa
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
-    CHECK(lines.str().find("fixture open failure") != std::string::npos);
+    CHECK(text_of(*route_log).find("fixture open failure") != std::string::npos);
 }
 
 TEST_CASE("The routes are named for the log without the channel or the page", "[delivery][teletext][routes]")
@@ -454,7 +458,7 @@ TEST_CASE("The subtitle stream of a refused channel is the refusal", "[delivery]
     CHECK(answer->body == R"({"code":"teletext.absent"})");
 }
 
-TEST_CASE("The routes log at Debug without the channel names or the paths and refuse a missing logger", "[delivery][teletext][routes]")
+TEST_CASE("The routes log at Debug without the channel names or the paths and need a diagnostics port", "[delivery][teletext][routes]")
 {
     Rig rig;
     {
@@ -463,11 +467,12 @@ TEST_CASE("The routes log at Debug without the channel names or the paths and re
         REQUIRE(served.get("/api/v1/channels/99/teletext")->status == 404);
     }
 
-    const std::string logged = rig.lines.str();
+    const std::string logged = text_of(*rig.route_log);
     CHECK(logged.find("Teletext of channel 7 was asked for") != std::string::npos);
     CHECK(logged.find("Teletext of channel 99 was refused: teletext.absent") != std::string::npos);
     CHECK(logged.find("/api/") == std::string::npos);
-    CHECK_THROWS_AS(delivery::TeletextRoutes(rig.sessions, nullptr), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(delivery::TeletextRoutes(rig.sessions, nullptr), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("Streams past the limit are refused and a seat frees when the client leaves", "[delivery][teletext][routes][limits]")
@@ -648,7 +653,7 @@ TEST_CASE("A channel number that is not a channel number is a bad request on eve
 TEST_CASE("The refusals a client causes are logged below warning and those of the device at warning", "[delivery][teletext][routes]")
 {
     Rig rig;
-    rig.logger->set_level(spdlog::level::warn);
+    rig.route_log->take_from(application::DiagnosticLevel::warning);
     {
         Served served(rig.routes);
         REQUIRE(served.get("/api/v1/channels/99/teletext")->status == 404);
@@ -658,7 +663,7 @@ TEST_CASE("The refusals a client causes are logged below warning and those of th
         REQUIRE(served.get("/api/v1/channels/7/teletext")->status == 503);
     }
 
-    const std::string logged = rig.lines.str();
+    const std::string logged = text_of(*rig.route_log);
     CHECK(logged.find("teletext.absent") == std::string::npos);
     CHECK(logged.find("tuner.busy") == std::string::npos);
     CHECK(logged.find("tuner.no_signal") != std::string::npos);

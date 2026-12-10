@@ -15,6 +15,7 @@
 #include "application/handled_exception.hpp"
 #include "application/hex_text.hpp"
 #include "delivery/json_reply.hpp"
+#include "domain/contract.hpp"
 #include "delivery/server_sent_events.hpp"
 
 namespace qvn::delivery {
@@ -52,10 +53,10 @@ int status_of(TeletextOpenError error) noexcept
     std::unreachable();
 }
 
-/// @brief Gets how loud a refusal of a session is logged: what a client causes is Debug, what the device causes is Warn.
+/// @brief Gets how loud a refusal of a session is logged: what a client causes is Debug, what the device causes is Warning.
 /// @param error The refusal.
 /// @return The level.
-spdlog::level::level_enum level_of(TeletextOpenError error) noexcept
+application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
 {
     switch (error) {
     case TeletextOpenError::absent:
@@ -63,13 +64,41 @@ spdlog::level::level_enum level_of(TeletextOpenError error) noexcept
     case TeletextOpenError::cancelled:
     case TeletextOpenError::tuner_busy:
     case TeletextOpenError::plp_required:
-    case TeletextOpenError::plp_unsupported: return spdlog::level::debug;
+    case TeletextOpenError::plp_unsupported: return application::DiagnosticLevel::debug;
     case TeletextOpenError::session_limit:
     case TeletextOpenError::no_signal:
     case TeletextOpenError::opening:
-    case TeletextOpenError::failed: return spdlog::level::warn;
+    case TeletextOpenError::failed: return application::DiagnosticLevel::warning;
     }
     std::unreachable();
+}
+
+/// @brief Writes the refusal of a session at the level its cause asks.
+/// @param diagnostics The port.
+/// @param level The level.
+/// @param channel The channel.
+/// @param code The code of the refusal.
+void write_refusal(application::Diagnostics& diagnostics, application::DiagnosticLevel level, std::uint32_t channel, std::string_view code)
+{
+    constexpr std::string_view site = "teletext.channel_refused";
+    switch (level) {
+    case application::DiagnosticLevel::trace: diagnostics.trace(site, "Teletext of channel {} was refused: {}.", channel, code); return;
+    case application::DiagnosticLevel::debug: diagnostics.debug(site, "Teletext of channel {} was refused: {}.", channel, code); return;
+    case application::DiagnosticLevel::info: diagnostics.info(site, "Teletext of channel {} was refused: {}.", channel, code); return;
+    case application::DiagnosticLevel::warning: diagnostics.warning(site, "Teletext of channel {} was refused: {}.", channel, code); return;
+    case application::DiagnosticLevel::error: diagnostics.error(site, "Teletext of channel {} was refused: {}.", channel, code); return;
+    }
+    std::unreachable();
+}
+
+/// @brief Checks the port of the routes before anything is built on it.
+/// @param diagnostics The port.
+/// @return The port.
+/// @pre The port is not null.
+std::shared_ptr<application::Diagnostics> required(std::shared_ptr<application::Diagnostics> diagnostics)
+{
+    QVN_EXPECTS(diagnostics != nullptr);
+    return diagnostics;
 }
 
 /// @brief Refuses a page number that cannot exist.
@@ -137,10 +166,9 @@ void PageWait::refuse(httplib::Response& response) const
     refuse_busy(response);
 }
 
-TeletextRoutes::TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<spdlog::logger> logger, TeletextRouteTimes times)
-    : sessions_(sessions), logger_(std::move(logger)), times_(times), streams_(times.max_streams), waits_(times.max_waits)
+TeletextRoutes::TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<application::Diagnostics> diagnostics, TeletextRouteTimes times)
+    : diagnostics_(required(std::move(diagnostics))), sessions_(sessions), times_(times), streams_(times.max_streams), waits_(times.max_waits)
 {
-    if (!logger_) { throw std::invalid_argument("teletext routes logger"); }
     const std::string channel(channel_path);
     routes_.emplace_back(channel, "/api/v1/channels/<n>/teletext", &TeletextRoutes::list);
     routes_.emplace_back(channel + "/events", "/api/v1/channels/<n>/teletext/events", &TeletextRoutes::events);
@@ -171,7 +199,7 @@ std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& 
     }
     const std::uint32_t channel = number->value();
     if (!sessions_.carries(channel)) {
-        diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was refused: {}.", channel, application::teletext::code_of(TeletextOpenError::absent)); });
+        diagnostics_->debug("teletext.channel_refused", "Teletext of channel {} was refused: {}.", channel, application::teletext::code_of(TeletextOpenError::absent));
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, application::teletext::code_of(TeletextOpenError::absent));
         return std::nullopt;
     }
@@ -183,14 +211,14 @@ std::optional<TeletextLease> TeletextRoutes::open_channel(std::uint32_t channel,
     try {
         auto lease = sessions_.acquire(channel);
         if (lease.has_value()) {
-            diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was asked for.", channel); });
+            diagnostics_->debug("teletext.channel_asked", "Teletext of channel {} was asked for.", channel);
             return std::move(*lease);
         }
         const auto code = application::teletext::code_of(lease.error());
-        diagnostic_.run([&] { SPDLOG_LOGGER_CALL(logger_, level_of(lease.error()), "Teletext of channel {} was refused: {}.", channel, code); });
+        write_refusal(*diagnostics_, level_of(lease.error()), channel, code);
         JsonReply(response).refuse(status_of(lease.error()), code);
     } catch (...) {
-        diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "Teletext of channel {} could not be opened: {}.", channel, application::HandledException().text()); });
+        diagnostics_->error("teletext.open_failed", "Teletext of channel {} could not be opened: {}.", channel, application::HandledException().text());
         JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "tuner.failed");
     }
     return std::nullopt;
@@ -292,7 +320,7 @@ void TeletextRoutes::stream(httplib::Response& response, TeletextLease lease, Se
         try {
             return write_step(sink, held->feed->next());
         } catch (...) {
-            diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "A teletext stream could not continue: {}.", application::HandledException().text()); });
+            diagnostics_->error("teletext.stream_failed", "A teletext stream could not continue: {}.", application::HandledException().text());
             return false;
         }
     });

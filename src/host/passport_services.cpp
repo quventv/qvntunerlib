@@ -1,26 +1,29 @@
 #include "host/passport_services.hpp"
 
-#include <stdexcept>
 #include <utility>
 
 #include "delivery/device_routes.hpp"
+#include "domain/contract.hpp"
 #include "host/platform_device_probe.hpp"
 
 namespace qvn::host {
 
 namespace {
 
-/// @brief Gives the port of the parts, refusing a null one before a probe is built on it.
-const std::shared_ptr<application::Diagnostics>& checked(const PassportServices::Parts& parts)
+/// @brief Checks the port of the parts before anything is built on it.
+/// @param parts The parts.
+/// @return The parts.
+/// @pre The port is not null.
+const PassportServices::Parts& required(const PassportServices::Parts& parts)
 {
-    if (!parts.diagnostics) { throw std::invalid_argument("passport services diagnostics"); }
-    return parts.diagnostics;
+    QVN_EXPECTS(parts.diagnostics != nullptr);
+    return parts;
 }
 
 } // namespace
 
 PassportServices::PassportServices(const Parts& parts, const Options& options)
-    : parts_(parts), platform_(PlatformDeviceProbe().make({checked(parts), options.source, options.wait}))
+    : parts_(required(parts)), platform_(PlatformDeviceProbe().make({parts_.diagnostics, options.source, options.wait}))
 {
     if (options.quirks) { quirked_.emplace(*platform_, application::DeviceQuirkTable(*options.quirks)); }
 }

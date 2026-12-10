@@ -15,10 +15,9 @@
 #include "delivery/native_api_doubles.hpp"
 #include "delivery/served_routes.hpp"
 #include "application/teletext_session_fakes.hpp"
+#include "../support/precondition_trap.hpp"
 #include "host/passport_services.hpp"
 #include "host/teletext_services.hpp"
-
-#include <spdlog/sinks/null_sink.h>
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -53,8 +52,7 @@ application::NumberedService without_teletext(std::uint32_t number)
 
 host::TeletextServices::Parts parts_of(testing::ScriptedStreams& streams, const FixedLineup& lineup, const application::SteadyClock& steady)
 {
-    return {streams, lineup, steady, std::make_shared<application::SilentDiagnostics>(),
-        std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::null_sink_mt>())};
+    return {streams, lineup, steady, std::make_shared<application::SilentDiagnostics>()};
 }
 
 } // namespace
@@ -87,18 +85,16 @@ TEST_CASE("The teletext services serve the channels of the line-up that carry te
     CHECK(streams.opens == 1);
 }
 
-TEST_CASE("The teletext services refuse a missing diagnostics port or logger", "[host][services][teletext]")
+TEST_CASE("The teletext services need a diagnostics port", "[host][services][teletext]")
 {
+    const qvn::testing::PreconditionTrap trap;
     testing::ScriptedStreams streams;
     const FixedLineup lineup({});
     const application::SystemSteadyClock steady;
     auto no_port = parts_of(streams, lineup, steady);
     no_port.diagnostics = nullptr;
-    auto no_log = parts_of(streams, lineup, steady);
-    no_log.log = nullptr;
 
-    CHECK_THROWS_AS(host::TeletextServices(no_port), std::invalid_argument);
-    CHECK_THROWS_AS(host::TeletextServices(no_log), std::invalid_argument);
+    CHECK_THROWS_AS(host::TeletextServices(no_port), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("The passport services wrap the probe of the platform in the quirks only when the host has a table", "[host][services][passport]")
@@ -137,9 +133,10 @@ TEST_CASE("The passport services serve the device route and answer by what the p
 #endif
 }
 
-TEST_CASE("The passport services refuse a missing diagnostics port", "[host][services][passport]")
+TEST_CASE("The passport services need a diagnostics port", "[host][services][passport]")
 {
+    const qvn::testing::PreconditionTrap trap;
     testing::SettableDevices devices;
 
-    CHECK_THROWS_AS(host::PassportServices({devices, nullptr}, host::PassportServices::Options{"", 0ms, nullptr}), std::invalid_argument);
+    CHECK_THROWS_AS(host::PassportServices({devices, nullptr}, host::PassportServices::Options{"", 0ms, nullptr}), qvn::testing::PreconditionViolation);
 }

@@ -11,10 +11,8 @@
 #include <utility>
 #include <vector>
 
-#include <spdlog/spdlog.h>
-
+#include "application/diagnostics.hpp"
 #include "application/teletext/teletext_sessions.hpp"
-#include "delivery/diagnostic_channel.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/seat_limit.hpp"
 #include "delivery/teletext_documents.hpp"
@@ -80,10 +78,10 @@ class TeletextRoutes final : public RouteGroup {
 public:
     /// @brief Makes the group.
     /// @param sessions The table of sessions; it must outlive the group.
-    /// @param logger The logger of the host.
+    /// @param diagnostics The port the refusals and failures are written to.
     /// @param times The times and limits of the routes.
-    /// @exception std::invalid_argument The logger is null.
-    TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<spdlog::logger> logger, TeletextRouteTimes times = {});
+    /// @pre The port is not null.
+    TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<application::Diagnostics> diagnostics, TeletextRouteTimes times = {});
 
     /// @brief Mounts the routes: `GET /api/v1/channels/<n>/teletext` lists the pages held, `.../teletext/<page>[/<subcode>]`
     /// gives a page, `.../teletext/events` streams the changes and `.../teletext/subtitles/<page>` streams the subtitles of a page.
@@ -145,10 +143,9 @@ private:
     void stream(httplib::Response& response, application::teletext::TeletextLease lease, SeatLimit::Seat seat,
         std::unique_ptr<TeletextFeed> feed) const;
 
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     application::teletext::TeletextSessions& sessions_;
-    std::shared_ptr<spdlog::logger> logger_;
     TeletextRouteTimes times_;
-    DiagnosticChannel diagnostic_;
     mutable SeatLimit streams_;
     mutable SeatLimit waits_;
     std::vector<Route> routes_;
