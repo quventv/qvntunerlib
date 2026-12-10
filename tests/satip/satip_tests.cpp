@@ -5,14 +5,18 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/sinks/ostream_sink.h>
+#include <sstream>
 
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
+#include "adapters/spdlog_diagnostics.hpp"
 #include "fake_satip.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/rejecting_log_sink.hpp"
 #include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
@@ -171,4 +175,40 @@ TEST_CASE("An unknown SAT>IP wire status reads as a failure and is reported at m
     CHECK(status.tuner(QVN_SI_BUSY, diagnostics) == application::TunerError::busy);
 
     CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.status") <= 1);
+}
+
+TEST_CASE("A diagnostics port over a logger writes each level with its site and holds back what the logger does not take", "[satip][diagnostics]")
+{
+    std::ostringstream text;
+    auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
+    logger->set_pattern("%l %v");
+    logger->set_level(spdlog::level::info);
+    adapters::SpdlogDiagnostics diagnostics(logger);
+
+    CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::trace));
+    CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::debug));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::info));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::warning));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::error));
+    diagnostics.debug("satip.session", "Not written {}.", 1);
+    diagnostics.info("satip.session", "Written {}.", 2);
+    diagnostics.warning("satip.session", "Written {}.", 3);
+    diagnostics.error("satip.session", "Written {}.", 4);
+
+    CHECK(text.str() == "info satip.session: Written 2.\nwarning satip.session: Written 3.\nerror satip.session: Written 4.\n");
+    CHECK(diagnostics.refused() == 0);
+}
+
+TEST_CASE("A logger that throws costs a line and is counted, never an exception", "[satip][diagnostics]")
+{
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    auto logger = std::make_shared<spdlog::logger>("bridge", sink);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("the log failed"); });
+    adapters::SpdlogDiagnostics diagnostics(logger);
+
+    diagnostics.error("satip.session", "A line.");
+    diagnostics.error("satip.session", "Another line.");
+
+    CHECK(sink->attempts() == 2);
+    CHECK(diagnostics.refused() == 2);
 }
