@@ -437,6 +437,8 @@ enum class PassportNotice {
     statistics_not_reported,
     /// @brief The table of device quirks removed a delivery system the driver lists but cannot tune.
     quirk_applied,
+    /// @brief The driver reports a statistic in a scale this library has no name for.
+    statistic_scale_unknown,
 };
 
 /// @brief Gets the code of a notice.
@@ -451,6 +453,7 @@ enum class PassportNotice {
     case PassportNotice::unknown_delivery_system: return "UNKNOWN_DELIVERY_SYSTEM";
     case PassportNotice::statistics_not_reported: return "STATISTICS_NOT_REPORTED";
     case PassportNotice::quirk_applied: return "QUIRK_APPLIED";
+    case PassportNotice::statistic_scale_unknown: return "STATISTIC_SCALE_UNKNOWN";
     }
     std::unreachable();
 }

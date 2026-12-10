@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/teletext/transport_aligner.hpp"
@@ -184,16 +185,14 @@ TEST_CASE("A decoder gives the pages of its PID whatever the size of the pieces 
 
     const auto first = decoder.cache().latest(1, 0x10);
     const auto second = decoder.cache().latest(1, 0x11);
-    REQUIRE(first.has_value());
-    REQUIRE(second.has_value());
-    CHECK(first->at(0, 8).character == U'F');
-    CHECK(first->at(1, 0).character == U'o');
-    CHECK(first->at(2, 1).character == U'w');
-    CHECK(second->at(1, 0).character == U'n');
-    REQUIRE(first->pts().has_value());
-    CHECK(*first->pts() == 90'000);
-    REQUIRE(second->pts().has_value());
-    CHECK(*second->pts() == 180'000);
+    const TeletextPage& shown = testing::present(first);
+    const TeletextPage& next = testing::present(second);
+    CHECK(shown.at(0, 8).character == U'F');
+    CHECK(shown.at(1, 0).character == U'o');
+    CHECK(shown.at(2, 1).character == U'w');
+    CHECK(next.at(1, 0).character == U'n');
+    CHECK(testing::present(shown.pts()) == 90'000);
+    CHECK(testing::present(next.pts()) == 180'000);
     const auto stats = decoder.stats();
     CHECK(stats.assembly.pages == 2);
     CHECK(stats.read.pes_packets == 2);

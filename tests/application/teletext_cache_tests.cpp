@@ -5,6 +5,7 @@
 #include <thread>
 #include <vector>
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "teletext_page_builder.hpp"
@@ -34,8 +35,7 @@ TeletextPageKey key_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t
 /// @brief Reads the character a cached page shows at row 1, column 0.
 char32_t mark_of(const std::optional<TeletextPage>& page)
 {
-    REQUIRE(page.has_value());
-    return page->at(1, 0).character;
+    return testing::present(page).at(1, 0).character;
 }
 
 } // namespace

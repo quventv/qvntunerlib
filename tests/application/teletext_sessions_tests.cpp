@@ -13,6 +13,7 @@
 #include "application/teletext/teletext_sessions.hpp"
 #include "teletext_service_stream.hpp"
 #include "../support/manual_steady_clock.hpp"
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "teletext_session_fakes.hpp"
 
@@ -188,8 +189,7 @@ TEST_CASE("A stream that ends in the middle of a page still gives the page", "[t
 
     REQUIRE(lease.value()->wait_until_finished(5s));
     const auto page = lease.value()->cache().latest(1, 0x10);
-    REQUIRE(page.has_value());
-    CHECK(page->at(1, 0).character == U'o');
+    CHECK(testing::present(page).at(1, 0).character == U'o');
 }
 
 TEST_CASE("A session that fell behind the stream ends as too slow", "[teletext][sessions]")

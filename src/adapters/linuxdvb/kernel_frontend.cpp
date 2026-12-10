@@ -14,7 +14,8 @@ namespace {
 
 /// @brief Reads the scale a statistic property reports.
 /// @param property The property after `FE_GET_PROPERTY`.
-/// @return The scale of the first measure, or `not_available` when none is reported or the kernel gave an unknown scale.
+/// @return The scale of the first measure, `not_available` when none is reported, or `unrecognised` when the kernel gave a scale this
+/// build does not know.
 StatisticScale scale_of(const dtv_property& property) noexcept
 {
     // An unsupported statistic has a negative result.
@@ -23,7 +24,8 @@ StatisticScale scale_of(const dtv_property& property) noexcept
     case FE_SCALE_DECIBEL: return StatisticScale::decibel;
     case FE_SCALE_RELATIVE: return StatisticScale::relative;
     case FE_SCALE_COUNTER: return StatisticScale::counter;
-    default: return StatisticScale::not_available;
+    case FE_SCALE_NOT_AVAILABLE: return StatisticScale::not_available;
+    default: return StatisticScale::unrecognised;
     }
 }
 

@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
 #include "teletext_page_builder.hpp"
@@ -447,8 +448,7 @@ TEST_CASE("The time stamp of the header packet is the time stamp of the page", "
 
     REQUIRE(rig.sink.pages.size() == 2);
     const auto first = rig.sink.pages[0].pts();
-    REQUIRE(first.has_value());
-    CHECK(*first == 123'456);
+    CHECK(testing::present(first) == 123'456);
     CHECK_FALSE(rig.sink.pages[1].pts().has_value());
 }
 

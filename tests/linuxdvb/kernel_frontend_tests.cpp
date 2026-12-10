@@ -197,7 +197,7 @@ TEST_CASE("A statistic with no measure or with a scale the kernel does not defin
 
     REQUIRE(offer);
     CHECK(offer->signal_strength == StatisticScale::not_available);
-    CHECK(offer->carrier_noise == StatisticScale::not_available);
+    CHECK(offer->carrier_noise == StatisticScale::unrecognised);
     CHECK(offer->error_bits == StatisticScale::not_available);
 }
 

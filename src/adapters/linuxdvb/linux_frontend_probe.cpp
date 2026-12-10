@@ -1,6 +1,7 @@
 #include "adapters/linuxdvb/linux_frontend_probe.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -39,6 +40,7 @@ std::optional<Measure> strength_of(StatisticScale scale)
     case StatisticScale::decibel: return Measure{MeasureKind::strength, MeasureUnit::dbm, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
     case StatisticScale::relative: return Measure{MeasureKind::strength, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat};
     case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
     case StatisticScale::counter: return std::nullopt;
     }
     std::unreachable();
@@ -53,6 +55,7 @@ std::optional<Measure> carrier_noise_of(StatisticScale scale)
     case StatisticScale::decibel: return Measure{MeasureKind::snr, MeasureUnit::db, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
     case StatisticScale::relative: return Measure{MeasureKind::quality, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat};
     case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
     case StatisticScale::counter: return std::nullopt;
     }
     std::unreachable();
@@ -66,6 +69,7 @@ std::optional<Measure> error_bits_of(StatisticScale scale)
     switch (scale) {
     case StatisticScale::counter: return Measure{MeasureKind::ber, MeasureUnit::count, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
     case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
     case StatisticScale::decibel:
     case StatisticScale::relative: return std::nullopt;
     }
@@ -82,6 +86,15 @@ std::vector<Measure> measures_of(const StatisticsOffer& offer)
         if (each.has_value()) { measures.push_back(*each); }
     }
     return measures;
+}
+
+/// @brief Tells whether any statistic is offered in a scale this build does not know.
+/// @param offer The scales of the statistics.
+/// @return `true` when one is `unrecognised`.
+bool has_unrecognised_scale(const StatisticsOffer& offer) noexcept
+{
+    return std::ranges::any_of(std::array{offer.signal_strength, offer.carrier_noise, offer.error_bits},
+        [](StatisticScale scale) { return scale == StatisticScale::unrecognised; });
 }
 
 /// @brief Reads one frontend into a passport, recording each step.
@@ -122,6 +135,10 @@ public:
         if (none_offered) {
             passport_.notices.push_back(PassportNotice::statistics_not_reported);
             diagnostics_.debug(site, "Tuner {} offers no statistic until it locks.", ordinal_);
+        }
+        if (offer && has_unrecognised_scale(*offer)) {
+            passport_.notices.push_back(PassportNotice::statistic_scale_unknown);
+            diagnostics_.warning(site, "Tuner {} reports a statistic in a scale this build does not know.", ordinal_);
         }
     }
 

@@ -8,8 +8,6 @@ namespace {
 
 constexpr std::uint8_t first_data_identifier = 0x10;
 constexpr std::uint8_t last_data_identifier = 0x1F;
-constexpr std::uint8_t teletext_unit = 0x02;
-constexpr std::uint8_t teletext_subtitle_unit = 0x03;
 constexpr std::size_t teletext_unit_size = 44;
 constexpr std::uint8_t framing_code = 0xE4;
 constexpr std::size_t framing_at = 1;
@@ -41,14 +39,22 @@ void TeletextDataUnitReader::read(std::span<const std::uint8_t> data, std::optio
         }
         const auto unit = data.subspan(at, length);
         at += length;
-        if (id == teletext_unit || id == teletext_subtitle_unit) {
+        if (const auto kind = kind_of(id)) {
             ++stats_.data_units;
-            read_unit(unit, id == teletext_subtitle_unit, pts);
+            read_unit(unit, *kind, pts);
         }
     }
 }
 
-void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, bool subtitle, std::optional<std::uint64_t> pts)
+std::optional<TeletextDataUnitReader::UnitKind> TeletextDataUnitReader::kind_of(std::uint8_t id) noexcept
+{
+    for (const auto kind : {UnitKind::teletext, UnitKind::subtitle}) {
+        if (id == static_cast<std::uint8_t>(kind)) { return kind; }
+    }
+    return std::nullopt;
+}
+
+void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, UnitKind kind, std::optional<std::uint64_t> pts)
 {
     if (unit.size() != teletext_unit_size || unit[framing_at] != framing_code) {
         ++stats_.malformed_data_units;
@@ -62,7 +68,7 @@ void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, bool 
     }
     const unsigned address = *low | (unsigned{*high} << 4);
     TeletextPacket packet{.magazine = static_cast<std::uint8_t>((address & 7U) == 0 ? 8U : (address & 7U)),
-        .row = static_cast<std::uint8_t>(address >> 3), .subtitle = subtitle, .data = {}, .pts = pts};
+        .row = static_cast<std::uint8_t>(address >> 3), .subtitle = kind == UnitKind::subtitle, .data = {}, .pts = pts};
     for (std::size_t at = 0; at < TeletextPacket::data_size; ++at) { packet.data[at] = bits_.reverse(unit[block_at + at]); }
     ++stats_.packets;
     sink_.packet(packet);
