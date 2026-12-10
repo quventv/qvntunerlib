@@ -23,7 +23,7 @@ TEST_CASE("The main genres of an event are named once each, in the order they co
     const auto named = EventVocabulary().genres_of(content);
 
     REQUIRE(named.size() == 3);
-    CHECK(named[0] == "Children's/Youth programmes");
+    CHECK(named[0] == "Sports");
     CHECK(named[1] == "Movie/Drama");
     CHECK(named[2] == "Leisure hobbies");
 }

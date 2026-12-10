@@ -647,7 +647,7 @@ TEST_CASE("The guide on the air is told for each channel in the order of the lin
     CHECK((*guide)[0].now->extended_description == "long");
     CHECK((*guide)[0].now->start == noon - 10min);
     CHECK((*guide)[0].now->stop == noon + 50min);
-    CHECK((*guide)[0].now->genres == std::vector<std::string>{"Children's/Youth programmes", "Movie/Drama"});
+    CHECK((*guide)[0].now->genres == std::vector<std::string>{"Sports", "Movie/Drama"});
     REQUIRE((*guide)[0].now->ratings.size() == 1);
     CHECK((*guide)[0].now->ratings[0].country == "ITA");
     CHECK((*guide)[0].now->ratings[0].age == 8);

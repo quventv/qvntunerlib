@@ -20,9 +20,11 @@ public:
     {
         application::ScanStatus status;
         status.running = running;
+        status.start_refusal = refusal;
         return status;
     }
     std::atomic<bool> running{true};
+    std::optional<application::ScanStartError> refusal;
 };
 
 /// @brief Counts the starts and refuses when told to.
@@ -67,6 +69,19 @@ TEST_CASE("An empty guide gets one refresh once the first scan has ended, and no
 
     CHECK(fixture.refresh.starts == 1);
     CHECK(fixture.diagnostics.count(application::DiagnosticLevel::info, "guide.first_refresh") == 1);
+}
+
+TEST_CASE("A scan that was refused leaves the guide alone and the refusal is named", "[host][guide][first-refresh]")
+{
+    Fixture fixture(FirstRefresh::wanted);
+    fixture.scans.refusal = application::ScanStartError::persistence_refused;
+    fixture.scans.running = false;
+
+    fixture.first.poll();
+    fixture.first.poll();
+
+    CHECK(fixture.refresh.starts == 0);
+    CHECK(fixture.diagnostics.last_message("guide.first_refresh_skipped") == "No guide refresh was started: the first scan was refused: scan.persistence_refused.");
 }
 
 TEST_CASE("A guide that holds events gets no refresh of its own", "[host][guide][first-refresh]")

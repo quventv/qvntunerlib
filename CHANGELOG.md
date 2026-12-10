@@ -28,7 +28,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 
 ### Changed
-- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends, unless that scan was refused.
 - Guarantee the Windows and Linux payloads only when GCC 16.2 builds them; the macOS payload stays on AppleClang. Windows on Arm is no longer a guaranteed payload, and the Linux builder compiles GCC 16.2.0 from its released sources instead of taking a March 2026 snapshot of the toolchain PPA.
 - Name the hardening options of a release build in one switch, `QVN_HARDENING`, and the `hardened` preset that turns it on.
 - Read the versions and checksums of the tools the Linux builders download from one file, and build the TSDuck fork in the manual workflow's Linux job instead of installing the upstream package, so those jobs run the decoder the product ships.
@@ -74,7 +74,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta.
 
 ### Changed
-- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends, unless that scan was refused.
 - Build in the Ubuntu 22.04 builder with one job per core, as far as available memory allows, instead of two, and build every Windows part on every core without leaving build processes behind.
 
 ### Fixed
@@ -87,7 +87,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Package qvntuner for Linux on 64-bit ARM with the same pinned Ubuntu 22.04 builder.
 
 ### Changed
-- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends, unless that scan was refused.
 - Build TSDuck from the producer revision that compiles without libcurl and OpenSSL, which the Linux package leaves out, and against the C library of Ubuntu 22.04; every system reads that revision from one file.
 - Build, test and package Windows and Linux with scripts in `cmake/ci` that the workflows run too. The Windows script keeps its work between runs, and the Linux builder keeps vcpkg and its caches in the folder `QVN_BUILD_CACHE` names.
 
@@ -108,7 +108,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Keep the OpenSSL of the macOS package from reading configuration or modules in the folder it was built in, and look for trusted certificates where macOS keeps them.
 
 ### Changed
-- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends, unless that scan was refused.
 - Carry `qvnusbdvb` 0.1.1 in the macOS package.
 
 ## [0.5.1] - 2026-12-08
@@ -202,7 +202,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Structured device inventory refusals and stream lifecycle diagnostics.
 
 ### Changed
-- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
+- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends, unless that scan was refused.
 - Explicit TSDuck platform and vendor extension ownership instead of singleton accessors.
 - Carrier parsing registry and shared ABI status mapping.
 - Credential-safe native diagnostics and bounded callback lifetimes.
