@@ -13,6 +13,7 @@
 #include "delivery/lineup_origin_text.hpp"
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/scan_request_documents.hpp"
+#include "delivery/server_sent_events.hpp"
 #include "delivery/usb_identifier_text.hpp"
 
 namespace qvn::delivery {
@@ -209,7 +210,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
                     std::this_thread::sleep_for(signal_pace_);
                 }
                 first = false;
-                const std::string event = "data: " + signal_document() + "\n\n";
+                const std::string event = ServerSentEvents().data(signal_document());
                 return sink.write(event.data(), event.size());
             } catch (...) {
                 diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "Signal stream could not continue."); });

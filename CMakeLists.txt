@@ -68,7 +68,9 @@ if(QVN_FUZZ)
     if(MSVC)
         # Libraries built without the sanitizer would disagree on container annotations.
         add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
-        add_compile_options(/fsanitize=address /fsanitize=fuzzer)
+        # Only the harnesses take /fsanitize=fuzzer, which links an entry point; the libraries take its coverage options.
+        add_compile_options(/fsanitize=address /fsanitize-coverage=edge /fsanitize-coverage=inline-8bit-counters
+            /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
     else()
         add_compile_options(-fsanitize=fuzzer-no-link,address,undefined)
         add_link_options(-fsanitize=address,undefined)
