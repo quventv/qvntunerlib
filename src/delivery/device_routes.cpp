@@ -46,7 +46,7 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
     try {
         devices = devices_.list();
     } catch (...) {
-        diagnostics_->error("device.tuner_enumeration_for_a", "Tuner enumeration for a passport could not complete: {}.", application::HandledException().text());
+        diagnostics_->error("device.enumeration_failed", "Tuner enumeration for a passport could not complete: {}.", application::HandledException().text());
     }
     if (!devices) {
         diagnostics_->warning("device.passport_inventory_refused", "The passport of tuner {} was not read: inventory {}.", *ordinal, application::code_of(devices.error()));
@@ -54,7 +54,7 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
         return;
     }
     if (*ordinal >= devices->size()) {
-        diagnostics_->debug("device.tuner_was_asked_for", "Tuner {} was asked for a passport but the inventory lists {}.", *ordinal, devices->size());
+        diagnostics_->debug("device.passport_unknown_tuner", "Tuner {} was asked for a passport but the inventory lists {}.", *ordinal, devices->size());
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "device.unknown");
         return;
     }

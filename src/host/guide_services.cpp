@@ -20,12 +20,17 @@ namespace {
 } // namespace
 
 GuideServices::GuideServices(const Parts& parts, const Options& options)
-    : parts_(parts), persistence_(persistence_of(parts, options)),
+    : parts_(parts), options_(options), persistence_(persistence_of(parts, options)),
       checkpoint_(parts.events, *persistence_, parts.wall, *parts.diagnostics), restored_(checkpoint_.restore()),
       carriers_(parts.lineup), tuners_(parts.sharing),
       refresh_(carriers_, tuners_, parts.reception, parts.events, *parts.diagnostics, parts.steady)
 {
-    if (!options.data.empty()) { saver_.emplace(checkpoint_, parts.steady, *parts.diagnostics, options.save_interval); }
+}
+
+void GuideServices::start_saving()
+{
+    if (options_.data.empty() || saver_) { return; }
+    saver_.emplace(checkpoint_, parts_.steady, *parts_.diagnostics, options_.save_interval);
 }
 
 delivery::NativeApiFrontend::RouteGroups GuideServices::routes()

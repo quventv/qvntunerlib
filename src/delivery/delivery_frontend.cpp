@@ -55,16 +55,16 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
 std::expected<std::uint16_t, FrontendError> DeliveryFrontend::start(const std::string& host, std::uint16_t port)
 {
     if (started_) {
-        diagnostics().warning("frontend.frontend_was_asked", "The {} frontend was asked to start while serving.", name());
+        diagnostics().warning("frontend.start_refused", "The {} frontend was asked to start while serving.", name());
         return std::unexpected(FrontendError::already_started);
     }
     auto bound = bind(host, port);
     if (!bound) {
-        diagnostics().error("frontend.frontend_could_not", "The {} frontend could not bind its requested port {}.", name(), port);
+        diagnostics().error("frontend.port_unavailable", "The {} frontend could not bind its requested port {}.", name(), port);
         return bound;
     }
     started_ = true;
-    diagnostics().info("frontend.frontend_serves_on", "The {} frontend serves on port {}.", name(), *bound);
+    diagnostics().info("frontend.serving", "The {} frontend serves on port {}.", name(), *bound);
     return bound;
 }
 
@@ -75,7 +75,7 @@ void DeliveryFrontend::stop()
     }
     shutdown();
     started_ = false;
-    diagnostics().info("frontend.frontend_stopped", "The {} frontend stopped.", name());
+    diagnostics().info("frontend.stopped", "The {} frontend stopped.", name());
 }
 
 std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std::string& host, std::uint16_t port)
@@ -93,7 +93,7 @@ std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std
             catch (...) {
                 server_->stop();
                 server_->decommission();
-                diagnostics().error("frontend.serving_worker_failed", "The HTTP serving worker failed.");
+                diagnostics().error("frontend.worker_failed", "The HTTP serving worker failed.");
             }
         });
     } catch (...) {

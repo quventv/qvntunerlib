@@ -163,7 +163,7 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
         refuse_channel(opened.error(), requester, *number, response);
         return;
     }
-    diagnostics().info("hdhomerun.channel_opened_for_a", "Channel {} opened for a {}.", *number, audience);
+    diagnostics().info("hdhomerun.channel_opened", "Channel {} opened for a {}.", *number, audience);
     stream_channel(response, std::move(*opened), *number, audience);
 }
 
@@ -192,7 +192,7 @@ void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, appl
     if (error == application::ChannelOpenError::tuner_busy) {
         response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
     }
-    diagnostics().warning("hdhomerun.channel_was_not_opened", "Channel {} was not opened: {}.", number, application::code_of(error));
+    diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
 }
 
 void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,
@@ -218,28 +218,28 @@ void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_
                     if (!idle_since) { idle_since = now; }
                     if (now - *idle_since < bounds_.idle) { return sink.is_writable(); }
                 }
-                diagnostics().info("hdhomerun.channel_ended_for_a", "Channel {} ended for a {}: {}.", number, audience, application::code_of(bytes.error()));
+                diagnostics().info("hdhomerun.channel_ended", "Channel {} ended for a {}: {}.", number, audience, application::code_of(bytes.error()));
                 sink.done();
                 return true;
             } catch (...) {
-                diagnostics().error("hdhomerun.channel_stream_could_not", "Channel stream could not continue.");
+                diagnostics().error("hdhomerun.stream_failed", "Channel stream could not continue.");
                 return false;
             }
         },
         [this, stream, number, audience](bool) {
             // Release the tuner when the response ends.
             if (stream->expired()) {
-                diagnostics().warning("hdhomerun.channel_released_for_a", "Channel {} released for a {}: its reader took nothing for the write deadline.", number, audience);
+                diagnostics().warning("hdhomerun.channel_released", "Channel {} released for a {}: its reader took nothing for the write deadline.", number, audience);
             }
             stream->release();
-            diagnostics().debug("hdhomerun.channel_stream_closed_for", "Channel {} stream closed for a {}.", number, audience);
+            diagnostics().debug("hdhomerun.stream_closed", "Channel {} stream closed for a {}.", number, audience);
         });
 }
 std::optional<DeviceIdentity> HdHomeRunFrontend::device_reached_by(const httplib::Request& request) const
 {
     const std::string host = request.get_header_value("Host");
     if (request.get_header_value_count("Host") != 1 || !valid_authority(host)) {
-        diagnostics().warning("hdhomerun.hdhomerun_request_named", "An HDHomeRun request named a host that is no address and was refused.");
+        diagnostics().warning("hdhomerun.host_refused", "An HDHomeRun request named a host that is no address and was refused.");
         return std::nullopt;
     }
 

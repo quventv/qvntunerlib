@@ -33,7 +33,7 @@ std::expected<std::uint16_t, FrontendError> HdHomeRunDiscoveryResponder::start(c
     auto socket = std::make_unique<UdpSocket>();
     const auto bound = socket->bind(host, port);
     if (!bound) {
-        diagnostics_->error("discovery.hdhomerun_discovery_could_not", "HDHomeRun discovery could not bind port {}.", port);
+        diagnostics_->error("discovery.bind_failed", "HDHomeRun discovery could not bind port {}.", port);
         return std::unexpected(FrontendError::bind_failed);
     }
 
@@ -49,7 +49,7 @@ std::expected<std::uint16_t, FrontendError> HdHomeRunDiscoveryResponder::start(c
         socket_.reset();
         return std::unexpected(FrontendError::bind_failed);
     }
-    diagnostics_->info("discovery.hdhomerun_discovery_answers_on", "HDHomeRun discovery answers on port {}.", *bound);
+    diagnostics_->info("discovery.listening", "HDHomeRun discovery answers on port {}.", *bound);
     return *bound;
 }
 
@@ -63,7 +63,7 @@ void HdHomeRunDiscoveryResponder::stop()
         answering_.join();
     }
     socket_.reset();
-    diagnostics_->info("discovery.hdhomerun_discovery_stopped", "HDHomeRun discovery stopped.");
+    diagnostics_->info("discovery.stopped", "HDHomeRun discovery stopped.");
 }
 
 void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
@@ -75,7 +75,7 @@ void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
             continue;
         }
         if (!codec_.answers(*datagram)) {
-            diagnostics_->trace("discovery.datagram_of_bytes", "A datagram of {} bytes on the discovery port was no request of ours.", datagram->size());
+            diagnostics_->trace("discovery.foreign_datagram", "A datagram of {} bytes on the discovery port was no request of ours.", datagram->size());
             continue;
         }
         if (!budget_.admit(application::RateWindow::Clock::now())) {
@@ -89,7 +89,7 @@ void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
             diagnostics_->warning("discovery.not_answered", "An HDHomeRun discovery request could not be answered.");
             continue;
         }
-        diagnostics_->debug("discovery.hdhomerun_client_was", "An HDHomeRun client was told the device HTTP port {}.", http_port_);
+        diagnostics_->debug("discovery.port_told", "An HDHomeRun client was told the device HTTP port {}.", http_port_);
     }
 }
 

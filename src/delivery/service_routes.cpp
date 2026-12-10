@@ -30,7 +30,7 @@ void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)
     server.Get(std::string(channel_pattern), [this](const httplib::Request& request, httplib::Response& response) {
         const auto number = application::ChannelNumber::from_text(request.matches[1].str());
         if (!number) {
-            diagnostics_->debug("service.channel_request_named_no", "A channel request named no valid number.");
+            diagnostics_->debug("service.channel_invalid", "A channel request named no valid number.");
             JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
             return;
         }
@@ -40,7 +40,7 @@ void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)
                 return;
             }
         }
-        diagnostics_->debug("service.channel_request_named_number", "A channel request named a number the line-up does not hold.");
+        diagnostics_->debug("service.channel_unknown", "A channel request named a number the line-up does not hold.");
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "channel.unknown");
     });
 }

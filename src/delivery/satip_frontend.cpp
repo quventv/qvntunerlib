@@ -82,7 +82,7 @@ private:
             }
         } catch (...) {
             closing = true;
-            diagnostics_.error("satip.sat_ip_transport_reading", "SAT>IP transport reading failed.");
+            diagnostics_.error("satip.transport_read_failed", "SAT>IP transport reading failed.");
         }
         if (closing) { finish(); return; }
         afterGetting(this);
@@ -162,7 +162,7 @@ private:
             static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
             announcement_ = envir().taskScheduler().scheduleDelayedTask(500'000, scheduled, this);
         } catch (...) {
-            diagnostics_.error("satip.sat_ip_signal_reporting", "SAT>IP signal reporting failed.");
+            diagnostics_.error("satip.signal_report_failed", "SAT>IP signal reporting failed.");
             cancel_announcement();
             if (ended_) { ended_(); }
         }
@@ -262,7 +262,7 @@ private:
             try {
                 view = state_->streams.open_multiplex(*tuning.multiplex);
             } catch (...) {
-                state_->diagnostics.error("satip.sat_ip_viewer_creation", "SAT>IP viewer creation failed.");
+                state_->diagnostics.error("satip.viewer_creation_failed", "SAT>IP viewer creation failed.");
             }
             if (view && (!view->stream || view->tuner >= state_->signal.tuners())) {
                 view = std::unexpected(application::ChannelOpenError::failed);
@@ -283,7 +283,7 @@ private:
             if (!tuning) { refuse(connection, "400 Bad Request"); return; }
             auto view = open_view(*tuning);
             if (!view) {
-                state_->diagnostics.debug("satip.sat_ip_viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                state_->diagnostics.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 refuse(connection, view.error() == application::ChannelOpenError::tuner_busy ? "503 Service Unavailable" : "404 Not Found");
                 return;
             }
@@ -431,7 +431,7 @@ public:
                     catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
                 }
             } catch (...) {
-                diagnostics_.error("satip.sat_ip_serving_worker", "SAT>IP serving worker failed.");
+                diagnostics_.error("satip.worker_failed", "SAT>IP serving worker failed.");
                 server_.reset();
             }
         });

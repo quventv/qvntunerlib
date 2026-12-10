@@ -169,5 +169,5 @@ TEST_CASE("The responder answers and stops cleanly, and no line is lost to a for
     CHECK(rig.ask(*port, any_tuner).has_value());
     CHECK_NOTHROW(rig.responder.stop());
     CHECK(rig.diagnostics->lost() == 0);
-    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::info, "discovery.hdhomerun_discovery_stopped") == 1);
+    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::info, "discovery.stopped") == 1);
 }
