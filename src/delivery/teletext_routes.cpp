@@ -13,7 +13,7 @@
 #include "application/decimal_text.hpp"
 #include "application/handled_exception.hpp"
 #include "application/teletext/subtitle_extractor.hpp"
-#include "delivery/hex_text.hpp"
+#include "application/hex_text.hpp"
 #include "delivery/json_text.hpp"
 
 namespace qvn::delivery {
@@ -67,7 +67,7 @@ void refuse(httplib::Response& response, int status, std::string_view code)
 /// @return The key without a sub-code, or nothing for the filler page 0xFF.
 std::optional<TeletextPageKey> page_of(std::string_view text, std::uint16_t subcode)
 {
-    const auto number = HexText(text.substr(1)).as<std::uint8_t>();
+    const auto number = application::HexText(text.substr(1)).as<std::uint8_t>();
     if (!number.has_value() || *number == 0xFF) { return std::nullopt; }
     return TeletextPageKey{static_cast<std::uint8_t>(text.front() - '0'), *number, subcode};
 }
@@ -148,7 +148,7 @@ void TeletextRoutes::list(const httplib::Request& request, httplib::Response& re
 
 void TeletextRoutes::page(const httplib::Request& request, httplib::Response& response) const
 {
-    const std::uint16_t subcode = request.matches[3].matched ? HexText(request.matches[3].str()).as<std::uint16_t>().value_or(0) : 0;
+    const std::uint16_t subcode = request.matches[3].matched ? application::HexText(request.matches[3].str()).as<std::uint16_t>().value_or(0) : 0;
     const auto wanted = page_of(request.matches[2].str(), subcode);
     if (!wanted.has_value()) {
         refuse(response, httplib::StatusCode::NotFound_404, "teletext.page_unknown");

@@ -349,6 +349,8 @@ enum class PassportNotice {
     unknown_delivery_system,
     /// @brief The frontend reports no scale for a statistic until it has locked.
     statistics_not_reported,
+    /// @brief The table of device quirks removed a delivery system the driver lists but cannot tune.
+    quirk_applied,
 };
 
 /// @brief Gets the code of a notice.
@@ -362,6 +364,7 @@ enum class PassportNotice {
     case PassportNotice::bda_malformed_id: return "BDA_MALFORMED_ID";
     case PassportNotice::unknown_delivery_system: return "UNKNOWN_DELIVERY_SYSTEM";
     case PassportNotice::statistics_not_reported: return "STATISTICS_NOT_REPORTED";
+    case PassportNotice::quirk_applied: return "QUIRK_APPLIED";
     }
     return "unknown";
 }

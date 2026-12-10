@@ -108,11 +108,11 @@ TEST_CASE("Every delivery system, modulation, probe step and notice has its own 
 
     std::set<std::string_view> notices;
     for (const auto each : {PassportNotice::bda_unknown, PassportNotice::bda_uncalibrated, PassportNotice::bda_malformed_id,
-             PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported}) {
+             PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported, PassportNotice::quirk_applied}) {
         CHECK(code_of(each) != "unknown");
         notices.insert(code_of(each));
     }
-    CHECK(notices.size() == 5);
+    CHECK(notices.size() == 6);
 }
 
 TEST_CASE("A delivery system keeps the name the tuner inventory gives it", "[passport]")

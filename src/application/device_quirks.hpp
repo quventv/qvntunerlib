@@ -1,0 +1,123 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "application/device_capability_probe.hpp"
+#include "application/device_passport.hpp"
+
+namespace qvn::application {
+
+/// @brief Names a device whose driver lists delivery systems it cannot tune.
+struct DeviceQuirk {
+    /// @brief The USB vendor identifier of the device.
+    std::uint16_t vendor_id;
+    /// @brief The USB product identifier of the device.
+    std::uint16_t product_id;
+    /// @brief The delivery systems the passport must not list for this device.
+    std::vector<DeliverySystem> unusable;
+
+    [[nodiscard]] friend bool operator==(const DeviceQuirk&, const DeviceQuirk&) = default;
+};
+
+/// @brief Names what is wrong with a line of a quirk table.
+enum class QuirkFault {
+    /// @brief The first word is not four hexadecimal digits, a colon and four more.
+    identifier,
+    /// @brief The second word is not `without`.
+    directive,
+    /// @brief A delivery system is not one this library names.
+    system,
+    /// @brief The line names no delivery system.
+    no_systems,
+    /// @brief The device already has a line.
+    duplicate,
+};
+
+/// @brief Gets the stable code of a fault.
+/// @param fault The fault.
+/// @return The code.
+[[nodiscard]] constexpr std::string_view code_of(QuirkFault fault) noexcept
+{
+    switch (fault) {
+    case QuirkFault::identifier: return "quirk.identifier";
+    case QuirkFault::directive: return "quirk.directive";
+    case QuirkFault::system: return "quirk.system";
+    case QuirkFault::no_systems: return "quirk.no_systems";
+    case QuirkFault::duplicate: return "quirk.duplicate";
+    }
+    return "quirk.unknown";
+}
+
+/// @brief Tells which line of a quirk table was refused and why.
+struct QuirkError {
+    /// @brief The line, counted from 1.
+    std::size_t line;
+    /// @brief The fault.
+    QuirkFault fault;
+
+    [[nodiscard]] friend bool operator==(const QuirkError&, const QuirkError&) noexcept = default;
+};
+
+/// @brief Holds the quirks of known devices, one for each USB identifier pair.
+class DeviceQuirkTable final {
+public:
+    /// @brief Makes an empty table.
+    DeviceQuirkTable() = default;
+
+    /// @brief Makes a table.
+    /// @param quirks The quirks.
+    /// @exception std::invalid_argument Two quirks name the same device.
+    explicit DeviceQuirkTable(std::vector<DeviceQuirk> quirks);
+
+    /// @brief Finds the quirk of a device.
+    /// @param vendor_id The USB vendor identifier, if the device has one.
+    /// @param product_id The USB product identifier, if the device has one.
+    /// @return The quirk, or nothing when the device is not in the table or lacks an identifier.
+    [[nodiscard]] std::optional<DeviceQuirk> find(std::optional<std::uint16_t> vendor_id, std::optional<std::uint16_t> product_id) const;
+
+    /// @brief Gets how many devices the table names.
+    /// @return The count.
+    [[nodiscard]] std::size_t size() const noexcept { return quirks_.size(); }
+
+private:
+    std::vector<DeviceQuirk> quirks_;
+};
+
+/// @brief Reads a quirk table from text.
+/// @details One device for each line: `<vendor>:<product> without <system> [<system> ...]`, the identifiers four hexadecimal
+/// digits each and the systems named as in a passport (`DVB-C`, `DVB-T2`). A `#` starts a comment; blank lines are ignored.
+class DeviceQuirkReader final {
+public:
+    /// @brief Reads a table.
+    /// @param text The text, with `\n` or `\r\n` line ends.
+    /// @return The table, or the first line that is not valid.
+    [[nodiscard]] std::expected<DeviceQuirkTable, QuirkError> read(std::string_view text) const;
+};
+
+/// @brief Reads the passport of a device from another probe and takes out the delivery systems its quirk names.
+class QuirkedDeviceProbe final : public DeviceCapabilityProbe {
+public:
+    /// @brief Wraps a probe.
+    /// @param inner The probe that reads the device; it must outlive this one.
+    /// @param table The quirks of the known devices.
+    QuirkedDeviceProbe(const DeviceCapabilityProbe& inner, DeviceQuirkTable table) : inner_(inner), table_(std::move(table)) {}
+
+    /// @brief Reads a passport and applies the quirk of the device.
+    /// @param device The device.
+    /// @param ordinal The position of the device in the inventory.
+    /// @return What the inner probe answered; when the device has a quirk that removed a system, the passport without it and with the
+    /// notice `quirk_applied`.
+    [[nodiscard]] std::expected<DevicePassport, TunerError> probe(const TunerDevice& device, std::size_t ordinal) const override;
+
+private:
+    const DeviceCapabilityProbe& inner_;
+    DeviceQuirkTable table_;
+};
+
+} // namespace qvn::application

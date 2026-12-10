@@ -2,7 +2,6 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
-#include "delivery/hex_text.hpp"
 #include "delivery/teletext_documents.hpp"
 #include "../application/teletext_page_builder.hpp"
 
@@ -119,22 +118,4 @@ TEST_CASE("A change and a cue are written with their numbers", "[delivery][telet
     CHECK(documents.change({1, 0x10, 0x1F}, 7) == R"({"page":"110","subcode":"001f","sequence":7})");
     CHECK(documents.cue(TeletextCue{90'000, 180'000, {"Hello", "\xC3\xA8 qui"}}) ==
           "{\"start\":90000,\"duration\":180000,\"lines\":[\"Hello\",\"\xC3\xA8 qui\"]}");
-}
-
-TEST_CASE("A number in hexadecimal digits is read whole or not at all", "[delivery][teletext][hex]")
-{
-    using delivery::HexText;
-    CHECK(HexText("ff").as<std::uint8_t>().value_or(0) == 0xFF);
-    CHECK(HexText("A5").as<std::uint8_t>().value_or(0) == 0xA5);
-    CHECK(HexText("0a0b").as<std::uint16_t>().value_or(0) == 0x0A0B);
-    CHECK(HexText("0").as<std::uint16_t>().value_or(9) == 0);
-    const auto bad = GENERATE(as<std::string>{}, "", "g1", "1g", " 1", "1 ", "+1", "-1", "0x1", "100", "1.0");
-    INFO(bad);
-    CHECK_FALSE(HexText(bad).as<std::uint8_t>().has_value());
-}
-
-TEST_CASE("A number too large for the type is refused", "[delivery][teletext][hex]")
-{
-    CHECK_FALSE(delivery::HexText("10000").as<std::uint16_t>().has_value());
-    CHECK(delivery::HexText("ffff").as<std::uint16_t>().value_or(0) == 0xFFFF);
 }

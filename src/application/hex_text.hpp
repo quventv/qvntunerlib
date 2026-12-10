@@ -6,7 +6,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace qvn::delivery {
+namespace qvn::application {
 
 /// @brief Views a text that should hold one number in hexadecimal digits.
 class HexText final {
@@ -32,4 +32,4 @@ private:
     std::string_view text_;
 };
 
-} // namespace qvn::delivery
+} // namespace qvn::application
