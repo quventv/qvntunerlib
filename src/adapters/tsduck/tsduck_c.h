@@ -202,7 +202,9 @@ QVN_TD_API void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*);
 /** @brief Decodes the descriptions of services from a stretch of transport packets synchronously. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t*, uint64_t, void*, qvn_td_service_details_cb);
 /** @brief Sets the receiver of event details for the next reads; a null callback clears it.
- * @details The receiver is replaced whole. A call that had already started may still reach the previous receiver after this
+ * @details The details of an event arrive in one call just before the call of the event they belong to, and a receiver
+ * keeps one set at a time: details followed by another event than their own, or by other details, are forgotten.
+ * The receiver is replaced whole. A call that had already started may still reach the previous receiver after this
  * returns, at most one; no call that starts later does. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb);
 /** @brief Sets the receiver of event details of a stream, called on its reading thread; a null callback clears it.
