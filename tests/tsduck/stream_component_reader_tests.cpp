@@ -95,7 +95,7 @@ adapters::StreamReading read(std::uint16_t pid, std::uint8_t stream_type, const 
 TEST_CASE("A video stream type names its codec and nothing else", "[tsduck][component]")
 {
     struct Row { std::uint8_t type; int codec; };
-    for (const auto row : {Row{0x01, 0}, Row{0x02, 0}, Row{0x1B, 1}, Row{0x24, 2}, Row{0x33, 3}}) {
+    for (const auto& row : {Row{0x01, 0}, Row{0x02, 0}, Row{0x1B, 1}, Row{0x24, 2}, Row{0x33, 3}}) {
         CAPTURE(row.type);
         const auto reading = read(0x100, row.type, Loop{});
         CHECK(texts(reading) == std::vector<std::string>{"video 256 " + std::to_string(row.codec)});
@@ -114,7 +114,7 @@ TEST_CASE("An audio stream carries one component for each language its descripto
 
 TEST_CASE("An audio stream without a language descriptor still has one component", "[tsduck][component]")
 {
-    for (const auto row : {std::pair<std::uint8_t, int>{0x03, 0}, {0x04, 0}, {0x0F, 1}, {0x11, 1}, {0x81, 2}, {0x87, 3}}) {
+    for (const auto& row : {std::pair<std::uint8_t, int>{0x03, 0}, {0x04, 0}, {0x0F, 1}, {0x11, 1}, {0x81, 2}, {0x87, 3}}) {
         CAPTURE(row.first);
         CHECK(texts(read(0x101, row.first, Loop{})) == std::vector<std::string>{"audio 257 " + std::to_string(row.second) + " '' 0"});
     }
@@ -122,7 +122,7 @@ TEST_CASE("An audio stream without a language descriptor still has one component
 
 TEST_CASE("The audio type of a language entry maps to a purpose and a reserved type to none", "[tsduck][component]")
 {
-    for (const auto row : {std::pair<std::uint8_t, int>{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 0}, {0xFF, 0}}) {
+    for (const auto& row : {std::pair<std::uint8_t, int>{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 0}, {0xFF, 0}}) {
         CAPTURE(row.first);
         const Loop loop{descriptor(0x0A, language("fra", row.first))};
         CHECK(texts(read(0x101, 0x03, loop)) == std::vector<std::string>{"audio 257 0 'fra' " + std::to_string(row.second)});

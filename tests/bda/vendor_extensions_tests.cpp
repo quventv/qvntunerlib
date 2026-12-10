@@ -87,7 +87,7 @@ TEST_CASE("A reported quality percentage is preserved without trusting raw BDA p
 TEST_CASE("Out-of-range or differently labelled quality is absent, never clamped", "[bda]")
 {
     adapters::BdaVendorExtensions registry;
-    for (const auto measure : {application::SignalMeasure{-1, application::SignalUnit::percent},
+    for (const auto& measure : {application::SignalMeasure{-1, application::SignalUnit::percent},
         application::SignalMeasure{101, application::SignalUnit::percent},
         application::SignalMeasure{20, application::SignalUnit::millidecibel}}) {
         const auto extension = registry.open("USB#VID_2040&PID_8268", [measure] {
