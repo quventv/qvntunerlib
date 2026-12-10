@@ -1,0 +1,165 @@
+#include "application/teletext/teletext_sessions.hpp"
+
+#include <stdexcept>
+#include <utility>
+
+#include "application/reception_watch.hpp"
+
+namespace qvn::application::teletext {
+
+namespace {
+
+/// @brief Maps the refusal of a channel to the refusal of a session.
+/// @param error The refusal of the channel.
+/// @return The refusal of the session; one a channel opened with no lease cannot give is `failed`.
+TeletextOpenError refusal_of(ChannelOpenError error) noexcept
+{
+    switch (error) {
+    case ChannelOpenError::unknown_channel: return TeletextOpenError::unknown_channel;
+    case ChannelOpenError::tuner_busy: return TeletextOpenError::tuner_busy;
+    case ChannelOpenError::no_signal: return TeletextOpenError::no_signal;
+    case ChannelOpenError::plp_required: return TeletextOpenError::plp_required;
+    case ChannelOpenError::plp_unsupported: return TeletextOpenError::plp_unsupported;
+    case ChannelOpenError::cancelled: return TeletextOpenError::cancelled;
+    case ChannelOpenError::failed:
+    case ChannelOpenError::lease_unknown:
+    case ChannelOpenError::lease_channel_mismatch:
+    case ChannelOpenError::recording_disabled: return TeletextOpenError::failed;
+    }
+    return TeletextOpenError::failed;
+}
+
+} // namespace
+
+TeletextSession::TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, TimeSource now,
+    TeletextSessionLimits limits, Reporter reporter)
+    : channel_(channel), now_(std::move(now)), limits_(limits), reporter_(std::move(reporter)), decoder_(pid), stream_(std::move(stream))
+{
+    if (!stream_ || !now_) { throw std::invalid_argument("teletext session"); }
+    last_used_.store(now_().time_since_epoch().count());
+    thread_ = std::jthread([this](std::stop_token stop) { run(std::move(stop)); });
+}
+
+TeletextSession::~TeletextSession()
+{
+    request_stop();
+}
+
+bool TeletextSession::wait_until_finished(std::chrono::milliseconds timeout) const
+{
+    std::unique_lock lock(finished_mutex_);
+    finished_changed_.wait_for(lock, timeout, [this] { return finished(); });
+    return finished();
+}
+
+void TeletextSession::request_stop() noexcept
+{
+    thread_.request_stop();
+}
+
+void TeletextSession::acquire() noexcept
+{
+    ++users_;
+    touch();
+}
+
+void TeletextSession::release() noexcept
+{
+    --users_;
+    touch();
+}
+
+void TeletextSession::touch() noexcept
+{
+    last_used_.store(now_().time_since_epoch().count());
+}
+
+void TeletextSession::run(std::stop_token stop)
+{
+    ReceptionWatch watch(limits_.silence_patience, now_());
+    TeletextSessionEnd reason = TeletextSessionEnd::stopped;
+    while (!stop.stop_requested()) {
+        const auto read = stream_->read(limits_.read_wait);
+        const auto now = now_();
+        if (read.has_value()) {
+            watch.received(now);
+            decoder_.feed(*read);
+        } else if (read.error() == StreamEnd::source_ended) {
+            reason = TeletextSessionEnd::source_ended;
+            break;
+        } else if (read.error() == StreamEnd::too_slow) {
+            reason = TeletextSessionEnd::too_slow;
+            break;
+        }
+        if (watch.lost(now)) {
+            reason = TeletextSessionEnd::silent;
+            break;
+        }
+        const Clock::time_point used{Clock::duration(last_used_.load())};
+        if (users_.load() == 0 && now - used > limits_.idle_time) {
+            reason = TeletextSessionEnd::idle;
+            break;
+        }
+    }
+    finish(reason);
+}
+
+void TeletextSession::finish(TeletextSessionEnd reason)
+{
+    stream_.reset();
+    decoder_.flush();
+    decoder_.cache().close();
+    {
+        const std::scoped_lock lock(finished_mutex_);
+        end_.store(reason);
+    }
+    finished_changed_.notify_all();
+    if (!reporter_) { return; }
+    try {
+        reporter_(TeletextSessionReport{channel_, reason, decoder_.stats()});
+    } catch (...) {
+        ++reporter_failures_;
+    }
+}
+
+TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, TeletextSession::TimeSource now,
+    TeletextSessionLimits limits, TeletextSession::Reporter reporter)
+    : streams_(streams), pids_(pids), now_(std::move(now)), limits_(limits), reporter_(std::move(reporter))
+{
+    if (!now_ || limits_.max_sessions == 0) { throw std::invalid_argument("teletext sessions"); }
+}
+
+TeletextSessions::~TeletextSessions()
+{
+    const std::scoped_lock lock(mutex_);
+    for (auto& [channel, session] : sessions_) { session->request_stop(); }
+    sessions_.clear();
+}
+
+std::expected<TeletextLease, TeletextOpenError> TeletextSessions::acquire(std::uint32_t channel)
+{
+    const std::scoped_lock lock(mutex_);
+    reap();
+    if (const auto found = sessions_.find(channel); found != sessions_.end()) { return TeletextLease(found->second); }
+    const auto pid = pids_.pid_of(channel);
+    if (!pid.has_value()) { return std::unexpected(TeletextOpenError::absent); }
+    if (sessions_.size() >= limits_.max_sessions) { return std::unexpected(TeletextOpenError::session_limit); }
+    auto stream = streams_.open(channel);
+    if (!stream.has_value()) { return std::unexpected(refusal_of(stream.error())); }
+    auto session = std::make_shared<TeletextSession>(channel, *pid, std::move(*stream), now_, limits_, reporter_);
+    sessions_.emplace(channel, session);
+    return TeletextLease(std::move(session));
+}
+
+std::size_t TeletextSessions::size() const
+{
+    const std::scoped_lock lock(mutex_);
+    return sessions_.size();
+}
+
+void TeletextSessions::reap()
+{
+    std::erase_if(sessions_, [](const auto& each) { return each.second->finished(); });
+}
+
+} // namespace qvn::application::teletext

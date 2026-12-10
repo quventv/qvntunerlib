@@ -1,0 +1,74 @@
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace qvn::application::teletext {
+
+/// @brief Cuts a byte stream into the 188 byte packets of an MPEG transport stream, finding its sync again after a loss.
+/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte 188 positions on is also 0x47; once in sync,
+/// each next packet is taken at its sync byte as it completes. Bytes that start no packet are skipped and counted.
+class TransportAligner final {
+public:
+    /// @brief The size of a transport packet.
+    static constexpr std::size_t packet_size = 188;
+
+    /// @brief Takes in bytes and hands over every packet they complete.
+    /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
+    /// @param bytes The bytes, of any size and alignment.
+    /// @param sink Takes each packet; the span is valid during the call.
+    template <typename Sink>
+        requires std::invocable<Sink&, std::span<const std::uint8_t>>
+    void feed(std::span<const std::uint8_t> bytes, Sink&& sink)
+    {
+        held_.insert(held_.end(), bytes.begin(), bytes.end());
+        std::size_t at = 0;
+        while (at < held_.size()) {
+            if (held_[at] != sync_byte) {
+                ++skipped_;
+                ++at;
+                synced_ = false;
+                continue;
+            }
+            const std::size_t left = held_.size() - at;
+            if (left < packet_size || (!synced_ && left < packet_size + 1)) { break; }
+            if (!synced_ && held_[at + packet_size] != sync_byte) {
+                ++skipped_;
+                ++at;
+                continue;
+            }
+            sink(std::span<const std::uint8_t>(held_.data() + at, packet_size));
+            synced_ = true;
+            at += packet_size;
+        }
+        held_.erase(held_.begin(), held_.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+
+    /// @brief Hands over the packet held back, as when the stream ends.
+    /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
+    /// @param sink Takes the packet.
+    template <typename Sink>
+        requires std::invocable<Sink&, std::span<const std::uint8_t>>
+    void finish(Sink&& sink)
+    {
+        if (held_.size() >= packet_size && held_.front() == sync_byte) { sink(std::span<const std::uint8_t>(held_.data(), packet_size)); }
+        held_.clear();
+    }
+
+    /// @brief Gets how many bytes were skipped because they started no packet.
+    /// @return The count.
+    [[nodiscard]] std::uint64_t skipped_bytes() const noexcept { return skipped_; }
+
+private:
+    static constexpr std::uint8_t sync_byte = 0x47;
+
+    std::vector<std::uint8_t> held_;
+    std::uint64_t skipped_ = 0;
+    bool synced_ = false;
+};
+
+} // namespace qvn::application::teletext

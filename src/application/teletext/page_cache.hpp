@@ -1,0 +1,125 @@
+#pragma once
+
+#include <chrono>
+#include <compare>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "application/teletext/page_assembler.hpp"
+
+namespace qvn::application::teletext {
+
+/// @brief Names one transmission of a page: its magazine, its page number and its sub-code.
+struct TeletextPageKey {
+    /// @brief The magazine, 1 to 8.
+    std::uint8_t magazine;
+    /// @brief The page number, 0x00 to 0xFE.
+    std::uint8_t page;
+    /// @brief The sub-code, 0x0000 to 0x3F7F.
+    std::uint16_t subcode;
+
+    /// @brief Orders two keys by magazine, page number and sub-code.
+    /// @param left The first key.
+    /// @param right The second key.
+    /// @return The ordering.
+    [[nodiscard]] friend auto operator<=>(const TeletextPageKey& left, const TeletextPageKey& right) noexcept = default;
+};
+
+/// @brief Records that a page was stored.
+struct TeletextPageChange {
+    /// @brief The number of the change, from 1, in the order of storing.
+    std::uint64_t sequence;
+    /// @brief The page stored.
+    TeletextPageKey key;
+};
+
+/// @brief Holds the changes made after a given one.
+struct TeletextChanges {
+    /// @brief The changes still held, oldest first.
+    std::vector<TeletextPageChange> changes;
+    /// @brief Whether changes between the one asked after and the first returned were dropped to keep the record short.
+    bool missed;
+    /// @brief The number of the latest change, 0 before any.
+    std::uint64_t sequence;
+};
+
+/// @brief Keeps the latest transmission of each page of a service and tells the readers when one changes.
+/// @details A page replaces the one with the same magazine, page number and sub-code. Past `max_pages` the page stored
+/// longest ago is dropped. Every storing is a numbered change, the last `max_changes` of which are kept, and a reader
+/// that waits for changes is woken by the next one or by `close`. The cache may be read from any thread while the
+/// thread of the reception stores pages.
+class TeletextPageCache final : public TeletextPageSink {
+public:
+    /// @brief The most pages the cache holds.
+    static constexpr std::size_t max_pages = 1024;
+    /// @brief The most changes the cache remembers.
+    static constexpr std::size_t max_changes = 256;
+
+    /// @brief Stores a page.
+    /// @param stored The page.
+    void page(const TeletextPage& stored) override;
+
+    /// @brief Lists the pages held.
+    /// @return Their keys, in order.
+    [[nodiscard]] std::vector<TeletextPageKey> keys() const;
+
+    /// @brief Gets the page of a number that was stored last.
+    /// @param magazine The magazine.
+    /// @param page_number The page number.
+    /// @return A copy of that page, or nothing when none of that number is held.
+    [[nodiscard]] std::optional<TeletextPage> latest(std::uint8_t magazine, std::uint8_t page_number) const;
+
+    /// @brief Gets one transmission of a page.
+    /// @param key The key.
+    /// @return A copy of the page, or nothing when it is not held.
+    [[nodiscard]] std::optional<TeletextPage> find(const TeletextPageKey& key) const;
+
+    /// @brief Gets the changes made after one.
+    /// @param sequence The number of the last change the reader has seen, 0 for none.
+    /// @return The changes held since, and whether some were lost.
+    [[nodiscard]] TeletextChanges changes_after(std::uint64_t sequence) const;
+
+    /// @brief Waits until a change is made after one, the cache is closed or the time passes.
+    /// @param sequence The number of the last change the reader has seen.
+    /// @param timeout The longest wait.
+    /// @return `true` if a change was made after it; `false` on timeout or when the cache is closed with no change to give.
+    [[nodiscard]] bool wait_for_change(std::uint64_t sequence, std::chrono::milliseconds timeout) const;
+
+    /// @brief Gets the number of the latest change.
+    /// @return The number, 0 before any.
+    [[nodiscard]] std::uint64_t sequence() const;
+
+    /// @brief Wakes every reader that waits and makes later waits end at once.
+    void close();
+
+    /// @brief Determines whether the cache was closed.
+    /// @return `true` after `close`.
+    [[nodiscard]] bool closed() const;
+
+private:
+    struct Entry {
+        TeletextPage page;
+        std::uint64_t stamp;
+    };
+
+    void drop_oldest();
+    void refresh_latest(std::uint8_t magazine, std::uint8_t page_number);
+
+    mutable std::mutex mutex_;
+    mutable std::condition_variable changed_;
+    std::map<TeletextPageKey, Entry> pages_;
+    std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint16_t> latest_;
+    std::deque<TeletextPageChange> changes_;
+    std::uint64_t sequence_ = 0;
+    std::uint64_t stamp_ = 0;
+    bool closed_ = false;
+};
+
+} // namespace qvn::application::teletext
