@@ -215,7 +215,7 @@ TEST_CASE("A buffer smaller than a transport packet is a violation of the precon
     CHECK_THROWS_AS(stream->read(buffer, 1ms), qvn::testing::PreconditionViolation);
 }
 
-TEST_CASE("A read that throws ends the stream and is logged, and the next read does not touch the stream again", "[session][registry]")
+TEST_CASE("A read after a read that threw does not touch the stream that was dropped", "[session][registry]")
 {
     const auto stream = scripted(1, true);
     std::vector<std::uint8_t> buffer(188);
@@ -227,4 +227,32 @@ TEST_CASE("A read that throws ends the stream and is logged, and the next read d
     CHECK(first.error() == StreamEnd::source_ended);
     REQUIRE_FALSE(second);
     CHECK(second.error() == StreamEnd::source_ended);
+}
+
+TEST_CASE("Each byte given out is copied once from the buffer of the stream to the buffer of the caller", "[session][registry]")
+{
+    const auto stream = scripted(3);
+    std::vector<std::uint8_t> small(188 * 2);
+    std::vector<std::uint8_t> large(188 * 64);
+
+    const auto first = stream->read(small, 1s);
+    const auto second = stream->read(large, 1s);
+
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(*first + *second == 188 * 3);
+    CHECK(stream->copied_bytes() == *first + *second);
+}
+
+TEST_CASE("The allocating read gives at most the size of its own buffer", "[session][registry]")
+{
+    const auto stream = scripted(OpenStream::allocating_read_size / 188 + 4);
+
+    const auto first = stream->read(1s);
+    const auto second = stream->read(1s);
+
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(first->size() == OpenStream::allocating_read_size);
+    CHECK(second->size() == 4 * 188);
 }

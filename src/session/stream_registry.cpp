@@ -13,29 +13,35 @@ std::expected<std::size_t, application::StreamEnd> OpenStream::read(std::span<st
 {
     QVN_EXPECTS(into.size() >= domain::transport_packet_size);
     const std::scoped_lock reading(read_mutex_);
-    if (closed_.load()) { return std::unexpected(application::StreamEnd::source_ended); }
-    if (carried_ == carry_.size()) {
-        if (const auto filled = fill(wait); !filled) { return std::unexpected(filled.error()); }
-    }
+    if (const auto ready = make_ready(wait); !ready) { return std::unexpected(ready.error()); }
     std::size_t count = std::min(carry_.size() - carried_, into.size());
     if (count >= domain::transport_packet_size) { count -= count % domain::transport_packet_size; }
     std::copy_n(carry_.begin() + static_cast<std::ptrdiff_t>(carried_), count, into.begin());
     carried_ += count;
+    copied_ += count;
     return count;
 }
 
 std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::read(std::chrono::milliseconds wait)
 {
-    const std::scoped_lock reading(read_mutex_);
-    if (closed_.load()) { return std::unexpected(application::StreamEnd::source_ended); }
-    if (carried_ == carry_.size()) {
-        if (const auto filled = fill(wait); !filled) { return std::unexpected(filled.error()); }
-    }
-    std::vector<std::uint8_t> bytes(carry_.begin() + static_cast<std::ptrdiff_t>(carried_), carry_.end());
-    carried_ = carry_.size();
+    std::vector<std::uint8_t> bytes(allocating_read_size);
+    const auto count = read(bytes, wait);
+    if (!count) { return std::unexpected(count.error()); }
+    bytes.resize(*count);
     return bytes;
 }
 
+std::uint64_t OpenStream::copied_bytes() const noexcept
+{
+    return copied_.load();
+}
+
+std::expected<void, application::StreamEnd> OpenStream::make_ready(std::chrono::milliseconds wait)
+{
+    if (closed_.load()) { return std::unexpected(application::StreamEnd::source_ended); }
+    if (carried_ == carry_.size()) { return fill(wait); }
+    return {};
+}
 std::expected<void, application::StreamEnd> OpenStream::fill(std::chrono::milliseconds wait)
 {
     carried_ = 0;
@@ -64,6 +70,7 @@ void OpenStream::close() noexcept
     const std::scoped_lock reading(read_mutex_);
     drop_inner();
 }
+
 void StreamRegistry::add(const std::shared_ptr<OpenStream>& stream)
 {
     const std::scoped_lock lock(mutex_);

@@ -20,8 +20,16 @@ namespace qvn::session {
 /// @details A read waits in the stream itself, which `close` interrupts, so a close does not wait for the wait of the reader.
 /// The bytes a read took from the stream and did not give out stay for the next read, which makes the packets of the stream
 /// a stream of whole packets of any size of buffer.
+///
+/// Each byte given out is copied once, from the buffer the stream filled to the buffer of the caller. The copy is there because
+/// the stream fills a buffer of its own, which also holds what does not fit the caller; `copied_bytes` counts the copies so
+/// that a change which removes the copy has a number to show against.
 class OpenStream final {
 public:
+    /// @brief The size of the buffer an allocating read makes: 128 transport packets, enough for what a tuner delivers in a
+    /// few milliseconds, so the stream is never read in many small pieces.
+    static constexpr std::size_t allocating_read_size = 188 * 128;
+
     /// @brief Makes the holder.
     /// @param inner The stream; releasing it gives the tuner back.
     /// @param diagnostics Receives the cause of a read that threw.
@@ -40,14 +48,19 @@ public:
 
     /// @brief Reads the next bytes into a buffer of its own, which costs an allocation for each read.
     /// @param wait The longest wait.
-    /// @return The bytes, or why none came, as `read` into a span says.
+    /// @return At most `allocating_read_size` bytes, or why none came, as `read` into a span says.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, application::StreamEnd> read(std::chrono::milliseconds wait);
+
+    /// @brief Counts the bytes copied to the buffers of callers since the stream was made.
+    /// @return The count, which equals the bytes given out while each is copied once.
+    [[nodiscard]] std::uint64_t copied_bytes() const noexcept;
 
     /// @brief Gives the tuner back and ends the stream; waits for the read under way only as long as the stream takes to
     /// return from an interrupt.
     void close() noexcept;
 
 private:
+    [[nodiscard]] std::expected<void, application::StreamEnd> make_ready(std::chrono::milliseconds wait);
     [[nodiscard]] std::expected<void, application::StreamEnd> fill(std::chrono::milliseconds wait);
     void drop_inner() noexcept;
 
@@ -58,6 +71,7 @@ private:
     std::shared_ptr<application::Diagnostics> diagnostics_;
     std::vector<std::uint8_t> carry_;
     std::size_t carried_ = 0;
+    std::atomic<std::uint64_t> copied_{0};
 };
 
 /// @brief Keeps the streams a session opened, so that the session can end them when it goes.

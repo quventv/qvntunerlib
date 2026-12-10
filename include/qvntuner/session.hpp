@@ -205,7 +205,8 @@ public:
 
     /// @brief Reads the next bytes of the transport stream of the channel into a buffer the library allocates.
     /// @param wait The longest wait.
-    /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, or why none came.
+    /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, of at most 24064 bytes, or why none
+    /// came.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait);
 
 private:
