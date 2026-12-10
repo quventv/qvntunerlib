@@ -47,16 +47,6 @@ std::optional<TeletextSessionEnd> session_end_of(StreamEnd end) noexcept
     std::unreachable();
 }
 
-/// @brief Checks the time source of a session.
-/// @param now The time source.
-/// @return The same time source.
-/// @exception std::invalid_argument The time source is empty.
-TeletextSession::TimeSource required(TeletextSession::TimeSource now)
-{
-    if (!now) { throw std::invalid_argument("teletext session time source"); }
-    return now;
-}
-
 /// @brief Checks the stream of a session.
 /// @param stream The stream.
 /// @return The same stream.
@@ -71,10 +61,10 @@ constexpr std::string_view site = "teletext.session";
 
 } // namespace
 
-TeletextSession::TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, TimeSource now,
-    TeletextSessionLimits limits, TeletextSessionObserver& observer, Diagnostics& diagnostics)
-    : channel_(channel), now_(required(std::move(now))), limits_(limits), observer_(observer), diagnostics_(diagnostics), decoder_(pid, diagnostics),
-      stream_(required(std::move(stream))), use_(now_())
+TeletextSession::TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream,
+    const SteadyClock& clock, TeletextSessionLimits limits, TeletextSessionObserver& observer, Diagnostics& diagnostics)
+    : channel_(channel), clock_(clock), limits_(limits), observer_(observer), diagnostics_(diagnostics), decoder_(pid, diagnostics),
+      stream_(required(std::move(stream))), use_(clock_.now())
 {
     thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
@@ -103,12 +93,12 @@ void TeletextSession::request_stop() noexcept
 
 bool TeletextSession::try_acquire() noexcept
 {
-    return use_.try_acquire(now_());
+    return use_.try_acquire(clock_.now());
 }
 
 void TeletextSession::release() noexcept
 {
-    use_.release(now_());
+    use_.release(clock_.now());
 }
 
 void TeletextSession::run(const std::stop_token& stop)
@@ -118,7 +108,7 @@ void TeletextSession::run(const std::stop_token& stop)
 
 TeletextSessionEnd TeletextSession::pump(const std::stop_token& stop)
 {
-    ReceptionWatch watch(limits_.silence_patience, now_());
+    ReceptionWatch watch(limits_.silence_patience, clock_.now());
     while (!stop.stop_requested()) {
         if (const auto ended = read_once(watch)) { return *ended; }
     }
@@ -128,7 +118,7 @@ TeletextSessionEnd TeletextSession::pump(const std::stop_token& stop)
 std::optional<TeletextSessionEnd> TeletextSession::read_once(ReceptionWatch& watch)
 {
     const auto read = stream_->read(limits_.read_wait);
-    const auto now = now_();
+    const auto now = clock_.now();
     if (read.has_value()) {
         watch.received(now);
         decoder_.feed(*read);
@@ -178,11 +168,11 @@ void TeletextSession::say_end(TeletextSessionEnd reason)
     }
 }
 
-TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, TeletextSession::TimeSource now,
+TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, const SteadyClock& clock,
     TeletextSessionLimits limits, TeletextSessionObserver& observer, Diagnostics& diagnostics)
-    : streams_(streams), pids_(pids), now_(std::move(now)), limits_(limits), observer_(observer), diagnostics_(diagnostics)
+    : streams_(streams), pids_(pids), clock_(clock), limits_(limits), observer_(observer), diagnostics_(diagnostics)
 {
-    if (!now_ || limits_.max_sessions == 0) { throw std::invalid_argument("teletext sessions"); }
+    if (limits_.max_sessions == 0) { throw std::invalid_argument("teletext sessions"); }
 }
 
 TeletextSessions::~TeletextSessions()
@@ -241,7 +231,7 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(st
             end_opening(channel);
             return std::unexpected(refusal_of(stream.error()));
         }
-        session = std::make_shared<TeletextSession>(channel, pid, std::move(*stream), now_, limits_, observer_, diagnostics_);
+        session = std::make_shared<TeletextSession>(channel, pid, std::move(*stream), clock_, limits_, observer_, diagnostics_);
     } catch (...) {
         end_opening(channel);
         throw;

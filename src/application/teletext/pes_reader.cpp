@@ -7,7 +7,6 @@ namespace qvn::application::teletext {
 
 namespace {
 
-constexpr std::uint8_t sync_byte = 0x47;
 constexpr std::uint16_t pid_mask = 0x1FFF;
 constexpr std::uint8_t private_stream_1 = 0xBD;
 constexpr std::size_t pes_prefix_size = 6;
@@ -37,61 +36,66 @@ TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink
 void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
 {
     ++stats_.transport_packets;
-    if (!admits(packet)) { return; }
-    const auto payload_at = payload_offset(packet);
-    if (!payload_at.has_value() || !continues(packet)) { return; }
-    const auto payload = packet.subspan(*payload_at);
-    if ((packet[1] & 0x40U) != 0) {
+    const auto header = read_header(packet);
+    if (!header || !admits(*header)) { return; }
+    const std::span<const std::uint8_t, domain::transport_packet_size> whole(packet);
+    const auto payload_at = payload_offset(*header, whole);
+    if (!payload_at.has_value() || !continues(*header, whole)) { return; }
+    if (header->payload_unit_start()) {
         finish();
         collecting_ = true;
     }
-    if (collecting_) { append(payload); }
+    if (collecting_) { append(packet.subspan(*payload_at)); }
 }
 
-bool TeletextPesReader::admits(std::span<const std::uint8_t> packet)
+std::optional<domain::TransportPacketHeader> TeletextPesReader::read_header(std::span<const std::uint8_t> packet)
 {
-    if (packet.size() != transport_size || packet[0] != sync_byte) {
-        ++stats_.malformed_transport_packets;
-        return false;
-    }
-    if (((static_cast<std::uint16_t>(packet[1] & 0x1FU) << 8) | packet[2]) != pid_) {
+    auto header = packet.size() == domain::transport_packet_size
+                      ? domain::TransportPacketHeader::parse(std::span<const std::uint8_t, domain::transport_packet_size>(packet))
+                      : std::nullopt;
+    if (!header) { ++stats_.malformed_transport_packets; }
+    return header;
+}
+
+bool TeletextPesReader::admits(const domain::TransportPacketHeader& header)
+{
+    if (header.pid() != pid_) {
         ++stats_.foreign_transport_packets;
         return false;
     }
-    if ((packet[1] & 0x80U) != 0) {
-        ++stats_.errored_transport_packets;
-    } else if ((packet[3] & 0xC0U) != 0) {
-        // A scrambled payload is ciphertext, not teletext.
-        ++stats_.scrambled_transport_packets;
-    } else {
-        return true;
-    }
+    if (header.transport_error()) { return interrupted_by(stats_.errored_transport_packets); }
+    // A scrambled payload is ciphertext, not teletext.
+    if (header.scrambling() != domain::TransportScrambling::clear) { return interrupted_by(stats_.scrambled_transport_packets); }
+    return true;
+}
+
+bool TeletextPesReader::interrupted_by(std::uint64_t& counter)
+{
+    ++counter;
     drop();
     last_counter_.reset();
     return false;
 }
 
-std::optional<std::size_t> TeletextPesReader::payload_offset(std::span<const std::uint8_t> packet)
+std::optional<std::size_t> TeletextPesReader::payload_offset(const domain::TransportPacketHeader& header,
+    std::span<const std::uint8_t, domain::transport_packet_size> packet)
 {
-    const unsigned control = (packet[3] >> 4) & 3U;
-    if (control == 0) {
+    if (header.adaptation_control() == domain::AdaptationControl::reserved) {
         ++stats_.malformed_transport_packets;
         return std::nullopt;
     }
-    const std::size_t at = (control & 2U) != 0 ? 5 + std::size_t{packet[4]} : 4;
-    if (at > transport_size) {
+    const auto at = header.payload_offset(packet);
+    if (!at.has_value() && header.has_payload()) {
         ++stats_.malformed_transport_packets;
         drop();
-        return std::nullopt;
     }
-    return (control & 1U) != 0 ? std::optional<std::size_t>(at) : std::nullopt;
+    return at;
 }
 
-bool TeletextPesReader::continues(std::span<const std::uint8_t> packet)
+bool TeletextPesReader::continues(const domain::TransportPacketHeader& header, std::span<const std::uint8_t, domain::transport_packet_size> packet)
 {
-    const unsigned control = (packet[3] >> 4) & 3U;
-    const std::uint8_t counter = packet[3] & 0x0FU;
-    const bool announced = (control & 2U) != 0 && packet[4] > 0 && (packet[5] & 0x80U) != 0;
+    const std::uint8_t counter = header.continuity_counter();
+    const bool announced = header.has_adaptation_field() && packet[domain::transport_header_size] > 0 && (packet[domain::transport_header_size + 1] & 0x80U) != 0;
     if (last_counter_.has_value() && !announced) {
         if (counter == *last_counter_) { return false; }
         if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
@@ -102,6 +106,7 @@ bool TeletextPesReader::continues(std::span<const std::uint8_t> packet)
     last_counter_ = counter;
     return true;
 }
+
 void TeletextPesReader::flush()
 {
     finish();

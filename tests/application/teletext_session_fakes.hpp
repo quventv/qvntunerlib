@@ -161,14 +161,6 @@ inline bool ended_as(const application::teletext::TeletextSession& session, appl
 }
 
 /// @brief Tells a time the test moves by hand.
-class HandClock {
-public:
-    TeletextSession::Clock::time_point now() const { return TeletextSession::Clock::time_point(std::chrono::milliseconds(milliseconds.load())); }
-    void advance(std::chrono::milliseconds by) { milliseconds += by.count(); }
-
-    std::atomic<std::int64_t> milliseconds{1'000'000};
-};
-
 class Reports final : public application::teletext::TeletextSessionObserver {
 public:
     void ended(const TeletextSessionReport& report) override { add(report); }

@@ -4,15 +4,16 @@
 #include <utility>
 
 #include "delivery/json_text.hpp"
+#include "delivery/server_sent_events.hpp"
 
 namespace qvn::delivery {
 
 namespace {
 
-/// @brief Writes one event of a stream.
-std::string event_of(std::string_view name, const std::string& data)
+/// @brief Writes one named event of a stream.
+std::string event_of(std::string_view name, std::string_view data)
 {
-    return std::format("event: {}\ndata: {}\n\n", name, data);
+    return ServerSentEvents().event(name, data);
 }
 
 } // namespace

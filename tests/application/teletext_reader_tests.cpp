@@ -651,3 +651,42 @@ TEST_CASE("The same jump without the announcement is a gap and drops the PES pac
     CHECK(sink.packets.empty());
     CHECK(stats.continuity_gaps == 1);
 }
+
+TEST_CASE("An adaptation field that leaves one byte of payload is read and one that leaves none is malformed", "[teletext][reader]")
+{
+    testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    auto packet = build.transport(pid, build.pes({build.unit(1, 1, build.block(1))}))[0];
+    packet[3] = 0x30;
+    packet[4] = 182;
+    auto full = packet;
+    full[4] = 183;
+
+    reader.feed(packet);
+    CHECK(stats.malformed_transport_packets == 0);
+    reader.feed(full);
+
+    CHECK(stats.malformed_transport_packets == 1);
+}
+
+TEST_CASE("A damaged transport packet of a reserved control or with an adaptation field past its end drops the PES packet in progress", "[teletext][reader]")
+{
+    testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    const auto packets = build.transport(pid, build.pes({build.unit(1, 1, build.block(1)), build.unit(1, 2, build.block(2))}, false), 0);
+    REQUIRE(!packets.empty());
+    auto damaged = packets[0];
+    damaged[3] = 0x30;
+    damaged[4] = 200;
+
+    reader.feed(packets[0]);
+    reader.feed(damaged);
+    reader.flush();
+
+    CHECK(stats.malformed_transport_packets == 1);
+    CHECK(sink.packets.empty());
+}

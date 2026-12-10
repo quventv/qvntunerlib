@@ -14,6 +14,7 @@
 #include "application/handled_exception.hpp"
 #include "application/hex_text.hpp"
 #include "delivery/json_reply.hpp"
+#include "delivery/server_sent_events.hpp"
 
 namespace qvn::delivery {
 
@@ -112,8 +113,9 @@ bool write_step(httplib::DataSink& sink, const FeedOutcome& outcome)
     return std::visit(
         [&sink]([[maybe_unused]] const auto& step) {
             using Step = std::decay_t<decltype(step)>;
-            std::string_view text = keep_alive_line;
-            if constexpr (!std::is_same_v<Step, FeedIdle>) { text = step.text; }
+            std::string text;
+            if constexpr (std::is_same_v<Step, FeedIdle>) { text = ServerSentEvents().keep_alive(); }
+            else { text = step.text; }
             if (!text.empty() && !sink.write(text.data(), text.size())) { return false; }
             if constexpr (std::is_same_v<Step, FeedEnd>) { sink.done(); }
             return true;

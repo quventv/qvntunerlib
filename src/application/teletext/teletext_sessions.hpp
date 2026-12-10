@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -22,6 +21,7 @@
 #include "application/channel_streams.hpp"
 #include "application/diagnostics.hpp"
 #include "application/reception_watch.hpp"
+#include "application/steady_clock.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/teletext/use_count.hpp"
 
@@ -168,21 +168,17 @@ public:
 /// its end the decoder is flushed, the cache is closed, the stream is released and the report is given once.
 class TeletextSession final {
 public:
-    /// @brief The monotonic clock of the session.
-    using Clock = std::chrono::steady_clock;
-    /// @brief Tells the time; a test replaces it.
-    using TimeSource = std::function<Clock::time_point()>;
     /// @brief Starts a session.
     /// @details The session starts with one user, its creator, which the first lease takes over; until then it cannot end as idle.
     /// @param channel The channel number.
     /// @param pid The PID of its teletext.
     /// @param stream The open stream of the channel; the session owns it and releases it when it ends.
-    /// @param now Tells the time.
+    /// @param clock Gives the instants the session measures its idleness and silence by; it must outlive the session.
     /// @param limits The limits.
     /// @param observer Receives the report once, from the thread of the session; it must outlive the session.
     /// @param diagnostics Takes the lines the session writes: its end at Info, Warn or Debug by reason; it must outlive the session.
-    /// @exception std::invalid_argument The stream, the time source or the PID is not valid.
-    TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, TimeSource now, TeletextSessionLimits limits,
+    /// @exception std::invalid_argument The stream or the PID is not valid.
+    TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, const SteadyClock& clock, TeletextSessionLimits limits,
         TeletextSessionObserver& observer, Diagnostics& diagnostics);
 
     TeletextSession(const TeletextSession&) = delete;
@@ -238,7 +234,7 @@ private:
     void finish(TeletextSessionEnd reason);
 
     std::uint32_t channel_;
-    TimeSource now_;
+    const SteadyClock& clock_;
     TeletextSessionLimits limits_;
     TeletextSessionObserver& observer_;
     Diagnostics& diagnostics_;
@@ -307,12 +303,12 @@ public:
     /// @brief Makes the table.
     /// @param streams Opens the streams of channels; it must outlive the table.
     /// @param pids Tells the PID of the teletext of a channel; it must outlive the table.
-    /// @param now Tells the time of the sessions.
+    /// @param clock Gives the instants of the sessions; it must outlive the table.
     /// @param limits The limits.
     /// @param observer Receives the report of each session that ends; it must outlive the table.
     /// @param diagnostics Takes the lines the table and its sessions write; it must outlive the table.
-    /// @exception std::invalid_argument The time source is empty or the limit of sessions is zero.
-    TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, TeletextSession::TimeSource now, TeletextSessionLimits limits,
+    /// @exception std::invalid_argument The limit of sessions is zero.
+    TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, const SteadyClock& clock, TeletextSessionLimits limits,
         TeletextSessionObserver& observer, Diagnostics& diagnostics);
 
     TeletextSessions(const TeletextSessions&) = delete;
@@ -375,7 +371,7 @@ private:
 
     ChannelStreams& streams_;
     const TeletextPidSource& pids_;
-    TeletextSession::TimeSource now_;
+    const SteadyClock& clock_;
     TeletextSessionLimits limits_;
     TeletextSessionObserver& observer_;
     Diagnostics& diagnostics_;

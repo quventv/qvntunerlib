@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "application/teletext/data_unit_reader.hpp"
+#include "domain/transport_packet.hpp"
 
 namespace qvn::application::teletext {
 
@@ -18,8 +19,6 @@ namespace qvn::application::teletext {
 /// dropped. Nothing is read outside the packet it is given.
 class TeletextPesReader final {
 public:
-    /// @brief The size of a transport packet.
-    static constexpr std::size_t transport_size = 188;
     /// @brief The most bytes one PES packet may take: its header and the 65535 bytes its length field can state.
     static constexpr std::size_t max_pes_size = 65535 + 6;
 
@@ -38,9 +37,11 @@ public:
     void flush();
 
 private:
-    [[nodiscard]] bool admits(std::span<const std::uint8_t> packet);
-    [[nodiscard]] std::optional<std::size_t> payload_offset(std::span<const std::uint8_t> packet);
-    [[nodiscard]] bool continues(std::span<const std::uint8_t> packet);
+    [[nodiscard]] std::optional<domain::TransportPacketHeader> read_header(std::span<const std::uint8_t> packet);
+    [[nodiscard]] bool admits(const domain::TransportPacketHeader& header);
+    [[nodiscard]] bool interrupted_by(std::uint64_t& counter);
+    [[nodiscard]] std::optional<std::size_t> payload_offset(const domain::TransportPacketHeader& header, std::span<const std::uint8_t, domain::transport_packet_size> packet);
+    [[nodiscard]] bool continues(const domain::TransportPacketHeader& header, std::span<const std::uint8_t, domain::transport_packet_size> packet);
     void append(std::span<const std::uint8_t> payload);
     void complete_if_stated();
     void finish();

@@ -12,6 +12,7 @@
 
 #include "application/teletext/teletext_sessions.hpp"
 #include "teletext_service_stream.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "teletext_session_fakes.hpp"
 
@@ -24,7 +25,7 @@ namespace {
 
 using testing::Bytes;
 using testing::FixedPids;
-using testing::HandClock;
+using testing::ManualSteadyClock;
 using testing::Reports;
 using testing::ended_as;
 using testing::ScriptedStream;
@@ -37,13 +38,13 @@ constexpr std::uint16_t pid = testing::teletext_pid;
 /// @brief Holds a table of sessions with its fakes.
 struct Rig {
     explicit Rig(TeletextSessionLimits chosen = limits())
-        : sessions(streams, pids, [this] { return clock.now(); }, chosen, reports, diagnostics)
+        : sessions(streams, pids, clock, chosen, reports, diagnostics)
     {
     }
 
     ScriptedStreams streams;
     FixedPids pids;
-    HandClock clock;
+    ManualSteadyClock clock;
     Reports reports;
     testing::RecordingDiagnostics diagnostics;
     TeletextSessions sessions;
@@ -318,12 +319,10 @@ TEST_CASE("A table and a session refuse what they cannot work with", "[teletext]
 
     SilentSessionObserver silent;
     testing::RecordingDiagnostics diagnostics;
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, {}, limits(), silent, diagnostics), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, [] { return TeletextSession::Clock::now(); }, none, silent, diagnostics), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, [] { return TeletextSession::Clock::now(); }, limits(), silent, diagnostics), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), {}, limits(), silent, diagnostics), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()),
-                        [] { return TeletextSession::Clock::now(); }, limits(), silent, diagnostics),
+    const SystemSteadyClock clock;
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, clock, none, silent, diagnostics), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, clock, limits(), silent, diagnostics), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), clock, limits(), silent, diagnostics),
         std::invalid_argument);
 }
 
@@ -540,7 +539,8 @@ TEST_CASE("A finished session is destroyed outside the table lock, so its observ
     FixedPids pids;
     ReadingObserver observer;
     testing::RecordingDiagnostics diagnostics;
-    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(), observer, diagnostics);
+    const SystemSteadyClock clock;
+    TeletextSessions sessions(streams, pids, clock, limits(), observer, diagnostics);
     observer.table = &sessions;
     std::optional<TeletextLease> lease;
     {

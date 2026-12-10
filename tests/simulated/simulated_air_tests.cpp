@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "adapters/simulated/simulated_air.hpp"
+#include "../support/precondition_trap.hpp"
 #include "simulated_fixtures.hpp"
 
 using namespace qvn;
@@ -229,4 +230,20 @@ TEST_CASE("A bench that does not exclude groups lets tuners of one group hold di
     REQUIRE(air->tune(0, air.alone, first_generation()).has_value());
 
     CHECK(air->tune(1, air.another, first_generation(channel + 8'000'000)).has_value());
+}
+
+TEST_CASE("The passport of an index past the last device violates a precondition", "[simulated]")
+{
+    const testing::PreconditionTrap trap;
+    const auto air = air_of({passport_of(DeliverySystem::dvb_t)}, {carrier_at(channel, 7)});
+
+    CHECK_NOTHROW(air->passport(air->tuners() - 1));
+    CHECK_THROWS_AS(air->passport(air->tuners()), testing::PreconditionViolation);
+}
+
+TEST_CASE("A hold on no air violates a precondition", "[simulated]")
+{
+    const testing::PreconditionTrap trap;
+
+    CHECK_THROWS_AS(adapters::SimulatedHold(nullptr, 0), testing::PreconditionViolation);
 }

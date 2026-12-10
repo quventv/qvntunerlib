@@ -46,8 +46,8 @@ struct Rig {
     application::teletext::TeletextSessionLimits sessions_limits;
     application::teletext::SilentSessionObserver observer;
     testing::RecordingDiagnostics diagnostics;
-    application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
-        sessions_limits, observer, diagnostics};
+    application::SystemSteadyClock clock;
+    application::teletext::TeletextSessions sessions{streams, pids, clock, sessions_limits, observer, diagnostics};
     delivery::TeletextRouteTimes times;
     delivery::TeletextRoutes routes{sessions, logger, times};
 };
@@ -323,8 +323,8 @@ TEST_CASE("A channel that cannot be opened because the table throws answers a fa
     auto logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
     application::teletext::SilentSessionObserver observer;
     testing::RecordingDiagnostics sessions_diagnostics;
-    application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
-        testing::limits(), observer, sessions_diagnostics};
+    const application::SystemSteadyClock clock;
+    application::teletext::TeletextSessions sessions{streams, pids, clock, testing::limits(), observer, sessions_diagnostics};
     delivery::TeletextRoutes routes{sessions, logger};
     Served served(routes);
 

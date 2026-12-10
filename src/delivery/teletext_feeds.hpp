@@ -13,9 +13,6 @@
 
 namespace qvn::delivery {
 
-/// @brief The line an idle stream writes so that a closed connection is noticed.
-inline constexpr std::string_view keep_alive_line = ": keep-alive\n\n";
-
 /// @brief A step of a feed that has events to write.
 struct FeedText {
     /// @brief The events, each ended by a blank line.

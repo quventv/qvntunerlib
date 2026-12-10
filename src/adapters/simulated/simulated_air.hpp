@@ -11,6 +11,7 @@
 #include "application/channel_numbering.hpp"
 #include "application/device_passport.hpp"
 #include "application/tuner.hpp"
+#include "domain/contract.hpp"
 #include "domain/multiplex.hpp"
 
 namespace qvn::adapters {
@@ -78,9 +79,13 @@ public:
     [[nodiscard]] std::size_t tuners() const noexcept { return devices_.size(); }
 
     /// @brief Gets the passport of a device.
-    /// @param index The tuner index, which must be below `tuners()`.
+    /// @param index The tuner index; a precondition, it must be below `tuners()`.
     /// @return The passport.
-    [[nodiscard]] const application::DevicePassport& passport(std::size_t index) const noexcept { return devices_[index]; }
+    [[nodiscard]] const application::DevicePassport& passport(std::size_t index) const
+    {
+        QVN_EXPECTS(index < devices_.size());
+        return devices_[index];
+    }
 
     /// @brief Makes a holder that no other holder equals.
     /// @return The holder.
@@ -125,9 +130,9 @@ private:
 class SimulatedHold final {
 public:
     /// @brief Makes the hold of an object on a device; the device is not taken until `tune`.
-    /// @param air The air; it is kept alive by the hold.
+    /// @param air The air, which is kept alive by the hold; a precondition, it is not null.
     /// @param index The tuner index.
-    SimulatedHold(std::shared_ptr<SimulatedAir> air, std::size_t index) : air_(std::move(air)), index_(index), id_(air_->issue_holder()) {}
+    SimulatedHold(std::shared_ptr<SimulatedAir> air, std::size_t index) : air_(present(std::move(air))), index_(index), id_(air_->issue_holder()) {}
 
     SimulatedHold(const SimulatedHold&) = delete;
     SimulatedHold& operator=(const SimulatedHold&) = delete;
@@ -147,6 +152,12 @@ public:
     void release() noexcept { air_->release(index_, id_); }
 
 private:
+    [[nodiscard]] static std::shared_ptr<SimulatedAir> present(std::shared_ptr<SimulatedAir> air)
+    {
+        QVN_EXPECTS(air != nullptr);
+        return air;
+    }
+
     std::shared_ptr<SimulatedAir> air_;
     std::size_t index_;
     HolderId id_;
