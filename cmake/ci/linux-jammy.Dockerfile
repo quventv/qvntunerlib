@@ -27,14 +27,13 @@ RUN set -eux; \
     /tmp/gcc-source/configure --prefix=/opt/gcc-${GCC_VERSION} --program-suffix=-16 --with-gcc-major-version-only \
         --enable-languages=c,c++ --disable-multilib --disable-nls --enable-checking=release --enable-default-pie \
         --enable-linker-build-id --with-system-zlib --enable-threads=posix; \
-    make -j"$jobs"; \
-    make install-strip; \
+    (make -s -j"$jobs" && make -s install-strip) > /tmp/gcc-make.log 2>&1 || { tail -n 300 /tmp/gcc-make.log; exit 1; }; \
     # The runtime exception and the licence of the libraries that ship in a payload.
     for notice in libstdc++6 libgcc-s1; do \
         mkdir -p "/opt/gcc-${GCC_VERSION}/share/doc/$notice"; \
         cat /tmp/gcc-source/COPYING3 /tmp/gcc-source/COPYING.RUNTIME > "/opt/gcc-${GCC_VERSION}/share/doc/$notice/copyright"; \
     done; \
-    cd /; rm -rf /tmp/gcc-source /tmp/gcc-build
+    cd /; rm -rf /tmp/gcc-source /tmp/gcc-build /tmp/gcc-make.log
 
 # The TSDuck sources: empty here, so the build script clones the fork. A local checkout at the pinned revision
 # replaces this stage with `--build-context tsduck-source=<folder>`, which spares the network.

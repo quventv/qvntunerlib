@@ -27,5 +27,12 @@ if [[ -n "${QVN_BUILD_CACHE:-}" ]]; then
     mkdir -p "$QVN_BUILD_CACHE"
     cache=(-v "$QVN_BUILD_CACHE:/cache" -e QVN_BUILD_CACHE=/cache)
 fi
+status=0
 docker run --rm --platform "$platform" --user "$(id -u):$(id -g)" -e QVN_CONTAINER_IMAGE_ID="$image_id" \
-    -v "$src:/src:ro" -v "$work:/work" ${cache[@]+"${cache[@]}"} "$tag" bash /src/cmake/ci/build-linux-jammy.sh "$revision"
+    -v "$src:/src:ro" -v "$work:/work" ${cache[@]+"${cache[@]}"} "$tag" bash /src/cmake/ci/build-linux-jammy.sh "$revision" || status=$?
+# A build that failed says so and leaves with its own status, whatever reads the output.
+if [[ "$status" -ne 0 ]]; then
+    echo "The build in the container failed with status $status." >&2
+    exit "$status"
+fi
+echo "The build in the container succeeded."

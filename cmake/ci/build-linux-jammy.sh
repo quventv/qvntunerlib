@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# A failing command ends the build with its own status and names the line.
+trap 'status=$?; echo "The build failed at line $LINENO with status $status." >&2; exit "$status"' ERR
 
 revision=${1:?Expected full source revision}
 . /etc/os-release
