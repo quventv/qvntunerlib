@@ -197,6 +197,7 @@ FileGuidePersistence::FileGuidePersistence(const std::filesystem::path& director
     GuideSnapshotLimits limits)
     : path_(directory / "guide.json"), log_(std::move(logger), "Guide"), writer_(std::move(writer)), limits_(limits)
 {
+    SnapshotFiles().clear_leftovers(path_, log_);
 }
 
 std::vector<GuideEvent> FileGuidePersistence::load() noexcept

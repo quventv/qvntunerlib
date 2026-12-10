@@ -1,6 +1,11 @@
 qvn_add_tests(qvn_host_tests
     SOURCES backend_catalogue_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp file_guide_persistence_tests.cpp file_lineup_persistence_tests.cpp logger_diagnostics_tests.cpp repeat_log_sink_tests.cpp snapshot_log_tests.cpp platform_device_probe_tests.cpp atomic_snapshot_file_tests.cpp
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe)
+qvn_add_tests(qvn_host_guide_tests
+    SERIAL
+    SOURCES guide_services_tests.cpp
+    LIBS qvn::host_guide qvn::host_persistence)
+target_compile_definitions(qvn_host_guide_tests PRIVATE QVN_NATIVE_API_DOC="${PROJECT_SOURCE_DIR}/docs/native-api.md")
 qvn_stage_tsduck_runtime(qvn_host_tests)
 qvn_stage_satip_runtime(qvn_host_tests)
 if(WIN32 AND TARGET qvn_libhdhomerun)

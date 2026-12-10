@@ -352,6 +352,7 @@ FileLineupPersistence::FileLineupPersistence(const std::filesystem::path& direct
     LineupSnapshotLimits limits)
     : path_(directory / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer)), limits_(limits)
 {
+    SnapshotFiles().clear_leftovers(path_, log_);
 }
 
 std::vector<Channel> FileLineupPersistence::load() noexcept

@@ -11,6 +11,7 @@
 
 #include "scratch_path.hpp"
 #include "host/atomic_snapshot_file.hpp"
+#include "host/file_guide_persistence.hpp"
 #include "host/file_lineup_persistence.hpp"
 
 namespace fs = std::filesystem;
@@ -100,10 +101,28 @@ TEST_CASE("Opening the lineup store removes the leftovers of an earlier run and 
     const auto leftover = folder.file("lineup.json.tmp.9.9");
     std::ostringstream lines;
     auto logger = std::make_shared<spdlog::logger>("leftovers", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    logger->set_level(spdlog::level::debug);
 
     const qvn::host::FileLineupPersistence store(folder.path(), logger);
 
     CHECK_FALSE(fs::exists(leftover));
-    CHECK_THAT(lines.str(), Catch::Matchers::ContainsSubstring("Removed 1 unfinished lineup snapshot files"));
+    CHECK_THAT(lines.str(), Catch::Matchers::ContainsSubstring("Lineup snapshot: leftover temporary files removed: 1."));
+    CHECK_THAT(lines.str(), !Catch::Matchers::ContainsSubstring(folder.path().string()));
+}
+
+TEST_CASE("Opening the guide store removes the leftovers of an earlier run and says so", "[host][snapshot][leftovers]")
+{
+    const Folder folder;
+    const auto leftover = folder.file("guide.json.tmp.9.9");
+    const auto kept = folder.file("lineup.json.tmp.9.9");
+    std::ostringstream lines;
+    auto logger = std::make_shared<spdlog::logger>("leftovers", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    logger->set_level(spdlog::level::debug);
+
+    const qvn::host::FileGuidePersistence store(folder.path(), logger);
+
+    CHECK_FALSE(fs::exists(leftover));
+    CHECK(fs::exists(kept));
+    CHECK_THAT(lines.str(), Catch::Matchers::ContainsSubstring("Guide snapshot: leftover temporary files removed: 1."));
     CHECK_THAT(lines.str(), !Catch::Matchers::ContainsSubstring(folder.path().string()));
 }
