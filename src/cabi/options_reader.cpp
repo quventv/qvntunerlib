@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "cabi/first_version.hpp"
 #include "cabi/log_relay.hpp"
 
 namespace qvn::cabi {
@@ -19,7 +20,7 @@ void take(std::string& target, const char* text)
 
 std::expected<OpenRequest, qvn_status> OptionsReader::read(const qvn_options& options) const
 {
-    if (options.struct_size < sizeof(qvn_options)) { return std::unexpected(QVN_STATUS_INVALID_ARGUMENT); }
+    if (options.struct_size < FirstVersion<qvn_options>::size) { return std::unexpected(QVN_STATUS_INVALID_ARGUMENT); }
     OpenRequest request;
     take(request.options.backend, options.backend);
     take(request.options.source, options.source);
