@@ -13,6 +13,7 @@ namespace qvntuner {
 Session::State::State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan)
     : diagnostics(std::move(dependencies.diagnostics).take()),
       log(std::move(dependencies.log).take()),
+      clock(std::move(dependencies.clock).take()),
       backend(std::move(dependencies.backend).take()),
       persistence(std::move(dependencies.persistence).take()),
       telemetry(std::move(dependencies.telemetry).take()),

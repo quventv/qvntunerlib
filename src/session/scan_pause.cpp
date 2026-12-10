@@ -6,7 +6,10 @@ void ScanPause::wait()
 {
     std::unique_lock lock(mutex_);
     const auto seen = generation_;
-    woken_.wait_for(lock, length_, [&] { return generation_ != seen; });
+    const auto until = clock_.now() + length_;
+    while (generation_ == seen && clock_.now() < until) {
+        woken_.wait_for(lock, poll, [&] { return generation_ != seen; });
+    }
 }
 
 void ScanPause::wake() noexcept

@@ -68,6 +68,7 @@ struct qvntuner::Session::State {
 
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;
     std::shared_ptr<spdlog::logger> log;
+    std::shared_ptr<const qvn::application::SteadyClock> clock;
     std::unique_ptr<qvn::application::TunerBackend> backend;
     std::unique_ptr<qvn::application::LineupPersistence> persistence;
     std::unique_ptr<qvn::application::Telemetry> telemetry;
@@ -83,7 +84,7 @@ struct qvntuner::Session::State {
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
     qvn::application::LineupGuide guide;
     qvn::application::ChannelNumbering numbering;
-    qvn::session::ScanPause pause{busy_wait};
+    qvn::session::ScanPause pause{busy_wait, *clock};
     qvn::application::ScanUseCase rescan;
     qvn::application::ScanJob scans;
     qvn::application::TunedChannelStreams streams;
