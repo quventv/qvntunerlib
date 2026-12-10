@@ -18,6 +18,7 @@
 #include "delivery/service_routes.hpp"
 #include "domain/service_vocabulary.hpp"
 #include "native_api_doubles.hpp"
+#include "present.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::application;
@@ -107,7 +108,7 @@ qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
     const ServiceVocabulary names;
     const auto flag = [](const nlohmann::json& value) { return value.is_null() ? std::optional<bool>{} : std::optional<bool>(value.get<bool>()); };
     if (!stated.at("serviceType").is_null()) { details.service_type = stated.at("serviceType").get<std::uint8_t>(); }
-    details.kind = names.service_kind(stated.at("kind").get<std::string>()).value();
+    details.kind = qvn::testing::present(names.service_kind(stated.at("kind").get<std::string>()));
     details.provider = stated.at("provider").get<std::string>();
     details.scrambled = flag(stated.at("scrambled"));
     details.high_definition = flag(stated.at("highDefinition"));
@@ -117,17 +118,17 @@ qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
         const auto pid = each.at("pid").get<std::uint16_t>();
         const auto kind = each.at("kind").get<std::string>();
         if (kind == "video") {
-            components.push_back(std::make_shared<const VideoComponent>(pid, names.video_codec(each.at("codec").get<std::string>()).value()));
+            components.push_back(std::make_shared<const VideoComponent>(pid, qvn::testing::present(names.video_codec(each.at("codec").get<std::string>()))));
         } else if (kind == "audio") {
-            components.push_back(std::make_shared<const AudioComponent>(pid, names.audio_codec(each.at("codec").get<std::string>()).value(),
-                qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(), names.audio_purpose(each.at("purpose").get<std::string>()).value()));
+            components.push_back(std::make_shared<const AudioComponent>(pid, qvn::testing::present(names.audio_codec(each.at("codec").get<std::string>())),
+                qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(), qvn::testing::present(names.audio_purpose(each.at("purpose").get<std::string>()))));
         } else if (kind == "subtitle") {
             components.push_back(std::make_shared<const SubtitleComponent>(pid, qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(),
-                names.subtitle_style(each.at("style").get<std::string>()).value(), each.at("compositionPage").get<std::uint16_t>(),
+                qvn::testing::present(names.subtitle_style(each.at("style").get<std::string>())), each.at("compositionPage").get<std::uint16_t>(),
                 each.at("ancillaryPage").get<std::uint16_t>()));
         } else if (kind == "teletext") {
             components.push_back(std::make_shared<const TeletextComponent>(pid, qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(),
-                names.teletext_purpose(each.at("purpose").get<std::string>()).value(), qvn::domain::TeletextPage::from(each.at("page").get<std::uint16_t>()).value()));
+                qvn::testing::present(names.teletext_purpose(each.at("purpose").get<std::string>())), qvn::domain::TeletextPage::from(each.at("page").get<std::uint16_t>()).value()));
         } else if (kind == "data") {
             components.push_back(std::make_shared<const DataComponent>(pid, each.at("streamType").get<std::uint8_t>()));
         } else {
@@ -252,7 +253,7 @@ TEST_CASE("Every shared stop request has the exact authorization refusal or empt
     const auto shared = cases();
     for (const auto& entry : shared.at("scanStops")) {
         INFO(entry.at("name").get<std::string>());
-        Served served(entry.at("token").get<std::string>(), 1);
+        const Served served(entry.at("token").get<std::string>(), 1);
         const auto answer = httplib::Client("127.0.0.1", served.port)
             .Delete("/api/v1/scan", httplib::Headers{{"Authorization", entry.at("sent").get<std::string>()}});
         REQUIRE(answer);
