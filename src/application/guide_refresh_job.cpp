@@ -86,11 +86,13 @@ void GuideRefreshJob::run(const std::stop_token& stop, const std::vector<std::sh
     diagnostics_.info("guide.refresh", "A guide refresh of {} carriers began.", carriers.size());
     auto outcome = GuideRefreshOutcome::completed;
     try {
+        // A stop after the last carrier leaves it completed.
         for (const auto& carrier : carriers) {
-            if (stop.stop_requested()) { break; }
-            count(visit(stop, *carrier));
+            if (stop.stop_requested()) { outcome = GuideRefreshOutcome::interrupted; break; }
+            const auto how = visit(stop, *carrier);
+            count(how);
+            if (how == Visit::stopped) { outcome = GuideRefreshOutcome::interrupted; break; }
         }
-        if (stop.stop_requested()) { outcome = GuideRefreshOutcome::interrupted; }
     } catch (...) {
         outcome = GuideRefreshOutcome::failed;
         diagnostics_.error("guide.refresh_failed", "A guide refresh failed: {}.", HandledException().text());

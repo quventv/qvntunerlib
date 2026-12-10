@@ -97,23 +97,25 @@ public:
     /// @brief Writes the events of a snapshot.
     /// @param events The events.
     /// @param saved The instant of the saving.
-    /// @return The text of the document, which stops growing once it passes the limit of bytes, so that it is refused and not built whole.
+    /// @return The text, which stops growing once it passes the limit of bytes, and the events it leaves out.
     /// @exception std::invalid_argument There are more events than the limits allow.
-    [[nodiscard]] std::string write(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) const
+    [[nodiscard]] GuideSnapshotText write(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) const
     {
         if (events.size() > limits_.events) { throw std::invalid_argument("too many events for snapshot"); }
         // Keys in dump order: events, savedAt, version.
         std::string text = R"({"events":[)";
         bool first = true;
+        std::size_t kept = 0;
         for (const auto& event : events) {
             if (text.size() > limits_.bytes) { break; }
+            ++kept;
             if (!first) { text += ','; }
             text += entry_of(event).dump(-1, ' ', false, Json::error_handler_t::replace);
             if (first) { text.reserve((std::min)(limits_.bytes, text.size() * events.size() + text.size() / 4)); }
             first = false;
         }
         text += std::format(R"(],"savedAt":{},"version":{}}})", saved.time_since_epoch().count(), version);
-        return text;
+        return {std::move(text), events.size() - kept};
     }
 
 private:
@@ -221,6 +223,11 @@ std::optional<std::vector<application::GuideEvent>> GuideSnapshotCodec::restored
 }
 
 std::string GuideSnapshotCodec::written(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const
+{
+    return counted(events, saved).text;
+}
+
+GuideSnapshotText GuideSnapshotCodec::counted(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const
 {
     return Document(limits_).write(events, saved);
 }

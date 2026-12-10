@@ -44,8 +44,12 @@ std::expected<void, application::GuideSaveFailure> FileGuidePersistence::save(st
     try {
         const std::scoped_lock lock(mutex_);
         if (events.size() > limits_.events) { return std::unexpected(application::GuideSaveFailure::too_large); }
-        const auto contents = codec_.written(events, saved);
-        if (contents.size() > limits_.bytes) { return std::unexpected(application::GuideSaveFailure::too_large); }
+        const auto [contents, omitted] = codec_.counted(events, saved);
+        if (contents.size() > limits_.bytes) {
+            log_.warn_once("is above its limit of bytes and was not written");
+            log_.debug(std::format("{} of {} events did not fit the limit of bytes", omitted, events.size()));
+            return std::unexpected(application::GuideSaveFailure::too_large);
+        }
         SnapshotFiles().make_folder(path_);
         const auto stored = writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
         if (!stored) {

@@ -149,12 +149,12 @@ void NativeApiFrontend::serve_guide(httplib::Response& response) const
 void NativeApiFrontend::serve_health(httplib::Response& response) const
 {
     const auto origin = code_of(lineup_.origin());
-    if (origin == "unknown") {
+    if (!origin) {
         diagnostics().error("native.lineup_origin_unknown", "The lineup returned an unknown origin.");
         JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "lineup.unknown");
         return;
     }
-    auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", origin, product_version);
+    auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", *origin, product_version);
     if (const auto refusal = scans_.control().status().start_refusal) {
         document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
     }
