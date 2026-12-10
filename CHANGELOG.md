@@ -67,13 +67,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [0.5.4] - 2026-12-09
 
 ### Added
-- Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta.
+- Package qvntuner for macOS on Intel, built on an Apple silicon Mac under Rosetta: every compiler the build starts targets the architecture of the builder, with qvnusbdvb 0.1.3, and a file of the payload built for another architecture is refused.
 
 ### Changed
 - Build in the Ubuntu 22.04 builder with one job per core, as far as available memory allows, instead of two, and build every Windows part on every core without leaving build processes behind.
 
 ### Fixed
-- Build the macOS package for the architecture of the builder in every compiler it starts, with qvnusbdvb 0.1.3, and refuse a file of the payload built for another one.
 - Run the macOS tests against the configuration files of the pinned TSDuck producer instead of a copy installed on the builder.
 
 ## [0.5.3] - 2026-12-09
@@ -111,16 +110,18 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Carry in the macOS package `qvnusbdvb`, a separate GPL-2.0 program that drives the DVB USB tuners Linux supports, with its notices and source.
 - Report the signal strength and noise ratio of a USB tuner, and name it with the systems it receives, also while another program uses it.
 - Run the macOS package on macOS 14 and later, with OpenSSL, libusb and every other library it carries built for that system.
+- Build and run the host on macOS through a C interface to TSDuck built with AppleClang, with the loopback and entropy calls compiled against the Apple headers; stop whatever a package probe leaves behind, as on Linux, and no longer abort when a process that loaded the interface exits.
+
+### Changed
+- Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the dependencies of the GCC host.
 
 ### Fixed
 - Report a lost tuner at start only when the tuner left; stopping the host during the first scan logged that error.
 - Ask a busy tuner again before refusing a viewer, so that changing channel on a single tuner succeeds.
 - Stop losing memory and a socket at every HDHomeRun discovery, a leak in libhdhomerun.
-- Stop whatever a native package probe leaves behind on macOS as on Linux.
 - Report a USB bridge that is not running at once; macOS and Windows waited two seconds at every inventory and tune.
 - Flush saved state to the drive itself on macOS, where an ordinary flush stops at its cache.
 - Release the tuner of a channel whose reader stops reading when one write outlasts the write deadline, on every system; macOS kept it for about 25 seconds.
-- Build and run on macOS: reach TSDuck through a C interface built with AppleClang, compile the loopback and entropy calls against the Apple headers, and no longer abort when a process that loaded the interface exits.
 - Omit characters forbidden by XML 1.0 from programme and channel text while preserving valid Unicode.
 - Reject inactive or foreign recording leases when checking whether they are the last tuner holder.
 - Refuse new recording claims and retire inactive claims when the lease clock cannot be read, preserving active readers.
@@ -164,7 +165,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Stage TSDuck DLLs in the SDK library directory expected by the native build, alongside their import libraries.
 - Avoid echoing supplied configuration names and paths, and keep the watched parent handle owned during allocation.
 - Continue delivery to independent log outputs after one fails and keep repeat allowances safe across extreme clock readings.
-- Pin fmt 12.2.1 and Catch2 3.16.1 consistently with the GCC host's current dependencies.
 - Declare that stopping a multiplex stream never throws, as destructors and lease expiry require of every implementation.
 - State that the SAT>IP frontend announces itself and does not answer SSDP searches.
 
@@ -179,7 +179,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Generation-scoped live scan signal observations, with TSDuck ABI 2.4 and SAT>IP ABI 1.1 reporting the bridge revision.
 - Signal quality from the patched TSDuck fork on Windows, recorded in the package provenance.
 - A distinct cancelled outcome for tuning and channel openings (`tuner.cancelled` in the native interface).
-- Pinned Jammy builder for linux-x64 with a glibc 2.35 floor. The linux-x64 payload awaits execution of that builder and ships as 0.5.1. No macOS payload is claimed in this release.
+- Pinned Ubuntu 22.04 builder with a glibc 2.35 floor, prepared for the Linux package; the builder had not been run when this version was published. No Linux or macOS package is part of this release.
 
 ### Fixed
 - SAT>IP transport validation before tuner reservation, full delivery-specific SES1 reports, counters of unknown scale reported as zero, and session cleanup on preemption.
@@ -192,12 +192,14 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Added
 - Durable scan generations, named start refusals, and the cumulative logger failure count.
-- Structured device inventory refusals and stream lifecycle diagnostics.
+- Stream lifecycle diagnostics.
 
 ### Changed
-- Explicit TSDuck platform and vendor extension ownership instead of singleton accessors.
-- Carrier parsing registry and shared ABI status mapping.
+- Carrier parsing registry.
 - Credential-safe native diagnostics and bounded callback lifetimes.
+
+### Fixed
+- Report a failed device inventory as the tuner refusal, 503 with its code, where 0.3.0 gave an empty list.
 
 ## [0.3.0] - 2026-12-07
 
@@ -205,6 +207,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Windows SAT>IP client and server through a versioned MSVC C ABI.
 - Shared carrier and signal representations, and executable-relative bridge loading.
 - Pinned LIVE555 source archive for reproducible builds.
+
+### Changed
+- Explicit TSDuck platform and vendor extension ownership instead of singleton accessors.
+- Shared ABI status mapping.
 
 ## [0.2.0] - 2026-12-07
 
