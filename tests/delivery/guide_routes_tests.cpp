@@ -187,14 +187,14 @@ TEST_CASE("The clock comparison reports the skew, when it was seen and whether i
 {
     Served served;
     served.network.observe(noon + 45s, noon);
-    const auto close = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
+    const auto narrow = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
     served.network.observe(noon - 3h, noon + 1min);
-    const auto far = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
+    const auto wide = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
 
-    REQUIRE(close);
-    CHECK(nlohmann::json::parse(close->body) == nlohmann::json::parse(
+    REQUIRE(narrow);
+    CHECK(nlohmann::json::parse(narrow->body) == nlohmann::json::parse(
         R"({"known":true,"skewSeconds":45,"observed":)" + std::to_string(noon.time_since_epoch().count()) + R"(,"suspect":false,"toleranceSeconds":120})"));
-    REQUIRE(far);
-    CHECK(nlohmann::json::parse(far->body).at("skewSeconds") == -(3 * 3600 + 60));
-    CHECK(nlohmann::json::parse(far->body).at("suspect") == true);
+    REQUIRE(wide);
+    CHECK(nlohmann::json::parse(wide->body).at("skewSeconds") == -(3 * 3600 + 60));
+    CHECK(nlohmann::json::parse(wide->body).at("suspect") == true);
 }
