@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <vector>
 
@@ -20,8 +21,9 @@ public:
     /// @param devices The passports of the devices, in tuner order.
     /// @param carriers The carriers that exist on the air.
     /// @param rules What the simulation concludes from the passports.
-    /// @exception std::invalid_argument Two carriers share a frequency.
-    SimulatedBackend(std::vector<application::DevicePassport> devices, std::vector<SimulatedCarrier> carriers, SimulatedRules rules = {});
+    /// @return The backend, or `duplicate_carrier` when two carriers share a frequency.
+    [[nodiscard]] static std::expected<std::unique_ptr<SimulatedBackend>, SimulationFault> make(std::vector<application::DevicePassport> devices,
+        std::vector<SimulatedCarrier> carriers, SimulatedRules rules = {});
 
     /// @inheritdoc
     [[nodiscard]] std::size_t tuners() const override;
@@ -33,6 +35,8 @@ public:
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override;
 
 private:
+    explicit SimulatedBackend(std::shared_ptr<SimulatedAir> air);
+
     std::shared_ptr<SimulatedAir> air_;
 };
 

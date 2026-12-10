@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "application/channel_streams.hpp"
+#include "application/diagnostics.hpp"
 #include "application/reception_watch.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/teletext/use_count.hpp"
@@ -179,9 +180,10 @@ public:
     /// @param now Tells the time.
     /// @param limits The limits.
     /// @param observer Receives the report once, from the thread of the session; it must outlive the session.
+    /// @param diagnostics Takes the lines the session writes: its end at Info, Warn or Debug by reason; it must outlive the session.
     /// @exception std::invalid_argument The stream, the time source or the PID is not valid.
     TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, TimeSource now, TeletextSessionLimits limits,
-        TeletextSessionObserver& observer);
+        TeletextSessionObserver& observer, Diagnostics& diagnostics);
 
     TeletextSession(const TeletextSession&) = delete;
     TeletextSession& operator=(const TeletextSession&) = delete;
@@ -231,6 +233,7 @@ public:
 private:
     void run(std::stop_token stop);
     [[nodiscard]] TeletextSessionEnd pump(const std::stop_token& stop);
+    void say_end(TeletextSessionEnd reason);
     [[nodiscard]] std::optional<TeletextSessionEnd> read_once(ReceptionWatch& watch);
     void finish(TeletextSessionEnd reason);
 
@@ -238,9 +241,10 @@ private:
     TimeSource now_;
     TeletextSessionLimits limits_;
     TeletextSessionObserver& observer_;
+    Diagnostics& diagnostics_;
     TeletextDecoder decoder_;
     std::unique_ptr<ChannelStream> stream_;
-    std::atomic<std::uint8_t> end_code_{0};
+    std::atomic<std::optional<TeletextSessionEnd>> end_{std::nullopt};
     UseCount use_;
     std::atomic<std::uint64_t> observer_failures_{0};
     mutable std::mutex finished_mutex_;
@@ -306,9 +310,10 @@ public:
     /// @param now Tells the time of the sessions.
     /// @param limits The limits.
     /// @param observer Receives the report of each session that ends; it must outlive the table.
+    /// @param diagnostics Takes the lines the table and its sessions write; it must outlive the table.
     /// @exception std::invalid_argument The time source is empty or the limit of sessions is zero.
     TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, TeletextSession::TimeSource now, TeletextSessionLimits limits,
-        TeletextSessionObserver& observer);
+        TeletextSessionObserver& observer, Diagnostics& diagnostics);
 
     TeletextSessions(const TeletextSessions&) = delete;
     TeletextSessions& operator=(const TeletextSessions&) = delete;
@@ -336,15 +341,36 @@ private:
         std::uint16_t pid;
     };
 
-    /// @brief What the table decided for a request, and the sessions that had ended meanwhile, which the caller destroys unlocked.
+    /// @brief Holds the sessions that ended until the caller, with no lock held, destroys them and joins their threads.
+    class EndedSessions final {
+    public:
+        /// @brief Takes a session that ended.
+        /// @param session The session.
+        void add(std::shared_ptr<TeletextSession> session) { sessions_.push_back(std::move(session)); }
+
+        /// @brief Takes the sessions another holder has.
+        /// @param other The holder, which is left empty.
+        void take(EndedSessions other)
+        {
+            for (auto& session : other.sessions_) { sessions_.push_back(std::move(session)); }
+        }
+
+        /// @brief Destroys the sessions, which joins their threads; it must be called with the table unlocked.
+        void destroy() noexcept { sessions_.clear(); }
+
+    private:
+        std::vector<std::shared_ptr<TeletextSession>> sessions_;
+    };
+
+    /// @brief What the table decided for a request, and the sessions that had ended meanwhile.
     struct Claim {
         std::variant<TeletextLease, TeletextOpenError, Marked> outcome;
-        std::vector<std::shared_ptr<TeletextSession>> ended;
+        EndedSessions ended;
     };
 
     [[nodiscard]] Claim claim(std::uint32_t channel);
     [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::uint16_t pid);
-    void sweep(std::vector<std::shared_ptr<TeletextSession>>& ended);
+    [[nodiscard]] EndedSessions sweep();
     void end_opening(std::uint32_t channel);
 
     ChannelStreams& streams_;
@@ -352,6 +378,7 @@ private:
     TeletextSession::TimeSource now_;
     TeletextSessionLimits limits_;
     TeletextSessionObserver& observer_;
+    Diagnostics& diagnostics_;
     mutable std::mutex mutex_;
     std::condition_variable opened_;
     std::map<std::uint32_t, std::shared_ptr<TeletextSession>> sessions_;

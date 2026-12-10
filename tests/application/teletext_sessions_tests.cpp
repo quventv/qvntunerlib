@@ -12,6 +12,7 @@
 
 #include "application/teletext/teletext_sessions.hpp"
 #include "teletext_service_stream.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "teletext_session_fakes.hpp"
 
 using namespace qvn;
@@ -25,6 +26,7 @@ using testing::Bytes;
 using testing::FixedPids;
 using testing::HandClock;
 using testing::Reports;
+using testing::ended_as;
 using testing::ScriptedStream;
 using testing::ScriptedStreams;
 using testing::StreamState;
@@ -35,7 +37,7 @@ constexpr std::uint16_t pid = testing::teletext_pid;
 /// @brief Holds a table of sessions with its fakes.
 struct Rig {
     explicit Rig(TeletextSessionLimits chosen = limits())
-        : sessions(streams, pids, [this] { return clock.now(); }, chosen, reports)
+        : sessions(streams, pids, [this] { return clock.now(); }, chosen, reports, diagnostics)
     {
     }
 
@@ -43,6 +45,7 @@ struct Rig {
     FixedPids pids;
     HandClock clock;
     Reports reports;
+    testing::RecordingDiagnostics diagnostics;
     TeletextSessions sessions;
 };
 
@@ -162,7 +165,7 @@ TEST_CASE("A session whose channel is lost ends, closes its cache, releases its 
 
     REQUIRE(lease.value()->wait_until_finished(5s));
     REQUIRE(rig.reports.wait_for_count(1));
-    CHECK(lease.value()->end().value() == TeletextSessionEnd::source_ended);
+    CHECK(ended_as(*lease.value(), TeletextSessionEnd::source_ended));
     CHECK(lease.value()->cache().closed());
     CHECK(eventually([&] { return !state->alive.load(); }));
     const std::scoped_lock lock(rig.reports.mutex);
@@ -197,7 +200,7 @@ TEST_CASE("A session that fell behind the stream ends as too slow", "[teletext][
     rig.streams.state_of(7)->end(StreamEnd::too_slow);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
-    CHECK(lease.value()->end().value() == TeletextSessionEnd::too_slow);
+    CHECK(ended_as(*lease.value(), TeletextSessionEnd::too_slow));
 }
 
 TEST_CASE("A stream silent for longer than the patience ends the session", "[teletext][sessions]")
@@ -212,7 +215,7 @@ TEST_CASE("A stream silent for longer than the patience ends the session", "[tel
     rig.clock.advance(200ms);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
-    CHECK(lease.value()->end().value() == TeletextSessionEnd::silent);
+    CHECK(ended_as(*lease.value(), TeletextSessionEnd::silent));
 }
 
 TEST_CASE("Bytes that keep coming keep a silent-looking stream alive", "[teletext][sessions]")
@@ -314,12 +317,13 @@ TEST_CASE("A table and a session refuse what they cannot work with", "[teletext]
     none.max_sessions = 0;
 
     SilentSessionObserver silent;
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, {}, limits(), silent), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, [] { return TeletextSession::Clock::now(); }, none, silent), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, [] { return TeletextSession::Clock::now(); }, limits(), silent), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), {}, limits(), silent), std::invalid_argument);
+    testing::RecordingDiagnostics diagnostics;
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, {}, limits(), silent, diagnostics), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, [] { return TeletextSession::Clock::now(); }, none, silent, diagnostics), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, [] { return TeletextSession::Clock::now(); }, limits(), silent, diagnostics), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, pid, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), {}, limits(), silent, diagnostics), std::invalid_argument);
     CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()),
-                        [] { return TeletextSession::Clock::now(); }, limits(), silent),
+                        [] { return TeletextSession::Clock::now(); }, limits(), silent, diagnostics),
         std::invalid_argument);
 }
 
@@ -457,7 +461,7 @@ TEST_CASE("A session that retires as idle is never handed to a request that race
                     const auto lease = rig.sessions.acquire(7);
                     if (lease.has_value()) {
                         std::this_thread::sleep_for(200us);
-                        if (lease.value()->end().value() == TeletextSessionEnd::idle) { retired_under_a_lease = true; }
+                        if (ended_as(*lease.value(), TeletextSessionEnd::idle)) { retired_under_a_lease = true; }
                     }
                 }
                 rig.clock.advance(150ms);
@@ -535,7 +539,8 @@ TEST_CASE("A finished session is destroyed outside the table lock, so its observ
     ScriptedStreams streams;
     FixedPids pids;
     ReadingObserver observer;
-    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(), observer);
+    testing::RecordingDiagnostics diagnostics;
+    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(), observer, diagnostics);
     observer.table = &sessions;
     std::optional<TeletextLease> lease;
     {
@@ -551,4 +556,69 @@ TEST_CASE("A finished session is destroyed outside the table lock, so its observ
 
     CHECK(again.wait_for(5s) == std::future_status::ready);
     observer.table = nullptr;
+}
+
+TEST_CASE("A session writes its opening at Info and a normal end at Info", "[teletext][sessions][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    auto lease = rig.sessions.acquire(7);
+    REQUIRE(lease.has_value());
+    CHECK(rig.diagnostics.count(DiagnosticLevel::info, "teletext.session") == 1);
+
+    rig.streams.state_of(7)->end(StreamEnd::source_ended);
+    REQUIRE(lease.value()->wait_until_finished(5s));
+
+    CHECK(rig.diagnostics.count(DiagnosticLevel::info, "teletext.session") == 2);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+    CHECK(rig.diagnostics.last_message("teletext.session").find("channel 7") != std::string::npos);
+}
+
+TEST_CASE("A session that fell behind or went silent ends with a warning", "[teletext][sessions][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig slow;
+    auto behind = slow.sessions.acquire(7);
+    REQUIRE(behind.has_value());
+    slow.streams.state_of(7)->end(StreamEnd::too_slow);
+    REQUIRE(behind.value()->wait_until_finished(5s));
+
+    Rig quiet(limits(1000ms, 500ms));
+    auto silent = quiet.sessions.acquire(7);
+    REQUIRE(silent.has_value());
+    quiet.clock.advance(600ms);
+    REQUIRE(silent.value()->wait_until_finished(5s));
+
+    CHECK(slow.diagnostics.count(DiagnosticLevel::warning, "teletext.session") == 1);
+    CHECK(quiet.diagnostics.count(DiagnosticLevel::warning, "teletext.session") == 1);
+}
+
+TEST_CASE("A session that ended for want of a user says so at Debug only", "[teletext][sessions][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    {
+        auto lease = rig.sessions.acquire(7);
+        REQUIRE(lease.has_value());
+    }
+
+    rig.clock.advance(1500ms);
+
+    REQUIRE(rig.reports.wait_for_count(1));
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.session") == 1);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("An observer that throws is a warning and the end is still told", "[teletext][sessions][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    rig.reports.throws = true;
+    auto lease = rig.sessions.acquire(7);
+    REQUIRE(lease.has_value());
+
+    rig.streams.state_of(7)->end(StreamEnd::source_ended);
+    REQUIRE(lease.value()->wait_until_finished(5s));
+
+    CHECK(eventually([&] { return rig.diagnostics.count(DiagnosticLevel::warning, "teletext.session") == 1; }));
 }

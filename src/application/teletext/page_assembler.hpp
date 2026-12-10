@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "application/diagnostics.hpp"
 #include "application/teletext/hamming.hpp"
 #include "application/teletext/page_renderer.hpp"
 #include "application/teletext/teletext_packet.hpp"
@@ -72,8 +73,9 @@ public:
     /// @param sink Takes the pages; it must outlive the assembler.
     /// @param assembly Counts what the assembly did; it must outlive the assembler.
     /// @param rendering Counts what the rendering of pages could not use; it must outlive the assembler.
-    TeletextPageAssembler(TeletextPageSink& sink, TeletextAssemblyStats& assembly, TeletextRenderStats& rendering) noexcept
-        : sink_(sink), assembly_(assembly), rendering_(rendering)
+    /// @param diagnostics Takes the lines the assembler writes: pages closed or dropped at Debug, packets left out at Trace.
+    TeletextPageAssembler(TeletextPageSink& sink, TeletextAssemblyStats& assembly, TeletextRenderStats& rendering, Diagnostics& diagnostics) noexcept
+        : sink_(sink), assembly_(assembly), rendering_(rendering), diagnostics_(diagnostics)
     {
     }
 
@@ -122,6 +124,7 @@ private:
     void page_designation(const TeletextPacket& packet, Magazine& magazine);
     void magazine_designation(const TeletextPacket& packet, Magazine& magazine);
     void finish(Magazine& magazine);
+    void note_orphan(const TeletextPacket& packet);
     [[nodiscard]] std::optional<Designation> read_designation(const TeletextPacket& packet);
     [[nodiscard]] std::optional<std::uint32_t> first_triplet(const TeletextPacket& packet) const;
 
@@ -137,6 +140,7 @@ private:
     TeletextPageSink& sink_;
     TeletextAssemblyStats& assembly_;
     TeletextRenderStats& rendering_;
+    Diagnostics& diagnostics_;
     Hamming84 nibbles_;
     Hamming2418 triplets_;
     TeletextPageRenderer renderer_;

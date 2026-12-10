@@ -2,10 +2,9 @@
 
 #include <algorithm>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
-
-#include <spdlog/spdlog.h>
 
 #include "adapters/linuxdvb/frontend_node.hpp"
 #include "adapters/linuxdvb/kernel_dvb_codes.hpp"
@@ -14,7 +13,11 @@ namespace qvn::adapters::linuxdvb {
 
 namespace {
 
+/// @brief The site the lines of the probe name.
+constexpr std::string_view site = "linuxdvb.probe";
+
 using application::DeliverySystem;
+using application::Diagnostics;
 using application::MeasureKind;
 using application::MeasureScale;
 using application::MeasureSource;
@@ -88,8 +91,9 @@ public:
     /// @param session The frontend.
     /// @param passport The passport to fill.
     /// @param ordinal The position of the tuner in the inventory, the only name a log line carries for it.
-    FrontendReading(FrontendSession& session, application::DevicePassport& passport, std::size_t ordinal) noexcept
-        : session_(session), passport_(passport), ordinal_(ordinal)
+    /// @param diagnostics Takes the lines the reading writes.
+    FrontendReading(FrontendSession& session, application::DevicePassport& passport, std::size_t ordinal, Diagnostics& diagnostics) noexcept
+        : session_(session), passport_(passport), ordinal_(ordinal), diagnostics_(diagnostics)
     {
     }
 
@@ -117,7 +121,7 @@ public:
         passport_.measures.insert(passport_.measures.end(), measures.begin(), measures.end());
         if (none_offered) {
             passport_.notices.push_back(PassportNotice::statistics_not_reported);
-            SPDLOG_DEBUG("Tuner {} offers no statistic until it locks.", ordinal_);
+            diagnostics_.debug(site, "Tuner {} offers no statistic until it locks.", ordinal_);
         }
     }
 
@@ -132,15 +136,15 @@ private:
     {
         if (read) {
             passport_.steps.push_back({step, success, std::nullopt});
-            SPDLOG_DEBUG("Probe step {} of tuner {} read what it asked.", application::code_of(step), ordinal_);
+            diagnostics_.debug(site, "Probe step {} of tuner {} read what it asked.", application::code_of(step), ordinal_);
             return;
         }
         const auto code = tuner_error_of(read.error());
         passport_.steps.push_back({step, code ? ProbeResult::failed : ProbeResult::unsupported, code});
         if (code) {
-            SPDLOG_WARN("Probe step {} of tuner {} failed: {}.", application::code_of(step), ordinal_, application::code_of(*code));
+            diagnostics_.warning(site, "Probe step {} of tuner {} failed: {}.", application::code_of(step), ordinal_, application::code_of(*code));
         } else {
-            SPDLOG_DEBUG("Probe step {} of tuner {} is not offered.", application::code_of(step), ordinal_);
+            diagnostics_.debug(site, "Probe step {} of tuner {} is not offered.", application::code_of(step), ordinal_);
         }
     }
 
@@ -152,7 +156,7 @@ private:
                 if (std::ranges::find(passport_.notices, PassportNotice::unknown_delivery_system) == passport_.notices.end()) {
                     passport_.notices.push_back(PassportNotice::unknown_delivery_system);
                 }
-                SPDLOG_DEBUG("Tuner {} lists delivery system {}, which has no name here.", ordinal_, number);
+                diagnostics_.debug(site, "Tuner {} lists delivery system {}, which has no name here.", ordinal_, number);
                 continue;
             }
             passport_.systems.push_back(describe(found->system));
@@ -210,6 +214,7 @@ private:
     application::DevicePassport& passport_;
     std::size_t ordinal_;
     std::optional<FrontendInfo> info_;
+    Diagnostics& diagnostics_;
 };
 } // namespace
 
@@ -218,14 +223,14 @@ std::expected<application::DevicePassport, application::TunerError> LinuxFronten
 {
     const auto node = FrontendNode::parse(device.name);
     if (!node) {
-        SPDLOG_WARN("Tuner {} is not a Linux DVB frontend.", ordinal);
+        diagnostics_.warning(site, "Tuner {} is not a Linux DVB frontend.", ordinal);
         return std::unexpected(application::TunerError::failed);
     }
-    SPDLOG_INFO("Probing tuner {}.", ordinal);
+    diagnostics_.info(site, "Probing tuner {}.", ordinal);
     auto session = opener_.open(node->adapter, node->frontend);
     if (!session) {
         const auto error = tuner_error_of(session.error()).value_or(application::TunerError::failed);
-        SPDLOG_WARN("Tuner {} could not be opened: {}.", ordinal, application::code_of(error));
+        diagnostics_.warning(site, "Tuner {} could not be opened: {}.", ordinal, application::code_of(error));
         return std::unexpected(error);
     }
     application::DevicePassport passport{.platform = application::PassportPlatform::linux_dvb,
@@ -233,10 +238,10 @@ std::expected<application::DevicePassport, application::TunerError> LinuxFronten
             .model = application::DeviceText(""), .driver = {}},
         .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
     passport.steps.push_back({ProbeStepKind::open, ProbeResult::ok, std::nullopt});
-    FrontendReading reading(**session, passport, ordinal);
+    FrontendReading reading(**session, passport, ordinal, diagnostics_);
     reading.read_description_and_systems();
     reading.read_statistics();
-    SPDLOG_INFO("Probed tuner {}: {} systems, {} measures.", ordinal, passport.systems.size(), passport.measures.size());
+    diagnostics_.info(site, "Probed tuner {}: {} systems, {} measures.", ordinal, passport.systems.size(), passport.measures.size());
     return passport;
 }
 

@@ -150,6 +150,16 @@ public:
     std::map<std::uint32_t, std::uint16_t> pids{{7, teletext_pid}, {8, teletext_pid}, {9, teletext_pid}};
 };
 
+/// @brief Tells whether a session ended for a reason.
+/// @param session The session.
+/// @param reason The reason.
+/// @return `true` if the session ended and for that reason; `false` while it runs or if it ended otherwise.
+inline bool ended_as(const application::teletext::TeletextSession& session, application::teletext::TeletextSessionEnd reason)
+{
+    const auto end = session.end();
+    return end.has_value() && *end == reason;
+}
+
 /// @brief Tells a time the test moves by hand.
 class HandClock {
 public:

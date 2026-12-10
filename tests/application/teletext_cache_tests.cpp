@@ -5,6 +5,7 @@
 #include <thread>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "teletext_page_builder.hpp"
 
@@ -41,7 +42,8 @@ char32_t mark_of(const std::optional<TeletextPage>& page)
 
 TEST_CASE("A stored page is found by its number and by its key", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
 
     cache.page(page_of(1, 0x10, 0, U'a'));
 
@@ -54,7 +56,8 @@ TEST_CASE("A stored page is found by its number and by its key", "[teletext][cac
 
 TEST_CASE("A page of the same key replaces the one stored", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
 
     cache.page(page_of(1, 0x10, 0, U'a'));
     cache.page(page_of(1, 0x10, 0, U'b'));
@@ -65,7 +68,8 @@ TEST_CASE("A page of the same key replaces the one stored", "[teletext][cache]")
 
 TEST_CASE("The latest of a number is the sub-page stored last and every sub-page stays", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
 
     cache.page(page_of(1, 0x10, 1, U'a'));
     cache.page(page_of(1, 0x10, 2, U'b'));
@@ -79,7 +83,8 @@ TEST_CASE("The latest of a number is the sub-page stored last and every sub-page
 
 TEST_CASE("The keys come in order of magazine, number and sub-code", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     cache.page(page_of(2, 0x05));
     cache.page(page_of(1, 0x20, 3));
     cache.page(page_of(1, 0x20, 1));
@@ -96,7 +101,8 @@ TEST_CASE("The keys come in order of magazine, number and sub-code", "[teletext]
 
 TEST_CASE("Past its limit the cache drops the page stored longest ago", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     for (std::uint8_t magazine = 1; magazine <= 8; ++magazine) {
         for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
     }
@@ -112,7 +118,8 @@ TEST_CASE("Past its limit the cache drops the page stored longest ago", "[telete
 
 TEST_CASE("A page stored again is not the oldest", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     for (std::uint8_t magazine = 1; magazine <= 8; ++magazine) {
         for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
     }
@@ -126,7 +133,8 @@ TEST_CASE("A page stored again is not the oldest", "[teletext][cache]")
 
 TEST_CASE("Dropping a page leaves the latest of its number pointing at the sub-page that stays", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     cache.page(page_of(1, 0x20, 0, U'a'));
     cache.page(page_of(1, 0x20, 1, U'b'));
     for (std::uint8_t magazine = 2; magazine <= 8; ++magazine) {
@@ -145,7 +153,8 @@ TEST_CASE("Dropping a page leaves the latest of its number pointing at the sub-p
 }
 TEST_CASE("Dropping the only page of a number removes the number", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     cache.page(page_of(1, 0x20));
     for (std::uint8_t magazine = 2; magazine <= 8; ++magazine) {
         for (std::uint8_t number = 0; number < 128; ++number) { cache.page(page_of(magazine, number)); }
@@ -159,7 +168,8 @@ TEST_CASE("Dropping the only page of a number removes the number", "[teletext][c
 
 TEST_CASE("Each storing is a numbered change", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     CHECK(cache.sequence() == 0);
     CHECK(cache.changes_after(0).changes.empty());
 
@@ -183,7 +193,8 @@ TEST_CASE("Each storing is a numbered change", "[teletext][cache]")
 
 TEST_CASE("The record of changes keeps the latest ones and says when a reader missed some", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     for (unsigned count = 0; count < 300; ++count) { cache.page(page_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count % 100))); }
 
     const auto from_start = cache.changes_after(0);
@@ -199,7 +210,8 @@ TEST_CASE("The record of changes keeps the latest ones and says when a reader mi
 
 TEST_CASE("A wait ends at once when a change is already there and times out when none comes", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
 
     CHECK_FALSE(cache.wait_for_change(0, std::chrono::milliseconds(5)));
     cache.page(page_of(1, 0x10));
@@ -209,7 +221,8 @@ TEST_CASE("A wait ends at once when a change is already there and times out when
 
 TEST_CASE("A wait is woken by the next change", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     std::atomic<bool> woken{false};
     std::thread waiter([&] { woken = cache.wait_for_change(0, std::chrono::seconds(10)); });
 
@@ -221,7 +234,8 @@ TEST_CASE("A wait is woken by the next change", "[teletext][cache]")
 
 TEST_CASE("Closing wakes the waiters and ends later waits at once, and a closed cache takes no page", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     std::atomic<bool> woken{true};
     std::thread waiter([&] { woken = cache.wait_for_change(0, std::chrono::seconds(10)); });
     cache.page(page_of(1, 0x10));
@@ -243,7 +257,8 @@ TEST_CASE("Closing wakes the waiters and ends later waits at once, and a closed 
 
 TEST_CASE("A cache stored from one thread is read from others without a lost change", "[teletext][cache]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     std::atomic<bool> stop{false};
     std::atomic<bool> gap{false};
     std::vector<std::thread> readers;
@@ -271,4 +286,22 @@ TEST_CASE("A cache stored from one thread is read from others without a lost cha
     CHECK(cache.sequence() == 400);
     CHECK_FALSE(gap.load());
     CHECK(cache.keys().size() <= TeletextPageCache::max_pages);
+}
+
+TEST_CASE("A page evicted from a full cache is written at Debug and a cache that is not full writes nothing", "[teletext][cache][diagnostics]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    for (std::size_t count = 0; count < TeletextPageCache::max_pages; ++count) {
+        cache.page(page_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count / 8 % 200), static_cast<std::uint16_t>(count / 1600)));
+    }
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 0);
+
+    cache.page(page_of(8, 0x99, 0x3F));
+
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 1);
+    CHECK(diagnostics.last_message("teletext.cache").find("was evicted") != std::string::npos);
+    cache.close();
+    cache.close();
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 2);
 }

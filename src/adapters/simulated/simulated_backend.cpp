@@ -13,9 +13,7 @@ using application::TunerError;
 
 class SimulatedTuner final : public application::Tuner {
 public:
-    SimulatedTuner(std::shared_ptr<SimulatedAir> air, std::size_t index) : air_(std::move(air)), index_(index) {}
-
-    ~SimulatedTuner() override { air_->release(index_, this); }
+    SimulatedTuner(std::shared_ptr<SimulatedAir> air, std::size_t index) : hold_(std::move(air), index) {}
 
     SimulatedTuner(const SimulatedTuner&) = delete;
     SimulatedTuner& operator=(const SimulatedTuner&) = delete;
@@ -23,7 +21,7 @@ public:
     std::expected<void, TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver*) override
     {
         current_ = nullptr;
-        const auto carrier = air_->tune(index_, this, multiplex);
+        const auto carrier = hold_.tune(multiplex);
         if (!carrier.has_value()) { return std::unexpected(carrier.error()); }
         current_ = *carrier;
         return {};
@@ -36,33 +34,29 @@ public:
     }
 
 private:
-    std::shared_ptr<SimulatedAir> air_;
-    std::size_t index_;
+    SimulatedHold hold_;
     const SimulatedCarrier* current_ = nullptr;
 };
 
 class SimulatedStream final : public application::MultiplexStream {
 public:
     SimulatedStream(std::shared_ptr<SimulatedAir> air, std::size_t index, application::PacketFanOut& packets)
-        : air_(std::move(air)), index_(index), packets_(packets)
+        : hold_(std::move(air), index), packets_(packets)
     {
     }
 
-    ~SimulatedStream() override { stop(); }
-
     std::expected<void, TunerError> start(const domain::Multiplex& multiplex) override
     {
-        const auto carrier = air_->tune(index_, this, multiplex);
+        const auto carrier = hold_.tune(multiplex);
         if (!carrier.has_value()) { return std::unexpected(carrier.error()); }
         if (!(*carrier)->packets.empty()) { packets_.publish((*carrier)->packets); }
         return {};
     }
 
-    void stop() noexcept override { air_->release(index_, this); }
+    void stop() noexcept override { hold_.release(); }
 
 private:
-    std::shared_ptr<SimulatedAir> air_;
-    std::size_t index_;
+    SimulatedHold hold_;
     application::PacketFanOut& packets_;
 };
 
@@ -95,7 +89,8 @@ public:
         std::vector<application::TunerDevice> devices;
         for (std::size_t index = 0; index < air_->tuners(); ++index) {
             const auto& passport = air_->passport(index);
-            application::TunerDevice device{named(index), "", {}, passport.device.vendor_id, passport.device.product_id};
+            application::TunerDevice device{.name = named(index), .detail = {}, .systems = {}, .vendor_id = passport.device.vendor_id,
+                .product_id = passport.device.product_id};
             for (const auto& system : passport.systems) { device.systems.emplace_back(application::code_of(system.system)); }
             devices.push_back(std::move(device));
         }
@@ -119,11 +114,15 @@ private:
 
 } // namespace
 
-SimulatedBackend::SimulatedBackend(std::vector<application::DevicePassport> devices, std::vector<SimulatedCarrier> carriers, SimulatedRules rules)
-    : air_(std::make_shared<SimulatedAir>(std::move(devices), std::move(carriers), rules))
+std::expected<std::unique_ptr<SimulatedBackend>, SimulationFault> SimulatedBackend::make(std::vector<application::DevicePassport> devices,
+    std::vector<SimulatedCarrier> carriers, SimulatedRules rules)
 {
+    auto air = SimulatedAir::make(std::move(devices), std::move(carriers), rules);
+    if (!air) { return std::unexpected(air.error()); }
+    return std::unique_ptr<SimulatedBackend>(new SimulatedBackend(std::move(*air)));
 }
 
+SimulatedBackend::SimulatedBackend(std::shared_ptr<SimulatedAir> air) : air_(std::move(air)) {}
 std::size_t SimulatedBackend::tuners() const
 {
     return air_->tuners();

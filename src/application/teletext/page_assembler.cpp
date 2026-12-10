@@ -1,12 +1,14 @@
 #include "application/teletext/page_assembler.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 
 namespace qvn::application::teletext {
 
 namespace {
 
+constexpr std::string_view site = "teletext.assembler";
 constexpr std::uint8_t filler_page = 0xFF;
 constexpr std::size_t header_bytes = 8;
 constexpr unsigned basic_page_function = 0;
@@ -34,11 +36,13 @@ void TeletextPageAssembler::packet(const TeletextPacket& packet)
 {
     if (packet.magazine < 1 || packet.magazine > magazines_.size()) {
         ++assembly_.ignored_packets;
+        diagnostics_.trace(site, "A packet of magazine {} was left out ({} left out so far).", static_cast<unsigned>(packet.magazine), assembly_.ignored_packets);
         return;
     }
     const auto kind = std::ranges::find_if(kinds, [&packet](const PacketKind& each) { return packet.row >= each.first_row && packet.row <= each.last_row; });
     if (kind == kinds.end()) {
         ++assembly_.ignored_packets;
+        diagnostics_.trace(site, "A packet of row {} was left out ({} left out so far).", static_cast<unsigned>(packet.row), assembly_.ignored_packets);
         return;
     }
     (this->*kind->handler)(packet, magazines_[packet.magazine - 1U]);
@@ -55,6 +59,8 @@ void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magaz
     if (!parsed.has_value()) {
         // Close the page in progress; its rows must not join the next.
         ++assembly_.unreadable_headers;
+        diagnostics_.debug(site, "A header of magazine {} could not be read; its page in progress is closed ({} unreadable so far).",
+            static_cast<unsigned>(packet.magazine), assembly_.unreadable_headers);
         finish(magazine);
         return;
     }
@@ -66,6 +72,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magaz
     }
     if (parsed->page == filler_page) {
         ++assembly_.filler_headers;
+        diagnostics_.trace(site, "A filler header of magazine {} ended its page.", static_cast<unsigned>(packet.magazine));
         return;
     }
     Building building{};
@@ -100,7 +107,7 @@ std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const Telet
 void TeletextPageAssembler::text_row(const TeletextPacket& packet, Magazine& magazine)
 {
     if (!magazine.building.has_value()) {
-        ++assembly_.orphan_packets;
+        note_orphan(packet);
         return;
     }
     magazine.building->content.rows[packet.row] = packet.data;
@@ -109,7 +116,7 @@ void TeletextPageAssembler::text_row(const TeletextPacket& packet, Magazine& mag
 void TeletextPageAssembler::enhancement(const TeletextPacket& packet, Magazine& magazine)
 {
     if (!magazine.building.has_value()) {
-        ++assembly_.orphan_packets;
+        note_orphan(packet);
         return;
     }
     const auto code = nibbles_.decode(packet.data[0]);
@@ -123,7 +130,7 @@ void TeletextPageAssembler::enhancement(const TeletextPacket& packet, Magazine& 
 void TeletextPageAssembler::page_designation(const TeletextPacket& packet, Magazine& magazine)
 {
     if (!magazine.building.has_value()) {
-        ++assembly_.orphan_packets;
+        note_orphan(packet);
         return;
     }
     const auto read = read_designation(packet);
@@ -145,6 +152,13 @@ void TeletextPageAssembler::magazine_designation(const TeletextPacket& packet, M
         return;
     }
     (read->code == 0 ? magazine.designation : magazine.designation_fallback) = designated_sets(read->triplet);
+}
+
+void TeletextPageAssembler::note_orphan(const TeletextPacket& packet)
+{
+    ++assembly_.orphan_packets;
+    diagnostics_.trace(site, "A packet of row {} of magazine {} had no page to join ({} orphans so far).", static_cast<unsigned>(packet.row),
+        static_cast<unsigned>(packet.magazine), assembly_.orphan_packets);
 }
 
 std::optional<TeletextPageAssembler::Designation> TeletextPageAssembler::read_designation(const TeletextPacket& packet)
@@ -176,8 +190,11 @@ void TeletextPageAssembler::finish(Magazine& magazine)
     if (!magazine.building.has_value()) { return; }
     Building building = std::move(*magazine.building);
     magazine.building.reset();
+    const TeletextPageHeader& header = building.content.header;
     if (!building.text) {
         ++assembly_.non_text_pages;
+        diagnostics_.debug(site, "Page {}{:02x} sub-code {:04x} is not a text page and was dropped.", static_cast<unsigned>(header.magazine),
+            static_cast<unsigned>(header.page), static_cast<unsigned>(header.subcode));
         return;
     }
     building.content.designation = building.page_designation.or_else([&] { return building.page_designation_fallback; })
@@ -185,6 +202,8 @@ void TeletextPageAssembler::finish(Magazine& magazine)
                                       .or_else([&] { return magazine.designation_fallback; });
     const TeletextPage page = renderer_.render(building.content, rendering_);
     ++assembly_.pages;
+    diagnostics_.debug(site, "Page {}{:02x} sub-code {:04x} was completed ({} pages so far).", static_cast<unsigned>(header.magazine),
+        static_cast<unsigned>(header.page), static_cast<unsigned>(header.subcode), assembly_.pages);
     sink_.page(page);
 }
 

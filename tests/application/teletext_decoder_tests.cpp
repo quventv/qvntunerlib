@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/teletext/transport_aligner.hpp"
 #include "teletext_service_stream.hpp"
@@ -172,7 +173,8 @@ Bytes service_stream(std::uint16_t pid = teletext_pid)
 TEST_CASE("A decoder gives the pages of its PID whatever the size of the pieces the stream comes in", "[teletext][decoder]")
 {
     const auto chunk = GENERATE(1, 13, 188, 500, 100000);
-    TeletextDecoder decoder(teletext_pid);
+    testing::RecordingDiagnostics diagnostics;
+    TeletextDecoder decoder(teletext_pid, diagnostics);
     const auto all = service_stream();
 
     for (std::size_t at = 0; at < all.size(); at += static_cast<std::size_t>(chunk)) {
@@ -201,7 +203,8 @@ TEST_CASE("A decoder gives the pages of its PID whatever the size of the pieces 
 
 TEST_CASE("Packets of another PID and bytes that start no packet are counted and do not harm the pages", "[teletext][decoder]")
 {
-    TeletextDecoder decoder(teletext_pid);
+    testing::RecordingDiagnostics diagnostics;
+    TeletextDecoder decoder(teletext_pid, diagnostics);
     auto all = service_stream();
     const auto other = service_stream(0x0200);
     all.insert(all.begin(), other.begin(), other.end());
@@ -218,13 +221,15 @@ TEST_CASE("Packets of another PID and bytes that start no packet are counted and
 
 TEST_CASE("A decoder refuses a PID of more than 13 bits", "[teletext][decoder]")
 {
-    CHECK_THROWS_AS(TeletextDecoder(0x2000), std::invalid_argument);
-    CHECK_NOTHROW(TeletextDecoder(0x1FFF));
+    testing::RecordingDiagnostics diagnostics;
+    CHECK_THROWS_AS(TeletextDecoder(0x2000, diagnostics), std::invalid_argument);
+    CHECK_NOTHROW(TeletextDecoder(0x1FFF, diagnostics));
 }
 
 TEST_CASE("The counts of a decoder may be read while it is fed", "[teletext][decoder]")
 {
-    TeletextDecoder decoder(teletext_pid);
+    testing::RecordingDiagnostics diagnostics;
+    TeletextDecoder decoder(teletext_pid, diagnostics);
     const auto all = service_stream();
     std::atomic<bool> stop{false};
     std::thread reader([&] {
@@ -237,4 +242,54 @@ TEST_CASE("The counts of a decoder may be read while it is fed", "[teletext][dec
     reader.join();
 
     CHECK(decoder.stats().read.pes_packets == 100);
+}
+
+TEST_CASE("A decoder warns once for each hundred PES packets it rejects", "[teletext][decoder][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    unsigned counter = 0;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextDecoder decoder(teletext_pid, diagnostics);
+    const testing::TeletextStreamBuilder build;
+    const auto spoil = [](std::array<std::uint8_t, 188>& packet) {
+        for (std::size_t at = 4; at + 4 <= packet.size(); ++at) {
+            if (packet[at] == 0 && packet[at + 1] == 0 && packet[at + 2] == 1 && packet[at + 3] == 0xBD) {
+                packet[at + 3] = 0xE0;
+                return;
+            }
+        }
+    };
+    const auto reject = [&](unsigned count) {
+        for (unsigned each = 0; each < count; ++each) {
+            auto packets = build.transport(teletext_pid, build.pes({build.unit(1, 1, build.block(1))}), static_cast<std::uint8_t>(counter++ % 16));
+            spoil(packets[0]);
+            decoder.feed(packets[0]);
+        }
+    };
+
+    reject(99);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "teletext.decoder") == 0);
+    reject(1);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "teletext.decoder") == 1);
+    reject(99);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "teletext.decoder") == 1);
+    reject(1);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "teletext.decoder") == 2);
+}
+
+TEST_CASE("A decoder warns once that its PID is scrambled", "[teletext][decoder][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextDecoder decoder(teletext_pid, diagnostics);
+    const testing::TeletextStreamBuilder build;
+
+    for (std::uint8_t counter = 0; counter < 3; ++counter) {
+        auto packets = build.transport(teletext_pid, build.pes({build.unit(1, 1, build.block(1))}), counter);
+        packets[0][3] = static_cast<std::uint8_t>(packets[0][3] | 0x80U);
+        decoder.feed(packets[0]);
+    }
+
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "teletext.decoder") == 1);
+    CHECK(decoder.stats().read.scrambled_transport_packets == 3);
 }

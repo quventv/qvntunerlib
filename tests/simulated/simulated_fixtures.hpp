@@ -5,7 +5,11 @@
 #include <vector>
 
 #include "../delivery/device_passport_fixtures.hpp"
+#include <catch2/catch_test_macros.hpp>
+#include <memory>
+
 #include "adapters/simulated/simulated_air.hpp"
+#include "adapters/simulated/simulated_backend.hpp"
 #include "domain/multiplex.hpp"
 
 namespace qvn::testing {
@@ -39,6 +43,35 @@ namespace qvn::testing {
 [[nodiscard]] inline adapters::SimulatedCarrier carrier_at(std::uint64_t hertz, std::uint16_t service)
 {
     return {hertz, {application::ScannedService{1, 2, domain::ServiceId(service), std::nullopt, "Service", std::nullopt}}, {}};
+}
+
+/// @brief An air made for a case, with two holders to tune it as.
+struct Bench {
+    std::shared_ptr<adapters::SimulatedAir> air;
+    adapters::HolderId alone;
+    adapters::HolderId another;
+
+    /// @brief Gets the air.
+    [[nodiscard]] adapters::SimulatedAir* operator->() const noexcept { return air.get(); }
+};
+
+/// @brief Makes the air of a case and asserts that it could be made.
+[[nodiscard]] inline Bench air_of(std::vector<application::DevicePassport> devices, std::vector<adapters::SimulatedCarrier> carriers,
+    adapters::SimulatedRules rules = {})
+{
+    auto made = adapters::SimulatedAir::make(std::move(devices), std::move(carriers), rules);
+    REQUIRE(made.has_value());
+    auto air = std::move(*made);
+    return Bench{air, air->issue_holder(), air->issue_holder()};
+}
+
+/// @brief Makes the backend of a case and asserts that it could be made.
+[[nodiscard]] inline std::unique_ptr<adapters::SimulatedBackend> backend_of(std::vector<application::DevicePassport> devices,
+    std::vector<adapters::SimulatedCarrier> carriers, adapters::SimulatedRules rules = {})
+{
+    auto made = adapters::SimulatedBackend::make(std::move(devices), std::move(carriers), rules);
+    REQUIRE(made.has_value());
+    return std::move(*made);
 }
 
 } // namespace qvn::testing

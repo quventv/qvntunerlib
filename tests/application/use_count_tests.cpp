@@ -20,7 +20,7 @@ TEST_CASE("An object starts with its creator counted and cannot retire while it 
 {
     UseCount use(start);
 
-    CHECK(use.users() == 1);
+    CHECK(use.users().value() == 1);
     CHECK_FALSE(use.retire_if_unused(start + 1h, 1s));
     CHECK_FALSE(use.retired_for_good());
 }
@@ -33,7 +33,7 @@ TEST_CASE("Users are counted and given back", "[teletext][usecount]")
     REQUIRE(use.try_acquire(start));
     use.release(start);
 
-    CHECK(use.users() == 2);
+    CHECK(use.users().value() == 2);
 }
 
 TEST_CASE("An unused object retires only after more than the idle time", "[teletext][usecount]")
@@ -76,7 +76,7 @@ TEST_CASE("An object with a user does not retire however long it waits", "[telet
     use.release(start);
 
     CHECK_FALSE(use.retire_if_unused(start + 24h, 1s));
-    CHECK(use.users() == 1);
+    CHECK(use.users().value() == 1);
 }
 
 TEST_CASE("Users arriving while the object retires are counted before the decision or refused after it, never both", "[teletext][usecount]")

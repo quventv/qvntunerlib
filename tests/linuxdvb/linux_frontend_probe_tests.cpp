@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/linuxdvb/linux_frontend_probe.hpp"
 
 using namespace qvn;
@@ -22,6 +23,8 @@ using application::TunerDevice;
 using application::TunerError;
 
 namespace {
+
+qvn::testing::RecordingDiagnostics quiet;
 
 constexpr std::uint32_t t2_caps = 0x400 | 0x800 | 0x2000 | 0x8000 | 0x200 | 0x4000000;
 
@@ -88,7 +91,7 @@ TEST_CASE("A frontend that offers everything is read into a full passport", "[li
     Script script;
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 4);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 4);
 
     REQUIRE(passport);
     CHECK(opener.last_adapter == 2);
@@ -136,7 +139,7 @@ TEST_CASE("The probe reads each thing once and closes the frontend it opened", "
     Script script;
     ScriptedOpener opener(script);
 
-    REQUIRE(LinuxFrontendProbe(opener).probe(device(), 0));
+    REQUIRE(LinuxFrontendProbe(opener, quiet).probe(device(), 0));
 
     CHECK(script.opened == 1);
     CHECK(script.info_reads == 1);
@@ -152,7 +155,7 @@ TEST_CASE("Satellite frequencies are counted in kilohertz and only cable and sat
     script.systems = std::vector<std::uint32_t>{5, 6, 1, 3};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(system_named(*passport, DeliverySystem::dvb_s).frequency_hertz == application::ValueRange{950'000'000, 2'150'000'000});
@@ -170,7 +173,7 @@ TEST_CASE("A relative statistic is a raw value on no calibrated scale, whatever 
     script.statistics = StatisticsOffer{StatisticScale::relative, StatisticScale::relative, StatisticScale::not_available};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     REQUIRE(passport->measures.size() == 2);
@@ -187,7 +190,7 @@ TEST_CASE("The constellations of a second generation frontend are listed for DVB
     script.systems = std::vector<std::uint32_t>{5, 6, 16};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(system_named(*passport, DeliverySystem::dvb_s2).modulations ==
@@ -203,7 +206,7 @@ TEST_CASE("A DVB-S2 frontend without the second generation bit lists the classic
     script.systems = std::vector<std::uint32_t>{6};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(system_named(*passport, DeliverySystem::dvb_s2).modulations == std::vector<Modulation>{Modulation::qpsk});
@@ -215,7 +218,7 @@ TEST_CASE("Vestigial sideband modulations belong to ATSC alone", "[linuxdvb][pro
     script.systems = std::vector<std::uint32_t>{11, 1};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(system_named(*passport, DeliverySystem::atsc).modulations == std::vector<Modulation>{Modulation::vsb_8, Modulation::vsb_16});
@@ -228,7 +231,7 @@ TEST_CASE("A frontend that reports no range leaves the range empty", "[linuxdvb]
     script.info = FrontendInfo{"Scripted Frontend", 0, 0, 0, 0, 0};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     for (const auto& system : passport->systems) {
@@ -245,7 +248,7 @@ TEST_CASE("A delivery system with no name here is noted once and left out", "[li
     script.systems = std::vector<std::uint32_t>{0, 3, 20, 99, 3};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->systems.size() == 2);
@@ -258,7 +261,7 @@ TEST_CASE("A frontend that reports no statistic is noted and its step is unsuppo
     script.statistics = StatisticsOffer{StatisticScale::not_available, StatisticScale::not_available, StatisticScale::not_available};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->measures.empty());
@@ -272,7 +275,7 @@ TEST_CASE("A scale a statistic cannot be read in gives no measure", "[linuxdvb][
     script.statistics = StatisticsOffer{StatisticScale::counter, StatisticScale::counter, StatisticScale::decibel};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->measures.empty());
@@ -285,7 +288,7 @@ TEST_CASE("A step that fails is recorded with its failure and the others still r
     script.info = std::unexpected(FrontendFault::busy);
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->device.model.view() == "unknown");
@@ -311,7 +314,7 @@ TEST_CASE("Each fault of a step has its own result and code", "[linuxdvb][probe]
     script.statistics = std::unexpected(each.fault);
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->systems.empty());
@@ -351,7 +354,7 @@ TEST_CASE("A frontend name with a path in it reaches the passport without the pa
     script.info = FrontendInfo{"Maker Model /dev/bus/usb/001/004 C:\\Users\\Someone", 47'000'000, 862'000'000, 0, 0, 0x400};
     ScriptedOpener opener(script);
 
-    const auto passport = LinuxFrontendProbe(opener).probe(device(), 0);
+    const auto passport = LinuxFrontendProbe(opener, quiet).probe(device(), 0);
 
     REQUIRE(passport);
     CHECK(passport->device.model.view() == "Maker Model");

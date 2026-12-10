@@ -5,6 +5,7 @@
 #include <variant>
 
 #include "../application/teletext_page_builder.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "delivery/teletext_feeds.hpp"
 
@@ -60,7 +61,8 @@ bool is_end(const delivery::FeedOutcome& outcome) { return std::holds_alternativ
 
 TEST_CASE("An event feed opens at once and tells the sequence it starts from", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     cache.page(page_of(1, 0x10, 0));
     delivery::TeletextEventFeed feed(cache, 5000ms);
 
@@ -74,7 +76,8 @@ TEST_CASE("An event feed opens at once and tells the sequence it starts from", "
 
 TEST_CASE("An event feed tells each page stored after it started and nothing it started from", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     cache.page(page_of(1, 0x10, 0));
     delivery::TeletextEventFeed feed(cache, 5000ms);
     static_cast<void>(feed.next());
@@ -88,7 +91,8 @@ TEST_CASE("An event feed tells each page stored after it started and nothing it 
 
 TEST_CASE("An idle event feed writes a comment line", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextEventFeed feed(cache, 20ms);
     static_cast<void>(feed.next());
 
@@ -99,7 +103,8 @@ TEST_CASE("An idle event feed writes a comment line", "[delivery][teletext][feed
 
 TEST_CASE("An event feed ends once the cache is closed and its changes were told", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextEventFeed feed(cache, 5000ms);
     static_cast<void>(feed.next());
     cache.page(page_of(1, 0x12, 0));
@@ -117,7 +122,8 @@ TEST_CASE("An event feed ends once the cache is closed and its changes were told
 
 TEST_CASE("An event feed that fell behind says missed and goes on from the latest change", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextEventFeed feed(cache, 5000ms);
     static_cast<void>(feed.next());
     for (std::size_t count = 0; count < TeletextPageCache::max_changes + 10; ++count) {
@@ -135,7 +141,8 @@ TEST_CASE("An event feed that fell behind says missed and goes on from the lates
 
 TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
 
     const auto started = std::chrono::steady_clock::now();
@@ -147,7 +154,8 @@ TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][
 
 TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
     static_cast<void>(feed.next());
 
@@ -162,7 +170,8 @@ TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery
 
 TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
     static_cast<void>(feed.next());
 
@@ -174,7 +183,8 @@ TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[d
 
 TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, then ends", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
     static_cast<void>(feed.next());
     cache.page(page_of(8, 0x88, 1, 90'000, "Hi"));
@@ -189,7 +199,8 @@ TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, the
 
 TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 5000ms);
     static_cast<void>(feed.next());
     for (std::size_t count = 0; count < TeletextPageCache::max_changes + 10; ++count) {
@@ -204,7 +215,8 @@ TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][
 
 TEST_CASE("An idle subtitle feed writes a comment line and a closed one with nothing to say ends", "[delivery][teletext][feeds]")
 {
-    TeletextPageCache cache;
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
     delivery::TeletextSubtitleFeed feed(cache, 8, 0x88, 20ms);
     static_cast<void>(feed.next());
 

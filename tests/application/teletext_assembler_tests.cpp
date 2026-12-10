@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
 #include "teletext_page_builder.hpp"
 
@@ -24,7 +25,8 @@ struct Rig {
     testing::CollectingPageSink sink;
     TeletextAssemblyStats assembly;
     TeletextRenderStats rendering;
-    TeletextPageAssembler assembler{sink, assembly, rendering};
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageAssembler assembler{sink, assembly, rendering, diagnostics};
 };
 
 constexpr std::uint8_t brace = '{';
@@ -448,4 +450,47 @@ TEST_CASE("The time stamp of the header packet is the time stamp of the page", "
     REQUIRE(first.has_value());
     CHECK(*first == 123'456);
     CHECK_FALSE(rig.sink.pages[1].pts().has_value());
+}
+
+TEST_CASE("The assembler writes the pages it completes and drops at Debug and the packets it leaves out at Trace", "[teletext][assembler][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    rig.feed(build.packet(1, 5, build.text("orphan")));
+    rig.feed(build.packet(2, 27, build.text("left out")));
+    rig.feed(build.header(1, 0x10));
+    rig.feed(build.header(1, 0x11));
+    rig.assembler.flush();
+
+    CHECK(rig.diagnostics.count(DiagnosticLevel::trace, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.last_message("teletext.assembler").find("was completed") != std::string::npos);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("A header that cannot be read is written at Debug before the page it ends", "[teletext][assembler][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    rig.feed(build.header(1, 0x10));
+    auto damaged = build.header(1, 0x11);
+    damaged.data[0] ^= 0x03;
+    rig.feed(damaged);
+
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.lines()[0].message.find("could not be read") != std::string::npos);
+}
+
+TEST_CASE("The assembler writes nothing when the level it would write at is not taken", "[teletext][assembler][diagnostics]")
+{
+    Rig rig;
+    rig.diagnostics.take_from(application::DiagnosticLevel::warning);
+
+    rig.feed(build.packet(1, 5, build.text("orphan")));
+    rig.feed(build.header(1, 0x10));
+    rig.assembler.flush();
+
+    CHECK(rig.diagnostics.lines().empty());
+    CHECK(rig.assembly.orphan_packets == 1);
+    CHECK(rig.assembly.pages == 1);
 }

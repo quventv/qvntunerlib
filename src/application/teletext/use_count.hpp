@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 namespace qvn::application::teletext {
 
@@ -57,8 +58,12 @@ public:
     }
 
     /// @brief Gets how many users there are.
-    /// @return The count, which is meaningless once the object has retired.
-    [[nodiscard]] std::uint64_t users() const noexcept { return users_.load(); }
+    /// @return The count, or nothing once the object has retired, which has no users to count.
+    [[nodiscard]] std::optional<std::uint64_t> users() const noexcept
+    {
+        const auto count = users_.load();
+        return count >= retired ? std::nullopt : std::optional<std::uint64_t>(count);
+    }
 
     /// @brief Tells whether the object has retired.
     /// @return `true` after a successful `retire_if_unused`.

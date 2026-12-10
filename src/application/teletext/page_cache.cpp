@@ -78,7 +78,9 @@ void TeletextPageCache::close()
 {
     {
         const std::scoped_lock lock(mutex_);
+        if (closed_) { return; }
         closed_ = true;
+        diagnostics_.debug("teletext.cache", "The cache closed holding {} pages after {} changes.", pages_.size(), sequence_);
     }
     changed_.notify_all();
 }
@@ -95,6 +97,8 @@ void TeletextPageCache::drop_oldest()
     if (!oldest.has_value()) { return; }
     recency_.erase(*oldest);
     pages_.erase(*oldest);
+    diagnostics_.debug("teletext.cache", "Page {}{:02x} sub-code {:04x} was evicted from a cache of {} pages.", static_cast<unsigned>(oldest->magazine),
+        static_cast<unsigned>(oldest->page), static_cast<unsigned>(oldest->subcode), max_pages);
     refresh_latest(oldest->magazine, oldest->page);
 }
 void TeletextPageCache::refresh_latest(std::uint8_t magazine, std::uint8_t page_number)
