@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-#include <spdlog/spdlog.h>
+#include "application/diagnostics.hpp"
 
 #include "application/guide_refresh.hpp"
 #include "delivery/route_group.hpp"
@@ -16,9 +16,9 @@ class GuideRefreshRoutes final : public RouteGroup {
 public:
     /// @brief Makes the routes.
     /// @param refresh The refresh asked; it outlives this object.
-    /// @param logger The logger requests are written to.
-    /// @exception std::invalid_argument The logger is null.
-    GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<spdlog::logger> logger);
+    /// @param diagnostics The port requests are written to.
+    /// @exception std::invalid_argument The port is null.
+    GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `POST`, `GET` and `DELETE` of `/api/v1/guide/refresh`.
     /// @param server The server of the native interface.
@@ -30,7 +30,7 @@ public:
 
 private:
     application::GuideRefreshControl& refresh_;
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 
 } // namespace qvn::delivery

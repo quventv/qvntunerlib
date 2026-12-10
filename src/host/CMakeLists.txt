@@ -44,7 +44,7 @@ target_include_directories(qvn_host_lifecycle PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(qvn_host_lifecycle PUBLIC qvn::application)
 qvn_target_warnings(qvn_host_lifecycle)
 
-add_library(qvn_host_persistence STATIC file_guide_persistence.cpp file_lineup_persistence.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
+add_library(qvn_host_persistence STATIC atomic_snapshot_leftovers.cpp file_guide_persistence.cpp file_lineup_persistence.cpp logger_diagnostics.cpp logger_telemetry.cpp snapshot_files.cpp snapshot_log.cpp)
 if(WIN32)
     target_sources(qvn_host_persistence PRIVATE atomic_snapshot_file_windows.cpp)
 else()
@@ -56,6 +56,13 @@ add_library(qvn::host_persistence ALIAS qvn_host_persistence)
 target_include_directories(qvn_host_persistence PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(qvn_host_persistence PUBLIC qvn::application spdlog::spdlog PRIVATE nlohmann_json::nlohmann_json)
 qvn_target_warnings(qvn_host_persistence)
+
+# The guide of a host: snapshot, refresh and routes.
+add_library(qvn_host_guide STATIC guide_services.cpp)
+add_library(qvn::host_guide ALIAS qvn_host_guide)
+target_include_directories(qvn_host_guide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(qvn_host_guide PUBLIC qvn::host_persistence qvn::delivery qvn::application spdlog::spdlog)
+qvn_target_warnings(qvn_host_guide)
 
 add_library(qvn_host_logging STATIC repeat_log_sink.cpp)
 add_library(qvn::host_logging ALIAS qvn_host_logging)
@@ -92,7 +99,7 @@ qvn_target_warnings(qvn_host_sentry)
 
 add_executable(qvntuner main.cpp)
 target_compile_definitions(qvntuner PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
-target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
+target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_guide qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
 qvn_stage_sentry_runtime(qvntuner)
 if(MSVC)
     # getenv is only read before any thread is started.

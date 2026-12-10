@@ -5,6 +5,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <spdlog/spdlog.h>
+
+#include "application/silent_diagnostics.hpp"
 #include "delivery/guide_refresh_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
@@ -40,7 +43,7 @@ struct Served {
     explicit Served(std::string token = secret)
         : signal(1), api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"),
               delivery::NativeApiFrontend::default_signal_pace, {},
-              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRefreshRoutes>(refresh, std::make_shared<spdlog::logger>("test"))})
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRefreshRoutes>(refresh, std::make_shared<qvn::application::SilentDiagnostics>())})
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -154,11 +157,11 @@ TEST_CASE("A stop request with the token answers 204, including when nothing run
     CHECK(served.refresh.stops == 1);
 }
 
-TEST_CASE("The refresh routes need a logger and are logged by one name", "[delivery][guide][refresh]")
+TEST_CASE("The refresh routes need a diagnostics port and are logged by one name", "[delivery][guide][refresh]")
 {
     ScriptedRefresh refresh;
     CHECK_THROWS_AS(delivery::GuideRefreshRoutes(refresh, nullptr), std::invalid_argument);
-    const delivery::GuideRefreshRoutes routes(refresh, std::make_shared<spdlog::logger>("test"));
+    const delivery::GuideRefreshRoutes routes(refresh, std::make_shared<qvn::application::SilentDiagnostics>());
     httplib::Request on;
     on.path = "/api/v1/guide/refresh";
     httplib::Request other;

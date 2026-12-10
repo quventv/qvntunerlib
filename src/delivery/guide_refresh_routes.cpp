@@ -29,10 +29,10 @@ constexpr std::string_view refresh_path = "/api/v1/guide/refresh";
 
 } // namespace
 
-GuideRefreshRoutes::GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<spdlog::logger> logger)
-    : refresh_(refresh), logger_(std::move(logger))
+GuideRefreshRoutes::GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<application::Diagnostics> diagnostics)
+    : refresh_(refresh), diagnostics_(std::move(diagnostics))
 {
-    if (!logger_) { throw std::invalid_argument("guide refresh routes logger"); }
+    if (!diagnostics_) { throw std::invalid_argument("guide refresh routes diagnostics"); }
 }
 
 void GuideRefreshRoutes::mount(httplib::Server& server, const BearerToken& token)
@@ -41,7 +41,7 @@ void GuideRefreshRoutes::mount(httplib::Server& server, const BearerToken& token
     const auto permits = [this, gate = TokenGate(token)](const httplib::Request& request, httplib::Response& response) {
         JsonReply(response).uncached();
         if (gate.admits(request, response, "guide.refresh_disabled")) { return true; }
-        SPDLOG_LOGGER_WARN(logger_, "A guide refresh request without the token was refused.");
+        diagnostics_->warning("guide_refresh.guide_refresh_request_without", "A guide refresh request without the token was refused.");
         return false;
     };
     server.Get(std::string(refresh_path), [this](const httplib::Request&, httplib::Response& response) {
@@ -53,18 +53,18 @@ void GuideRefreshRoutes::mount(httplib::Server& server, const BearerToken& token
         if (!permits(request, response)) { return; }
         const JsonReply reply(response);
         if (const auto started = refresh_.start(); !started) {
-            SPDLOG_LOGGER_INFO(logger_, "A guide refresh was not started: {}.", application::code_of(started.error()));
+            diagnostics_->info("guide_refresh.guide_refresh_was_not", "A guide refresh was not started: {}.", application::code_of(started.error()));
             reply.refuse(status_of(started.error()), application::code_of(started.error()));
             return;
         }
-        SPDLOG_LOGGER_INFO(logger_, "A guide refresh was started.");
+        diagnostics_->info("guide_refresh.guide_refresh_was_started", "A guide refresh was started.");
         response.status = httplib::StatusCode::Accepted_202;
         reply.document(GuideDocuments().refresh(refresh_.status()));
     });
     server.Delete(std::string(refresh_path), [this, permits](const httplib::Request& request, httplib::Response& response) {
         if (!permits(request, response)) { return; }
         refresh_.request_stop();
-        SPDLOG_LOGGER_DEBUG(logger_, "A guide refresh stop was requested.");
+        diagnostics_->debug("guide_refresh.guide_refresh_stop_was", "A guide refresh stop was requested.");
         response.status = httplib::StatusCode::NoContent_204;
     });
 }

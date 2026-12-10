@@ -21,10 +21,10 @@ constexpr std::string_view clock_path = "/api/v1/guide/clock";
 }
 
 GuideRoutes::GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
-    const application::WallClock& clock, std::shared_ptr<spdlog::logger> logger)
-    : lineup_(lineup), events_(events), network_(network), clock_(clock), logger_(std::move(logger))
+    const application::WallClock& clock, std::shared_ptr<application::Diagnostics> diagnostics)
+    : lineup_(lineup), events_(events), network_(network), clock_(clock), diagnostics_(std::move(diagnostics))
 {
-    QVN_EXPECTS(logger_ != nullptr);
+    QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
 void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
@@ -33,14 +33,14 @@ void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
         const auto channels = lineup_.services();
         const auto events = events_.events();
         const auto answers = application::GuideNowReader().read(channels, events, clock_.now());
-        SPDLOG_LOGGER_DEBUG(logger_, "The guide on the air was served for {} channels from {} events.", channels.size(), events.size());
+        diagnostics_->debug("guide.guide_on_air_was", "The guide on the air was served for {} channels from {} events.", channels.size(), events.size());
         const JsonReply reply(response);
         reply.uncached();
         reply.document(GuideDocuments().now(answers));
     });
     server.Get(std::string(clock_path), [this](const httplib::Request&, httplib::Response& response) {
         const auto reading = network_.read();
-        SPDLOG_LOGGER_DEBUG(logger_, "The clock comparison was served: known {}, suspect {}.", reading.has_value(), reading && reading->suspect());
+        diagnostics_->debug("guide.clock_comparison_was_served", "The clock comparison was served: known {}, suspect {}.", reading.has_value(), reading && reading->suspect());
         const JsonReply reply(response);
         reply.uncached();
         reply.document(GuideDocuments().clock(reading));

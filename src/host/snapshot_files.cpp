@@ -1,7 +1,10 @@
 #include "host/snapshot_files.hpp"
 
+#include <format>
 #include <fstream>
 #include <system_error>
+
+#include "host/atomic_snapshot_file.hpp"
 
 namespace qvn::host {
 
@@ -41,6 +44,17 @@ bool SnapshotFiles::set_aside(const std::filesystem::path& path) const noexcept
         }
     } catch (...) { return false; }
     return false;
+}
+
+void SnapshotFiles::clear_leftovers(const std::filesystem::path& path, SnapshotLog& log) const noexcept
+{
+    try {
+        const auto removed = AtomicSnapshotFile(path).remove_leftovers(leftover_age);
+        if (removed != 0) { log.debug(std::format("leftover temporary files removed: {}", removed)); }
+    } catch (...) {
+        log.note_handled();
+        log.warn_once("leftover temporary files could not be listed");
+    }
 }
 
 } // namespace qvn::host
