@@ -8,8 +8,24 @@
 #include "adapters/satip/satip_status.hpp"
 #include "delivery/satip_frontend.hpp"
 
-#include <spdlog/sinks/null_sink.h>
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <expected>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <spdlog/logger.h>
+#include <spdlog/sinks/null_sink.h>
+
+#include "application/diagnostics.hpp"
 
 namespace {
 using namespace qvn;
