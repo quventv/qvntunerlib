@@ -32,7 +32,7 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg[.]cmake$" AND
     file(COPY_FILE "${_live555_source}/${_live555_name}" "$ENV{VCPKG_DOWNLOADS}/${_live555_name}" ONLY_IF_DIFFERENT)
 endif()
 
-project(qvntuner VERSION 0.9.3 LANGUAGES CXX C)
+project(qvntuner VERSION 0.9.4 LANGUAGES CXX C)
 
 set(QVN_SOURCE_COMMIT "dev" CACHE STRING "Source checkout SHA for packaged native telemetry")
 string(LENGTH "${QVN_SOURCE_COMMIT}" _commit_length)

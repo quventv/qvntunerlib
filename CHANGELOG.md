@@ -4,6 +4,17 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-10
+
+### Fixed
+- Refuse a wire entry that declares a stride past 4,096 bytes; a count times a huge stride read past the array.
+- Continue the reception when the bridge refuses a batch for the event reader, counting and logging the refusal; it ended the reception and the visit of a carrier.
+- Run the HDHomeRun discovery worker again after an exception, up to five failures in a row, logging each cause at error level; the worker ended and discovery stopped.
+- Limit to four the viewers that wait for a tuner a leaving viewer holds and refuse the next; each held a worker of the HDHomeRun server for half a second.
+- Report the platform the host runs on in the passport the USB bridge gives, skip bytes that start no transport packet, ignore the late answer to a request that gave up, reach the bridge from a descriptor beyond the limit of `select`, and write why a carrier or a tuner is refused.
+- Tell the HDHomeRun batches that are not whole transport packets and were dropped, join COM before the topology of a BDA device is read, accept the widths of 1.712 and 10 MHz only in the DVB-T2 spelling of a carrier, check the options of a session once, and name the type, not the text, of an exception the SAT>IP bridge meets.
+- Log the cause of a failed channel stream and of a failed tuner enumeration.
+
 ## [0.9.3] - 2026-12-10
 
 ### Fixed
