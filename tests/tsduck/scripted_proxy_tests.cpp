@@ -1,8 +1,10 @@
 #include "application/silent_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
+#include "../support/bridge_log_scope.hpp"
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -34,15 +36,14 @@ public:
 class ScriptedTuner final {
 public:
     explicit ScriptedTuner(std::string script)
-        : previous_(spdlog::default_logger()), backend_(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::move(script), 2s})
+        : backend_(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::move(script), 2s})
     {
         auto logger = std::make_shared<spdlog::logger>("scripted", std::make_shared<spdlog::sinks::ostream_sink_mt>(log_));
         logger->set_level(spdlog::level::trace);
         logger->set_pattern("%l %v");
-        spdlog::set_default_logger(std::move(logger));
+        scope_.emplace(std::move(logger));
         tuner = backend_.tuner(0);
     }
-    ~ScriptedTuner() { spdlog::set_default_logger(previous_); }
     ScriptedTuner(const ScriptedTuner&) = delete;
     ScriptedTuner& operator=(const ScriptedTuner&) = delete;
 
@@ -59,8 +60,8 @@ public:
 
 private:
     std::ostringstream log_;
-    std::shared_ptr<spdlog::logger> previous_;
     adapters::TsduckBridgeBackend backend_;
+    std::optional<qvn::testing::BridgeLogScope> scope_;
 };
 
 /// @brief Names a component in one line, so a test compares whole components.

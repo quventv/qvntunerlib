@@ -4,6 +4,7 @@
 
 #include "application/silent_diagnostics.hpp"
 #include "host/built_in_backends.hpp"
+#include "../support/quiet_logger.hpp"
 #include "told_backend.hpp"
 
 using qvn::application::BackendRequest;
@@ -12,7 +13,7 @@ using qvn::testing::told_maker;
 
 TEST_CASE("Built-in composition refuses a duplicate rather than silently accepting a foreign backend", "[host][backends]")
 {
-    const qvn::host::BuiltInBackends built;
+    const qvn::host::BuiltInBackends built(qvn::testing::quiet_logger());
     BackendCatalogue clean;
     REQUIRE(built.add_to(clean));
     const auto names = clean.names();

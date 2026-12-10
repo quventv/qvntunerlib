@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "host/built_in_backends.hpp"
+#include "../support/quiet_logger.hpp"
 #include "precondition_trap.hpp"
 #include "qvntuner/catalog.hpp"
 
@@ -27,7 +28,7 @@ qvntuner::Options options_for(std::string backend)
 TEST_CASE("The catalog lists the names the registry of the build holds, and holds each of them", "[host][catalog]")
 {
     qvn::session::BackendCatalogue registry;
-    REQUIRE(qvn::host::BuiltInBackends().add_to(registry));
+    REQUIRE(qvn::host::BuiltInBackends(qvn::testing::quiet_logger()).add_to(registry));
     const BackendCatalog catalog;
 
     CHECK(catalog.names() == registry.names());

@@ -4,6 +4,9 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+
+#include <spdlog/logger.h>
 
 #include "application/log_failure_reporter.hpp"
 #include "session/backend_catalogue.hpp"
@@ -21,6 +24,10 @@ enum class Composition {
 /// @brief Fills a catalogue with every backend built into this program.
 class BuiltInBackends final {
 public:
+    /// @brief Makes the composition.
+    /// @param log Receives the lines of the native bridges and of the streams; null counts each line as a failure.
+    explicit BuiltInBackends(std::shared_ptr<spdlog::logger> log) noexcept : log_(std::move(log)) {}
+
     /// @brief Adds the backends.
     /// @param catalogue The catalogue to fill.
     /// @param failures The optional receiver for escaped native notice failures.
@@ -33,6 +40,9 @@ public:
     /// @param revision The host's compiled source revision.
     /// @return Success, or a named runtime refusal.
     [[nodiscard]] std::expected<void, std::string> verify_runtime(std::string_view revision) const;
+
+private:
+    std::shared_ptr<spdlog::logger> log_;
 };
 
 } // namespace qvn::host

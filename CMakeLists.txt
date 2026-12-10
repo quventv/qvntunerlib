@@ -56,6 +56,11 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         OUTPUT_VARIABLE _clang_runtime OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
     link_libraries("${_clang_runtime}")
 endif()
+# CMake repeats the archives a static library needs.
+# The Apple linker warns of each repeat; the order is correct.
+if(APPLE)
+    add_link_options("LINKER:-no_warn_duplicate_libraries")
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

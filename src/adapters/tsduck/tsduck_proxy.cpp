@@ -35,6 +35,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <tuple>
 #include <stdexcept>
 #include <utility>
@@ -106,12 +107,37 @@ public:
 
     [[nodiscard]] LogFailureReporter* failure_reporter() const noexcept { return failures_.get(); }
 
+    /// @brief Sets the logger that receives the lines of the bridge.
+    /// @param log The logger, which replaces an earlier one; null leaves the bridge with none.
+    void use_log(std::shared_ptr<spdlog::logger> log)
+    {
+        const std::lock_guard lock(log_mutex_);
+        log_ = std::move(log);
+    }
+
+    /// @brief Gets the logger that receives the lines of the bridge.
+    /// @return The logger, or null.
+    [[nodiscard]] std::shared_ptr<spdlog::logger> log() const
+    {
+        const std::lock_guard lock(log_mutex_);
+        return log_;
+    }
+
+    /// @brief Warns once that the bridge came from the folder of the executable.
+    void report_module_folder() const noexcept
+    {
+        if (!library_.beside_executable() || folder_reported_.test_and_set()) { return; }
+        report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_WARN(&logger, "The folder of the library could not be read; {} was loaded from the folder of the executable.", library_.label());
+        });
+    }
+
     template<typename Action>
         requires std::invocable<Action, spdlog::logger&>
     void report(Action&& action) const noexcept
     {
         NoticeDelivery(failures_.get()).dispatch([&] {
-            if (const auto logger = spdlog::default_logger()) { std::forward<Action>(action)(*logger); }
+            if (const auto logger = log()) { std::forward<Action>(action)(*logger); }
             else if (failures_) { failures_->record(); }
         });
     }
@@ -142,6 +168,9 @@ public:
 private:
     NativeBridgeLibrary library_{"qvn_tsduck_bridge", QVN_TD_ABI_VERSION, "qvn_td_version"};
     const std::shared_ptr<LogFailureReporter> failures_;
+    mutable std::mutex log_mutex_;
+    std::shared_ptr<spdlog::logger> log_;
+    mutable std::atomic_flag folder_reported_{};
 };
 
 Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {})
@@ -162,7 +191,7 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
     auto* failures = api.failure_reporter();
     const NoticeDelivery delivery(failures);
     delivery.dispatch([&] {
-        const auto logger = spdlog::default_logger();
+        const auto logger = api.log();
         if (!logger) {
             if (failures) { failures->record(); }
             return;
@@ -789,10 +818,12 @@ std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionParts&
 }
 std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::recording); }
 
-std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures)
+std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures, std::shared_ptr<spdlog::logger> log)
 {
     try {
-        (void)bridge(std::move(failures));
+        auto& api = bridge(std::move(failures));
+        api.use_log(std::move(log));
+        api.report_module_folder();
         return std::shared_ptr<TsduckDecoding>(new TsduckDecoding());
     } catch (const std::exception& error) {
         return std::unexpected(std::string(error.what()));

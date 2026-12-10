@@ -11,6 +11,7 @@
 #include <spdlog/spdlog.h>
 
 #include "adapters/failure_log_level.hpp"
+#include "application/silent_diagnostics.hpp"
 
 #if defined(QVN_HAS_TSDUCK)
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -81,11 +82,13 @@ bool add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr
 #if defined(QVN_HAS_TSDUCK)
 /// @brief Opens the decoder of the build, which a bridge that is missing or of another version refuses by throwing.
 /// @param failures The optional receiver for escaped native notice failures.
+/// @param log Receives the lines of the bridge.
 /// @return The decoder, or what the refusal says: the bridge, the step and the code of the system, with no path.
-std::expected<std::shared_ptr<adapters::TsduckDecoding>, std::string> decoder_of(const std::shared_ptr<application::LogFailureReporter>& failures)
+std::expected<std::shared_ptr<adapters::TsduckDecoding>, std::string> decoder_of(const std::shared_ptr<application::LogFailureReporter>& failures,
+    const std::shared_ptr<spdlog::logger>& log)
 {
     try {
-        return adapters::TsduckDecoding::open(failures);
+        return adapters::TsduckDecoding::open(failures, log);
     } catch (const std::exception& refusal) {
         return std::unexpected(std::string(refusal.what()));
     }
@@ -95,16 +98,18 @@ std::expected<std::shared_ptr<adapters::TsduckDecoding>, std::string> decoder_of
 /// @param catalogue The catalogue to fill.
 /// @param decoding The decoder.
 /// @param failures The optional receiver for escaped native notice failures.
+/// @param log Receives the lines of the streams.
 /// @return Nothing, or the name that was added twice.
 std::expected<void, std::string> add_decoding_backends(session::BackendCatalogue& catalogue,
-    const std::shared_ptr<const application::MultiplexDecoding>& decoding, [[maybe_unused]] const std::shared_ptr<application::LogFailureReporter>& failures)
+    const std::shared_ptr<const application::MultiplexDecoding>& decoding, [[maybe_unused]] const std::shared_ptr<application::LogFailureReporter>& failures,
+    [[maybe_unused]] const std::shared_ptr<spdlog::logger>& log)
 {
 #if defined(QVN_TSDUCK_BRIDGED)
     if (!add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding)) { return std::unexpected("Duplicate backend registration: tsduck"); }
     if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding)) { return std::unexpected("Duplicate backend registration: recording"); }
 #else
     auto platform = std::shared_ptr<adapters::TsduckPlatform>(adapters::TsduckPlatform::create());
-    auto diagnostic = std::make_shared<NativeStreamDiagnostic>("TSDuck", spdlog::default_logger(), failures);
+    auto diagnostic = std::make_shared<NativeStreamDiagnostic>("TSDuck", log, failures);
     if (!catalogue.add("tsduck", [decoding, platform, diagnostic](application::BackendRequest request) {
         request.decoding = decoding;
         request.stream_diagnostic = diagnostic;
@@ -123,9 +128,9 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] sessio
 {
     std::shared_ptr<const application::MultiplexDecoding> decoding;
 #if defined(QVN_HAS_TSDUCK)
-    if (const auto opened = decoder_of(failures)) {
+    if (const auto opened = decoder_of(failures, log_)) {
         decoding = *opened;
-        if (const auto added = add_decoding_backends(catalogue, decoding, failures); !added) { return std::unexpected(added.error()); }
+        if (const auto added = add_decoding_backends(catalogue, decoding, failures, log_); !added) { return std::unexpected(added.error()); }
     } else if (how == Composition::strict) {
         return std::unexpected(opened.error());
     } else {
@@ -135,19 +140,19 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] sessio
 #endif
 #if defined(QVN_HAS_HDHOMERUN)
     if (!add<adapters::HdHomeRunBackend>(catalogue, "hdhomerun", decoding,
-        std::make_shared<NativeStreamDiagnostic>("HDHomeRun", spdlog::default_logger(), failures))) {
+        std::make_shared<NativeStreamDiagnostic>("HDHomeRun", log_, failures))) {
         return std::unexpected("Duplicate backend registration: hdhomerun");
     }
 #endif
 #if defined(QVN_HAS_SATIP)
     if (!add<adapters::SatIpBackend>(catalogue, "satip", decoding,
-        std::make_shared<NativeStreamDiagnostic>("SAT>IP", spdlog::default_logger(), failures))) {
+        std::make_shared<NativeStreamDiagnostic>("SAT>IP", log_, failures))) {
         return std::unexpected("Duplicate backend registration: satip");
     }
 #endif
 #if defined(QVN_HAS_USBHOST)
     if (!add<adapters::UsbHostBackend>(catalogue, "usbhost", decoding,
-        std::make_shared<NativeStreamDiagnostic>("USB", spdlog::default_logger(), failures))) {
+        std::make_shared<NativeStreamDiagnostic>("USB", log_, failures))) {
         return std::unexpected("Duplicate backend registration: usbhost");
     }
 #endif
@@ -178,7 +183,8 @@ std::expected<void, std::string> BuiltInBackends::verify_runtime([[maybe_unused]
         }
 #endif
 #if defined(_WIN32) && defined(QVN_HAS_SATIP) && !defined(_MSC_VER)
-        const adapters::SatIpBridge satip;
+        application::SilentDiagnostics silent;
+        const adapters::SatIpBridge satip(silent);
         if (!matches(satip.source_commit())) {
             return std::unexpected("SAT>IP bridge source revision mismatch");
         }

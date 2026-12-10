@@ -54,15 +54,6 @@ struct Logging {
     std::shared_ptr<spdlog::logger> log;
     std::shared_ptr<application::LogFailureCounter<>> failures;
 };
-/// @brief Retains the process logger for the host lifetime.
-class DefaultLoggerScope final {
-public:
-    explicit DefaultLoggerScope(std::shared_ptr<spdlog::logger> logger) : previous_(spdlog::default_logger())
-    { spdlog::set_default_logger(std::move(logger)); }
-    ~DefaultLoggerScope() { spdlog::set_default_logger(std::move(previous_)); }
-private:
-    std::shared_ptr<spdlog::logger> previous_;
-};
 
 /// @brief Makes the logger of the host: standard error, the rotating file of the data folder and the external telemetry.
 /// @param options The effective host configuration.
@@ -119,7 +110,7 @@ std::string token_from_environment(spdlog::logger& log)
 std::expected<qvntuner::Session, int> open_session(const host::HostOptions& options, const Logging& logging)
 {
     session::BackendCatalogue catalogue;
-    const auto composed = host::BuiltInBackends().add_to(catalogue, logging.failures);
+    const auto composed = host::BuiltInBackends(logging.log).add_to(catalogue, logging.failures);
     if (!composed) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}", composed.error());
         return std::unexpected(1);
@@ -265,7 +256,6 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
 int serve(const host::HostOptions& options, application::HostLifecycle& lifecycle, host::HostMode mode)
 {
     const auto logging = open_logging(options);
-    const DefaultLoggerScope default_logger(logging.log);
     std::string token = token_from_environment(*logging.log);
     if (mode == host::HostMode::child && token.empty()) {
         SPDLOG_LOGGER_ERROR(logging.log, "Child mode requires QVNTUNER_TOKEN.");
@@ -290,8 +280,7 @@ int main(int argc, char* argv[]) try
     }
     if (arguments.size() == 1 && arguments.front() == "--check-runtime") {
         const auto quiet = std::make_shared<spdlog::logger>("runtime-probe", std::make_shared<spdlog::sinks::null_sink_mt>());
-        const DefaultLoggerScope default_logger(quiet);
-        if (const auto runtime = host::BuiltInBackends().verify_runtime(QVN_SOURCE_COMMIT); !runtime) {
+        if (const auto runtime = host::BuiltInBackends(quiet).verify_runtime(QVN_SOURCE_COMMIT); !runtime) {
             std::cerr << runtime.error() << '\n';
             return 2;
         }

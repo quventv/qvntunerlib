@@ -3,6 +3,13 @@ project(qvntuner_consumer LANGUAGES C CXX)
 enable_testing()
 
 find_package(qvntuner ${QVN_REQUIRED_VERSION} CONFIG REQUIRED COMPONENTS server)
+# The configuration restores the module path it extends.
+set(CMAKE_MODULE_PATH "${qvntuner_DIR}/modules;${CMAKE_CURRENT_SOURCE_DIR}")
+set(module_path_before "${CMAKE_MODULE_PATH}")
+find_package(qvntuner ${QVN_REQUIRED_VERSION} CONFIG REQUIRED COMPONENTS server)
+if(NOT CMAKE_MODULE_PATH STREQUAL module_path_before)
+    message(FATAL_ERROR "The package changed the module path: ${CMAKE_MODULE_PATH}, and it was ${module_path_before}.")
+endif()
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,28 +21,38 @@ target_link_libraries(consumer_cxx PRIVATE qvntuner::qvntuner qvntuner::server)
 add_executable(consumer_c main.c)
 target_link_libraries(consumer_c PRIVATE qvntuner::c_api)
 
-# A program that links the archives needs the bridges.
-set(bridges)
-if(WIN32)
-    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/*.dll ${qvntuner_BRIDGE_DIR}/ts*.names ${qvntuner_BRIDGE_DIR}/ts*.xml)
-elseif(APPLE)
-    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/libqvn_*_bridge.dylib)
-endif()
+# A program linking archives copies the bridges beside itself.
 if(WIN32 OR APPLE)
-    if(NOT bridges)
-        message(FATAL_ERROR "The package holds no bridge in ${qvntuner_BRIDGE_DIR}.")
+    if(NOT qvntuner_BRIDGE_FILES)
+        message(FATAL_ERROR "The package names no bridge file for ${qvntuner_BRIDGE_DIR}.")
+    endif()
+    foreach(file IN LISTS qvntuner_BRIDGE_FILES)
+        if(NOT EXISTS "${file}")
+            message(FATAL_ERROR "The package names ${file}, which it does not hold.")
+        endif()
+    endforeach()
+    # The program asks the catalog for each backend.
+    string(FIND "${qvntuner_BRIDGE_FILES}" "qvn_tsduck_bridge" tsduck_at)
+    string(FIND "${qvntuner_BRIDGE_FILES}" "qvn_satip_bridge" satip_at)
+    if(NOT tsduck_at EQUAL -1)
+        target_compile_definitions(consumer_cxx PRIVATE QVN_EXPECT_TSDUCK=1)
+    endif()
+    if(NOT satip_at EQUAL -1)
+        target_compile_definitions(consumer_cxx PRIVATE QVN_EXPECT_SATIP=1)
     endif()
 endif()
+set(beside_the_program ${qvntuner_BRIDGE_FILES} ${qvntuner_RUNTIME_FILES})
+list(REMOVE_DUPLICATES beside_the_program)
 foreach(program IN ITEMS consumer_cxx consumer_c)
-    if(bridges)
+    if(beside_the_program)
         add_custom_command(TARGET ${program} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${bridges} $<TARGET_FILE_DIR:${program}>)
-    endif()
-    # Windows finds a library beside the program.
-    if(WIN32)
-        add_custom_command(TARGET ${program} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${program}> $<TARGET_FILE_DIR:${program}>
-            COMMAND_EXPAND_LISTS)
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${beside_the_program} $<TARGET_FILE_DIR:${program}>)
     endif()
     add_test(NAME ${program} COMMAND ${program} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
+# Only the C program needs the DLL copied.
+if(WIN32)
+    add_custom_command(TARGET consumer_c POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:consumer_c> $<TARGET_FILE_DIR:consumer_c>
+        COMMAND_EXPAND_LISTS)
+endif()
