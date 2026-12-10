@@ -15,9 +15,11 @@ if(QVN_SENTRY)
 endif()
 find_program(QVN_HOST_POWERSHELL NAMES pwsh)
 if(QVN_HOST_POWERSHELL)
+    # The Windows test runner leaves only the system folders on PATH, and the checkout cases need git.
+    find_package(Git REQUIRED)
     add_test(NAME qvn_package_contract COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File
         ${PROJECT_SOURCE_DIR}/tests/packaging/native_package_contract_tests.ps1
-        -Module ${PROJECT_SOURCE_DIR}/cmake/NativePackageContracts.psm1 -Work ${CMAKE_CURRENT_BINARY_DIR})
+        -Module ${PROJECT_SOURCE_DIR}/cmake/NativePackageContracts.psm1 -Work ${CMAKE_CURRENT_BINARY_DIR} -Git ${GIT_EXECUTABLE})
     set_tests_properties(qvn_package_contract PROPERTIES TIMEOUT 90)
 endif()
 if(WIN32 AND "$ENV{CI}" STREQUAL "true" AND TARGET qvn::tsduck)

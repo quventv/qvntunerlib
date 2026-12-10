@@ -1,5 +1,7 @@
-param([Parameter(Mandatory)] [string] $Module, [Parameter(Mandatory)] [string] $Work)
+param([Parameter(Mandatory)] [string] $Module, [Parameter(Mandatory)] [string] $Work, [string] $Git)
 $ErrorActionPreference = 'Stop'
+# The packaging contracts read git from PATH, which a test runner may have narrowed.
+if ($Git) { $env:PATH = (Split-Path $Git -Parent) + [IO.Path]::PathSeparator + $env:PATH }
 Import-Module $Module -Force
 $identityScript = Join-Path $PSScriptRoot '../support/process_identity.ps1'
 . $identityScript
@@ -270,6 +272,7 @@ try {
     Refuses {Get-DpkgInventory @("ii `tlibc6`t2.35","ii `tlibc6`t2.36")} 'duplicate installed inventory'
     Refuses {Get-DpkgInventory @("ii `tmissing")} 'malformed installed inventory'
     Refuses {Assert-NativeCheckout $fixture $revision} 'failed git checkout probe'
+    if (-not (Get-Command git -CommandType Application -ErrorAction Ignore)) { throw 'The checkout cases need git: pass -Git or put it on PATH' }
     $checkout = Join-Path $fixture 'checkout'
     & git init -q -b master $checkout
     & git -C $checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m fixture
