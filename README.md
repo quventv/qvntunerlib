@@ -40,7 +40,7 @@ The trials claim nothing about other hardware. The driver of the stick gives no 
 | Windows x64 | Builds, tests and packages with GCC 16.2 in MSYS2 UCRT64, with the TSDuck and SAT>IP bridges built by MSVC |
 | Windows Arm64 | Builds with clang in MSYS2 CLANGARM64; not guaranteed and not packaged |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder with GCC 16.2 |
-| Linux arm64 | The same builder builds and tests it on an ARM host; no package is made |
+| Linux arm64 | The same builder, started on an ARM host, builds, tests and packages for `linux-arm64`; no ARM host has run it, so nothing of it has been built or tried |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) with AppleClang for Apple silicon, and for Intel under Rosetta on the same Mac; signed and notarized when an identity is given |
 
 GCC 16.2 is the guaranteed compiler of the Windows x64 and Linux payloads. The macOS payload uses AppleClang, which the platform requires. Any other compiler is at the risk of the person who uses it.
