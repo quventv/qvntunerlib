@@ -9,8 +9,8 @@
 namespace qvn::domain {
 
 /// @brief Handles the violation of a precondition for the whole process.
-/// @details A violated precondition has no caller to answer to, so the handler is one for the process, as the violation
-/// handler of C++26 contracts is: it lives in a variable the first use creates and stays there until the process ends.
+/// @details A violated precondition has no caller to answer to, so the handler is one for the process: it lives in a
+/// variable the first use creates and stays there until the process ends.
 /// Its default writes the condition to the standard error and ends the process. A test replaces it with one that throws;
 /// the throw is seen from a function that may throw, and from a `noexcept` one it ends the process all the same, so the
 /// functions that carry a precondition and are checked by a test are not `noexcept`.
@@ -50,14 +50,9 @@ private:
 } // namespace qvn::domain
 
 /// @brief Checks a precondition of a function; it holds in every build.
-/// @details With a compiler that implements the contracts of C++26 and the project's `QVN_NATIVE_CONTRACTS` defined it is
-/// `contract_assert`; otherwise it reports to `qvn::domain::ContractViolation`.
+/// @details A violation is reported to `qvn::domain::ContractViolation`.
 ///
 /// A function with a precondition is not `noexcept`: the contract is narrow, a violation must be observable by a handler that
 /// throws, and a throw leaving a `noexcept` function ends the process. `noexcept` stays where the contract is wide, as in
 /// destructors and moves. Every member of the public interface that carries a precondition has a case that violates it.
-#if defined(QVN_NATIVE_CONTRACTS) && defined(__cpp_contracts)
-#define QVN_EXPECTS(condition) contract_assert(condition)
-#else
 #define QVN_EXPECTS(condition) ((condition) ? static_cast<void>(0) : ::qvn::domain::ContractViolation().report(#condition))
-#endif

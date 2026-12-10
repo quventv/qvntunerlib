@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Changed
+- Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
+
 ### Added
 - Install the library with `cmake --install`: the shared library of the C interface, the archives and headers of the C++ interface, `qvntunerConfig.cmake` with its version file (any version of the same major number), `qvntuner.pc`, and the targets `qvntuner::c_api`, `qvntuner::qvntuner` and `qvntuner::server`. A test installs the build and compiles a project outside the tree against it, in C and in C++.
 - Write the documentation of the public headers with `cmake --build <build> --target docs`; a name, parameter or return value that lacks a comment fails it.
