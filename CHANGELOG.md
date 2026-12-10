@@ -6,6 +6,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Read every SAT>IP frame that has arrived in one read, where each read took one frame and five milliseconds and capped a stream near two megabits a second; count the frames that do not hold whole transport packets and say so, and report a server that never answers its setup as a failure, not as a lost device.
+- End a teletext session as `failed` when reading or decoding throws, where the exception stopped the process; keep every cue of a subtitle page that is rewritten between two reads, tell a cue that no page ended once it has been on show for ten seconds, refuse a new user once a session has decided to end, and let the table wait for its sessions before it goes, even those a lease still holds.
 
 ### Changed
 - Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface needs C23, or C++: it uses `static_assert`, marks every function that returns a status `[[nodiscard]]` and gives the statuses the type of `qvn_status`; the layout of the structures and the exported names are unchanged.
