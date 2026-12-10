@@ -80,10 +80,16 @@ std::string event_of(std::string_view name, const std::string& data)
 
 constexpr std::string_view comment = ": keep-alive\n\n";
 
+/// @brief Refuses a request that found no free seat.
+void refuse_busy(httplib::Response& response)
+{
+    refuse(response, httplib::StatusCode::ServiceUnavailable_503, "teletext.busy");
+}
+
 } // namespace
 
 TeletextRoutes::TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<spdlog::logger> logger, TeletextRouteTimes times)
-    : sessions_(sessions), logger_(std::move(logger)), times_(times), list_text_(list_pattern()), page_text_(page_pattern()), events_text_(events_pattern()),
+    : sessions_(sessions), logger_(std::move(logger)), times_(times), streams_(times.max_streams), waits_(times.max_waits), list_text_(list_pattern()), page_text_(page_pattern()), events_text_(events_pattern()),
       subtitles_text_(subtitles_pattern()), list_path_(list_text_), page_path_(page_text_), events_path_(events_text_), subtitles_path_(subtitles_text_)
 {
     if (!logger_) { throw std::invalid_argument("teletext routes logger"); }
@@ -137,10 +143,12 @@ std::chrono::milliseconds TeletextRoutes::wait_of(const httplib::Request& reques
 
 void TeletextRoutes::list(const httplib::Request& request, httplib::Response& response) const
 {
+    const auto wait = wait_of(request);
+    const auto seat = wait > std::chrono::milliseconds::zero() ? waits_.take() : std::optional<SeatLimit::Seat>();
+    if (wait > std::chrono::milliseconds::zero() && !seat.has_value()) { return refuse_busy(response); }
     auto lease = open_channel(request, response);
     if (!lease.has_value()) { return; }
     const auto& cache = (*lease)->cache();
-    const auto wait = wait_of(request);
     if (wait > std::chrono::milliseconds::zero() && cache.keys().empty()) { static_cast<void>(cache.wait_for_change(0, wait)); }
     const auto sequence = cache.sequence();
     response.set_content(TeletextDocuments().list(cache.keys(), sequence), json);
@@ -154,11 +162,14 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
         refuse(response, httplib::StatusCode::NotFound_404, "teletext.page_unknown");
         return;
     }
+    const auto wait = wait_of(request);
+    const auto seat = wait > std::chrono::milliseconds::zero() ? waits_.take() : std::optional<SeatLimit::Seat>();
+    if (wait > std::chrono::milliseconds::zero() && !seat.has_value()) { return refuse_busy(response); }
     auto lease = open_channel(request, response);
     if (!lease.has_value()) { return; }
     const auto& cache = (*lease)->cache();
     const auto lookup = [&] { return request.matches[3].matched ? cache.find(*wanted) : cache.latest(wanted->magazine, wanted->page); };
-    const auto deadline = std::chrono::steady_clock::now() + wait_of(request);
+    const auto deadline = std::chrono::steady_clock::now() + wait;
     auto sequence = cache.sequence();
     auto found = lookup();
     while (!found.has_value() && !cache.closed()) {
@@ -177,11 +188,14 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
 
 void TeletextRoutes::events(const httplib::Request& request, httplib::Response& response) const
 {
+    auto seat = streams_.take();
+    if (!seat.has_value()) { return refuse_busy(response); }
     auto opened = open_channel(request, response);
     if (!opened.has_value()) { return; }
     auto lease = std::make_shared<TeletextLease>(std::move(*opened));
+    const auto held = std::make_shared<SeatLimit::Seat>(std::move(*seat));
     response.set_header("Cache-Control", "no-store");
-    response.set_chunked_content_provider(stream, [this, lease, seen = (*lease)->cache().sequence(), first = true](std::size_t, httplib::DataSink& sink) mutable {
+    response.set_chunked_content_provider(stream, [this, lease, held, seen = (*lease)->cache().sequence(), first = true](std::size_t, httplib::DataSink& sink) mutable {
         try {
             const auto& cache = (*lease)->cache();
             const TeletextDocuments documents;
@@ -217,6 +231,8 @@ void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Respons
         refuse(response, httplib::StatusCode::NotFound_404, "teletext.page_unknown");
         return;
     }
+    auto seat = streams_.take();
+    if (!seat.has_value()) { return refuse_busy(response); }
     auto opened = open_channel(request, response);
     if (!opened.has_value()) { return; }
 
@@ -225,12 +241,13 @@ void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Respons
         std::vector<application::teletext::TeletextCue> waiting;
     };
     struct Stream {
-        Stream(TeletextLease held, const TeletextPageKey& chosen)
-            : lease(std::move(held)), key(chosen), seen(lease->cache().sequence()), extractor(chosen.magazine, chosen.page, cues, stats)
+        Stream(TeletextLease held, SeatLimit::Seat taken, const TeletextPageKey& chosen)
+            : lease(std::move(held)), seat(std::move(taken)), key(chosen), seen(lease->cache().sequence()), extractor(chosen.magazine, chosen.page, cues, stats)
         {
         }
 
         TeletextLease lease;
+        SeatLimit::Seat seat;
         TeletextPageKey key;
         std::uint64_t seen;
         Cues cues;
@@ -238,7 +255,7 @@ void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Respons
         application::teletext::TeletextSubtitleExtractor extractor;
         bool flushed = false;
     };
-    auto state = std::make_shared<Stream>(std::move(*opened), *wanted);
+    auto state = std::make_shared<Stream>(std::move(*opened), std::move(*seat), *wanted);
     response.set_header("Cache-Control", "no-store");
     response.set_chunked_content_provider(stream, [this, state, first = true](std::size_t, httplib::DataSink& sink) mutable {
         try {

@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include "delivery/teletext_documents.hpp"
+#include "delivery/teletext_routes.hpp"
 #include "../application/teletext_page_builder.hpp"
 
 using namespace qvn;
@@ -45,4 +46,18 @@ TEST_CASE("The shared labels are the page numbers the library writes", "[teletex
         CHECK(documents.label(each.at("magazine").get<std::uint8_t>(), each.at("page").get<std::uint8_t>()) == each.at("text").get<std::string>());
     }
     CHECK(all.at("labels").size() == 2);
+}
+
+TEST_CASE("The shared limits are the defaults of the routes and the refusal they answer with", "[teletext][contract]")
+{
+    const auto all = cases();
+    const auto& limits = all.at("limits");
+    const delivery::TeletextRouteTimes defaults;
+
+    CHECK(limits.at("streams").get<std::size_t>() == defaults.max_streams);
+    CHECK(limits.at("waits").get<std::size_t>() == defaults.max_waits);
+    CHECK(limits.at("longestWaitMilliseconds").get<long long>() == defaults.longest_wait.count());
+    CHECK(limits.at("keepAliveMilliseconds").get<long long>() == defaults.keep_alive.count());
+    CHECK(limits.at("refusal").at("status").get<int>() == 503);
+    CHECK(limits.at("refusal").at("code").get<std::string>() == "teletext.busy");
 }

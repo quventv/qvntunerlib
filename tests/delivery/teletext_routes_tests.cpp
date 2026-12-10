@@ -24,7 +24,7 @@ constexpr std::uint16_t pid = testing::teletext_pid;
 
 /// @brief Holds the table of sessions, its fakes, the logger and the routes.
 struct Rig {
-    Rig() { logger->set_level(spdlog::level::trace); }
+    explicit Rig(delivery::TeletextRouteTimes chosen = delivery::TeletextRouteTimes{2000ms, 50ms}) : times(chosen) { logger->set_level(spdlog::level::trace); }
 
     std::ostringstream lines;
     std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
@@ -33,7 +33,8 @@ struct Rig {
     application::teletext::TeletextSessionLimits sessions_limits = testing::limits(30000ms);
     application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
         sessions_limits, [](const application::teletext::TeletextSessionReport&) {}};
-    delivery::TeletextRoutes routes{sessions, logger, delivery::TeletextRouteTimes{2000ms, 50ms}};
+    delivery::TeletextRouteTimes times;
+    delivery::TeletextRoutes routes{sessions, logger, times};
 };
 
 /// @brief Reads the body of a stream as it arrives and tells when a text has been seen.
@@ -43,8 +44,11 @@ public:
     {
         const std::scoped_lock lock(mutex);
         body.append(data, size);
-        return true;
+        return !leaving.load();
     }
+
+    /// @brief Makes the next chunk end the download, as a client that goes away does.
+    void leave() { leaving = true; }
 
     [[nodiscard]] bool contains(const std::string& text) const
     {
@@ -61,6 +65,7 @@ public:
 private:
     mutable std::mutex mutex;
     std::string body;
+    std::atomic<bool> leaving{false};
 };
 
 /// @brief Reads an event stream on a thread until the server ends it.
@@ -445,4 +450,78 @@ TEST_CASE("The routes log at Debug without the channel names or the paths and re
     CHECK(logged.find("Teletext of channel 99 was refused: teletext.absent") != std::string::npos);
     CHECK(logged.find("/api/") == std::string::npos);
     CHECK_THROWS_AS(delivery::TeletextRoutes(rig.sessions, nullptr), std::invalid_argument);
+}
+
+TEST_CASE("Streams past the limit are refused and a seat frees when the client leaves", "[delivery][teletext][routes][limits]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms, 1, 4});
+    Served served(rig.routes);
+    auto first = std::make_unique<Listening>(served, "/api/v1/channels/7/teletext/events");
+    REQUIRE(testing::eventually([&] { return first->collected.contains("event: open"); }));
+    CHECK(rig.routes.streams_open() == 1);
+
+    const auto events = served.get("/api/v1/channels/7/teletext/events");
+    const auto subtitles = served.get("/api/v1/channels/7/teletext/subtitles/888");
+    const auto list = served.get("/api/v1/channels/7/teletext");
+    first->collected.leave();
+    REQUIRE(testing::eventually([&] { return rig.routes.streams_open() == 0; }));
+    Listening second(served, "/api/v1/channels/7/teletext/events");
+    const bool seated = testing::eventually([&] { return second.collected.contains("event: open"); });
+    rig.streams.state_of(7)->end(application::StreamEnd::source_ended);
+
+    REQUIRE(events);
+    CHECK(events->status == 503);
+    CHECK(events->body == R"({"code":"teletext.busy"})");
+    REQUIRE(subtitles);
+    CHECK(subtitles->status == 503);
+    CHECK(subtitles->body == R"({"code":"teletext.busy"})");
+    REQUIRE(list);
+    CHECK(list->status == 200);
+    CHECK(seated);
+}
+
+TEST_CASE("A refused stream opens nothing and keeps no seat", "[delivery][teletext][routes][limits]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms, 0, 4});
+    Served served(rig.routes);
+
+    const auto answer = served.get("/api/v1/channels/7/teletext/events");
+
+    REQUIRE(answer);
+    CHECK(answer->status == 503);
+    CHECK(rig.streams.opens == 0);
+    CHECK(rig.routes.streams_open() == 0);
+}
+
+TEST_CASE("Waits past the limit are refused, a request that does not wait is not, and the seat frees at the end", "[delivery][teletext][routes][limits]")
+{
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms, 4, 1});
+    Served served(rig.routes);
+    int first_status = 0;
+    std::thread waiting([&] {
+        const auto answer = served.get("/api/v1/channels/7/teletext/199?wait=2000");
+        first_status = answer ? answer->status : -1;
+    });
+    REQUIRE(testing::eventually([&] { return rig.routes.waits_open() == 1 && rig.streams.opens == 1; }));
+
+    const auto page = served.get("/api/v1/channels/7/teletext/199?wait=100");
+    const auto list = served.get("/api/v1/channels/7/teletext?wait=100");
+    const auto quick = served.get("/api/v1/channels/7/teletext/199");
+    rig.streams.state_of(7)->end(application::StreamEnd::source_ended);
+    waiting.join();
+    const auto again = served.get("/api/v1/channels/7/teletext/199?wait=100");
+
+    REQUIRE(page);
+    CHECK(page->status == 503);
+    CHECK(page->body == R"({"code":"teletext.busy"})");
+    REQUIRE(list);
+    CHECK(list->status == 503);
+    REQUIRE(quick);
+    CHECK(quick->status == 404);
+    CHECK(quick->body == R"({"code":"teletext.page_unknown"})");
+    CHECK(first_status == 404);
+    REQUIRE(again);
+    CHECK(again->status == 404);
+    CHECK(again->body == R"({"code":"teletext.page_unknown"})");
+    CHECK(rig.routes.waits_open() == 0);
 }

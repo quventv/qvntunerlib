@@ -12,6 +12,7 @@
 #include "application/teletext/teletext_sessions.hpp"
 #include "delivery/diagnostic_channel.hpp"
 #include "delivery/route_group.hpp"
+#include "delivery/seat_limit.hpp"
 #include "delivery/teletext_documents.hpp"
 
 namespace qvn::delivery {
@@ -22,12 +23,17 @@ struct TeletextRouteTimes {
     std::chrono::milliseconds longest_wait{10'000};
     /// @brief How often an idle event stream sends a comment, so a closed connection is noticed.
     std::chrono::milliseconds keep_alive{15'000};
+    /// @brief How many event and subtitle streams may be open at once, each holding a worker of the frontend.
+    std::size_t max_streams = 4;
+    /// @brief How many requests may wait for a page at once with `wait`, each holding a worker of the frontend.
+    std::size_t max_waits = 4;
 };
 
 /// @brief Serves the teletext of the channels of the line-up.
 /// @details Every route asks the table of sessions for the session of the channel, which opens the channel as one more
 /// viewer of its multiplex on the first request and shares it afterwards. The routes only read, so they ask for no token.
-/// An event stream holds one worker of the frontend for as long as it is open.
+/// An event stream holds one worker of the frontend for as long as it is open, and a request that waits holds one for the
+/// wait; both are limited, and a request past the limit is refused with 503 `teletext.busy`.
 class TeletextRoutes final : public RouteGroup {
 public:
     /// @brief Makes the group.
@@ -45,6 +51,14 @@ public:
     /// @inheritdoc
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
+    /// @brief Gets how many event and subtitle streams are open.
+    /// @return The count.
+    [[nodiscard]] std::size_t streams_open() const noexcept { return streams_.taken(); }
+
+    /// @brief Gets how many requests are waiting for a page.
+    /// @return The count.
+    [[nodiscard]] std::size_t waits_open() const noexcept { return waits_.taken(); }
+
 private:
     [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] std::chrono::milliseconds wait_of(const httplib::Request& request) const;
@@ -57,6 +71,8 @@ private:
     std::shared_ptr<spdlog::logger> logger_;
     TeletextRouteTimes times_;
     DiagnosticChannel diagnostic_;
+    mutable SeatLimit streams_;
+    mutable SeatLimit waits_;
     std::string list_text_;
     std::string page_text_;
     std::string events_text_;
