@@ -4,7 +4,6 @@
 2 src/adapters/packetinput/packet_input.hpp
 1 src/adapters/satip/satip_session.cpp
 1 src/adapters/usbhost/usbhost_session.cpp
-1 src/application/scan_use_case.cpp
 1 src/application/teletext/page_renderer.cpp
 1 src/application/teletext/pes_reader.cpp
 1 src/host/built_in_backends.cpp

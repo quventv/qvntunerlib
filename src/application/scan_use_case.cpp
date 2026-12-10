@@ -56,6 +56,24 @@ std::set<MultiplexKey> known_carriers(const std::vector<CarrierAlternatives>& gr
     return known;
 }
 
+/// @brief Keeps the services a locked carrier gave, or tells why it gave none.
+/// @param checkpoint Takes the carrier and its services.
+/// @param selected The carrier that locked.
+/// @param key The identity of that carrier.
+/// @param services What the tuner read from it.
+/// @return The issue to report, or nothing when the services were read.
+std::optional<ScanIssue> keep_lock(ScanCheckpoint& checkpoint, std::shared_ptr<const domain::Multiplex> selected, const MultiplexKey& key,
+    std::expected<std::vector<ScannedService>, TunerError>& services)
+{
+    if (!services) { return ScanIssue{key, services.error()}; }
+    checkpoint.locked_carriers.push_back(std::move(selected));
+    for (auto& service : *services) {
+        service.carrier = key;
+        checkpoint.found.push_back(std::move(service));
+    }
+    return std::nullopt;
+}
+
 /// @brief Adds the carriers the air named as groups of their own, up to the limit, once each.
 void append_discovered(std::vector<std::shared_ptr<const domain::Multiplex>>& discovered, std::set<MultiplexKey>& known,
     std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint, ScanReport& report)
@@ -109,16 +127,7 @@ ScanUseCase::GroupOutcome ScanUseCase::scan_group(Tuner& tuner, const CarrierDis
         const auto selected = actual ? actual : candidate;
         const auto key = reader.read(*selected);
         known.insert(key);
-        if (services) {
-            outcome.issue.reset();
-            checkpoint.locked_carriers.push_back(selected);
-            for (auto& service : *services) {
-                service.carrier = key;
-                checkpoint.found.push_back(std::move(service));
-            }
-        } else {
-            outcome.issue = ScanIssue{key, services.error()};
-        }
+        outcome.issue = keep_lock(checkpoint, selected, key, services);
         if (discovery && has_evidence) {
             outcome.discovered = discovery->discovered_carriers();
         }
