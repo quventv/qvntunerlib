@@ -163,6 +163,9 @@ qvntuner::Modulation ValueMapping::of(application::Modulation value) const noexc
     case Internal::qam_256: return qvntuner::Modulation::qam_256;
     case Internal::vsb_8: return qvntuner::Modulation::vsb_8;
     case Internal::vsb_16: return qvntuner::Modulation::vsb_16;
+    case Internal::psk_8: return qvntuner::Modulation::psk_8;
+    case Internal::apsk_16: return qvntuner::Modulation::apsk_16;
+    case Internal::apsk_32: return qvntuner::Modulation::apsk_32;
     }
     std::unreachable();
 }
@@ -225,6 +228,7 @@ qvntuner::ProbeStepKind ValueMapping::of(application::ProbeStepKind value) const
     case Internal::delivery_systems: return qvntuner::ProbeStepKind::delivery_systems;
     case Internal::statistics: return qvntuner::ProbeStepKind::statistics;
     case Internal::topology: return qvntuner::ProbeStepKind::topology;
+    case Internal::driver: return qvntuner::ProbeStepKind::driver;
     case Internal::vendor_registry: return qvntuner::ProbeStepKind::vendor_registry;
     case Internal::trial: return qvntuner::ProbeStepKind::trial;
     }
@@ -252,6 +256,8 @@ qvntuner::PassportNotice ValueMapping::of(application::PassportNotice value) con
     case Internal::bda_malformed_id: return qvntuner::PassportNotice::bda_malformed_id;
     case Internal::unknown_delivery_system: return qvntuner::PassportNotice::unknown_delivery_system;
     case Internal::statistics_not_reported: return qvntuner::PassportNotice::statistics_not_reported;
+    case Internal::quirk_applied: return qvntuner::PassportNotice::quirk_applied;
+    case Internal::statistic_scale_unknown: return qvntuner::PassportNotice::statistic_scale_unknown;
     }
     std::unreachable();
 }
@@ -303,7 +309,7 @@ qvntuner::Passport ValueMapping::of(const application::DevicePassport& passport)
     for (const auto& measure : passport.measures) {
         mapped.measures.push_back({of(measure.kind), of(measure.unit), of(measure.scale), of(measure.source)});
     }
-    mapped.shared_demodulator_group = passport.shared_demodulator_group;
+    mapped.tuner_group = passport.tuner_group;
     for (const auto& step : passport.steps) { mapped.steps.push_back({of(step.step), of(step.result), failure_of(step.code)}); }
     for (const auto notice : passport.notices) { mapped.notices.push_back(of(notice)); }
     if (passport.trial) {

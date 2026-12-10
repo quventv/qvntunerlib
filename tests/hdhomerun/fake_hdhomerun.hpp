@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "hdhomerun_wire_fixture.hpp"
@@ -90,7 +91,7 @@ private:
         if (listener_ == invalid) {
             return false;
         }
-        const auto local = delivery::UdpSocket::address(address, port);
+        const auto local = delivery::UdpAddresses().address(address, port);
         if (local && ::bind(listener_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) == 0 && ::listen(listener_, 4) == 0
             && discovery_.start(address, port)) {
             return true;
@@ -284,7 +285,7 @@ private:
         while (!stop.stop_requested()) {
             const auto port_number = target_.load();
             if (port_number != 0) {
-                const auto destination = delivery::UdpSocket::address("127.0.0.1", port_number);
+                const auto destination = delivery::UdpAddresses().address("127.0.0.1", port_number);
                 if (destination) {
                     video_socket_.send(bytes, *destination);
                 }
@@ -296,7 +297,7 @@ private:
     HdHomeRunWireFixture wire_;
     delivery::UdpSocket video_socket_;
     delivery::HdHomeRunDiscoveryResponder discovery_{delivery::HdHomeRunDiscovery(0x10AB12C5, 2), 5004,
-        std::make_shared<spdlog::logger>("fake")};
+        std::make_shared<application::SilentDiagnostics>()};
     Socket listener_ = invalid;
     std::atomic<bool> busy_{false};
     std::atomic<bool> omit_lock_{false};

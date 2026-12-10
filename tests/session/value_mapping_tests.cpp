@@ -173,7 +173,7 @@ TEST_CASE("A passport keeps every field it read and nothing it did not", "[sessi
     CHECK(mapped.measures[0].unit == qvntuner::MeasureUnit::db);
     CHECK(mapped.measures[0].scale == qvntuner::MeasureScale::calibrated);
     CHECK(mapped.measures[0].source == qvntuner::MeasureSource::bda_vendor);
-    CHECK(mapped.shared_demodulator_group == std::optional<std::uint32_t>(1));
+    CHECK(mapped.tuner_group == std::optional<std::uint32_t>(1));
     REQUIRE(mapped.steps.size() == 2);
     CHECK(mapped.steps[0].step == qvntuner::ProbeStepKind::topology);
     CHECK(mapped.steps[0].result == qvntuner::ProbeResult::ok);
@@ -198,7 +198,7 @@ TEST_CASE("A passport on which nothing was read maps to one on which nothing is 
     CHECK(mapped.steps.empty());
     CHECK(mapped.notices.empty());
     CHECK_FALSE(mapped.driver_name);
-    CHECK_FALSE(mapped.shared_demodulator_group);
+    CHECK_FALSE(mapped.tuner_group);
     CHECK_FALSE(mapped.trial);
 }
 namespace {
@@ -227,17 +227,18 @@ TEST_CASE("Every closed vocabulary of the passport reaches the public enumerator
         DeliverySystem::dvb_h, DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc,
         DeliverySystem::atsc_mh, DeliverySystem::dtmb, DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss});
     expect_same_codes(std::array{Modulation::qpsk, Modulation::qam_16, Modulation::qam_32, Modulation::qam_64, Modulation::qam_128,
-        Modulation::qam_256, Modulation::vsb_8, Modulation::vsb_16});
+        Modulation::qam_256, Modulation::vsb_8, Modulation::vsb_16, Modulation::psk_8, Modulation::apsk_16, Modulation::apsk_32});
     expect_same_codes(std::array{MeasureKind::strength, MeasureKind::quality, MeasureKind::snr, MeasureKind::ber});
     expect_same_codes(std::array{MeasureUnit::dbm, MeasureUnit::db, MeasureUnit::percent, MeasureUnit::raw, MeasureUnit::count});
     expect_same_codes(std::array{MeasureScale::calibrated, MeasureScale::uncalibrated, MeasureScale::unknown});
     expect_same_codes(std::array{MeasureSource::bda_vendor, MeasureSource::bda_standard, MeasureSource::linux_dtv_stat,
         MeasureSource::usb_socket, MeasureSource::sat_ip});
     expect_same_codes(std::array{ProbeStepKind::open, ProbeStepKind::info, ProbeStepKind::delivery_systems, ProbeStepKind::statistics,
-        ProbeStepKind::topology, ProbeStepKind::vendor_registry, ProbeStepKind::trial});
+        ProbeStepKind::topology, ProbeStepKind::driver, ProbeStepKind::vendor_registry, ProbeStepKind::trial});
     expect_same_codes(std::array{ProbeResult::ok, ProbeResult::unsupported, ProbeResult::failed, ProbeResult::skipped});
     expect_same_codes(std::array{PassportNotice::bda_unknown, PassportNotice::bda_uncalibrated, PassportNotice::bda_malformed_id,
-        PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported});
+        PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported, PassportNotice::quirk_applied,
+        PassportNotice::statistic_scale_unknown});
 }
 TEST_CASE("An event of the guide keeps its times, its texts, each main genre once and the ratings that name an age", "[session][values][guide]")
 {

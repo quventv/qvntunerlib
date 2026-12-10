@@ -130,6 +130,12 @@ enum class Modulation {
     vsb_8,
     /// @brief 16-VSB.
     vsb_16,
+    /// @brief 8PSK.
+    psk_8,
+    /// @brief 16APSK.
+    apsk_16,
+    /// @brief 32APSK.
+    apsk_32,
 };
 
 /// @brief Gets the name of a modulation.
@@ -146,6 +152,9 @@ enum class Modulation {
     case Modulation::qam_256: return "256-QAM";
     case Modulation::vsb_8: return "8-VSB";
     case Modulation::vsb_16: return "16-VSB";
+    case Modulation::psk_8: return "8PSK";
+    case Modulation::apsk_16: return "16APSK";
+    case Modulation::apsk_32: return "32APSK";
     }
     return "unknown";
 }
@@ -269,6 +278,8 @@ enum class ProbeStepKind {
     statistics,
     /// @brief Reading the topology of the tuner nodes.
     topology,
+    /// @brief Reading the driver package of the device and the receiver its filters stand on.
+    driver,
     /// @brief Looking the model up in the registry of the makers.
     vendor_registry,
     /// @brief Tuning a carrier to see the device lock.
@@ -286,6 +297,7 @@ enum class ProbeStepKind {
     case ProbeStepKind::delivery_systems: return "delivery-systems";
     case ProbeStepKind::statistics: return "statistics";
     case ProbeStepKind::topology: return "topology";
+    case ProbeStepKind::driver: return "driver";
     case ProbeStepKind::vendor_registry: return "vendor-registry";
     case ProbeStepKind::trial: return "trial";
     }
@@ -330,6 +342,10 @@ enum class PassportNotice {
     unknown_delivery_system,
     /// @brief The frontend reports no scale for a statistic until it has locked.
     statistics_not_reported,
+    /// @brief The table of device quirks removed a delivery system the driver lists but cannot tune.
+    quirk_applied,
+    /// @brief The driver reports a statistic in a scale this library has no name for.
+    statistic_scale_unknown,
 };
 
 /// @brief Gets the code of a notice in the passport document.
@@ -343,6 +359,8 @@ enum class PassportNotice {
     case PassportNotice::bda_malformed_id: return "BDA_MALFORMED_ID";
     case PassportNotice::unknown_delivery_system: return "UNKNOWN_DELIVERY_SYSTEM";
     case PassportNotice::statistics_not_reported: return "STATISTICS_NOT_REPORTED";
+    case PassportNotice::quirk_applied: return "QUIRK_APPLIED";
+    case PassportNotice::statistic_scale_unknown: return "STATISTIC_SCALE_UNKNOWN";
     }
     return "unknown";
 }
@@ -440,8 +458,9 @@ struct Passport {
     std::vector<PassportSystem> systems{};
     /// @brief The measurements the device offers.
     std::vector<PassportMeasure> measures{};
-    /// @brief The group of tuners that share one demodulator, only when the topology of the device says so.
-    std::optional<std::uint32_t> shared_demodulator_group{};
+    /// @brief The number of the group of tuners the device topology puts this tuner in, as a fact; whether a group shares a
+    /// demodulator is for the reader to conclude.
+    std::optional<std::uint32_t> tuner_group{};
     /// @brief How each step of the probe ended.
     std::vector<PassportStep> steps{};
     /// @brief The notices the probe raised.
