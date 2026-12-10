@@ -13,11 +13,12 @@ using namespace std::chrono_literals;
 
 namespace {
 
-DevicePassport passport_of(std::size_t ordinal, ProbeResult result = ProbeResult::ok)
+DevicePassport passport_of(std::size_t ordinal, ProbeResult result = ProbeResult::ok, PassportPlatform platform = PassportPlatform::windows,
+    ProbeResult statistics = ProbeResult::ok)
 {
-    return DevicePassport{.platform = PassportPlatform::windows,
+    return DevicePassport{.platform = platform,
         .device = {.ordinal = ordinal, .vendor_id = std::nullopt, .product_id = std::nullopt, .model = DeviceText(std::string("Any device")), .driver = DriverIdentity{}},
-        .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {{ProbeStepKind::topology, result, std::nullopt}}, .notices = {},
+        .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {{ProbeStepKind::topology, result, std::nullopt}, {ProbeStepKind::statistics, statistics, std::nullopt}}, .notices = {},
         .trial = std::nullopt};
 }
 
@@ -30,12 +31,14 @@ public:
     {
         ++reads;
         if (refusal.has_value()) { return std::unexpected(*refusal); }
-        return passport_of(ordinal, step);
+        return passport_of(ordinal, step, platform, statistics);
     }
 
     mutable std::size_t reads = 0;
     std::optional<TunerError> refusal;
     ProbeResult step = ProbeResult::ok;
+    PassportPlatform platform = PassportPlatform::windows;
+    ProbeResult statistics = ProbeResult::ok;
     PassportSupport support_ = PassportSupport::read;
 };
 
@@ -141,6 +144,35 @@ TEST_CASE("A passport with a failed step is never kept", "[passport][cache]")
     static_cast<void>(cached.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 2);
+}
+
+TEST_CASE("A Linux passport that offers no statistic yet is read again, as the frontend states them only after a lock", "[passport][cache]")
+{
+    qvn::testing::ManualSteadyClock clock;
+    CountingProbe inner;
+    inner.platform = PassportPlatform::linux_dvb;
+    inner.statistics = ProbeResult::unsupported;
+    const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
+
+    static_cast<void>(cached.probe(device_named("A"), 0));
+    inner.statistics = ProbeResult::ok;
+    static_cast<void>(cached.probe(device_named("A"), 0));
+    static_cast<void>(cached.probe(device_named("A"), 0));
+
+    CHECK(inner.reads == 2);
+}
+
+TEST_CASE("A passport without statistics is kept where the platform declares them for the model", "[passport][cache]")
+{
+    qvn::testing::ManualSteadyClock clock;
+    CountingProbe inner;
+    inner.statistics = ProbeResult::unsupported;
+    const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
+
+    static_cast<void>(cached.probe(device_named("A"), 0));
+    static_cast<void>(cached.probe(device_named("A"), 0));
+
+    CHECK(inner.reads == 1);
 }
 
 TEST_CASE("A lifetime of zero or less keeps nothing", "[passport][cache]")

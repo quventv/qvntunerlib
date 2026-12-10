@@ -33,7 +33,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Limit the work teletext asks of the host to two channels at a time and four streams and four waits at once; a request past a limit answers `503` with `teletext.session_limit`, `teletext.opening` or `teletext.busy`.
 
 ### Changed
-- Keep the passport of a tuner for ten minutes while its device is unchanged, where every request read the machine again.
+- Keep the passport of a tuner for ten minutes while its device is unchanged, where every request read the machine again; a Linux passport without statistics, which the frontend states only after a lock, is read again.
 - Keep at most eight mebibytes of teletext pages for a channel, and give them back when its session ends for want of a user.
 - Write the document of a teletext page once while the page is unchanged.
 - Read the transport packets of a teletext session where they arrive and receive from the USB driver without clearing a buffer each time.

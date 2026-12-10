@@ -14,9 +14,14 @@ namespace qvn::application {
 
 /// @brief Keeps the passport each tuner gave, so that a request does not read the machine again.
 /// @details A passport is kept for one tuner ordinal while the inventory lists the same device there and the lifetime has
-/// not passed. A probe that failed, and a passport holding a step that failed, are never kept, so the next request reads
-/// again. At most `max_entries` ordinals are kept. The probe may be called from any thread; two calls that miss together
-/// both read the machine. The probe it wraps and the clock must outlive it.
+/// not passed. What a passport states of the tuner is fixed: the name, the delivery systems, the limits of frequency and
+/// symbol rate, the driver, the group of tuners and the measures a platform declares for every tuner of the model (Windows,
+/// macOS and the network). One part depends on the state of the tuner when it is read: a Linux frontend gives the scale of its
+/// statistics, which makes the measures, only after its first lock, so a Linux passport whose statistics step did not end
+/// well may be early and is never kept (`linux_frontend_probe_tests.cpp`, "A frontend that reports no statistic is noted
+/// and its step is unsupported"). A probe that failed, and a passport holding a step that failed, are never kept either, so
+/// the next request reads again. At most `max_entries` ordinals are kept. The probe may be called from any thread; two calls
+/// that miss together both read the machine. The probe it wraps and the clock must outlive it.
 class CachedDeviceProbe final : public DeviceCapabilityProbe {
 public:
     /// @brief How long a passport is kept when the host does not say.
