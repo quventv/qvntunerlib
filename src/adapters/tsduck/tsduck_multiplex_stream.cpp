@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "adapters/tsduck/tsduck_session.hpp"
+#include "application/reception_watch.hpp"
 #include "tsAbortInterface.h"
 #include "tsTSPacket.h"
 #include "tsTuner.h"
@@ -82,24 +83,31 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
             TsduckEventReader guide(output_.event);
             std::vector<ts::TSPacket> buffer(packets_per_read);
             auto next_signal = std::chrono::steady_clock::now();
+            application::ReceptionWatch watch(lock_wait_, next_signal);
             while (!stop.stop_requested()) {
                 const std::size_t received = session.tuner().receive(buffer.data(), buffer.size(), &stop_requested);
+                const auto now = std::chrono::steady_clock::now();
                 if (received == 0) {
                     failure = session.failure_reason();
-                    break;
+                    // Silence is a fade until the watch gives up.
+                    if (failure != TunerError::no_signal || watch.lost(now)) { break; }
+                    session.clear_failure();
+                } else {
+                    const std::span<const std::uint8_t> read(buffer.front().b, received * ts::PKT_SIZE);
+                    guide.read(read);
+                    output_.packets(read);
+                    watch.received(now);
                 }
-                const std::span<const std::uint8_t> read(buffer.front().b, received * ts::PKT_SIZE);
-                guide.read(read);
-                output_.packets(read);
-                if (std::chrono::steady_clock::now() >= next_signal) {
-                    next_signal = std::chrono::steady_clock::now() + signal_interval;
+                if (now >= next_signal) {
+                    next_signal = now + signal_interval;
                     if (const auto reading = session.read_signal()) {
                         output_.signal(*reading);
-                        if (!reading->locked) {
-                            failure = TunerError::no_signal;
-                            failed = true;
-                            break;
-                        }
+                        watch.sampled(reading->locked, now);
+                    }
+                    if (watch.lost(now)) {
+                        failure = TunerError::no_signal;
+                        failed = true;
+                        break;
                     }
                 }
             }

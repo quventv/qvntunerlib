@@ -21,6 +21,7 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/null_sink.h>
 
+#include "application/exception_text.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/scan_job.hpp"
@@ -450,6 +451,7 @@ int main(int argc, char* argv[]) try
     const int outcome = serve(*options, **child);
     return (**child).parent_gone() ? 3 : outcome;
 } catch (...) {
-    std::cerr << "The tuner host failed.\n";
+    try { std::cerr << "The tuner host failed: " << qvn::application::exception_text() << '\n'; }
+    catch (...) { std::cerr << "The tuner host failed.\n"; }
     return 1;
 }

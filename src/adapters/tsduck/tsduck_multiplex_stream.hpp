@@ -15,11 +15,12 @@ namespace qvn::adapters {
 class TsduckPlatform;
 
 /// @brief Reads and publishes a tuner multiplex on a dedicated thread.
+/// @details The reception ends once it is silent or without its lock for longer than the lock wait.
 class TsduckMultiplexStream final : public application::MultiplexStream {
 public:
     /// @brief Constructs a stream without opening the device.
     /// @param device TSDuck device name, such as ":0".
-    /// @param lock_wait The longest wait for a lock.
+    /// @param lock_wait The longest wait for a lock, and for packets or the lock to return afterwards.
     /// @param packets Packet fan-out; closed when the stream ends.
     /// @param events Event store; must outlive this object.
     /// @param signal Signal board, updated about once a second; must outlive this object.
@@ -32,7 +33,7 @@ public:
 
     /// @brief Makes a stream with callbacks that receive its output.
     /// @param device The tuner device name.
-    /// @param lock_wait The longest wait for a lock.
+    /// @param lock_wait The longest wait for a lock, and for packets or the lock to return afterwards.
     /// @param output The output callbacks.
     /// @param platform The shared platform; null is refused.
     TsduckMultiplexStream(std::string device, std::chrono::milliseconds lock_wait, StreamOutput output, std::shared_ptr<const TsduckPlatform> platform);

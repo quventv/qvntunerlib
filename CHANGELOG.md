@@ -24,6 +24,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Say in the log what a scan threw when it fails to start, to receive or to complete.
 - Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
+- Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
 
 ## [0.5.4] - 2026-12-09
 

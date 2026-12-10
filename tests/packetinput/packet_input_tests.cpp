@@ -70,12 +70,22 @@ private:
 
 static_assert(adapters::PacketInputSession<Session>);
 
+/// @brief Counts how a reception ended and keeps its last failure.
+class StreamOutcome final : public application::StreamDiagnostic {
+public:
+    void ended() noexcept override { ++normal; }
+    void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
+    std::atomic<unsigned> normal{0}, failures{0};
+    // No case ends cancelled: the value marks no failure reported.
+    std::atomic<application::TunerError> last{application::TunerError::cancelled};
+};
+
 }
 
 TEST_CASE("A packet input does not send a corrupt batch to the decoder or a viewer")
 {
     auto decoder = std::make_shared<Decoder>();
-    application::BackendRequest request{"fake", 10ms, decoder};
+    application::BackendRequest request{"fake", 2s, decoder};
     application::PacketFanOut fanout(1024);
     auto reader = fanout.subscribe();
     qvn::testing::RecordingTelemetry telemetry;
@@ -97,23 +107,15 @@ TEST_CASE("A packet input does not send a corrupt batch to the decoder or a view
 
 TEST_CASE("A failed guide reader ends reception and releases its signal without ending the process")
 {
-    class Outcome final : public application::StreamDiagnostic {
-    public:
-        void ended() noexcept override { ++normal; }
-        void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
-        std::atomic<int> normal{0};
-        std::atomic<int> failures{0};
-        std::atomic<application::TunerError> last{application::TunerError::busy};
-    };
     auto decoder = std::make_shared<Decoder>();
     decoder->fail = true;
-    auto outcome = std::make_shared<Outcome>();
+    auto outcome = std::make_shared<StreamOutcome>();
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
-    adapters::PacketInputStream<Session> stream({"fake", 10ms, decoder, outcome}, 0, packets, guide, board);
+    adapters::PacketInputStream<Session> stream({"fake", 2s, decoder, outcome}, 0, packets, guide, board);
     REQUIRE(stream.start(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000))));
     const auto ended = reader->read(1s);
     REQUIRE_FALSE(ended);
@@ -169,12 +171,17 @@ public:
             std::this_thread::sleep_for(5ms);
             return {};
         }
+        // One batch, thirty silent reads, one batch, then silence.
+        if (script_ == "fade" && ++fade_reads_ != 1 && fade_reads_ != 32) {
+            return {};
+        }
         delivered_ = true;
         return bytes_;
     }
     inline static std::atomic<unsigned> reads{0};
 private:
     std::string script_;
+    unsigned fade_reads_ = 0;
     unsigned signals_ = 0;
     bool delivered_ = false;
     std::array<std::uint8_t, 188 * 500> bytes_{};
@@ -230,20 +237,14 @@ TEST_CASE("An unavailable packet diagnostic does not change scan success or norm
     CHECK(services->front().name == "Found");
     CHECK(sink->attempts() == 1);
 
-    class Outcome final : public application::StreamDiagnostic {
-    public:
-        void ended() noexcept override { ++normal; }
-        void failed(application::TunerError) noexcept override { ++failures; }
-        std::atomic<unsigned> normal{0}, failures{0};
-    };
     const auto decoder = std::make_shared<Decoder>();
-    const auto outcome = std::make_shared<Outcome>();
+    const auto outcome = std::make_shared<StreamOutcome>();
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<Session> stream({"fake", 10ms, decoder, outcome}, 0, packets, guide, board);
+    adapters::PacketInputStream<Session> stream({"fake", 2s, decoder, outcome}, 0, packets, guide, board);
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(1s));
     stream.stop();
@@ -321,7 +322,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
     application::SignalBoard board(1);
     application::PacketFanOut recovering(1'000'000);
     auto reader = recovering.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream({"recover", 10ms, decoder}, 0, recovering, events, board,
+    adapters::PacketInputStream<ScriptedSession> stream({"recover", 2s, decoder}, 0, recovering, events, board,
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(100ms));
@@ -404,15 +405,8 @@ TEST_CASE("A packet input reports an unavailable initial measurement without inf
 
 TEST_CASE("Packet reception reports the actual terminal tuner refusal")
 {
-    class Outcome final : public application::StreamDiagnostic {
-    public:
-        void ended() noexcept override { ++normal; }
-        void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
-        std::atomic<unsigned> normal{0}, failures{0};
-        std::atomic<application::TunerError> last{application::TunerError::failed};
-    };
     auto decoder = std::make_shared<Decoder>();
-    auto outcome = std::make_shared<Outcome>();
+    auto outcome = std::make_shared<StreamOutcome>();
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
@@ -425,4 +419,73 @@ TEST_CASE("Packet reception reports the actual terminal tuner refusal")
     CHECK(outcome->normal == 0);
     CHECK(outcome->failures == 1);
     CHECK(outcome->last == application::TunerError::gone);
+}
+
+TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers again")
+{
+    auto decoder = std::make_shared<Decoder>();
+    auto outcome = std::make_shared<StreamOutcome>();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    application::PacketFanOut packets(1'000'000);
+    auto reader = packets.subscribe();
+    adapters::PacketInputStream<ScriptedSession> stream({"fade", 2s, decoder, outcome}, 0, packets, guide, board, {20ms, 1ms, 5ms, 1ms});
+    REQUIRE(stream.start(carrier));
+
+    std::size_t received = 0;
+    for (const auto until = std::chrono::steady_clock::now() + 2s; received < 2 * 188 * 500 && std::chrono::steady_clock::now() < until;) {
+        if (const auto bytes = reader->read(100ms)) { received += bytes->size(); }
+    }
+
+    CHECK(received == 2 * 188 * 500);
+    stream.stop();
+    CHECK(decoder->batches == 2);
+    CHECK(outcome->failures == 0);
+    CHECK(outcome->normal == 1);
+}
+
+TEST_CASE("A locked packet input that stays silent past its patience ends with no signal, never before")
+{
+    auto decoder = std::make_shared<Decoder>();
+    auto outcome = std::make_shared<StreamOutcome>();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    adapters::PacketInputStream<ScriptedSession> stream({"silent", 40ms, decoder, outcome}, 0, packets, guide, board, {20ms, 1ms, 5ms, 1ms});
+    const auto began = std::chrono::steady_clock::now();
+    REQUIRE(stream.start(carrier));
+
+    CHECK(refusal_of(reader->read(2s)) == application::StreamEnd::source_ended);
+
+    CHECK(std::chrono::steady_clock::now() - began >= 40ms);
+    stream.stop();
+    CHECK(decoder->batches == 0);
+    CHECK(outcome->normal == 0);
+    CHECK(outcome->failures == 1);
+    CHECK(outcome->last == application::TunerError::no_signal);
+}
+
+TEST_CASE("A packet input that lost its lock ends after its patience even while packets arrive")
+{
+    auto decoder = std::make_shared<Decoder>();
+    auto outcome = std::make_shared<StreamOutcome>();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    application::PacketFanOut unread(1024);
+    adapters::PacketInputStream<ScriptedSession> stream({"unlocked-after-decode", 40ms, decoder, outcome}, 0, unread, guide, board, {20ms, 1ms, 5ms, 1ms});
+    REQUIRE(stream.start(carrier));
+
+    for (const auto until = std::chrono::steady_clock::now() + 2s; outcome->failures == 0 && std::chrono::steady_clock::now() < until;) {
+        std::this_thread::sleep_for(1ms);
+    }
+
+    stream.stop();
+    CHECK(decoder->batches > 1);
+    CHECK(outcome->normal == 0);
+    CHECK(outcome->failures == 1);
+    CHECK(outcome->last == application::TunerError::no_signal);
 }

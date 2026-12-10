@@ -51,7 +51,7 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 | `--satip` | Also serve SAT>IP (`--satip-port`, `--satip-description-port`) | off; 8554, 8555 |
 | `--guide-seconds <n>` | Time spent reading the guide on a carrier | 20 |
 | `--name <text>` | Name announced to clients | `Quven tuner` |
-| `--lock-wait-ms <n>` | Time allowed for a tuner to lock | 8000 |
+| `--lock-wait-ms <n>` | Time allowed for a tuner to lock, and for a reception to recover its signal | 8000 |
 | `--config <file>` | `key=value` file; the command line takes precedence | |
 | `--verbose` | Trace and debug logging | off |
 

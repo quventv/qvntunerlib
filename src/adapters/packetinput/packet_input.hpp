@@ -15,6 +15,7 @@
 
 #include "adapters/packetinput/packet_batch.hpp"
 #include "application/multiplex_decoding.hpp"
+#include "application/reception_watch.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner_backend.hpp"
 
@@ -140,12 +141,13 @@ private:
 };
 
 /// @brief Publishes transport packets and guide readings from one concrete transport.
+/// @details The reception ends once it is silent or without its lock for longer than the lock wait of its request.
 /// @tparam Session The concrete transport.
 template <PacketInputSession Session>
 class PacketInputStream final : public application::MultiplexStream {
 public:
     /// @brief Makes a receiver without opening it.
-    /// @param request The source and decoder.
+    /// @param request The source, the decoder and the lock wait, which is also the patience of the reception.
     /// @param index The tuner index.
     /// @param packets The destination of the packets.
     /// @param events The guide store.
@@ -154,7 +156,8 @@ public:
     PacketInputStream(const application::BackendRequest& request, std::size_t index, application::PacketFanOut& packets,
         application::GuideStore& events, application::SignalBoard& signal, PacketInputTiming timing = {})
         : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(signal),
-          reader_(request.decoding ? request.decoding->events(events) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing) {}
+          reader_(request.decoding ? request.decoding->events(events) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing),
+          patience_(request.lock_wait) {}
 
     ~PacketInputStream() override { stop(); }
 
@@ -189,29 +192,31 @@ public:
 private:
     void receive(std::stop_token stop)
     {
-        auto next_signal = std::chrono::steady_clock::now();
-        unsigned failed_readings = 0;
+        using Clock = std::chrono::steady_clock;
+        auto next_signal = Clock::now();
+        application::ReceptionWatch watch(patience_, next_signal);
+        std::optional<application::TunerError> refused;
         std::size_t dropped = 0;
         std::optional<application::TunerError> failure;
         try {
             while (!stop.stop_requested()) {
-                if (std::chrono::steady_clock::now() >= next_signal) {
+                if (const auto now = Clock::now(); now >= next_signal) {
                     const auto reading = session_.signal();
                     if (reading) { signal_.publish(index_, *reading); }
-                    if (!reading || !reading->locked) {
-                        if (++failed_readings == 3) {
-                            failure = reading ? application::TunerError::no_signal : reading.error();
-                            break;
-                        }
-                    } else {
-                        failed_readings = 0;
-                    }
-                    next_signal = std::chrono::steady_clock::now() + timing_.signal_interval;
+                    refused = reading ? std::nullopt : std::optional(reading.error());
+                    watch.sampled(reading && reading->locked, now);
+                    next_signal = Clock::now() + timing_.signal_interval;
+                }
+                // Judged after a due reading, which names the cause.
+                if (watch.lost(Clock::now())) {
+                    failure = refused.value_or(application::TunerError::no_signal);
+                    break;
                 }
                 const auto batch = session_.packets();
                 if (!batch.empty() && PacketBatch().aligned(batch)) {
                     reader_->read(batch);
                     packets_.publish(batch);
+                    watch.received(Clock::now());
                 } else {
                     dropped += !batch.empty() ? 1 : 0;
                     std::this_thread::sleep_for(timing_.idle_pause);
@@ -243,6 +248,8 @@ private:
     std::unique_ptr<application::EventReading> reader_;
     std::shared_ptr<application::StreamDiagnostic> diagnostic_;
     PacketInputTiming timing_;
+    // As long to lock again as it had to lock.
+    std::chrono::milliseconds patience_;
     std::jthread worker_;
     bool ended_ = false;
 };
