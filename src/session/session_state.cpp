@@ -92,7 +92,7 @@ Session::State::~State()
     diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
     guide_refresh.request_stop();
-    pause.wake();
+    pause.close();
     registry->close_all();
 }
 

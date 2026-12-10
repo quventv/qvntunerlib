@@ -26,6 +26,7 @@ void ScanPause::wait()
     application::SteadyClock::time_point seen;
     {
         const std::scoped_lock lock(mutex_);
+        if (closed_) { return; }
         under_way_.push_back(&mine);
         seen = clock_.now();
     }
@@ -36,6 +37,14 @@ void ScanPause::wait()
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - seen);
         clock_.pause(seen, (std::max)(left, std::chrono::milliseconds(1)), woken);
     }
+}
+
+void ScanPause::close() noexcept
+{
+    const std::scoped_lock lock(mutex_);
+    closed_ = true;
+    // NOLINTNEXTLINE(misc-const-correctness) Justification: request_stop is not const.
+    for (std::stop_source* wait : under_way_) { wait->request_stop(); }
 }
 
 std::size_t ScanPause::waiting() const

@@ -31,6 +31,11 @@ public:
     /// @brief Ends every wait under way.
     void wake() noexcept;
 
+    /// @brief Ends every wait under way and every wait to come, for good.
+    /// @details A session that is being destroyed calls it, so a scan that has checked its stop and has not yet begun to wait does not
+    /// hold the destruction for the length of the pause.
+    void close() noexcept;
+
     /// @brief Counts the waits that have read their start from the clock and are still under way.
     /// @details A caller that moves a manual clock waits for this count first, so that a wait cannot read its start after the move.
     [[nodiscard]] std::size_t waiting() const;
@@ -42,6 +47,7 @@ private:
     std::chrono::milliseconds length_;
     const application::SteadyClock& clock_;
     mutable std::mutex mutex_;
+    bool closed_ = false;
     // Each wait owns its stop source.
     std::vector<std::stop_source*> under_way_;
 };

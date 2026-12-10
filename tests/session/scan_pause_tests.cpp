@@ -102,6 +102,25 @@ TEST_CASE("A wake that came before the wait began does not end it", "[session][p
     CHECK(within_two_seconds([&] { return waiter.ended(); }));
 }
 
+TEST_CASE("A pause that was closed ends the waits under way and the waits to come at once", "[session][pause]")
+{
+    ManualSteadyClock clock;
+    ScanPause pause(1h, clock);
+    Waiter under_way(pause);
+    REQUIRE(clock.until_paused(1));
+
+    pause.close();
+    std::atomic<bool> to_come_ended{false};
+    const std::jthread to_come([&] {
+        pause.wait();
+        to_come_ended = true;
+    });
+
+    CHECK(within_two_seconds([&] { return under_way.ended(); }));
+    CHECK(within_two_seconds([&] { return to_come_ended.load(); }));
+    CHECK(pause.waiting() == 0);
+}
+
 TEST_CASE("One wake ends every wait under way", "[session][pause]")
 {
     ManualSteadyClock clock;
