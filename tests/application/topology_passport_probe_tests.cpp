@@ -59,7 +59,7 @@ TEST_CASE("The passport of a Windows device states what the topology read and no
     facts.vendor_extension = true;
     facts.driver_name = "Hauppauge";
     facts.driver_version = "1.2.3.4";
-    const ScriptedReading reading(facts);
+    const ScriptedReading reading{facts};
     qvn::testing::RecordingDiagnostics diagnostics;
 
     const auto passport = TopologyPassportProbe(reading, diagnostics).probe(device_with({"DVB-T", "DVB-T2"}), 4);
@@ -93,7 +93,7 @@ TEST_CASE("The passport of a Windows device states what the topology read and no
 
 TEST_CASE("A device whose topology says nothing keeps the identifiers of the inventory and records each step as unsupported", "[passport][topology]")
 {
-    const ScriptedReading reading(DeviceTopologyFacts{});
+    const ScriptedReading reading{DeviceTopologyFacts{}};
     qvn::testing::RecordingDiagnostics diagnostics;
 
     const auto passport = TopologyPassportProbe(reading, diagnostics).probe(device_with({}), 0);
@@ -119,8 +119,8 @@ TEST_CASE("A tuner on its own carries no group and the group of a shared receive
     DeviceTopologyFacts shared;
     shared.tuner_group = 1;
     shared.demodulator_nodes = 1;
-    const ScriptedReading first(alone);
-    const ScriptedReading second(shared);
+    const ScriptedReading first{alone};
+    const ScriptedReading second{shared};
 
     const auto on_its_own = TopologyPassportProbe(first, diagnostics).probe(device_with({}), 0);
     const auto grouped = TopologyPassportProbe(second, diagnostics).probe(device_with({}), 1);
@@ -135,7 +135,7 @@ TEST_CASE("A tuner on its own carries no group and the group of a shared receive
 
 TEST_CASE("A system name this library has no system for is noticed once and a repeated name is listed once", "[passport][topology]")
 {
-    const ScriptedReading reading(DeviceTopologyFacts{});
+    const ScriptedReading reading{DeviceTopologyFacts{}};
     qvn::testing::RecordingDiagnostics diagnostics;
 
     const auto passport = TopologyPassportProbe(reading, diagnostics).probe(device_with({"DVB-T", "DVB-X", "DVB-T", "DVB-Y"}), 0);
@@ -150,7 +150,7 @@ TEST_CASE("A system name this library has no system for is noticed once and a re
 TEST_CASE("A refused topology reading is the refusal of the probe and is written as a warning", "[passport][topology]")
 {
     const auto refusal = GENERATE(TunerError::gone, TunerError::failed, TunerError::busy);
-    const ScriptedReading reading(std::unexpected(refusal));
+    const ScriptedReading reading{std::unexpected(refusal)};
     qvn::testing::RecordingDiagnostics diagnostics;
 
     const auto passport = TopologyPassportProbe(reading, diagnostics).probe(device_with({"DVB-T"}), 9);

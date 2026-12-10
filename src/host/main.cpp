@@ -286,11 +286,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
     const auto probe = host::PlatformDeviceProbe().make(diagnostics);
     delivery::NativeApiFrontend::RouteGroups groups;
-    if (probe) {
-        groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));
-    } else {
-        SPDLOG_LOGGER_INFO(log, "This platform reads no tuner passport.");
-    }
+    groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));
     delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, log,
         delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
     const auto api_port = api.start(options->listen, options->api_port);

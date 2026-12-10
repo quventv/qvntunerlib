@@ -1,13 +1,14 @@
 #include "host/platform_device_probe.hpp"
 
-#include <exception>
 #include <expected>
 #include <memory>
 #include <string_view>
 #include <utility>
 
 #include "adapters/tsduck/tsduck_topology_reading.hpp"
+#include "application/handled_exception.hpp"
 #include "application/topology_passport_probe.hpp"
+#include "application/unavailable_device_probe.hpp"
 #include "domain/contract.hpp"
 
 namespace qvn::host {
@@ -21,7 +22,7 @@ class OwningBridgeProbe final : public application::DeviceCapabilityProbe {
 public:
     /// @brief Keeps the port the probe writes to.
     /// @param diagnostics The port, which is not null.
-    /// @exception std::runtime_error The bridge could not be loaded.
+    /// @exception std::runtime_error `TsduckTopologyReading` could not load the bridge.
     explicit OwningBridgeProbe(std::shared_ptr<application::Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics)) {}
 
     /// @inheritdoc
@@ -44,9 +45,9 @@ std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(st
     QVN_EXPECTS(diagnostics != nullptr);
     try {
         return std::make_unique<OwningBridgeProbe>(diagnostics);
-    } catch (const std::exception&) {
-        diagnostics->warning(site, "The bridge of the platform could not be loaded; the devices answer no passport.");
-        return nullptr;
+    } catch (...) {
+        diagnostics->warning(site, "The bridge of the platform could not be loaded, so every passport is refused: {}.", application::HandledException().text());
+        return std::make_unique<application::UnavailableDeviceProbe>();
     }
 }
 

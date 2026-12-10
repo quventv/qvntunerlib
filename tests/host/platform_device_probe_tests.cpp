@@ -35,9 +35,15 @@ TEST_CASE("Two probes of Linux are independent of each other", "[host][probe]")
 
 #else
 
-TEST_CASE("A platform without the Linux interface makes no probe", "[host][probe]")
+TEST_CASE("A platform without the Linux interface makes a probe that refuses every device", "[host][probe]")
 {
-    CHECK_FALSE(PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>()));
+    const auto probe = PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>());
+
+    REQUIRE(probe);
+    for (const std::size_t ordinal : {std::size_t{0}, std::size_t{1}, std::size_t{999}}) {
+        const auto passport = probe->probe(TunerDevice{"Any device", "", {}, std::nullopt, std::nullopt}, ordinal);
+        REQUIRE_FALSE(passport);
+    }
 }
 
 #endif

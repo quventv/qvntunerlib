@@ -3,11 +3,13 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <httplib.h>
 #include <spdlog/sinks/base_sink.h>
+#include <spdlog/sinks/null_sink.h>
 #include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
 
+#include "application/unavailable_device_probe.hpp"
 #include "delivery/device_passport_documents.hpp"
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
@@ -160,6 +162,26 @@ TEST_CASE("A probe that fails is a service refusal with the tuner code", "[deliv
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.gone"})");
     CHECK(rig.lines.str().find("[warning]") != std::string::npos);
+}
+
+TEST_CASE("A platform with no passport answers the refusal of its probe on every device", "[delivery][devices][passport]")
+{
+    testing::SettableDevices devices;
+    devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
+    const application::UnavailableDeviceProbe probe;
+    const auto logger = std::make_shared<spdlog::logger>("devices", std::make_shared<spdlog::sinks::null_sink_mt>());
+    delivery::DeviceRoutes routes(devices, probe, logger);
+    Served served(routes);
+
+    for (const auto* path : {"/api/v1/devices/0/capabilities", "/api/v1/devices/1/capabilities"}) {
+        const auto answer = served.get(path);
+        REQUIRE(answer);
+        CHECK(answer->status == 503);
+        CHECK(answer->body == R"({"code":"tuner.failed"})");
+    }
+    const auto unknown = served.get("/api/v1/devices/2/capabilities");
+    REQUIRE(unknown);
+    CHECK(unknown->status == 404);
 }
 
 TEST_CASE("A probe that throws is a failure of the tuner and is logged as an error", "[delivery][devices][passport]")
