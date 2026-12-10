@@ -4,6 +4,7 @@
 
 #include "host/built_in_backends.hpp"
 
+#include <concepts>
 #include <utility>
 #include <exception>
 #include <stdexcept>
@@ -66,6 +67,7 @@ private:
 };
 
 template <typename Backend>
+    requires std::derived_from<Backend, application::TunerBackend> && std::constructible_from<Backend, application::BackendRequest>
 bool add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
     std::shared_ptr<application::StreamDiagnostic> diagnostic = {})
 {

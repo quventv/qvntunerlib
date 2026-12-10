@@ -23,7 +23,7 @@ RecordingLease& RecordingLease::operator=(RecordingLease&& other) noexcept
 RecordingLease::~RecordingLease()
 {
     if (const auto released = release_held(); !released && state_) {
-        state_->diagnostics->debug("session.recording", "A recording lease could not be given back when it was destroyed.");
+        state_->diagnostics->warning("session.recording", "A recording lease could not be given back when it was destroyed.");
     }
 }
 

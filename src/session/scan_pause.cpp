@@ -47,7 +47,8 @@ std::size_t ScanPause::waiting() const
 void ScanPause::wake() noexcept
 {
     const std::scoped_lock lock(mutex_);
-    for (const std::stop_source* wait : under_way_) { wait->request_stop(); }
+    // NOLINTNEXTLINE(misc-const-correctness) Justification: request_stop is not const.
+    for (std::stop_source* wait : under_way_) { wait->request_stop(); }
 }
 
 } // namespace qvn::session

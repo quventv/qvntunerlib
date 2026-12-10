@@ -117,9 +117,11 @@ std::expected<std::vector<ChannelGuide>, Error> Session::guide_now() const
 std::optional<ClockComparison> Session::clock_check() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    const auto reading = state_->network.read();
-    if (!reading) { return std::nullopt; }
-    return ValueMapping().of(*reading);
+    return FaultBoundary(*state_->diagnostics).falling_back("clock check", std::optional<ClockComparison>{}, [this]() -> std::optional<ClockComparison> {
+        const auto reading = state_->network.read();
+        if (!reading) { return std::nullopt; }
+        return ValueMapping().of(*reading);
+    });
 }
 
 std::expected<void, Error> Session::start_guide_refresh()
@@ -159,9 +161,12 @@ std::expected<std::vector<Device>, Error> Session::devices() const
     QVN_EXPECTS(state_ != nullptr);
     const auto entries = state_->inventory_entries();
     if (!entries) { return std::unexpected(entries.error()); }
-    std::vector<Device> devices;
-    for (const auto& entry : *entries) { devices.push_back(ValueMapping().of(entry)); }
-    return devices;
+    return FaultBoundary(*state_->diagnostics).refusing("device listing", Error::tuner_failed, [&]() -> std::expected<std::vector<Device>, Error> {
+        std::vector<Device> devices;
+        devices.reserve(entries->size());
+        for (const auto& entry : *entries) { devices.push_back(ValueMapping().of(entry)); }
+        return devices;
+    });
 }
 
 std::expected<Passport, Error> Session::passport(std::size_t ordinal) const

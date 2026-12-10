@@ -25,6 +25,7 @@
 #include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "session/error_mapping.hpp"
+#include "session/fault_boundary.hpp"
 #include "session/not_null.hpp"
 #include "session/session_access.hpp"
 #include "session/session_dependencies.hpp"
@@ -66,7 +67,9 @@ private:
 };
 
 /// @brief Makes the logger the session writes to: the sink of the caller behind the cap of five lines a minute, or nothing.
-std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSink>& sink)
+/// @param sink The sink of the caller, or none.
+/// @param failures Counts the lines the sink threw on, which are never written anywhere else.
+std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSink>& sink, const std::shared_ptr<application::LogFailureCounter<>>& failures)
 {
     if (!sink) {
         auto silent = std::make_shared<spdlog::logger>("qvntuner", std::make_shared<spdlog::sinks::null_sink_mt>());
@@ -76,8 +79,20 @@ std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSin
     auto capped = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{std::make_shared<LogSinkRelay>(sink)});
     auto logger = std::make_shared<spdlog::logger>("qvntuner", std::move(capped));
     logger->set_level(spdlog::level::trace);
+    logger->set_error_handler([failures](const std::string&) noexcept { failures->record(); });
     return logger;
 }
+
+/// @brief Holds the telemetry a port of lines writes its warnings to, for as long as the port lives.
+struct LinePort {
+    LinePort(const std::shared_ptr<spdlog::logger>& log, const std::shared_ptr<application::LogFailureCounter<>>& failures)
+        : telemetry(log, failures), diagnostics(log, telemetry, failures)
+    {
+    }
+
+    LoggerTelemetry telemetry;
+    LoggerDiagnostics diagnostics;
+};
 
 } // namespace
 
@@ -89,33 +104,35 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
                                             : application::BandPlanRegistry::parse(options.plan_table);
     if (!plans) { return std::unexpected(session::ErrorMapping().of(plans.error().error)); }
     const auto failures = std::make_shared<application::LogFailureCounter<>>();
-    const auto log = logger_of(options.log);
+    const auto log = logger_of(options.log, failures);
     // The port may outlive the session; it keeps its telemetry.
-    const auto lines_telemetry = std::make_shared<LoggerTelemetry>(log, failures);
-    const std::shared_ptr<LoggerDiagnostics> diagnostics(new LoggerDiagnostics(log, *lines_telemetry, failures),
-        [keep = lines_telemetry](LoggerDiagnostics* port) { delete port; });
-    auto backend = catalogue_.make(options.backend, application::BackendRequest{diagnostics, options.source, options.lock_wait});
-    if (!backend) { return std::unexpected(session::ErrorMapping().of(backend.error())); }
-    std::unique_ptr<application::LineupPersistence> persistence;
-    if (options.data_folder.empty()) {
-        persistence = std::make_unique<application::DisabledLineupPersistence>();
-    } else {
-        std::error_code ignored;
-        std::filesystem::create_directories(options.data_folder, ignored);
-        persistence = std::make_unique<FileLineupPersistence>(options.data_folder, log);
-    }
-    session::SessionDependencies dependencies{
-        .backend = session::NotNull<std::unique_ptr<application::TunerBackend>>(std::move(*backend)),
-        .persistence = session::NotNull<std::unique_ptr<application::LineupPersistence>>(std::move(persistence)),
-        .telemetry = session::NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<LoggerTelemetry>(log, failures)),
-        .ids = session::NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<delivery::SystemRecordingLeaseIds>()),
-        .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
-            std::make_shared<const application::BandPlanRegistry>(std::move(*plans))),
-        .diagnostics = session::NotNull<std::shared_ptr<application::Diagnostics>>(diagnostics),
-        .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
-        .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
-        .probe = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait})};
-    return access.assemble(std::move(dependencies), options);
+    const auto line_port = std::make_shared<LinePort>(log, failures);
+    const std::shared_ptr<LoggerDiagnostics> diagnostics(line_port, &line_port->diagnostics);
+    // A backend may throw as it is made.
+    return session::FaultBoundary(*diagnostics).refusing("session open", qvntuner::Error::backend_unavailable, [&]() -> std::expected<qvntuner::Session, qvntuner::Error> {
+        auto backend = catalogue_.make(options.backend, application::BackendRequest{diagnostics, options.source, options.lock_wait});
+        if (!backend) { return std::unexpected(session::ErrorMapping().of(backend.error())); }
+        std::unique_ptr<application::LineupPersistence> persistence;
+        if (options.data_folder.empty()) {
+            persistence = std::make_unique<application::DisabledLineupPersistence>();
+        } else {
+            std::error_code made;
+            std::filesystem::create_directories(options.data_folder, made);
+            if (made) { diagnostics->warning("session.data", "The data folder could not be made, so the line-up is not kept: {}.", made.message()); }
+            persistence = std::make_unique<FileLineupPersistence>(options.data_folder, log);
+        }
+        session::SessionDependencies dependencies{
+            .backend = session::NotNull<std::unique_ptr<application::TunerBackend>>(std::move(*backend)),
+            .persistence = session::NotNull<std::unique_ptr<application::LineupPersistence>>(std::move(persistence)),
+            .telemetry = session::NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<LoggerTelemetry>(log, failures)),
+            .ids = session::NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<delivery::SystemRecordingLeaseIds>()),
+            .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
+                std::make_shared<const application::BandPlanRegistry>(std::move(*plans))),
+            .diagnostics = session::NotNull<std::shared_ptr<application::Diagnostics>>(diagnostics),
+            .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
+            .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
+            .probe = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait})};
+        return access.assemble(std::move(dependencies), options);
+    });
 }
-
 } // namespace qvn::host

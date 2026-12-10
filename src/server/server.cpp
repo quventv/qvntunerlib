@@ -32,7 +32,7 @@ qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Role
 
 qvn::delivery::DeviceIdentity identity_of(const qvn::session::Roles& roles, const ServerOptions& options)
 {
-    return {std::format("{:08X}", options.device_id), options.name, "", roles.backend.tuners()};
+    return {.device_id = std::format("{:08X}", options.device_id), .friendly_name = options.name, .base_url = "", .tuner_count = roles.backend.tuners()};
 }
 
 } // namespace

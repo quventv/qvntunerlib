@@ -48,7 +48,8 @@ public:
     /// @brief Opens a session over the backend the options name.
     /// @param options What the session is made from.
     /// @return The session, or `Error::invalid_option` for an option out of range, `Error::unknown_backend` for a name this
-    /// catalog does not hold, `Error::backend_unavailable` for a backend that could not be made or that has no tuner,
+    /// catalog does not hold, `Error::backend_unavailable` for a backend that could not be made (a library it needs may be missing),
+    /// that has no tuner, or when the backends of this build could not all be added,
     /// `Error::unknown_plan` or `Error::invalid_plan_table` for the plan the options name.
     [[nodiscard]] std::expected<Session, Error> open(const Options& options) const;
 

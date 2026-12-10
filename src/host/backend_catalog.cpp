@@ -8,26 +8,20 @@
 
 namespace qvntuner {
 
-/// @brief Holds the opener of the build, which holds its catalogue.
+/// @brief Holds the opener of the build, which holds its catalogue, and whether the catalogue could be composed whole.
 struct BackendCatalog::State {
-    explicit State(qvn::session::BackendCatalogue catalogue) : opener(std::move(catalogue)) {}
+    State(qvn::session::BackendCatalogue catalogue, bool whole) : opener(std::move(catalogue)), composed(whole) {}
     qvn::host::SessionOpener opener;
+    bool composed;
 };
 
-namespace {
 
-/// @brief Fills the catalogue of the build; a duplicate name is a defect that stops the program.
-qvn::session::BackendCatalogue built_in()
+BackendCatalog::BackendCatalog()
 {
     qvn::session::BackendCatalogue catalogue;
-    const auto composed = qvn::host::BuiltInBackends().add_to(catalogue);
-    QVN_EXPECTS(composed.has_value());
-    return catalogue;
+    const bool whole = qvn::host::BuiltInBackends().add_to(catalogue).has_value();
+    state_ = std::make_shared<const State>(std::move(catalogue), whole);
 }
-
-} // namespace
-
-BackendCatalog::BackendCatalog() : state_(std::make_shared<const State>(built_in())) {}
 
 BackendCatalog::BackendCatalog(const BackendCatalog& other) noexcept = default;
 BackendCatalog::BackendCatalog(BackendCatalog&& other) noexcept = default;
@@ -50,6 +44,7 @@ bool BackendCatalog::holds(std::string_view name) const
 std::expected<Session, Error> BackendCatalog::open(const Options& options) const
 {
     QVN_EXPECTS(state_ != nullptr);
+    if (!state_->composed) { return std::unexpected(Error::backend_unavailable); }
     return state_->opener.open(options);
 }
 
