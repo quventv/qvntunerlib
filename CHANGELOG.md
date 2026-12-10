@@ -41,7 +41,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
 - Answer at most fifty HDHomeRun discovery requests a second.
 - Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
-- Remove the two workflows of `.github/workflows`: the project builds and verifies at home, with the scripts of `cmake/ci` on Windows, in the Linux builder and on macOS, and with the sanitizer and fuzz presets of `CMakePresets.json`.
+- Remove the two workflows of `.github/workflows`: the project is built and verified on its own machines, with the scripts of `cmake/ci` on Windows, in the Linux builder and on macOS, and with the sanitizer and fuzz presets of `CMakePresets.json`.
 - Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 - Write the log lines of the device and reception adapters at the level of their cause, from Trace to Error, at most five a minute for each kind of line, with no path, channel name or personal data; warnings and errors are sent to the diagnostics service when it is enabled.
