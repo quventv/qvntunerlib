@@ -1,10 +1,8 @@
 # Functions of more than 45 lines, as "<count> <file>". A count only goes down.
-1 src/adapters/satip/satip_session.cpp
 1 src/adapters/tsduck/nit_carrier_reader.cpp
 1 src/adapters/tsduck/ts_file_reception.cpp
 1 src/adapters/tsduck/tsduck_multiplex_stream.cpp
 1 src/adapters/tsduck/tuner_probe.cpp
-1 src/adapters/usbhost/usbhost_session.cpp
 1 src/application/channel_numbering.cpp
 1 src/application/multiplex_sharing.cpp
 2 src/application/scan_job.cpp

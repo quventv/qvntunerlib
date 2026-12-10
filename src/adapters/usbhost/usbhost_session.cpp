@@ -79,63 +79,13 @@ public:
         if (path.empty() || path.size() >= sizeof(address.sun_path) || path.contains('\0')) {
             return false;
         }
-#if defined(_WIN32)
-        WSADATA data{};
-        initialized_ = WSAStartup(MAKEWORD(2, 2), &data) == 0;
-        if (!initialized_) {
-            return false;
-        }
-#endif
         std::memcpy(address.sun_path, path.data(), path.size());
-        socket_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (socket_ == invalid_socket) {
+        if (!open_socket() || !make_non_blocking()) {
             return false;
         }
-#if defined(SO_NOSIGPIPE) && !defined(_WIN32)
-        const int enabled = 1;
-        if (::setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) != 0) {
-            return false;
-        }
-#endif
-#if defined(_WIN32)
-        u_long mode = 1;
-        // FIONBIO is unsigned; the cast keeps its bits.
-        if (::ioctlsocket(socket_, static_cast<long>(FIONBIO), &mode) != 0) {
-            return false;
-        }
-        const int size = static_cast<int>(sizeof(address));
-#else
-        if (::fcntl(socket_, F_SETFL, O_NONBLOCK) < 0) {
-            return false;
-        }
-        const auto size = static_cast<socklen_t>(sizeof(address));
-#endif
-        if (::connect(socket_, reinterpret_cast<const sockaddr*>(&address), size) == 0) {
-            return true;
-        }
-        // Only a connection in progress is worth waiting for.
-#if defined(_WIN32)
-        if (::WSAGetLastError() != WSAEWOULDBLOCK) {
-            return false;
-        }
-#else
-        if (errno != EINPROGRESS) {
-            return false;
-        }
-#endif
-        if (!ready(true, Clock::now() + control_wait)) {
-            return false;
-        }
-        int error = 1;
-#if defined(_WIN32)
-        int length = sizeof(error);
-        return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) == 0 && error == 0;
-#else
-        socklen_t length = sizeof(error);
-        return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
-#endif
+        const Attempt attempt = begin_connecting(address);
+        return attempt == Attempt::connected || (attempt == Attempt::pending && finish_connecting());
     }
-
     [[nodiscard]] bool send(const Json& message, Clock::time_point deadline)
     {
         std::string text = message.dump() + "\n";
@@ -189,6 +139,73 @@ public:
     [[nodiscard]] bool ended() const noexcept { return ended_; }
 
 private:
+    /// How a try to connect stands once it has been made.
+    enum class Attempt { connected, pending, failed };
+
+    [[nodiscard]] bool open_socket()
+    {
+#if defined(_WIN32)
+        WSADATA data{};
+        initialized_ = WSAStartup(MAKEWORD(2, 2), &data) == 0;
+        if (!initialized_) {
+            return false;
+        }
+#endif
+        socket_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        if (socket_ == invalid_socket) {
+            return false;
+        }
+#if defined(SO_NOSIGPIPE) && !defined(_WIN32)
+        const int enabled = 1;
+        return ::setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) == 0;
+#else
+        return true;
+#endif
+    }
+
+    [[nodiscard]] bool make_non_blocking()
+    {
+#if defined(_WIN32)
+        u_long mode = 1;
+        // FIONBIO is unsigned; the cast keeps its bits.
+        return ::ioctlsocket(socket_, static_cast<long>(FIONBIO), &mode) == 0;
+#else
+        return ::fcntl(socket_, F_SETFL, O_NONBLOCK) >= 0;
+#endif
+    }
+
+    [[nodiscard]] Attempt begin_connecting(const sockaddr_un& address)
+    {
+#if defined(_WIN32)
+        const int size = static_cast<int>(sizeof(address));
+#else
+        const auto size = static_cast<socklen_t>(sizeof(address));
+#endif
+        if (::connect(socket_, reinterpret_cast<const sockaddr*>(&address), size) == 0) {
+            return Attempt::connected;
+        }
+        // Only a connection in progress is worth waiting for.
+#if defined(_WIN32)
+        return ::WSAGetLastError() == WSAEWOULDBLOCK ? Attempt::pending : Attempt::failed;
+#else
+        return errno == EINPROGRESS ? Attempt::pending : Attempt::failed;
+#endif
+    }
+
+    [[nodiscard]] bool finish_connecting()
+    {
+        if (!ready(true, Clock::now() + control_wait)) {
+            return false;
+        }
+        int error = 1;
+#if defined(_WIN32)
+        int length = sizeof(error);
+        return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) == 0 && error == 0;
+#else
+        socklen_t length = sizeof(error);
+        return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+#endif
+    }
     [[nodiscard]] bool ready(bool writing, Clock::time_point deadline) const
     {
         if (socket_ == invalid_socket) {
@@ -285,7 +302,7 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
-// A share the bridge states, a whole number from 0 to 100.
+// A whole number from 0 to 100.
 std::optional<application::SignalMeasure> percentage(const Json& status, const char* name)
 {
     const auto found = status.find(name);
