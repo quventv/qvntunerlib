@@ -4,9 +4,8 @@ include(CheckPIESupported)
 
 option(QVN_HARDENING "Compile and link every target of the project with the hardening options of the release builds" OFF)
 
-# Applies the hardening options to every target made after this call, the executables, the shared libraries and the
-# libraries that go into them; what vcpkg builds for the project is not reached. A compiler that lacks an option is named
-# in a warning, never skipped quietly.
+# Hardens every target made after this call; vcpkg ports are not reached.
+# A missing compiler option is warned of, never skipped.
 function(qvn_apply_hardening)
     if(MSVC)
         add_compile_options(/sdl /guard:cf)
@@ -42,7 +41,7 @@ function(qvn_apply_hardening)
         add_compile_definitions(_GLIBCXX_ASSERTIONS)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        # Fortification needs an optimised build; the library of the system may define it too, so it is reset first.
+        # Fortification needs an optimised build and a reset definition.
         add_compile_options("$<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>")
         add_link_options(-Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
         set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--no-undefined" PARENT_SCOPE)
@@ -65,7 +64,7 @@ function(qvn_target_warnings target)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
-        # GCC 16 reports a false array-bounds warning inside libstdc++'s shared_ptr; it stays a warning.
+        # GCC 16 gives a false array-bounds warning in shared_ptr; it stays a warning.
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
             target_compile_options(${target} PRIVATE -Wno-error=array-bounds)
         endif()

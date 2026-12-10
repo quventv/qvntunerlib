@@ -130,7 +130,7 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     location_ = std::format("http://{}:{}/satip.xml", *local, http_port);
     alive_ = device_.notification(location_, true);
     byebye_ = device_.notification(location_, false);
-    // A client that searches is answered at once; without the group the device is found at the next announcement.
+    // Without the group, a search is met by the next announcement.
     searching_ = search_socket_.bind_shared("0.0.0.0", 1900).has_value() && search_socket_.join_group(multicast, *local);
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
     if (started_) {

@@ -10,7 +10,6 @@
 1 src/adapters/usbhost/usbhost_session.cpp
 1 src/application/channel_numbering.cpp
 1 src/application/multiplex_sharing.cpp
-2 src/application/scan_job.cpp
 1 src/application/scan_use_case.cpp
 1 src/application/teletext/page_renderer.cpp
 1 src/application/teletext/pes_reader.cpp

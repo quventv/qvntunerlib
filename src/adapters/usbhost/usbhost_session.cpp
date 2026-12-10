@@ -221,7 +221,7 @@ private:
             const int nfds = socket_ + 1;
 #endif
             const int answer = ::select(nfds, writing ? nullptr : &sockets, writing ? &sockets : nullptr, nullptr, &timeout);
-            // A signal ends the call early; the time that is left is worked out again.
+            // A signal ended the call early: work out the time left.
             if (answer < 0 && try_again() && Clock::now() < deadline) {
                 continue;
             }

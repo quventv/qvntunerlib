@@ -3,7 +3,7 @@
 2 cmake/PatchHdHomeRun.cmake
 3 cmake/QvnRuntime.cmake
 2 cmake/QvnTests.cmake
-4 cmake/QvnWarnings.cmake
+2 cmake/QvnWarnings.cmake
 1 cmake/StageWindowsRuntime.cmake
 1 cmake/triplets/arm64-osx.cmake
 1 cmake/triplets/x64-osx.cmake
@@ -30,7 +30,6 @@
 1 tests/application/teletext_assembler_tests.cpp
 1 tests/application/text_encoding_tests.cpp
 2 tests/application/tuned_channel_streams_tests.cpp
-1 tests/architecture/IncludeDirection.cmake
 2 tests/architecture/SilentHandlers.cmake
 1 tests/fuzz/band_plan_fuzz.cpp
 1 tests/fuzz/host_options_fuzz.cpp

@@ -50,7 +50,7 @@ struct qvn_td_event_reader {
 namespace {
 
 using Diagnostic = adapters::BoundedDiagnostic<256>;
-// A caller's static destructor still calls the bridge after this thread's locals are destroyed.
+// A static destructor may call the bridge after locals are gone.
 using ThreadDiagnostic = adapters::BoundedDiagnostic<256, adapters::Unshared>;
 static_assert(std::is_trivially_destructible_v<ThreadDiagnostic>);
 thread_local ThreadDiagnostic create_error;
@@ -251,7 +251,7 @@ std::filesystem::path file_path(const std::string& source)
 
 std::span<const uint8_t> packet_span(const uint8_t* data, uint64_t size)
 {
-    // The bridge includes no project header: this is the size of a transport packet.
+    // The bridge includes no project header: a packet is 188 bytes.
     if ((!data && size != 0) || size > 128u * 1024u * 1024u || size % 188 != 0) {
         throw std::invalid_argument("packets");
     }
