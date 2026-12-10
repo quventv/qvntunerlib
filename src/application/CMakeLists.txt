@@ -17,6 +17,8 @@ add_library(qvn_application STATIC
     scan_job.cpp
     scan_use_case.cpp
     teletext/data_unit_reader.cpp
+    teletext/page_assembler.cpp
+    teletext/page_renderer.cpp
     teletext/pes_reader.cpp
     tuned_channel_streams.cpp)
 add_library(qvn::application ALIAS qvn_application)
