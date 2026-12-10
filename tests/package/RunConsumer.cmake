@@ -1,5 +1,5 @@
 # Installs, then builds and runs a consumer.
-# Arguments: BUILD_DIR, WORK, SOURCE, CONFIG, VERSION and the toolchain.
+# Arguments: BUILD_DIR, WORK, SOURCE, CONFIG, VERSION, TABLE and the toolchain.
 cmake_minimum_required(VERSION 3.31)
 
 if(NOT CONFIG)
@@ -18,11 +18,11 @@ function(run step)
 endfunction()
 
 string(REPLACE "|" ";" arguments "${ARGUMENTS}")
-string(REPLACE "|" ";" packages "${PACKAGES}")
+string(REPLACE "|" ";" table "${TABLE}")
 
 run("The installation" ${CMAKE_COMMAND} --install ${BUILD_DIR} --prefix ${prefix} --config ${CONFIG})
 
-# Every namespace the archives link has a named package.
+# Each namespace the targets link has its package.
 file(GLOB_RECURSE targets_file ${prefix}/*/qvntunerTargets.cmake)
 file(GLOB_RECURSE config_file ${prefix}/*/qvntunerConfig.cmake)
 if(NOT targets_file OR NOT config_file)
@@ -33,14 +33,20 @@ file(READ ${config_file} config_text)
 string(REGEX MATCHALL "[A-Za-z0-9_]+::" spaces "${targets_text}")
 list(REMOVE_DUPLICATES spaces)
 list(REMOVE_ITEM spaces "qvntuner::")
-list(LENGTH spaces space_count)
-list(LENGTH packages package_count)
-if(NOT space_count EQUAL package_count)
-    message(FATAL_ERROR "The targets link ${space_count} namespaces (${spaces}) and the configuration names ${package_count} packages (${packages}).")
-endif()
-foreach(package IN LISTS packages)
-    if(NOT config_text MATCHES "find_dependency\\(${package}[ )]")
-        message(FATAL_ERROR "The installed configuration does not find ${package}.")
+foreach(space IN LISTS spaces)
+    string(REGEX REPLACE "::$" "" space "${space}")
+    set(arguments)
+    foreach(entry IN LISTS table)
+        if(entry MATCHES "^${space}=(.*)$")
+            set(arguments "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
+    if(NOT arguments)
+        message(FATAL_ERROR "The installed targets link ${space}::, which the table of packages does not name.")
+    endif()
+    string(FIND "${config_text}" "find_dependency(${arguments})" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "The installed configuration lacks find_dependency(${arguments}) for ${space}::.")
     endif()
 endforeach()
 

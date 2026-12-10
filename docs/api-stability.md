@@ -99,7 +99,7 @@ Three negative statuses belong to the boundary and have no value in `Error`: `QV
 |---|---|
 | Windows x64 and Linux, the C++ interface and the payload | Built with GCC 16.2. Any other compiler, clang for Windows on Arm among them, is at the risk of the person who uses it. |
 | macOS | The payload is built with AppleClang, which the platform requires. |
-| C interface | Any compiler for C11 or C23, or C++, on a 64-bit target; the header includes only `stdint.h`. |
+| C interface | Any compiler for C23, or C++, on a 64-bit target; the header includes only `stdint.h`. |
 
 The guarantee on GCC 16.2 is the one the C++ interface needs, since its binary form depends on the compiler and the standard library. The C interface does not depend on either.
 
@@ -111,9 +111,7 @@ A function, constant or field is deprecated in a minor release: the header marks
 
 Recordings, the list of devices, the passport of a device and the server are in the C++ interface and not yet in the C one. Their statuses exist in the table, so the table stays one list, and no function of the C interface returns them yet. They join in a minor release.
 
-## The language of the C interface
 
-The header stays within C11, which is the promise to a program of any later C and to C++; it does not use the keywords of C23 (`nullptr`, `bool`, `constexpr`), which a C11 compiler would refuse. The C that the project itself writes against it is C23.
 
 ## Known limits
 
@@ -121,4 +119,4 @@ A text ends at its first zero byte, so a name or a title that a broadcaster wrot
 
 ## How it is checked
 
-The export list is versioned in `src/cabi/exports.txt`. One test compares it with the functions the header declares and another with what the built library exports, so a function cannot be added or leaked without a change to the list. The layout assertions run whenever the header is compiled, as C11, as C23 and as C++. A test names every `qvntuner::Error` and its status, and fails when the C++ interface gains a value the C one lacks. The checks do not compare two builds of the library with each other; no ABI diff tool is pinned yet.
+The export list is versioned in `src/cabi/exports.txt`. One test compares it with the functions the header declares and another with what the built library exports, so a function cannot be added or leaked without a change to the list. The layout assertions run whenever the header is compiled, as C23 and as C++. A test names every `qvntuner::Error` and its status, and fails when the C++ interface gains a value the C one lacks. The checks do not compare two builds of the library with each other; no ABI diff tool is pinned yet.

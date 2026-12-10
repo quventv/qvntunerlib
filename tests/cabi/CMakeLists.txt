@@ -13,17 +13,11 @@ qvn_add_tests(qvn_cabi_tests
     LIBS qvn::host_library qvn::host_backends qvn::host_persistence qvn::simulated)
 target_include_directories(qvn_cabi_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
 
-# The header compiles alone as C11, C23 and C++.
-add_library(qvn_cabi_header_c11 OBJECT header_c11.c)
-set_target_properties(qvn_cabi_header_c11 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-set(_header_units qvn_cabi_header_c11)
-if("c_std_23" IN_LIST CMAKE_C_COMPILE_FEATURES)
-    add_library(qvn_cabi_header_c23 OBJECT header_c23.c)
-    set_target_properties(qvn_cabi_header_c23 PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-    list(APPEND _header_units qvn_cabi_header_c23)
-endif()
+# The header compiles alone as C23 and C++.
+add_library(qvn_cabi_header_c23 OBJECT header_c23.c)
+set_target_properties(qvn_cabi_header_c23 PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 add_library(qvn_cabi_header_cxx OBJECT header_cxx.cpp)
-list(APPEND _header_units qvn_cabi_header_cxx)
+set(_header_units qvn_cabi_header_c23 qvn_cabi_header_cxx)
 foreach(_unit IN LISTS _header_units)
     target_include_directories(${_unit} PRIVATE ${PROJECT_SOURCE_DIR}/include)
     qvn_target_warnings(${_unit})

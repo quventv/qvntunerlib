@@ -5,7 +5,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [Unreleased]
 
 ### Changed
-- Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface still compiles as C11, as C23 and as C++.
+- Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface needs C23, or C++: it uses `static_assert`, marks every function that returns a status `[[nodiscard]]` and gives the statuses the type of `qvn_status`; the layout of the structures and the exported names are unchanged.
 - Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
 
 ### Added

@@ -36,7 +36,7 @@ static void check_refusals(const qvn_catalog* catalog)
 {
     qvn_options options;
     qvn_session* session = nullptr;
-    qvn_options_init(&options);
+    check(qvn_options_init(&options) == QVN_STATUS_OK, "the options start from their defaults");
     options.backend = "no such backend";
     check(qvn_catalog_open(catalog, &options, &session) == QVN_STATUS_UNKNOWN_BACKEND && session == nullptr, "an unknown backend is refused");
     options.lock_wait_ms = 0;

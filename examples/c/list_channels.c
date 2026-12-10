@@ -93,11 +93,12 @@ int main(int argc, char** argv)
 
     if ((qvn_abi_version() >> 16) != QVN_ABI_MAJOR) { return fail("The library check", QVN_STATUS_INVALID_ARGUMENT); }
     printf("qvntuner %s\n", qvn_version());
-    qvn_options_init(&options);
+    qvn_status status = qvn_options_init(&options);
+    if (status != QVN_STATUS_OK) { return fail("The options", status); }
     if (argc > 1) { options.backend = argv[1]; }
     if (argc > 2) { options.source = argv[2]; }
     if (argc > 3) { options.data_folder = argv[3]; }
-    qvn_status status = qvn_catalog_create(&catalog);
+    status = qvn_catalog_create(&catalog);
     if (status != QVN_STATUS_OK) { return fail("The catalog", status); }
     status = qvn_catalog_open(catalog, &options, &session);
     if (status != QVN_STATUS_OK) {

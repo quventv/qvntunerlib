@@ -15,7 +15,7 @@ foreach(package IN LISTS QVN_PACKAGE_NAMES)
     endif()
 endforeach()
 string(REPLACE ";" "|" consumer_arguments "${consumer_arguments}")
-string(REPLACE ";" "|" package_names "${QVN_PACKAGE_NAMES}")
+string(REPLACE ";" "|" package_table "${QVN_PACKAGE_OF_NAMESPACE}")
 
 add_test(NAME package_consumer
     COMMAND ${CMAKE_COMMAND}
@@ -25,7 +25,7 @@ add_test(NAME package_consumer
         -DCONFIG=$<CONFIG>
         -DVERSION=${PROJECT_VERSION}
         -DARGUMENTS=${consumer_arguments}
-        -DPACKAGES=${package_names}
+        "-DTABLE=${package_table}"
         -DGENERATOR=${CMAKE_GENERATOR}
         -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
         -DC_COMPILER=${CMAKE_C_COMPILER}
