@@ -112,7 +112,22 @@ int main()
 }
 ```
 
-The program prints the line-up kept in the data folder; `Session::start_scan` fills it. [docs/sdk.md](docs/sdk.md) states what the headers promise, from the rules for threads and lifetimes to the guide as values. Each program of [examples](examples) is built with the library as `qvntuner-<name>`:
+The program prints the line-up kept in the data folder; `Session::start_scan` fills it. A project that finds the installed package builds it with this `CMakeLists.txt`:
+
+```cmake
+cmake_minimum_required(VERSION 3.31)
+project(channels CXX)
+set(CMAKE_CXX_STANDARD 23)
+find_package(qvntuner CONFIG REQUIRED)
+add_executable(channels main.cpp)
+target_link_libraries(channels PRIVATE qvntuner::qvntuner)
+```
+
+Add `qvntuner::server` to serve a session over HTTP, with `COMPONENTS server` in `find_package`; a C program links `qvntuner::c_api` instead. The package finds `spdlog`, `nlohmann_json`, `httplib` and `unofficial-live555` with `find_package`, so the prefix that holds them must be on the search path, for example the `installed` folder of vcpkg given as `CMAKE_PREFIX_PATH`; on Linux the build links TSDuck, which `TSDUCK` in the environment names when it is not in a default place.
+
+On Windows and macOS the default backend loads the TSDuck bridge from the folder of the program, and `BackendCatalog::open` answers `backend.unavailable` when it is not there. Copy the files of `${qvntuner_BRIDGE_DIR}` beside the program; the package sets that variable. Without a tuner, set `options.backend` to `"recording"` and `options.source` to a transport stream file, which needs no bridge; the package test opens its session that way.
+
+[docs/sdk.md](docs/sdk.md) states what the headers promise, from the rules for threads and lifetimes to the guide as values. Each program of [examples](examples) is built with the library as `qvntuner-<name>`:
 
 | Example | What it does |
 |---|---|
