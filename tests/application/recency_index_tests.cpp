@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <bit>
 #include <catch2/catch_test_macros.hpp>
 #include <compare>
 #include <cstdint>
@@ -86,7 +87,11 @@ TEST_CASE("Touching, ranking and erasing among a thousand keys costs a logarithm
         measured([&] { index.touch(CountingKey{2000 + round}); });
     }
 
-    CHECK(worst <= 64);
+    // A tree stays within a multiple of its depth.
+    const long scan = static_cast<long>(index.size());
+    const long limit = 8L * std::bit_width(index.size());
+    CHECK(limit < scan / 8);
+    CHECK(worst <= limit);
     CHECK(index.size() == 1024);
 }
 

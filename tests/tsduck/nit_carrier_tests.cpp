@@ -51,7 +51,7 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
         REQUIRE(catalogue.add("tsduck", [platform](application::BackendRequest request) {
             return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
         }));
-        auto made = catalogue.make("tsduck", {"unused", 500ms});
+        auto made = catalogue.make("tsduck", application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "unused", 500ms});
         REQUIRE(made);
         backend = std::move(*made);
         platform.reset();
@@ -59,7 +59,7 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
     REQUIRE_FALSE(observer.expired());
     CHECK(backend->tuner(0));
     CHECK_THROWS_AS(backend->tuner(1), std::out_of_range);
-    CHECK_THROWS_AS(adapters::TsFileBackend({"unused", 500ms}).tuner(1), std::out_of_range);
+    CHECK_THROWS_AS(adapters::TsFileBackend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "unused", 500ms}).tuner(1), std::out_of_range);
     CHECK(backend->inventory());
     backend.reset();
     CHECK(observer.expired());

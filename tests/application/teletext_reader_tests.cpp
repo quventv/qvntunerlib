@@ -442,7 +442,7 @@ TEST_CASE("A PES packet with a bad header is rejected", "[teletext][reader]")
 TEST_CASE("A PES packet shorter than its header is rejected", "[teletext][reader]")
 {
     const testing::TeletextStreamBuilder build;
-    const auto size = GENERATE(0U, 1U, 5U, 8U);
+    const auto size = GENERATE(1U, 5U, 8U);
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);

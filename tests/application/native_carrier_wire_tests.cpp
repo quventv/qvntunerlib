@@ -63,10 +63,15 @@ TEST_CASE("The writer gives each kind of multiplex its fields", "[adapters][wire
 
 TEST_CASE("A carrier of each system is read from its fields", "[adapters][wire]")
 {
-    CHECK(dynamic_cast<const domain::TerrestrialMultiplex*>(adapters::carrier_from_wire(terrestrial).get()) != nullptr);
-    CHECK(dynamic_cast<const domain::CableMultiplex*>(adapters::carrier_from_wire(cable).get()) != nullptr);
-    CHECK(dynamic_cast<const domain::SatelliteMultiplex*>(adapters::carrier_from_wire(satellite).get()) != nullptr);
-    CHECK(dynamic_cast<const domain::AtscMultiplex*>(adapters::carrier_from_wire(atsc).get()) != nullptr);
+    const auto from_terrestrial = adapters::carrier_from_wire(terrestrial);
+    const auto from_cable = adapters::carrier_from_wire(cable);
+    const auto from_satellite = adapters::carrier_from_wire(satellite);
+    const auto from_atsc = adapters::carrier_from_wire(atsc);
+
+    CHECK(dynamic_cast<const domain::TerrestrialMultiplex*>(from_terrestrial.get()) != nullptr);
+    CHECK(dynamic_cast<const domain::CableMultiplex*>(from_cable.get()) != nullptr);
+    CHECK(dynamic_cast<const domain::SatelliteMultiplex*>(from_satellite.get()) != nullptr);
+    CHECK(dynamic_cast<const domain::AtscMultiplex*>(from_atsc.get()) != nullptr);
 }
 
 TEST_CASE("A terrestrial carrier with a pipe is second generation and one without a pipe may be either", "[adapters][wire]")
@@ -77,9 +82,12 @@ TEST_CASE("A terrestrial carrier with a pipe is second generation and one withou
     auto second = terrestrial;
     second.second_generation = 1;
 
-    const auto* const with_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(adapters::carrier_from_wire(piped).get());
-    const auto* const first = dynamic_cast<const domain::TerrestrialMultiplex*>(adapters::carrier_from_wire(terrestrial).get());
-    const auto* const without_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(adapters::carrier_from_wire(second).get());
+    const auto piped_carrier = adapters::carrier_from_wire(piped);
+    const auto first_carrier = adapters::carrier_from_wire(terrestrial);
+    const auto second_carrier = adapters::carrier_from_wire(second);
+    const auto* const with_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(piped_carrier.get());
+    const auto* const first = dynamic_cast<const domain::TerrestrialMultiplex*>(first_carrier.get());
+    const auto* const without_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(second_carrier.get());
 
     REQUIRE(with_pipe != nullptr);
     REQUIRE(first != nullptr);

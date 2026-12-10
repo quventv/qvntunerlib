@@ -1,3 +1,4 @@
+#include "application/silent_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
@@ -34,7 +35,7 @@ TEST_CASE("A tuner and inventory retain the platform after their backend and cat
         REQUIRE(catalogue.add("tsduck", [platform](application::BackendRequest request) {
             return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
         }));
-        auto made = catalogue.make("tsduck", {"unused", 500ms});
+        auto made = catalogue.make("tsduck", application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "unused", 500ms});
         REQUIRE(made);
         backend = std::move(*made);
         platform.reset();

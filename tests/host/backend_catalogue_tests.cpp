@@ -57,11 +57,11 @@ TEST_CASE("An unknown name is refused with the names the build holds, and matchi
     catalogue.add("tsduck", told());
     catalogue.add("recording", told());
 
-    CHECK(refusal_of(catalogue.make("satip", {})) == "unknown backend: satip (this build holds: recording, tsduck)");
-    CHECK_FALSE(catalogue.make("TSDUCK", {}).has_value());
-    CHECK_FALSE(catalogue.make("tsduck ", {}).has_value());
-    CHECK_FALSE(catalogue.make("", {}).has_value());
-    CHECK(refusal_of(BackendCatalogue().make("tsduck", {})) == "unknown backend: tsduck (this build holds: )");
+    CHECK(refusal_of(catalogue.make("satip", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()})) == "unknown backend: satip (this build holds: recording, tsduck)");
+    CHECK_FALSE(catalogue.make("TSDUCK", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()}).has_value());
+    CHECK_FALSE(catalogue.make("tsduck ", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()}).has_value());
+    CHECK_FALSE(catalogue.make("", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()}).has_value());
+    CHECK(refusal_of(BackendCatalogue().make("tsduck", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()})) == "unknown backend: tsduck (this build holds: )");
 }
 
 TEST_CASE("A name already held keeps its first backend", "[host][backends]")
@@ -70,7 +70,7 @@ TEST_CASE("A name already held keeps its first backend", "[host][backends]")
     REQUIRE(catalogue.add("one", told()));
 
     CHECK_FALSE(catalogue.add("one", [](BackendRequest) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
-    CHECK(catalogue.make("one", {}).value() != nullptr);
+    CHECK(catalogue.make("one", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()}).value() != nullptr);
     CHECK(catalogue.names().size() == 1);
 }
 
@@ -81,7 +81,7 @@ TEST_CASE("A backend catalogue refuses absent makers and null factory results", 
     CHECK_FALSE(catalogue.add("missing", {}));
     CHECK(catalogue.names().empty());
     REQUIRE(catalogue.add("null", [](BackendRequest) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
-    const auto made = catalogue.make("null", {});
+    const auto made = catalogue.make("null", BackendRequest{std::make_shared<qvn::application::SilentDiagnostics>()});
     REQUIRE_FALSE(made);
     CHECK(made.error() == "backend factory returned no backend: null");
 }

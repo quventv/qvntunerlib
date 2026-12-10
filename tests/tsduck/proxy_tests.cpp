@@ -1,3 +1,4 @@
+#include "application/silent_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
@@ -102,7 +103,7 @@ TEST_CASE("The proxy receives the file backend and reports the absent file throu
 #ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
     SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
-    const adapters::TsFileBackend backend({"qvn-no-such-proxy.ts", 100ms});
+    const adapters::TsFileBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "qvn-no-such-proxy.ts", 100ms});
     auto tuner = backend.tuner(0);
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(474000000).value(), 8000000, std::nullopt);
     const auto locked = tuner->tune(carrier, nullptr);
@@ -132,7 +133,7 @@ TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic de
         ("qvn-absent-proxy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
     REQUIRE_FALSE(std::filesystem::exists(path));
     const auto utf8 = path.u8string();
-    const adapters::TsFileBackend backend({std::string(utf8.begin(), utf8.end()), 100ms});
+    const adapters::TsFileBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(utf8.begin(), utf8.end()), 100ms});
     auto tuner = backend.tuner(0);
     struct RestoreLogger final {
         std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
@@ -185,7 +186,7 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
         REQUIRE(file.good());
     }
     const auto utf8 = path.u8string();
-    const adapters::TsFileBackend backend({std::string(utf8.begin(), utf8.end()), 100ms});
+    const adapters::TsFileBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(utf8.begin(), utf8.end()), 100ms});
     application::PacketFanOut packets(1 << 20);
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(100, telemetry);
