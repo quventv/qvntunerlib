@@ -1,6 +1,6 @@
 #include "adapters/tsduck/tsduck_decoding.hpp"
 
-#include "adapters/tsduck/ts_file_tuner.hpp"
+#include "adapters/tsduck/ts_service_reader.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_service_filter.hpp"
 
@@ -24,7 +24,7 @@ std::unique_ptr<application::EventReading> TsduckDecoding::events(const applicat
 std::expected<std::vector<application::ScannedService>, application::TunerError>
 TsduckDecoding::services(std::span<const std::uint8_t> packets) const
 {
-    return TsFileTuner::services(packets);
+    return TsServiceReader().read(packets);
 }
 
 } // namespace qvn::adapters

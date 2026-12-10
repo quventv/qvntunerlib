@@ -24,6 +24,7 @@
 
 #include "adapters/tsduck/ts_file_reception.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
+#include "adapters/tsduck/ts_service_reader.hpp"
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
@@ -637,7 +638,7 @@ int32_t QVN_TD_CALL qvn_td_services_read(const uint8_t* data, uint64_t size, voi
 {
     return call([&]() -> int32_t {
         if (!callback) { throw std::invalid_argument("callback"); }
-        return services(adapters::TsFileTuner::services(packet_span(data, size)), context, callback);
+        return services(adapters::TsServiceReader().read(packet_span(data, size)), context, callback);
     });
 }
 
@@ -645,7 +646,7 @@ int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t* data, uint64_t 
 {
     return call([&]() -> int32_t {
         if (!callback) { throw std::invalid_argument("callback"); }
-        const auto listed = adapters::TsFileTuner::services(packet_span(data, size));
+        const auto listed = adapters::TsServiceReader().read(packet_span(data, size));
         if (!listed) { return status(listed.error()); }
         return describe(*listed, context, callback);
     });
