@@ -1,5 +1,7 @@
 @PACKAGE_INIT@
 
+# The stated version, with the pre-release suffix the version file leaves out.
+set(qvntuner_STATED_VERSION "@QVN_VERSION@")
 # The folder of the bridges a program needs beside itself.
 set(qvntuner_BRIDGE_DIR "@PACKAGE_QVN_BRIDGE_INSTALL_DIR@")
 
