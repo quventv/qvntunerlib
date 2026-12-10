@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cctype>
+#include <concepts>
 #include <cstdint>
 #include <span>
 #include <optional>
@@ -37,7 +38,7 @@ private:
     /// @param bytes At least three bytes.
     /// @param map The case mapping.
     /// @return The mapped letters, or empty when a byte is not a letter.
-    template <typename Map>
+    template <std::invocable<std::uint8_t> Map>
     [[nodiscard]] std::string read(std::span<const std::uint8_t> bytes, Map map) const
     {
         std::string code;

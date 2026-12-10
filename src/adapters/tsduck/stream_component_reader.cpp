@@ -178,43 +178,52 @@ public:
 
 using Components = std::vector<std::shared_ptr<const domain::ServiceComponent>>;
 
-void add_audio(Components& components, std::uint16_t pid, AudioCodec codec, const StreamFacts& facts)
-{
-    if (facts.languages.empty()) {
-        components.push_back(std::make_shared<const domain::AudioComponent>(pid, codec, domain::LanguageCode{}, domain::AudioPurpose::unspecified));
-        return;
-    }
-    for (const auto& language : facts.languages) {
-        components.push_back(std::make_shared<const domain::AudioComponent>(pid, codec, language.code, language.purpose));
-    }
-}
+/// @brief Makes the components of one stream, which is every stream of a table of types or of descriptors.
+class StreamComponentBuilder final {
+public:
+    /// @brief Makes a builder.
+    /// @param out Receives the components; it outlives the builder.
+    /// @param stream The stream.
+    /// @param facts What its descriptors said; they outlive the builder.
+    StreamComponentBuilder(Components& out, const StreamEntry& stream, const StreamFacts& facts) noexcept : out_(out), stream_(stream), facts_(facts) {}
 
-/// @brief Makes the components of a stream whose type names a coding.
-struct CodedComponents {
-    Components& out;
-    std::uint16_t pid;
-    const StreamFacts& facts;
+    /// @brief Adds the component of a stream whose type names a video coding.
+    /// @param codec The coding.
+    void operator()(VideoCodec codec) const { out_.push_back(std::make_shared<const domain::VideoComponent>(stream_.pid, codec)); }
 
-    void operator()(VideoCodec codec) const { out.push_back(std::make_shared<const domain::VideoComponent>(pid, codec)); }
-    void operator()(AudioCodec codec) const { add_audio(out, pid, facts.audio.value_or(codec), facts); }
+    /// @brief Adds the components of a stream whose type names an audio coding; its descriptors may name another.
+    /// @param codec The coding the type names.
+    void operator()(AudioCodec codec) const { audio(facts_.audio.value_or(codec)); }
+
+    /// @brief Adds the components of a stream whose type names no coding, from what its descriptors say.
+    void described() const
+    {
+        for (const auto& each : facts_.teletext) {
+            out_.push_back(std::make_shared<const domain::TeletextComponent>(stream_.pid, each.code, each.purpose, each.page));
+        }
+        for (const auto& each : facts_.subtitles) {
+            out_.push_back(std::make_shared<const domain::SubtitleComponent>(stream_.pid, each.code, each.style, each.composition_page, each.ancillary_page));
+        }
+        if (facts_.audio) { audio(*facts_.audio); }
+        if (out_.empty()) { out_.push_back(std::make_shared<const domain::DataComponent>(stream_.pid, stream_.stream_type)); }
+    }
+
+private:
+    void audio(AudioCodec codec) const
+    {
+        if (facts_.languages.empty()) {
+            out_.push_back(std::make_shared<const domain::AudioComponent>(stream_.pid, codec, domain::LanguageCode{}, domain::AudioPurpose::unspecified));
+            return;
+        }
+        for (const auto& language : facts_.languages) {
+            out_.push_back(std::make_shared<const domain::AudioComponent>(stream_.pid, codec, language.code, language.purpose));
+        }
+    }
+
+    Components& out_;
+    const StreamEntry& stream_;
+    const StreamFacts& facts_;
 };
-
-/// @brief Makes the components of a stream whose type names no coding, from what its descriptors say.
-/// @param out Receives the components.
-/// @param stream The stream.
-/// @param facts What its descriptors said.
-void add_described(Components& out, const StreamEntry& stream, const StreamFacts& facts)
-{
-    for (const auto& each : facts.teletext) {
-        out.push_back(std::make_shared<const domain::TeletextComponent>(stream.pid, each.code, each.purpose, each.page));
-    }
-    for (const auto& each : facts.subtitles) {
-        out.push_back(std::make_shared<const domain::SubtitleComponent>(stream.pid, each.code, each.style, each.composition_page, each.ancillary_page));
-    }
-    if (facts.audio) { add_audio(out, stream.pid, *facts.audio, facts); }
-    if (out.empty()) { out.push_back(std::make_shared<const domain::DataComponent>(stream.pid, stream.stream_type)); }
-}
-
 } // namespace
 
 DescriptorSplit split_descriptors(std::span<const std::uint8_t> loop)
@@ -238,7 +247,7 @@ public:
 
     /// @brief Gets the readers by tag.
     /// @return The table.
-    [[nodiscard]] const DescriptorTable<StreamDescriptorReader, 10>& readers() const noexcept { return table_; }
+    [[nodiscard]] const DescriptorTable<StreamDescriptorReader>& readers() const noexcept { return table_; }
 
 private:
     LanguageReader language_;
@@ -251,7 +260,7 @@ private:
     AudioCodecReader aac_{aac_tag, AudioCodec::aac};
     AudioCodecReader dts_{dts_tag, AudioCodec::dts};
     ExtensionReader extension_;
-    DescriptorTable<StreamDescriptorReader, 10> table_{std::array<const StreamDescriptorReader*, 10>{
+    DescriptorTable<StreamDescriptorReader> table_{std::vector<const StreamDescriptorReader*>{
         &language_, &subtitling_, &teletext_, &vbi_teletext_, &access_, &ac3_, &eac3_, &aac_, &dts_, &extension_}};
 };
 StreamComponentReader::StreamComponentReader() : table_(std::make_unique<Table>()) {}
@@ -276,9 +285,9 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
     reading.skipped = facts.skipped;
     reading.truncated = facts.truncated;
     if (const auto row = std::ranges::find(stream_types, stream.stream_type, &StreamTypeRow::type); row != stream_types.end()) {
-        std::visit(CodedComponents{reading.components, stream.pid, facts}, row->coding);
+        std::visit(StreamComponentBuilder(reading.components, stream, facts), row->coding);
     } else {
-        add_described(reading.components, stream, facts);
+        StreamComponentBuilder(reading.components, stream, facts).described();
     }
     return reading;
 }

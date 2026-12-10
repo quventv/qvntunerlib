@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -38,7 +39,7 @@ public:
     /// @tparam Receiver A callable taking `const qvn_td_event_details&`.
     /// @param event The event.
     /// @param receiver The receiver; the structure and its arrays are valid only during the call.
-    template <typename Receiver>
+    template <std::invocable<const qvn_td_event_details&> Receiver>
     void write(const application::GuideEvent& event, Receiver&& receiver) const
     {
         const auto& details = event.details;
@@ -136,7 +137,7 @@ private:
     /// @tparam Code The type of the code.
     /// @param field The field; it ends with a zero byte.
     /// @return The code, or nothing when the field does not end or holds anything but a code of the type.
-    template <typename Code>
+    template <domain::LetterCodeType Code>
     [[nodiscard]] static std::optional<Code> code_in(const char (&field)[4])
     {
         if (field[3] != '\0') { return std::nullopt; }

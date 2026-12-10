@@ -190,7 +190,7 @@ public:
 
     /// @brief Gets the handlers by tag.
     /// @return The table.
-    [[nodiscard]] const DescriptorTable<EventDescriptorHandler, 5>& handlers() const noexcept { return table_; }
+    [[nodiscard]] const DescriptorTable<EventDescriptorHandler>& handlers() const noexcept { return table_; }
 
 private:
     ShortEventHandler short_event_;
@@ -198,7 +198,7 @@ private:
     ContentHandler content_;
     ParentalRatingHandler rating_;
     ComponentHandler component_;
-    DescriptorTable<EventDescriptorHandler, 5> table_{std::array<const EventDescriptorHandler*, 5>{
+    DescriptorTable<EventDescriptorHandler> table_{std::vector<const EventDescriptorHandler*>{
         &short_event_, &extended_event_, &content_, &rating_, &component_}};
 };
 

@@ -186,6 +186,21 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
 
 /// @brief The longest text a callback may hand over, in bytes.
 constexpr std::uint64_t most_text_bytes = 1024ull * 1024ull;
+/// @brief Names what a handle of the bridge reads: a device or a recording.
+enum class SourceKind { device, recording };
+
+/// @brief Gets the number the bridge gives a kind of source.
+/// @param source The kind.
+/// @return The number of the interface.
+constexpr std::int32_t wire_of(SourceKind source) noexcept
+{
+    switch (source) {
+    case SourceKind::device: return QVN_TD_SOURCE_DEVICE;
+    case SourceKind::recording: return QVN_TD_SOURCE_RECORDING;
+    }
+    std::unreachable();
+}
+
 /// @brief The most bytes of packets one callback may hand over.
 constexpr std::uint64_t most_packet_bytes = 128ull * 1024ull * 1024ull;
 
@@ -391,8 +406,8 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
 }
 class TunerProxy final : public Tuner, public CarrierDiscovery {
 public:
-    TunerProxy(const BackendRequest& request, bool file)
-        : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE))
+    TunerProxy(const BackendRequest& request, SourceKind source)
+        : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source)))
     {
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck tuner creation refused: {}.", bridge().diagnostic()); });
@@ -474,12 +489,12 @@ private:
 
 class InventoryProxy final : public DeviceInventory {
 public:
-    explicit InventoryProxy(bool file) : file_(file) {}
+    explicit InventoryProxy(SourceKind source) : source_(source) {}
 
     std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         CallbackOutput<std::vector<TunerDevice>> output{};
-        const auto status = bridge().inventory(file_ ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE, &output,
+        const auto status = bridge().inventory(wire_of(source_), &output,
             [](void* context, qvn_td_text name, qvn_td_text detail, const qvn_td_text* systems, uint64_t count, int32_t vendor, int32_t product) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
@@ -501,7 +516,7 @@ public:
         return std::move(output.value);
     }
 private:
-    bool file_;
+    SourceKind source_;
 };
 
 class FilterProxy final : public ServiceFilter {
@@ -582,9 +597,9 @@ private:
 
 class StreamProxy final : public MultiplexStream {
 public:
-    StreamProxy(const BackendRequest& request, bool file, PacketFanOut& packets, const ReceptionParts& parts, std::size_t tuner)
+    StreamProxy(const BackendRequest& request, SourceKind source, PacketFanOut& packets, const ReceptionParts& parts, std::size_t tuner)
         : packets_(packets), parts_(parts), tuner_(tuner),
-          handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE,
+          handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source),
               this, on_packets, on_event, on_signal, on_end))
     {
         if (!handle_) {
@@ -615,7 +630,7 @@ public:
     void stop() noexcept override { bridge().stream_stop(handle_.get()); }
 
 private:
-    template<typename F>
+    template<std::invocable F>
     void deliver(F&& action) noexcept
     {
         delivery_.run(std::forward<F>(action), [this](std::string_view cause) noexcept {
@@ -684,13 +699,13 @@ private:
 
 class ReceptionProxy final : public ReceptionFactory {
 public:
-    ReceptionProxy(BackendRequest request, bool file, const ReceptionParts& parts)
-        : request_(std::move(request)), file_(file), parts_(parts) {}
+    ReceptionProxy(BackendRequest request, SourceKind source, const ReceptionParts& parts)
+        : request_(std::move(request)), source_(source), parts_(parts) {}
 
     std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut& packets) override
     {
         if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
-        return std::make_unique<StreamProxy>(request_, file_, packets, parts_, tuner);
+        return std::make_unique<StreamProxy>(request_, source_, packets, parts_, tuner);
     }
     std::unique_ptr<ServiceFilter> filter(domain::ServiceId service) override
     {
@@ -698,7 +713,7 @@ public:
     }
 private:
     BackendRequest request_;
-    bool file_;
+    SourceKind source_;
     ReceptionParts parts_;
 };
 
@@ -708,25 +723,25 @@ TsduckBridgeBackend::TsduckBridgeBackend(BackendRequest request) : request_(std:
 std::unique_ptr<Tuner> TsduckBridgeBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TunerProxy>(request_, false);
+    return std::make_unique<TunerProxy>(request_, SourceKind::device);
 }
 std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, false, parts);
+    return std::make_unique<ReceptionProxy>(request_, SourceKind::device, parts);
 }
-std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(false); }
+std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::device); }
 
 TsFileBackend::TsFileBackend(BackendRequest request) : request_(std::move(request)) { (void)bridge(); }
 std::unique_ptr<Tuner> TsFileBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TunerProxy>(request_, true);
+    return std::make_unique<TunerProxy>(request_, SourceKind::recording);
 }
 std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, true, parts);
+    return std::make_unique<ReceptionProxy>(request_, SourceKind::recording, parts);
 }
-std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(true); }
+std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::recording); }
 
 std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures)
 {

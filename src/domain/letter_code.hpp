@@ -56,6 +56,12 @@ concept LetterAlphabet = requires {
     { Alphabet::may_be_empty } -> std::convertible_to<bool>;
 };
 
+/// @brief Names a type that reads a code from the text of outside the program, as `CountryCode` and `LanguageCode` do.
+template <typename Code>
+concept LetterCodeType = requires(std::string_view text) {
+    { Code::from(text) } -> std::same_as<std::expected<Code, LetterCodeError>>;
+};
+
 /// @brief Holds a code of three letters of one alphabet, such as a country or a language.
 /// @details Whatever arrives from outside the program (a file, the bridge, a descriptor) is made by `from`, which refuses what is
 /// not a code; a literal in the program is made by the constructor, whose precondition a violation of is a programming error. A

@@ -354,6 +354,7 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
 /// @param callback The function, or null to clear the registration.
 /// @return The status of the call.
 template <typename Handle, typename Receiver, typename Callback>
+    requires requires(Receiver& held, void* context, Callback callback) { held.set(context, callback); }
 int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*receiver, void* context, Callback callback)
 {
     return call(handle, [&]() -> int32_t {

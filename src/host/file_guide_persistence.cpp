@@ -45,7 +45,7 @@ constexpr std::uint64_t largest_word = 65'535;
 /// @param value The stored string.
 /// @return The code.
 /// @exception std::invalid_argument The string is not a code of the type.
-template <typename Code>
+template <domain::LetterCodeType Code>
 [[nodiscard]] Code stored_code(const Json& value)
 {
     const auto code = Code::from(value.get<std::string>());

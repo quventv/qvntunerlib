@@ -1,21 +1,26 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace qvn::adapters {
 
+/// @brief Names what the descriptors of one thing add up to: a modifiable object that starts empty.
+template <typename Facts>
+concept DescriptorFacts = std::is_object_v<Facts> && !std::is_const_v<Facts> && std::default_initializable<Facts>;
+
 /// @brief Reads the body of one kind of descriptor into the facts of what it describes.
 /// @details The facts are read and written by every reader of one table, so the type is invariant: a reader of the facts of a
 /// stream cannot stand where a reader of the facts of an event is wanted, and no conversion between them is offered.
-/// @tparam Facts What the descriptors of one thing, a stream or an event, say together.
+/// @tparam Facts What the descriptors of one thing, a stream or an event, say together; invariant, as above.
 /// @tparam Context What a reader needs besides the bytes, each passed by constant reference before the facts.
-template <typename Facts, typename... Context>
+template <DescriptorFacts Facts, typename... Context>
 class DescriptorReader {
 public:
     virtual ~DescriptorReader() = default;
@@ -44,13 +49,12 @@ concept TaggedReader = requires(const Reader& reader) {
 
 /// @brief Holds the readers of a kind of descriptor, one for each tag, and finds the one a tag names.
 /// @tparam Reader The readers' base.
-/// @tparam Count The number of readers; a reader that is not in the table is not read.
-template <TaggedReader Reader, std::size_t Count>
+template <TaggedReader Reader>
 class DescriptorTable final {
 public:
     /// @brief Makes a table.
     /// @param readers The readers, which outlive the table; each tag appears once.
-    explicit DescriptorTable(std::array<const Reader*, Count> readers) noexcept : readers_(readers) {}
+    explicit DescriptorTable(std::vector<const Reader*> readers) noexcept : readers_(std::move(readers)) {}
 
     /// @brief Finds the reader of a tag.
     /// @param tag The tag.
@@ -66,13 +70,13 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> tags() const
     {
         std::vector<std::uint8_t> listed;
-        listed.reserve(Count);
+        listed.reserve(readers_.size());
         for (const auto* reader : readers_) { listed.push_back(reader->tag()); }
         return listed;
     }
 
 private:
-    std::array<const Reader*, Count> readers_;
+    std::vector<const Reader*> readers_;
 };
 
 } // namespace qvn::adapters
