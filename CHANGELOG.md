@@ -4,13 +4,20 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
-### Changed
-- Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface needs C23, or C++: it uses `static_assert`, marks every function that returns a status `[[nodiscard]]` and gives the statuses the type of `qvn_status`; the layout of the structures and the exported names are unchanged.
-- Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
+## [0.9.1] - 2026-12-10
+
+### Fixed
+- Give the bridge to TSDuck on macOS the folder of the TSDuck libraries as its run path; a bridge without one loaded only where the environment named the libraries, and an installed bridge failed with no `LC_RPATH` found.
 
 ### Added
 - Install the library with `cmake --install`: the shared library of the C interface, the archives and headers of the C++ interface, `qvntunerConfig.cmake` with its version file (any version of the same major number), `qvntuner.pc`, and the targets `qvntuner::c_api`, `qvntuner::qvntuner` and `qvntuner::server`. A test installs the build and compiles a project outside the tree against it, in C and in C++. The shared library is installed with `$ORIGIN` (`@loader_path` on macOS) in its search path, and the bridges with the files the build stages beside its own programs.
-- Write the documentation of the public headers with `cmake --build <build> --target docs`; a name, parameter or return value that lacks a comment fails it.
+- Write the documentation of the public headers with `cmake --build <build> --target docs`; a name, parameter or return value that lacks a comment fails it; where Doxygen is absent the configuration says so, and `QVN_REQUIRE_DOCS`, on in the `hardened` preset, stops it.
+- Run the sanitizer and coverage presets in the Linux builder, each with its own plan in `cmake/ci/linux-presets.sh`, install gcovr from pinned wheels in a stage of the image of its own, and check the documentation with the `gcc-docs` preset in a stage that builds Doxygen 1.18.0 from its released sources.
+
+### Changed
+- Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface needs C23, or C++: it uses `static_assert`, marks every function that returns a status `[[nodiscard]]` and gives the statuses the type of `qvn_status`; the layout of the structures and the exported names are unchanged.
+- Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
+- Rewrite the README from the source as the technical page of the library, and state in `docs/api-stability.md` what is stable and what is internal in the C++ and C interfaces, that the C++ interface is a source interface, and the rules of `struct_size`.
 
 ## [0.9.0] - 2026-12-10
 
