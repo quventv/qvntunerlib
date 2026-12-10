@@ -1,0 +1,35 @@
+# The C interface
+
+The C interface lets a program in any language that can call C use the library: `include/qvntuner/qvntuner.h` declares it and the shared library `qvntuner` implements it. It covers the catalog of backends, the session, the line-up with the description of each service, scans, the guide and its refresh, the signal of each tuner and the stream of a channel. What it leaves out is listed in [api-stability.md](api-stability.md). The functions mirror those of the C++ interface in [sdk.md](sdk.md), whose behaviour they share.
+
+The header compiles as C11, as C23 and as C++. The interface supports 64-bit targets only.
+
+## Building and linking
+
+The build makes the shared library when `QVN_C_ABI` is on, which is the default: `libqvntuner.so.1` on Linux, `libqvntuner.1.dylib` on macOS and `qvntuner.dll` with its import library on Windows. The library exports the functions of the header and nothing else. A program defines `QVN_SHARED` before it includes the header on Windows, and calls `qvn_abi_version` before anything else: the major number of the result, `qvn_abi_version() >> 16`, must equal `QVN_ABI_MAJOR`.
+
+`examples/c/list_channels.c` is built with the library. It opens a session, scans when it is asked to, and prints each channel with the components of its service.
+
+## Statuses
+
+Every function that can fail returns a `qvn_status`. Zero is success. A positive value is a refusal of the library and equals one plus the value of the matching `Error` of the C++ interface, so the two share one table; `qvn_status_code` gives the text the HTTP interface writes for it, such as `tuner.busy`. Three negative values belong to the boundary: `QVN_STATUS_INVALID_ARGUMENT` for a null pointer, a small structure or a small buffer, `QVN_STATUS_OUT_OF_MEMORY`, and `QVN_STATUS_INTERNAL_FAULT` for an exception the library does not name, which it writes to the log of the session. No exception crosses the boundary.
+
+## Handles and texts
+
+A handle is made by a function that takes the address of a pointer, and destroyed by the function named after it; destroying a null handle does nothing. A list, a text, a set of channels, a scan report, a guide and a signal reading are snapshots: they never change after they are made, and they own the texts they give. A text a function returns is borrowed. It stays valid until the snapshot or handle that gave it is destroyed, and the library never changes it. A text the caller passes is copied before the function returns.
+
+A session outlives nothing it opened. Destroying it stops a running scan and ends every stream it opened; a stream that is still held then reads `QVN_STREAM_SOURCE_ENDED` and is destroyed on its own.
+
+## Structures
+
+Each structure starts with `struct_size`, which the caller sets to the `sizeof` it compiled with; `qvn_options_init` does it for the options. A function that fills a structure refuses one smaller than the first version. A later version of the library may add fields at the end and fills no more than the `struct_size` of the caller holds. Collections never sit inside a structure: a channel gives its number of components, and `qvn_channels_component` copies each one out, so the size of a component can grow without moving anything.
+
+## Threads and the log
+
+A function may be called from any thread at the same time as any other. Destroying a handle must not overlap another call on that handle, or on a handle made from it, other than a stream.
+
+The function a caller gives in `qvn_options::log_function` is called from threads of the library, concurrently, with at most five lines a minute for one place of the code and one level. It must return quickly, must not throw and must not call into the library. It and its `log_user` pointer must outlive the session. A line is cut at 511 bytes.
+
+## Reading a stream
+
+`qvn_stream_read` takes a buffer of at least `QVN_TRANSPORT_PACKET_SIZE` bytes and a wait in milliseconds. It writes whole transport packets whenever the buffer holds that many, and keeps what does not fit for the next read. The `end` it returns is `QVN_STREAM_OPEN` while the stream may give more, `QVN_STREAM_IDLE` when nothing arrived within the wait, and a final end otherwise.

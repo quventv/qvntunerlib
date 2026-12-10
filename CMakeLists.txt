@@ -32,7 +32,7 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg[.]cmake$" AND
     file(COPY_FILE "${_live555_source}/${_live555_name}" "$ENV{VCPKG_DOWNLOADS}/${_live555_name}" ONLY_IF_DIFFERENT)
 endif()
 
-project(qvntuner VERSION 0.5.4 LANGUAGES CXX)
+project(qvntuner VERSION 0.5.4 LANGUAGES CXX C)
 
 set(QVN_SOURCE_COMMIT "dev" CACHE STRING "Source checkout SHA for packaged native telemetry")
 string(LENGTH "${QVN_SOURCE_COMMIT}" _commit_length)
@@ -78,6 +78,12 @@ if(QVN_FUZZ)
 endif()
 include(QvnWarnings)
 
+# The C library links every static library; they need PIC.
+option(QVN_C_ABI "Build the shared library of the C interface with its tests and example." ON)
+if(QVN_C_ABI)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 add_subdirectory(src/domain)
 add_subdirectory(src/application)
 add_subdirectory(src/adapters/tsduck)
@@ -99,6 +105,9 @@ option(QVN_EXAMPLES "Build the examples of the C++ interface." ON)
 if(QVN_EXAMPLES)
     add_subdirectory(examples)
 endif()
+if(QVN_C_ABI)
+    add_subdirectory(src/cabi)
+endif()
 
 if(QVN_FUZZ)
     add_subdirectory(tests/fuzz)
@@ -116,6 +125,9 @@ if(BUILD_TESTING)
     add_subdirectory(tests/host)
     add_subdirectory(tests/session)
     add_subdirectory(tests/server)
+    if(QVN_C_ABI)
+        add_subdirectory(tests/cabi)
+    endif()
     # An adapter's cases join the build with the adapter.
     foreach(_adapter IN ITEMS bda hdhomerun linuxdvb packetinput satip simulated usbhost)
         if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/${_adapter}/CMakeLists.txt)

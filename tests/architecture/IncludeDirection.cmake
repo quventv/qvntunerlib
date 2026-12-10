@@ -12,7 +12,9 @@ set(allowed_delivery domain application delivery)
 set(allowed_session domain application adapters session)
 set(allowed_server domain application delivery session server)
 set(allowed_host domain application adapters delivery session server host)
-set(layers domain application adapters delivery session server host)
+# The C interface uses public headers only.
+set(allowed_cabi cabi)
+set(layers domain application adapters delivery session server host cabi)
 
 file(GLOB folders RELATIVE "${SOURCE_ROOT}" "${SOURCE_ROOT}/*")
 foreach(folder IN LISTS folders)
