@@ -1,3 +1,4 @@
+#include "../support/scratch_path.hpp"
 #include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -129,8 +130,7 @@ TEST_CASE("TSDuck proxy preserves an absent recording refusal when diagnostic de
 #ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
     SKIP("The TSDuck C ABI bridge was not supplied");
 #endif
-    const auto path = std::filesystem::temp_directory_path() /
-        ("qvn-absent-proxy-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts");
+    const auto path = qvn::testing::ScratchPath("qvn-absent-proxy", ".ts").path();
     REQUIRE_FALSE(std::filesystem::exists(path));
     const auto utf8 = path.u8string();
     const adapters::TsFileBackend backend({std::string(utf8.begin(), utf8.end()), 100ms});
@@ -167,8 +167,7 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     const auto logger = std::make_shared<spdlog::logger>("stream-test", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
     logger->set_level(spdlog::level::debug);
     spdlog::set_default_logger(logger);
-    const auto unique = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    const auto path = std::filesystem::temp_directory_path() / ("qvn-proxy-" + unique + ".ts");
+    const auto path = qvn::testing::ScratchPath("qvn-proxy", ".ts").path();
     const struct Cleanup {
         std::filesystem::path path;
         ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }

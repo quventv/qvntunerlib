@@ -1,3 +1,4 @@
+#include "../support/scratch_path.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "application/scan_job.hpp"
@@ -24,8 +25,7 @@ namespace {
 /// @brief Owns an independent transport stream used by clock cases.
 class Recording final {
 public:
-    Recording() : path_(std::filesystem::temp_directory_path() /
-        ("qvn-scan-clock-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".ts"))
+    Recording() : path_(qvn::testing::ScratchPath("qvn-scan-clock", ".ts").path())
     {
         ts::DuckContext duck;
         ts::SDT sdt(true, 1, true, 10, 1);

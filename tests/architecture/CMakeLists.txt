@@ -36,3 +36,12 @@ add_library(qvn_public_header_units OBJECT ${_qvn_header_units})
 target_include_directories(qvn_public_header_units PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_features(qvn_public_header_units PRIVATE cxx_std_23)
 qvn_target_warnings(qvn_public_header_units)
+
+# The key reader of the clang-tidy gate, over a sample.
+find_program(QVN_PWSH pwsh)
+if(QVN_PWSH)
+    add_test(NAME architecture_clang_tidy_findings COMMAND "${QVN_PWSH}" -NoProfile -File "${CMAKE_CURRENT_SOURCE_DIR}/ClangTidyFindings.Tests.ps1")
+    set_tests_properties(architecture_clang_tidy_findings PROPERTIES TIMEOUT 90)
+else()
+    message(STATUS "architecture_clang_tidy_findings is not registered: pwsh was not found, and the reader of the clang-tidy gate needs it.")
+endif()

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/scratch_path.hpp"
 #include "../support/present.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
@@ -25,7 +26,7 @@ constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::yea
 
 class Fixture final {
 public:
-    Fixture() : directory(fs::temp_directory_path() / ("qvn-guide-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
+    Fixture() : directory(qvn::testing::ScratchPath("qvn-guide").path()),
         logger(std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages))), store(directory, logger)
     {
         logger->set_level(spdlog::level::trace);

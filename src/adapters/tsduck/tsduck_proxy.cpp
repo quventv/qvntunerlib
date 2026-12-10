@@ -106,6 +106,7 @@ public:
     [[nodiscard]] LogFailureReporter* failure_reporter() const noexcept { return failures_.get(); }
 
     template<typename Action>
+        requires std::invocable<Action, spdlog::logger&>
     void report(Action&& action) const noexcept
     {
         NoticeDelivery(failures_.get()).dispatch([&] {

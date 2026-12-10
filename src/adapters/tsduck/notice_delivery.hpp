@@ -1,7 +1,9 @@
 #pragma once
 
+#include <concepts>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "application/log_failure_reporter.hpp"
@@ -19,6 +21,7 @@ public:
     /// @tparam Action The operation to contain.
     /// @param action The synchronous operation.
     template<typename Action>
+        requires std::invocable<Action>
     void dispatch(Action&& action) const noexcept
     {
         try { std::forward<Action>(action)(); }
@@ -31,6 +34,7 @@ public:
     /// @param build Constructs the diagnostic text.
     /// @param write Delivers the text without formatting it again.
     template<typename Build, typename Write>
+        requires std::invocable<Build> && std::convertible_to<std::invoke_result_t<Build>, std::string> && std::invocable<Write, std::string_view>
     void write(Build&& build, Write&& write) const
     {
         std::string text;
