@@ -75,7 +75,7 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
     Json notices = Json::array();
     for (const auto notice : passport.notices) { notices.push_back(application::code_of(notice)); }
     const auto& device = passport.device;
-    const Json shared = passport.shared_demodulator_group ? Json{{"tunerGroup", *passport.shared_demodulator_group}} : Json(nullptr);
+    const Json group = passport.tuner_group ? Json(*passport.tuner_group) : Json(nullptr);
     const Json document{
         {"schema", application::DevicePassport::schema},
         {"library", std::string(library)},
@@ -84,10 +84,10 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
                        {"vendorId", usb_id(device.vendor_id)},
                        {"productId", usb_id(device.product_id)},
                        {"model", std::string(device.model.view())},
-                       {"driver", {{"name", text_of(device.driver.name)}, {"version", text_of(device.driver.version)}}}}},
+                       {"driver", {{"name", text_of(device.driver.name)}, {"version", text_of(device.driver.version)}}},
+                       {"tunerGroup", group}}},
         {"systems", systems},
         {"measures", measures},
-        {"sharedDemodulator", shared},
         {"probe", steps},
         {"notices", notices},
         {"trial", trial_of(passport.trial)},

@@ -63,4 +63,7 @@ inline constexpr std::uint32_t can_fec_auto = 0x200;
 /// @brief The frontend selects among several pipes of a carrier (`FE_CAN_MULTISTREAM`).
 inline constexpr std::uint32_t can_multistream = 0x4000000;
 
+/// @brief FE_CAN_2G_MODULATION: the frontend takes the constellations a second generation satellite system adds.
+inline constexpr std::uint32_t can_2g_modulation = 0x10000000;
+
 } // namespace qvn::adapters::linuxdvb

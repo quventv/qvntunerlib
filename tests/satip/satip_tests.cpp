@@ -1,3 +1,4 @@
+#include <format>
 #include <limits>
 #include <algorithm>
 #include <chrono>
@@ -5,14 +6,21 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/spdlog.h>
+#include <spdlog/pattern_formatter.h>
+#include <spdlog/sinks/ostream_sink.h>
+#include <sstream>
 
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
+#include "adapters/satip/satip_status.hpp"
+#include "adapters/spdlog_diagnostics.hpp"
+#include "application/log_failure_counter.hpp"
 #include "fake_satip.hpp"
-#include "rejecting_log_sink.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "../support/rejecting_log_sink.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -68,7 +76,8 @@ TEST_CASE("The real RTSP client follows the loopback SAT>IP stream ID, media loc
 {
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    adapters::SatIpSession session(server.origin(), 0, 1200ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
     CHECK(session.present());
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     server.busy(true);
@@ -115,16 +124,17 @@ TEST_CASE("The real RTSP client follows the loopback SAT>IP stream ID, media loc
 TEST_CASE("An invalid SAT>IP source and out-of-range local tuner index refuse before opening a session")
 {
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
-    adapters::SatIpSession invalid("rtsp://127.0.0.1/?unexpected=1", 0, 1ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession invalid("rtsp://127.0.0.1/?unexpected=1", 0, 1ms, diagnostics);
     CHECK_FALSE(invalid.present());
     const auto bad = invalid.start(carrier);
     REQUIRE_FALSE(bad);
     CHECK(bad.error() == application::TunerError::failed);
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    adapters::SatIpSession out_of_range(server.origin(), 1, 1ms);
+    adapters::SatIpSession out_of_range(server.origin(), 1, 1ms, diagnostics);
     CHECK_FALSE(out_of_range.present());
-    adapters::SatIpSession extreme(server.origin(), (std::numeric_limits<std::size_t>::max)(), 1ms);
+    adapters::SatIpSession extreme(server.origin(), (std::numeric_limits<std::size_t>::max)(), 1ms, diagnostics);
     CHECK_FALSE(extreme.present());
     const auto refused = out_of_range.start(carrier);
     REQUIRE_FALSE(refused);
@@ -135,28 +145,94 @@ TEST_CASE("An invalid SAT>IP source and out-of-range local tuner index refuse be
 
 TEST_CASE("SAT>IP inventory preserves a configuration refusal rather than reporting no devices", "[satip][inventory]")
 {
-    const adapters::SatIpBackend invalid(application::BackendRequest{"rtsp://invalid/?bad=1", 10ms});
+    const adapters::SatIpBackend invalid(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "rtsp://invalid/?bad=1", 10ms});
     const auto devices = invalid.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
 }
 
-TEST_CASE("SAT>IP client preserves its named tuning refusal when diagnostics fail", "[satip][wire]")
+TEST_CASE("SAT>IP client preserves its named tuning refusal and tells it", "[satip][wire]")
 {
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::debug);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    adapters::SatIpSession session(server.origin(), 0, 1200ms, logger);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     server.busy(true);
     const auto refused = session.start(carrier);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
-    CHECK(sink->attempts() >= 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning) >= 1);
     server.busy(false);
     REQUIRE(session.start(carrier));
     session.stop();
+}
+
+TEST_CASE("An unknown SAT>IP wire status reads as a failure and is reported at most once on the diagnostics port", "[satip][status]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    const adapters::SatIpStatus status;
+
+    CHECK(status.tuner(QVN_SI_CANCELLED + 100, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(-1, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(QVN_SI_BUSY, diagnostics) == application::TunerError::busy);
+
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.status") <= 1);
+}
+
+TEST_CASE("A diagnostics port over a logger writes each level with its site and holds back what the logger does not take", "[satip][diagnostics]")
+{
+    std::ostringstream text;
+    auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
+    logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%l %v", spdlog::pattern_time_type::local, "\n"));
+    logger->set_level(spdlog::level::info);
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
+
+    CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::trace));
+    CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::debug));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::info));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::warning));
+    CHECK(diagnostics.enabled(application::DiagnosticLevel::error));
+    diagnostics.debug("satip.session", "Not written {}.", 1);
+    diagnostics.info("satip.session", "Written {}.", 2);
+    diagnostics.warning("satip.session", "Written {}.", 3);
+    diagnostics.error("satip.session", "Written {}.", 4);
+
+    CHECK(text.str() == "info satip.session: Written 2.\nwarning satip.session: Written 3.\nerror satip.session: Written 4.\n");
+    CHECK(failures->value() == 0);
+}
+
+TEST_CASE("A logger that throws costs a line and is counted, never an exception", "[satip][diagnostics]")
+{
+    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
+    auto logger = std::make_shared<spdlog::logger>("bridge", sink);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("the log failed"); });
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
+
+    diagnostics.error("satip.session", "A line.");
+    diagnostics.error("satip.session", "Another line.");
+
+    CHECK(sink->attempts() == 2);
+    CHECK(failures->value() == 2);
+}
+
+TEST_CASE("A diagnostics port over a logger keeps a bounded set of sites and refuses a missing logger or reporter", "[satip][diagnostics]")
+{
+    std::ostringstream text;
+    auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
+    logger->set_pattern("%v");
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    CHECK_THROWS_AS(adapters::SpdlogDiagnostics(nullptr, failures), std::invalid_argument);
+    CHECK_THROWS_AS(adapters::SpdlogDiagnostics(logger, nullptr), std::invalid_argument);
+
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
+    for (std::size_t each = 0; each < adapters::SpdlogDiagnostics::maximum_sites + 20; ++each) {
+        diagnostics.info(std::format("site.{}", each), "A line.");
+    }
+
+    CHECK(text.str().find("site.0: A line.") != std::string::npos);
+    CHECK(text.str().find("site.1043: A line.") != std::string::npos);
+    CHECK(failures->value() == 0);
 }

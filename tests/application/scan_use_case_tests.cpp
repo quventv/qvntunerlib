@@ -10,7 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/scan_use_case.hpp"
-#include "application/european_band_plan.hpp"
+#include "embedded_plans.hpp"
 
 using namespace qvn::application;
 using qvn::domain::Frequency;
@@ -327,7 +327,7 @@ TEST_CASE("A band scan asks its 36 groups once and only tries the second generat
     ChannelNumbering numbering;
     ScanUseCase scanner(numbering, [] {});
     for (const auto generation : {TerrestrialGeneration::first, TerrestrialGeneration::second}) {
-        auto groups = EuropeanBandPlan().groups();
+        auto groups = qvn::testing::EmbeddedPlans().groups("europe");
         ScanCheckpoint checkpoint;
         GenerationTuner tuner(generation);
         std::vector<ScanProgress> progress;
@@ -349,7 +349,7 @@ TEST_CASE("A cancelled fallback and an unplug both leave the interrupted group p
     using qvn::domain::TerrestrialGeneration;
     ChannelNumbering numbering;
     ScanUseCase scanner(numbering, [] {});
-    auto groups = EuropeanBandPlan().groups();
+    auto groups = qvn::testing::EmbeddedPlans().groups("europe");
     ScanCheckpoint partial;
     GenerationTuner tuner(TerrestrialGeneration::second);
     bool stop = false;
@@ -554,7 +554,7 @@ TEST_CASE("Stop concurrent with a cancelled tune or read retains the consumed ch
     for (const auto phase : {Phase::tune, Phase::read}) {
         ChannelNumbering numbering;
         ScanUseCase scanner(numbering, [] {});
-        auto groups = EuropeanBandPlan().groups();
+        auto groups = qvn::testing::EmbeddedPlans().groups("europe");
         ScanCheckpoint checkpoint;
         InterruptedTuner tuner(phase);
         const auto report = scanner.scan_groups(tuner, groups, checkpoint, {}, [&] { return tuner.stopped; });

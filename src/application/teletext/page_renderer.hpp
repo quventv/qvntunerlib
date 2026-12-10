@@ -62,12 +62,17 @@ public:
     [[nodiscard]] TeletextPage render(const TeletextPageContent& content, TeletextRenderStats& stats) const;
 
 private:
-    void render_text(const TeletextPageContent& content, NationalOption option, TeletextPage& page, TeletextRenderStats& stats) const;
-    void render_row(const TeletextRow& row, std::size_t first_column, std::size_t row_index, NationalOption option, TeletextPage& page,
-        TeletextRenderStats& stats) const;
-    void render_below_double_height(std::size_t row_index, TeletextPage& page) const;
-    void enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats, bool g2_available) const;
+    /// @brief Names where a row of text is drawn: the page, the row and the first column to write.
+    struct RowTarget {
+        TeletextPage& page;
+        std::size_t row;
+        std::size_t first_column;
+    };
 
+    void render_text(const TeletextPageContent& content, NationalOption option, TeletextPage& page, TeletextRenderStats& stats) const;
+    void render_row(const TeletextRow& row, const RowTarget& target, NationalOption option, TeletextRenderStats& stats) const;
+    void render_below_double_height(std::size_t row_index, TeletextPage& page) const;
+    void enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats, const SetDesignation& designation) const;
     CharacterSets sets_;
     Hamming2418 triplets_;
 };

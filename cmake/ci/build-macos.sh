@@ -18,7 +18,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 producer=$(tr -d '[:space:]' < "$root/cmake/ci/tsduck-revision")
 [[ "$producer" =~ ^[0-9a-f]{40}$ ]]
 # The USB tuner driver macOS lacks, built from its own repository at this revision.
-driver=833b8bb7984172a43b7ca4be83dd8a309da89b45
+driver=72fc800335579b9d329b69ee13a185a97fa3d148
 
 arch=$(uname -m)
 case "$arch" in

@@ -28,6 +28,9 @@ add_library(qvn_delivery STATIC
     service_documents.cpp
     service_routes.cpp
     server_sent_events.cpp
+    teletext_documents.cpp
+    teletext_feeds.cpp
+    teletext_routes.cpp
     udp_socket.cpp)
 if(WIN32)
     target_link_libraries(qvn_delivery PUBLIC ws2_32 PRIVATE bcrypt)

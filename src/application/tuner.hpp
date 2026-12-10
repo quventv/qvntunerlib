@@ -3,6 +3,7 @@
 #include "application/scan_signal_observer.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -17,6 +18,9 @@ namespace qvn::application {
 
 /// @brief The inclusive maximum tuner lock wait in milliseconds.
 inline constexpr std::uint32_t maximum_lock_wait_ms = 60'000;
+
+/// @brief The lock wait a host uses when it is not told one; a wait of zero is refused by every tuner.
+inline constexpr std::chrono::milliseconds default_lock_wait{8'000};
 
 /// @brief Names why a tuner did not do what it was asked.
 enum class TunerError {

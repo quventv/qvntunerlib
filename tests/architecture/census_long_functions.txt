@@ -1,14 +1,7 @@
 # Functions of more than 45 lines, as "<count> <file>". A count only goes down.
-1 src/adapters/hdhomerun/hdhomerun_session.cpp
-1 src/adapters/native_carrier_wire.hpp
-2 src/adapters/packetinput/packet_input.hpp
-1 src/adapters/satip/satip_session.cpp
-1 src/adapters/usbhost/usbhost_session.cpp
 1 src/application/multiplex_sharing.cpp
 2 src/application/scan_job.cpp
 1 src/application/scan_use_case.cpp
-1 src/application/teletext/page_renderer.cpp
-1 src/application/teletext/pes_reader.cpp
 1 src/delivery/hdhomerun_discovery.cpp
 1 src/delivery/hdhomerun_frontend.cpp
 1 src/delivery/native_api_frontend.cpp

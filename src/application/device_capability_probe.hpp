@@ -7,10 +7,22 @@
 
 namespace qvn::application {
 
+/// @brief Says whether a platform reads passports at all.
+enum class PassportSupport {
+    /// @brief The platform reads a passport; a probe that fails then fails with the reason of the failure.
+    read,
+    /// @brief This platform has no way to read a passport.
+    unsupported,
+};
+
 /// @brief Reads what a tuner can do, one implementation for each way the system exposes it.
 class DeviceCapabilityProbe {
 public:
     virtual ~DeviceCapabilityProbe() = default;
+
+    /// @brief Says whether the platform of this probe reads passports.
+    /// @return `read` unless the platform has no way to read one.
+    [[nodiscard]] virtual PassportSupport support() const noexcept { return PassportSupport::read; }
 
     /// @brief Reads the passport of a device without writing any property or holding the tuner.
     /// @param device The device, as the inventory lists it.

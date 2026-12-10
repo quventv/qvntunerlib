@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 
+#include "../support/present.hpp"
 #include "application/teletext/hamming.hpp"
 
 using namespace qvn::application::teletext;
@@ -119,10 +120,8 @@ TEST_CASE("The bits above the 24 of a triplet are not read", "[teletext][coding]
     const Hamming2418 code;
     const auto plain = code.decode(code.encode(0x2ABCD));
     const auto noisy = code.decode(code.encode(0x2ABCD) | 0xFF000000U);
-    REQUIRE(plain.has_value());
-    REQUIRE(noisy.has_value());
-    CHECK(*plain == 0x2ABCDU);
-    CHECK(*noisy == 0x2ABCDU);
+    CHECK(qvn::testing::present(plain) == 0x2ABCDU);
+    CHECK(qvn::testing::present(noisy) == 0x2ABCDU);
     CHECK((code.encode(0xFFFFFFFFU) >> 24) == 0);
 }
 

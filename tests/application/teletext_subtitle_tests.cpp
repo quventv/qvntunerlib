@@ -25,10 +25,11 @@ public:
 using Rows = std::vector<std::pair<unsigned, std::string>>;
 
 /// @brief Makes a subtitle page whose rows hold boxed text from column 5.
-TeletextPage subtitle(std::optional<std::uint64_t> pts, const Rows& rows, std::uint8_t magazine = 8, std::uint8_t number = 0x88)
+TeletextPage subtitle(std::optional<std::uint64_t> pts, const Rows& rows, std::uint8_t magazine = 8, std::uint8_t number = 0x88, bool erase = false)
 {
     auto header = build.plain_header(magazine, number);
     header.subtitle = true;
+    header.erase = erase;
     TeletextPage page(header, pts);
     for (const auto& [row, text] : rows) {
         for (std::size_t at = 0; at < text.size(); ++at) {
@@ -106,6 +107,21 @@ TEST_CASE("A page with no time stamp is counted and leaves the subtitle shown al
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"kept"});
     CHECK(rig.stats.untimed_pages == 1);
+}
+
+TEST_CASE("A page with the text already shown and no time stamp is untimed, not a repeat", "[teletext][subtitle]")
+{
+    Rig rig;
+    rig.extractor.page(subtitle(0, {{20, "kept"}}));
+
+    rig.extractor.page(subtitle(std::nullopt, {{20, "kept"}}));
+    rig.extractor.page(subtitle(90'000, {}));
+
+    REQUIRE(rig.sink.cues.size() == 1U);
+    CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"kept"});
+    CHECK(rig.sink.cues[0].duration_ticks == 90'000U);
+    CHECK(rig.stats.untimed_pages == 1U);
+    CHECK(rig.stats.repeated_pages == 0U);
 }
 
 TEST_CASE("The next page ends the subtitle shown and starts its own, which the end of the stream cuts to the longest", "[teletext][subtitle]")
@@ -207,4 +223,50 @@ TEST_CASE("Characters are written as UTF-8", "[teletext][utf8]")
     Utf8Writer().append(text, each.character);
 
     CHECK(text == each.expected);
+}
+
+TEST_CASE("A retransmission of the same text keeps one cue until the page that clears it", "[teletext][subtitle]")
+{
+    Rig rig;
+
+    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle(180'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle(270'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle(450'000, {}));
+
+    REQUIRE(rig.sink.cues.size() == 1);
+    CHECK(rig.sink.cues[0].start_pts == 90'000);
+    CHECK(rig.sink.cues[0].duration_ticks == 360'000);
+    CHECK(rig.stats.repeated_pages == 2);
+    CHECK(rig.stats.cues == 1);
+}
+
+TEST_CASE("A retransmission that asks for an erase, or changes the text, starts a new cue", "[teletext][subtitle]")
+{
+    Rig rig;
+
+    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle(180'000, {{20, "Hello"}}, 8, 0x88, true));
+    rig.extractor.page(subtitle(270'000, {{20, "World"}}));
+    rig.extractor.flush();
+
+    REQUIRE(rig.sink.cues.size() == 3);
+    CHECK(rig.sink.cues[0].duration_ticks == 90'000);
+    CHECK(rig.sink.cues[1].duration_ticks == 90'000);
+    CHECK(rig.sink.cues[2].lines == std::vector<std::string>{"World"});
+    CHECK(rig.stats.repeated_pages == 0);
+}
+
+TEST_CASE("A retransmission after the longest cue is a new cue", "[teletext][subtitle]")
+{
+    Rig rig;
+    const std::uint64_t cap = TeletextSubtitleExtractor::max_cue_ticks;
+
+    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle(90'000 + cap, {{20, "Hello"}}));
+    rig.extractor.flush();
+
+    REQUIRE(rig.sink.cues.size() == 2);
+    CHECK(rig.sink.cues[0].duration_ticks == cap);
+    CHECK(rig.stats.repeated_pages == 0);
 }

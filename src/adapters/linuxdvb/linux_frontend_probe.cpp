@@ -1,10 +1,11 @@
 #include "adapters/linuxdvb/linux_frontend_probe.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
+#include <string_view>
 #include <utility>
-
-#include <spdlog/spdlog.h>
+#include <vector>
 
 #include "adapters/linuxdvb/frontend_node.hpp"
 #include "adapters/linuxdvb/kernel_dvb_codes.hpp"
@@ -13,7 +14,11 @@ namespace qvn::adapters::linuxdvb {
 
 namespace {
 
+/// @brief The site the lines of the probe name.
+constexpr std::string_view site = "linuxdvb.probe";
+
 using application::DeliverySystem;
+using application::Diagnostics;
 using application::MeasureKind;
 using application::MeasureScale;
 using application::MeasureSource;
@@ -22,38 +27,74 @@ using application::PassportNotice;
 using application::ProbeResult;
 using application::ProbeStepKind;
 
-/// @brief Determines whether a system is received from a satellite, whose frequencies the interface counts in kilohertz.
-/// @param system The system.
-/// @return `true` for a satellite system.
-bool is_satellite(DeliverySystem system) noexcept
+using application::FrequencyUnit;
+using application::Measure;
+using application::traits_of;
+
+/// @brief Makes the measure a strength statistic of a scale stands for.
+/// @param scale The scale the frontend reports.
+/// @return The measure, or nothing where the scale gives none.
+std::optional<Measure> strength_of(StatisticScale scale)
 {
-    return system == DeliverySystem::dvb_s || system == DeliverySystem::dvb_s2 || system == DeliverySystem::dvb_s_turbo ||
-           system == DeliverySystem::isdb_s || system == DeliverySystem::dss;
+    switch (scale) {
+    case StatisticScale::decibel: return Measure{MeasureKind::strength, MeasureUnit::dbm, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
+    case StatisticScale::relative: return Measure{MeasureKind::strength, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat};
+    case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
+    case StatisticScale::counter: return std::nullopt;
+    }
+    std::unreachable();
 }
 
-/// @brief Determines whether a system has a symbol rate.
-/// @param system The system.
-/// @return `true` for a satellite or cable system.
-bool has_symbol_rate(DeliverySystem system) noexcept
+/// @brief Makes the measure a carrier to noise statistic of a scale stands for.
+/// @param scale The scale the frontend reports.
+/// @return The measure, or nothing where the scale gives none.
+std::optional<Measure> carrier_noise_of(StatisticScale scale)
 {
-    return is_satellite(system) || system == DeliverySystem::dvb_c || system == DeliverySystem::dvb_c_annex_b ||
-           system == DeliverySystem::dvb_c_annex_c || system == DeliverySystem::dvb_c2 || system == DeliverySystem::isdb_c;
+    switch (scale) {
+    case StatisticScale::decibel: return Measure{MeasureKind::snr, MeasureUnit::db, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
+    case StatisticScale::relative: return Measure{MeasureKind::quality, MeasureUnit::raw, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat};
+    case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
+    case StatisticScale::counter: return std::nullopt;
+    }
+    std::unreachable();
 }
 
-/// @brief Determines whether a system selects among pipes of a carrier.
-/// @param system The system.
-/// @return `true` for a second-generation system.
-bool has_pipes(DeliverySystem system) noexcept
+/// @brief Makes the measure an error bit statistic of a scale stands for.
+/// @param scale The scale the frontend reports.
+/// @return The measure, or nothing where the scale gives none.
+std::optional<Measure> error_bits_of(StatisticScale scale)
 {
-    return system == DeliverySystem::dvb_t2 || system == DeliverySystem::dvb_s2 || system == DeliverySystem::dvb_c2;
+    switch (scale) {
+    case StatisticScale::counter: return Measure{MeasureKind::ber, MeasureUnit::count, MeasureScale::calibrated, MeasureSource::linux_dtv_stat};
+    case StatisticScale::not_available:
+    case StatisticScale::unrecognised:
+    case StatisticScale::decibel:
+    case StatisticScale::relative: return std::nullopt;
+    }
+    std::unreachable();
 }
 
-/// @brief Determines whether a system is ATSC, which uses vestigial sideband modulations.
-/// @param system The system.
-/// @return `true` for ATSC and ATSC Mobile/Handheld.
-bool is_vestigial(DeliverySystem system) noexcept
+/// @brief Makes the measures a frontend offers.
+/// @param offer The scales of its statistics.
+/// @return The measures, in the order strength, carrier to noise, error bits.
+std::vector<Measure> measures_of(const StatisticsOffer& offer)
 {
-    return system == DeliverySystem::atsc || system == DeliverySystem::atsc_mh;
+    std::vector<Measure> measures;
+    for (const auto& each : {strength_of(offer.signal_strength), carrier_noise_of(offer.carrier_noise), error_bits_of(offer.error_bits)}) {
+        if (each.has_value()) { measures.push_back(*each); }
+    }
+    return measures;
+}
+
+/// @brief Tells whether any statistic is offered in a scale this build does not know.
+/// @param offer The scales of the statistics.
+/// @return `true` when one is `unrecognised`.
+bool has_unrecognised_scale(const StatisticsOffer& offer) noexcept
+{
+    return std::ranges::any_of(std::array{offer.signal_strength, offer.carrier_noise, offer.error_bits},
+        [](StatisticScale scale) { return scale == StatisticScale::unrecognised; });
 }
 
 /// @brief Reads one frontend into a passport, recording each step.
@@ -63,8 +104,9 @@ public:
     /// @param session The frontend.
     /// @param passport The passport to fill.
     /// @param ordinal The position of the tuner in the inventory, the only name a log line carries for it.
-    FrontendReading(FrontendSession& session, application::DevicePassport& passport, std::size_t ordinal) noexcept
-        : session_(session), passport_(passport), ordinal_(ordinal)
+    /// @param diagnostics Takes the lines the reading writes.
+    FrontendReading(FrontendSession& session, application::DevicePassport& passport, std::size_t ordinal, Diagnostics& diagnostics) noexcept
+        : session_(session), passport_(passport), ordinal_(ordinal), diagnostics_(diagnostics)
     {
     }
 
@@ -72,13 +114,13 @@ public:
     void read_description_and_systems()
     {
         const auto info = session_.info();
-        record(ProbeStepKind::info, info);
+        record(ProbeStepKind::info, info ? std::nullopt : std::optional(info.error()));
         if (info) {
             info_ = *info;
             passport_.device.model = application::DeviceText(info->name);
         }
         const auto numbers = session_.delivery_systems();
-        record(ProbeStepKind::delivery_systems, numbers);
+        record(ProbeStepKind::delivery_systems, numbers ? std::nullopt : std::optional(numbers.error()));
         if (numbers) { add_systems(*numbers); }
     }
 
@@ -86,34 +128,38 @@ public:
     void read_statistics()
     {
         const auto offer = session_.statistics();
-        record(ProbeStepKind::statistics, offer);
-        if (!offer) { return; }
-        const auto before = passport_.measures.size();
-        add_strength(offer->signal_strength);
-        add_carrier_noise(offer->carrier_noise);
-        add_error_bits(offer->error_bits);
-        if (passport_.measures.size() == before) {
+        const auto measures = offer ? measures_of(*offer) : std::vector<Measure>{};
+        const bool none_offered = offer && measures.empty();
+        record(ProbeStepKind::statistics, offer ? std::nullopt : std::optional(offer.error()), none_offered ? ProbeResult::unsupported : ProbeResult::ok);
+        passport_.measures.insert(passport_.measures.end(), measures.begin(), measures.end());
+        if (none_offered) {
             passport_.notices.push_back(PassportNotice::statistics_not_reported);
-            passport_.steps.back().result = ProbeResult::unsupported;
-            SPDLOG_DEBUG("Tuner {} offers no statistic until it locks.", ordinal_);
+            diagnostics_.debug(site, "Tuner {} offers no statistic until it locks.", ordinal_);
+        }
+        if (offer && has_unrecognised_scale(*offer)) {
+            passport_.notices.push_back(PassportNotice::statistic_scale_unknown);
+            diagnostics_.warning(site, "Tuner {} reports a statistic in a scale this build does not know.", ordinal_);
         }
     }
 
 private:
-    template <typename Value>
-    void record(ProbeStepKind step, const std::expected<Value, FrontendFault>& read)
+    /// @brief Records the outcome of a step.
+    /// @param step The step.
+    /// @param failure Why the frontend answered nothing, or nothing when it read what was asked.
+    /// @param success How a step that read is recorded; unsupported where it read nothing of use.
+    void record(ProbeStepKind step, std::optional<FrontendFault> failure, ProbeResult success = ProbeResult::ok)
     {
-        if (read) {
-            passport_.steps.push_back({step, ProbeResult::ok, std::nullopt});
-            SPDLOG_DEBUG("Probe step {} of tuner {} read what it asked.", application::code_of(step), ordinal_);
+        if (!failure.has_value()) {
+            passport_.steps.push_back({step, success, std::nullopt});
+            diagnostics_.debug(site, "Probe step {} of tuner {} read what it asked.", application::code_of(step), ordinal_);
             return;
         }
-        const auto code = tuner_error_of(read.error());
+        const auto code = tuner_error_of(*failure);
         passport_.steps.push_back({step, code ? ProbeResult::failed : ProbeResult::unsupported, code});
         if (code) {
-            SPDLOG_WARN("Probe step {} of tuner {} failed: {}.", application::code_of(step), ordinal_, application::code_of(*code));
+            diagnostics_.warning(site, "Probe step {} of tuner {} failed: {}.", application::code_of(step), ordinal_, application::code_of(*code));
         } else {
-            SPDLOG_DEBUG("Probe step {} of tuner {} is not offered.", application::code_of(step), ordinal_);
+            diagnostics_.debug(site, "Probe step {} of tuner {} is not offered.", application::code_of(step), ordinal_);
         }
     }
 
@@ -125,7 +171,7 @@ private:
                 if (std::ranges::find(passport_.notices, PassportNotice::unknown_delivery_system) == passport_.notices.end()) {
                     passport_.notices.push_back(PassportNotice::unknown_delivery_system);
                 }
-                SPDLOG_DEBUG("Tuner {} lists delivery system {}, which has no name here.", ordinal_, number);
+                diagnostics_.debug(site, "Tuner {} lists delivery system {}, which has no name here.", ordinal_, number);
                 continue;
             }
             passport_.systems.push_back(describe(found->system));
@@ -137,53 +183,54 @@ private:
         application::ReceptionSystem described{.system = system, .frequency_hertz = std::nullopt, .symbol_rate = std::nullopt,
             .bandwidths_hertz = {}, .modulations = {}, .features = {}};
         if (!info_) { return described; }
-        const std::uint64_t unit = is_satellite(system) ? 1000 : 1;
-        if (info_->frequency_min != 0 || info_->frequency_max != 0) {
-            described.frequency_hertz = application::ValueRange{info_->frequency_min * unit, info_->frequency_max * unit};
-        }
-        if (has_symbol_rate(system) && (info_->symbol_rate_min != 0 || info_->symbol_rate_max != 0)) {
-            described.symbol_rate = application::ValueRange{info_->symbol_rate_min, info_->symbol_rate_max};
-        }
-        for (const auto& each : kernel_modulations) {
-            const bool vestigial = each.modulation == application::Modulation::vsb_8 || each.modulation == application::Modulation::vsb_16;
-            if ((info_->caps & each.bit) != 0 && vestigial == is_vestigial(system)) { described.modulations.push_back(each.modulation); }
-        }
-        if (has_pipes(system)) { described.features.multiple_plp = (info_->caps & can_multistream) != 0; }
-        described.features.fec_auto = (info_->caps & can_fec_auto) != 0;
+        const auto& traits = traits_of(system);
+        described.frequency_hertz = frequencies_of(traits);
+        described.symbol_rate = symbol_rates_of(traits);
+        described.modulations = modulations_of(traits);
+        described.features = features_of(traits);
         return described;
     }
 
-    void add_strength(StatisticScale scale)
+    [[nodiscard]] std::optional<application::ValueRange> frequencies_of(const application::DeliveryTraits& traits) const
     {
-        if (scale == StatisticScale::decibel) {
-            passport_.measures.push_back({MeasureKind::strength, MeasureUnit::dbm, MeasureScale::calibrated, MeasureSource::linux_dtv_stat});
-        } else if (scale == StatisticScale::relative) {
-            passport_.measures.push_back({MeasureKind::strength, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
-        }
+        if (info_->frequency_min == 0 && info_->frequency_max == 0) { return std::nullopt; }
+        const std::uint64_t unit = traits.frequency_unit == FrequencyUnit::kilohertz ? 1000 : 1;
+        return application::ValueRange{info_->frequency_min * unit, info_->frequency_max * unit};
     }
 
-    void add_carrier_noise(StatisticScale scale)
+    [[nodiscard]] std::optional<application::ValueRange> symbol_rates_of(const application::DeliveryTraits& traits) const
     {
-        if (scale == StatisticScale::decibel) {
-            passport_.measures.push_back({MeasureKind::snr, MeasureUnit::db, MeasureScale::calibrated, MeasureSource::linux_dtv_stat});
-        } else if (scale == StatisticScale::relative) {
-            passport_.measures.push_back({MeasureKind::quality, MeasureUnit::percent, MeasureScale::uncalibrated, MeasureSource::linux_dtv_stat});
-        }
+        if (!traits.symbol_rate || (info_->symbol_rate_min == 0 && info_->symbol_rate_max == 0)) { return std::nullopt; }
+        return application::ValueRange{info_->symbol_rate_min, info_->symbol_rate_max};
     }
 
-    void add_error_bits(StatisticScale scale)
+    [[nodiscard]] std::vector<application::Modulation> modulations_of(const application::DeliveryTraits& traits) const
     {
-        if (scale == StatisticScale::counter) {
-            passport_.measures.push_back({MeasureKind::ber, MeasureUnit::count, MeasureScale::calibrated, MeasureSource::linux_dtv_stat});
+        std::vector<application::Modulation> modulations;
+        for (const auto& each : kernel_modulations) {
+            const bool vestigial = each.modulation == application::Modulation::vsb_8 || each.modulation == application::Modulation::vsb_16;
+            if ((info_->caps & each.bit) != 0 && vestigial == traits.vestigial) { modulations.push_back(each.modulation); }
         }
+        if (traits.system == DeliverySystem::dvb_s2 && (info_->caps & can_2g_modulation) != 0) {
+            modulations.insert(modulations.end(), {application::Modulation::psk_8, application::Modulation::apsk_16, application::Modulation::apsk_32});
+        }
+        return modulations;
+    }
+
+    [[nodiscard]] application::SystemFeatures features_of(const application::DeliveryTraits& traits) const
+    {
+        application::SystemFeatures features{};
+        if (traits.pipes) { features.multiple_plp = (info_->caps & can_multistream) != 0; }
+        features.fec_auto = (info_->caps & can_fec_auto) != 0;
+        return features;
     }
 
     FrontendSession& session_;
     application::DevicePassport& passport_;
     std::size_t ordinal_;
     std::optional<FrontendInfo> info_;
+    Diagnostics& diagnostics_;
 };
-
 } // namespace
 
 std::expected<application::DevicePassport, application::TunerError> LinuxFrontendProbe::probe(
@@ -191,25 +238,25 @@ std::expected<application::DevicePassport, application::TunerError> LinuxFronten
 {
     const auto node = FrontendNode::parse(device.name);
     if (!node) {
-        SPDLOG_WARN("Tuner {} is not a Linux DVB frontend.", ordinal);
+        diagnostics_.warning(site, "Tuner {} is not a Linux DVB frontend.", ordinal);
         return std::unexpected(application::TunerError::failed);
     }
-    SPDLOG_INFO("Probing tuner {}.", ordinal);
+    diagnostics_.info(site, "Probing tuner {}.", ordinal);
     auto session = opener_.open(node->adapter, node->frontend);
     if (!session) {
         const auto error = tuner_error_of(session.error()).value_or(application::TunerError::failed);
-        SPDLOG_WARN("Tuner {} could not be opened: {}.", ordinal, application::code_of(error));
+        diagnostics_.warning(site, "Tuner {} could not be opened: {}.", ordinal, application::code_of(error));
         return std::unexpected(error);
     }
     application::DevicePassport passport{.platform = application::PassportPlatform::linux_dvb,
         .device = {.ordinal = ordinal, .vendor_id = device.vendor_id, .product_id = device.product_id,
             .model = application::DeviceText(""), .driver = {}},
-        .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+        .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
     passport.steps.push_back({ProbeStepKind::open, ProbeResult::ok, std::nullopt});
-    FrontendReading reading(**session, passport, ordinal);
+    FrontendReading reading(**session, passport, ordinal, diagnostics_);
     reading.read_description_and_systems();
     reading.read_statistics();
-    SPDLOG_INFO("Probed tuner {}: {} systems, {} measures.", ordinal, passport.systems.size(), passport.measures.size());
+    diagnostics_.info(site, "Probed tuner {}: {} systems, {} measures.", ordinal, passport.systems.size(), passport.measures.size());
     return passport;
 }
 

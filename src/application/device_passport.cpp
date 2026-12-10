@@ -1,6 +1,8 @@
 #include "application/device_passport.hpp"
 
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace qvn::application {
 
@@ -9,30 +11,77 @@ namespace {
 bool ends_name(unsigned char each) noexcept
 {
     constexpr std::string_view enders = "\\/#{}:";
-    return enders.find(static_cast<char>(each)) != std::string_view::npos;
+    return enders.contains(static_cast<char>(each));
 }
 
 bool is_kept(unsigned char each) noexcept
 {
     constexpr std::string_view punctuation = ".-_+()";
     return (each >= 'a' && each <= 'z') || (each >= 'A' && each <= 'Z') || (each >= '0' && each <= '9') ||
-           punctuation.find(static_cast<char>(each)) != std::string_view::npos;
+           punctuation.contains(static_cast<char>(each));
+}
+
+bool is_digit(char each) noexcept
+{
+    return each >= '0' && each <= '9';
+}
+
+/// @brief Keeps the characters of a driver text up to the first one that ends the model name.
+/// @param text The text.
+/// @return The kept characters, with runs of blanks as one space.
+std::string kept_characters(std::string_view text)
+{
+    std::string kept;
+    for (const char character : text) {
+        const auto each = static_cast<unsigned char>(character);
+        if (ends_name(each)) { break; }
+        if (each == ' ') {
+            if (!kept.empty() && kept.back() != ' ') { kept.push_back(' '); }
+        } else if (is_kept(each)) {
+            kept.push_back(character);
+        }
+    }
+    return kept;
+}
+
+/// @brief Takes out every run of digits long enough to be a serial number.
+/// @param text The text.
+/// @return The text without those runs.
+std::string without_digit_runs(const std::string& text)
+{
+    std::string kept;
+    for (std::size_t at = 0; at < text.size();) {
+        if (!is_digit(text[at])) {
+            kept.push_back(text[at++]);
+            continue;
+        }
+        std::size_t end = at;
+        while (end < text.size() && is_digit(text[end])) { ++end; }
+        if (end - at < DeviceText::shortest_digit_run_removed) { kept.append(text, at, end - at); }
+        at = end;
+    }
+    return kept;
+}
+
+/// @brief Collapses the blanks a removal left, cuts the text to its length and trims it.
+/// @param text The text.
+/// @return The tidy text, empty when nothing is left.
+std::string tidied(const std::string& text)
+{
+    std::string tidy;
+    for (const char character : text) {
+        if (tidy.size() == DeviceText::max_length) { break; }
+        if (character == ' ' && (tidy.empty() || tidy.back() == ' ')) { continue; }
+        tidy.push_back(character);
+    }
+    if (!tidy.empty() && tidy.back() == ' ') { tidy.pop_back(); }
+    return tidy;
 }
 
 } // namespace
 
-DeviceText::DeviceText(std::string_view text)
+DeviceText::DeviceText(std::string_view text) : text_(tidied(without_digit_runs(kept_characters(text.substr(0, max_scanned)))))
 {
-    for (const char character : text) {
-        const auto each = static_cast<unsigned char>(character);
-        if (text_.size() == max_length || ends_name(each)) { break; }
-        if (each == ' ') {
-            if (!text_.empty() && text_.back() != ' ') { text_.push_back(' '); }
-        } else if (is_kept(each)) {
-            text_.push_back(character);
-        }
-    }
-    if (!text_.empty() && text_.back() == ' ') { text_.pop_back(); }
     if (text_.empty()) { text_ = "unknown"; }
 }
 

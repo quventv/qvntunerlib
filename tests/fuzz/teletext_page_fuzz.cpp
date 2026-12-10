@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 
+#include "application/silent_diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
 
 namespace {
@@ -28,7 +29,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     PageCounter sink;
     TeletextAssemblyStats assembly;
     TeletextRenderStats rendering;
-    TeletextPageAssembler assembler(sink, assembly, rendering);
+    qvn::application::SilentDiagnostics diagnostics;
+    TeletextPageAssembler assembler(sink, assembly, rendering, diagnostics);
     constexpr std::size_t unit = 2 + TeletextPacket::data_size;
     for (std::size_t at = 0; at + unit <= size; at += unit) {
         TeletextPacket packet{.magazine = static_cast<std::uint8_t>(1 + (data[at] & 7U)), .row = static_cast<std::uint8_t>(data[at + 1] & 31U),

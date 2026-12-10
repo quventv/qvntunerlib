@@ -7,15 +7,17 @@
 #include <utility>
 #include <vector>
 
+#include "domain/transport_packet.hpp"
+
 namespace qvn::application::teletext {
 
-/// @brief Cuts a byte stream into the 188 byte packets of an MPEG transport stream, finding its sync again after a loss.
-/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte 188 positions on is also 0x47; once in sync,
+/// @brief Cuts a byte stream into the packets of an MPEG transport stream, finding its sync again after a loss.
+/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte one packet on is also 0x47; once in sync,
 /// each next packet is taken at its sync byte as it completes. Bytes that start no packet are skipped and counted.
 class TransportAligner final {
 public:
     /// @brief The size of a transport packet.
-    static constexpr std::size_t packet_size = 188;
+    static constexpr std::size_t packet_size = domain::transport_packet_size;
 
     /// @brief Takes in bytes and hands over every packet they complete.
     /// @tparam Sink A callable taking a `std::span<const std::uint8_t>` of one whole packet.
@@ -23,7 +25,7 @@ public:
     /// @param sink Takes each packet; the span is valid during the call.
     template <typename Sink>
         requires std::invocable<Sink&, std::span<const std::uint8_t>>
-    void feed(std::span<const std::uint8_t> bytes, Sink&& sink)
+    void feed(std::span<const std::uint8_t> bytes, Sink& sink)
     {
         held_.insert(held_.end(), bytes.begin(), bytes.end());
         std::size_t at = 0;
@@ -53,7 +55,7 @@ public:
     /// @param sink Takes the packet.
     template <typename Sink>
         requires std::invocable<Sink&, std::span<const std::uint8_t>>
-    void finish(Sink&& sink)
+    void finish(Sink& sink)
     {
         if (held_.size() >= packet_size && held_.front() == sync_byte) { sink(std::span<const std::uint8_t>(held_.data(), packet_size)); }
         held_.clear();
@@ -64,7 +66,7 @@ public:
     [[nodiscard]] std::uint64_t skipped_bytes() const noexcept { return skipped_; }
 
 private:
-    static constexpr std::uint8_t sync_byte = 0x47;
+    static constexpr std::uint8_t sync_byte = domain::transport_sync_byte;
 
     std::vector<std::uint8_t> held_;
     std::uint64_t skipped_ = 0;

@@ -4,6 +4,7 @@
 #include <mutex>
 #include <span>
 
+#include "application/diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
 #include "application/teletext/page_cache.hpp"
 #include "application/teletext/pes_reader.hpp"
@@ -31,8 +32,9 @@ class TeletextDecoder final {
 public:
     /// @brief Makes a decoder.
     /// @param pid The PID of the teletext of the service, 13 bits.
+    /// @param diagnostics Takes the lines the decoder and its parts write; it must outlive the decoder.
     /// @exception std::invalid_argument The PID does not fit 13 bits.
-    explicit TeletextDecoder(std::uint16_t pid);
+    TeletextDecoder(std::uint16_t pid, Diagnostics& diagnostics);
 
     TeletextDecoder(const TeletextDecoder&) = delete;
     TeletextDecoder& operator=(const TeletextDecoder&) = delete;
@@ -57,14 +59,19 @@ public:
     [[nodiscard]] TeletextDecoderStats stats() const;
 
 private:
+    void watch_counters();
+
     mutable std::mutex mutex_;
     TeletextReadStats read_;
     TeletextAssemblyStats assembly_;
     TeletextRenderStats rendering_;
+    Diagnostics& diagnostics_;
     TeletextPageCache cache_;
-    TeletextPageAssembler assembler_{cache_, assembly_, rendering_};
+    TeletextPageAssembler assembler_;
     TeletextPesReader reader_;
     TransportAligner aligner_;
+    std::uint64_t rejections_warned_ = 0;
+    bool scrambling_warned_ = false;
 };
 
 } // namespace qvn::application::teletext

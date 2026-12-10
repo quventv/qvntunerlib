@@ -4,7 +4,7 @@ add_library(qvn_application STATIC
     channel_grid.cpp
     channel_numbering.cpp
     device_passport.cpp
-    european_band_plan.cpp
+    device_quirks.cpp
     grid_band_plans.cpp
     guide_assembler.cpp
     guide_checkpoint.cpp
@@ -25,12 +25,14 @@ add_library(qvn_application STATIC
     sharing_guide_tuners.cpp
     teletext/data_unit_reader.cpp
     teletext/page_assembler.cpp
+    teletext/lineup_teletext_pids.cpp
     teletext/page_cache.cpp
     teletext/page_renderer.cpp
     teletext/pes_reader.cpp
     teletext/subtitle_extractor.cpp
     teletext/teletext_decoder.cpp
     teletext/teletext_sessions.cpp
+    topology_passport_probe.cpp
     tuned_channel_streams.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

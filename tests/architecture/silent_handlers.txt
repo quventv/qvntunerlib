@@ -1,10 +1,6 @@
 # Handlers that catch everything and do nothing, as "<count> <file>". A count only goes down;
 # a handler around a log call stays, since a failed log has nowhere to be reported.
-4 adapters/packetinput/packet_input.hpp
-3 adapters/satip/satip_session_proxy.cpp
-4 adapters/satip/satip_session.cpp
-1 adapters/satip/satip_status.hpp
-2 adapters/usbhost/usbhost_session.cpp
+1 adapters/satip/satip_session.cpp
 1 application/scan_job.cpp
 8 delivery/delivery_frontend.cpp
 1 delivery/delivery_frontend.hpp

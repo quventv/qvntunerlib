@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "application/teletext/page_assembler.hpp"
+#include "application/teletext/pts.hpp"
 
 namespace qvn::application::teletext {
 
@@ -53,6 +54,8 @@ struct TeletextCueStats {
     std::uint64_t capped_cues = 0;
     /// @brief The cues of no duration, which were dropped.
     std::uint64_t instant_cues = 0;
+    /// @brief The retransmissions of the subtitle on show, with the same text and no erase, which kept its cue whole.
+    std::uint64_t repeated_pages = 0;
 };
 
 /// @brief Turns the pages of one subtitle page number into timed text.
@@ -65,7 +68,7 @@ public:
     /// @brief The longest a subtitle is shown when no page ends it: ten seconds of the 90 kHz clock.
     static constexpr std::uint64_t max_cue_ticks = 10ULL * 90'000ULL;
     /// @brief The size of the time stamp range: 33 bits.
-    static constexpr std::uint64_t pts_range = 1ULL << 33;
+    static constexpr std::uint64_t pts_range = Pts::range;
 
     /// @brief Makes an extractor.
     /// @param magazine The magazine of the subtitle page, 1 to 8.
@@ -86,12 +89,28 @@ public:
 
 private:
     struct Shown {
-        std::uint64_t start;
+        Pts start;
         std::vector<std::string> lines;
     };
 
+    /// @brief How long a cue lasted and whether a page measured it or the limit did.
+    struct CueLength {
+        enum class Kind { measured, capped };
+
+        Kind kind;
+        std::uint64_t ticks;
+    };
+
     [[nodiscard]] std::vector<std::string> lines_of(const TeletextPage& page) const;
-    void end(std::optional<std::uint64_t> at);
+    /// @brief Tells whether a page shows again the text that is already shown.
+    /// @details A page without a time stamp never repeats it: nothing measures it against the longest cue. `page` counts such a page as
+    /// untimed before it asks, and leaves the subtitle shown alone.
+    /// @param page The page.
+    /// @param lines The boxed lines of the page.
+    /// @return `true` for a page that is not erased, with the same lines, inside the longest cue.
+    [[nodiscard]] bool repeats_shown(const TeletextPage& page, const std::vector<std::string>& lines) const;
+    [[nodiscard]] static CueLength length_of(Pts start, std::optional<Pts> at) noexcept;
+    void end(std::optional<Pts> at);
 
     std::uint8_t magazine_;
     std::uint8_t page_number_;

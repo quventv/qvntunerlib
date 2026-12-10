@@ -1,11 +1,13 @@
 #include "adapters/usbhost/usbhost_backend.hpp"
 
+#include <string_view>
 #include <utility>
-#include <spdlog/spdlog.h>
 
 namespace qvn::adapters {
 
 namespace {
+
+constexpr std::string_view site = "usbhost.backend";
 
 class UsbHostInventory final : public application::DeviceInventory {
 public:
@@ -13,7 +15,7 @@ public:
 
     std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
-        UsbHostSession session(request_.source, 0, request_.lock_wait);
+        UsbHostSession session(request_.source, 0, request_.lock_wait, *request_.diagnostics);
         auto device = session.device();
         if (!device) { return std::unexpected(device.error()); }
         if (*device) {
@@ -32,11 +34,11 @@ UsbHostBackend::UsbHostBackend(application::BackendRequest request) : request_(s
 {
 #if defined(_WIN32)
     if (request_.source.empty()) {
-        SPDLOG_LOGGER_INFO(spdlog::default_logger(), "The USB bridge has no Windows device without a configured socket.");
+        request_.diagnostics->info(site, "The USB bridge has no Windows device without a configured socket.");
     }
 #endif
     if (!request_.decoding) {
-        SPDLOG_WARN("The build has no multiplex decoder for USB bridge reception.");
+        request_.diagnostics->warning(site, "The build has no multiplex decoder for USB bridge reception.");
     }
 }
 

@@ -7,25 +7,28 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include <spdlog/spdlog.h>
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/packetinput/packet_batch.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
 #include "application/reception_parts.hpp"
+#include "application/handled_exception.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner_backend.hpp"
 
 namespace qvn::adapters {
 
+/// @brief The site the packet input writes its lines under.
+inline constexpr std::string_view packet_input_site = "packetinput";
+
 /// @brief A transport session reads bytes and status from a tuned carrier.
 template <typename S>
-concept PacketInputSession = std::constructible_from<S, std::string, std::size_t, std::chrono::milliseconds> &&
+concept PacketInputSession = std::constructible_from<S, std::string, std::size_t, std::chrono::milliseconds, application::Diagnostics&> &&
     requires(S session, const domain::Multiplex& multiplex) {
         { session.start(multiplex) } -> std::same_as<std::expected<void, application::TunerError>>;
         { session.stop() } -> std::same_as<void>;
@@ -55,7 +58,8 @@ public:
     /// @param index The tuner index.
     /// @param timing The collection and polling intervals.
     PacketInputTuner(const application::BackendRequest& request, std::size_t index, PacketInputTiming timing = {})
-        : session_(request.source, index, request.lock_wait), decoder_(request.decoding), timing_(timing) {}
+        : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), decoder_(request.decoding),
+          timing_(timing) {}
 
     /// @inheritdoc
     [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override
@@ -80,62 +84,82 @@ public:
         if (!tuned_) {
             return std::unexpected(application::TunerError::failed);
         }
-        constexpr auto max_bytes = PacketBatch::packet_size * 100'000;
-        using Clock = std::chrono::steady_clock;
-        const auto until = Clock::now() + timing_.scan_window;
-        auto next_decode = Clock::now() + timing_.decode_interval;
-        std::vector<std::uint8_t> bytes;
-        std::size_t dropped = 0;
-        std::vector<application::ScannedService> services;
-        std::optional<application::TunerError> error = application::TunerError::no_signal;
-        const auto decode = [&] {
-            auto decoded = decoder_->services(bytes);
-            if (decoded) {
-                services = std::move(*decoded);
-                error.reset();
-            } else {
-                services.clear();
-                error = decoded.error();
-            }
-        };
-        while (Clock::now() < until && bytes.size() < max_bytes) {
-            const auto batch = session_.packets();
-            if (!PacketBatch().aligned(batch)) {
-                ++dropped;
-                std::this_thread::sleep_for(timing_.idle_pause);
-            } else if (batch.empty()) {
-                std::this_thread::sleep_for(timing_.idle_pause);
-            } else {
-                const auto count = std::min(batch.size(), max_bytes - bytes.size());
-                bytes.insert(bytes.end(), batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(count));
-            }
-            if (!bytes.empty() && (Clock::now() >= next_decode || bytes.size() == max_bytes)) {
-                decode();
-                if (!error && !services.empty()) {
-                    break;
-                }
-                next_decode = Clock::now() + timing_.decode_interval;
-            }
-        }
-        if (!bytes.empty() && (error || services.empty())) {
-            decode();
-        }
+        ScanState state;
+        collect(state);
         const auto signal = session_.signal();
         session_.stop();
         tuned_ = false;
-        if (dropped != 0) {
-            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped); }
-            catch (...) { /* Diagnostic delivery cannot change the scan result. */ }
+        if (state.dropped != 0) {
+            diagnostics_->debug(packet_input_site, "Discarded {} invalid packet batches during scan.", state.dropped);
         }
         if (!signal) {
             return std::unexpected(signal.error());
         }
         if (!signal->locked) { return std::unexpected(application::TunerError::no_signal); }
-        if (error) { return std::unexpected(*error); }
-        return services;
+        if (state.error) { return std::unexpected(*state.error); }
+        return std::move(state.services);
+    }
+private:
+    /// @brief What a scan has gathered so far.
+    struct ScanState {
+        std::vector<std::uint8_t> bytes;
+        std::size_t dropped = 0;
+        std::vector<application::ScannedService> services;
+        std::optional<application::TunerError> error = application::TunerError::no_signal;
+    };
+
+    static constexpr std::size_t max_scan_bytes = PacketBatch::packet_size * 100'000;
+
+    /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.
+    void decode(ScanState& state) const
+    {
+        auto decoded = decoder_->services(state.bytes);
+        if (decoded) {
+            state.services = std::move(*decoded);
+            state.error.reset();
+        } else {
+            state.services.clear();
+            state.error = decoded.error();
+        }
     }
 
-private:
+    /// @brief Takes one batch from the session, or waits a moment when it brings nothing to keep.
+    void take(ScanState& state)
+    {
+        const auto batch = session_.packets();
+        if (!PacketBatch().aligned(batch)) {
+            ++state.dropped;
+            std::this_thread::sleep_for(timing_.idle_pause);
+        } else if (batch.empty()) {
+            std::this_thread::sleep_for(timing_.idle_pause);
+        } else {
+            const auto count = std::min(batch.size(), max_scan_bytes - state.bytes.size());
+            state.bytes.insert(state.bytes.end(), batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(count));
+        }
+    }
+
+    /// @brief Gathers batches and decodes them at the chosen interval until services are found or the window ends.
+    void collect(ScanState& state)
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto until = Clock::now() + timing_.scan_window;
+        auto next_decode = Clock::now() + timing_.decode_interval;
+        while (Clock::now() < until && state.bytes.size() < max_scan_bytes) {
+            take(state);
+            if (!state.bytes.empty() && (Clock::now() >= next_decode || state.bytes.size() == max_scan_bytes)) {
+                decode(state);
+                if (!state.error && !state.services.empty()) {
+                    return;
+                }
+                next_decode = Clock::now() + timing_.decode_interval;
+            }
+        }
+        if (!state.bytes.empty() && (state.error || state.services.empty())) {
+            decode(state);
+        }
+    }
+
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     Session session_;
     std::shared_ptr<const application::MultiplexDecoding> decoder_;
     PacketInputTiming timing_;
@@ -156,9 +180,9 @@ public:
     /// @param timing The polling intervals.
     PacketInputStream(const application::BackendRequest& request, std::size_t index, application::PacketFanOut& packets,
         const application::ReceptionParts& parts, PacketInputTiming timing = {})
-        : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(parts.signal),
-          reader_(request.decoding ? request.decoding->events(parts) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing),
-          patience_(request.lock_wait) {}
+        : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), index_(index), packets_(packets),
+          signal_(parts.signal), reader_(request.decoding ? request.decoding->events(parts) : nullptr), diagnostic_(request.stream_diagnostic),
+          timing_(timing), patience_(request.lock_wait) {}
 
     ~PacketInputStream() override { stop(); }
 
@@ -173,9 +197,9 @@ public:
         }
         ended_ = true;
         try {
-            worker_ = std::jthread([this](std::stop_token stop) { receive(stop); });
+            worker_ = std::jthread([this](std::stop_token stop) { receive(std::move(stop)); });
         } catch (...) {
-            try { session_.stop(); } catch (...) {}
+            session_.stop();
             return std::unexpected(application::TunerError::failed);
         }
         return {};
@@ -191,14 +215,30 @@ public:
     }
 
 private:
+    /// @brief How the reception loop ended.
+    struct Reception {
+        std::optional<application::TunerError> failure;
+        std::size_t dropped = 0;
+    };
+
     void receive(std::stop_token stop)
+    {
+        auto reception = pump(stop);
+        if (reception.dropped != 0) {
+            diagnostics_->debug(packet_input_site, "Discarded {} invalid packet batches during reception.", reception.dropped);
+        }
+        release(reception.failure);
+        report(reception.failure);
+    }
+
+    /// @brief Reads signal and packets until it is asked to stop, loses the carrier or fails.
+    [[nodiscard]] Reception pump(const std::stop_token& stop)
     {
         using Clock = std::chrono::steady_clock;
         auto next_signal = Clock::now();
         application::ReceptionWatch watch(patience_, next_signal);
         std::optional<application::TunerError> refused;
-        std::size_t dropped = 0;
-        std::optional<application::TunerError> failure;
+        Reception reception;
         try {
             while (!stop.stop_requested()) {
                 if (const auto now = Clock::now(); now >= next_signal) {
@@ -210,7 +250,7 @@ private:
                 }
                 // Judged after a due reading, which names the cause.
                 if (watch.lost(Clock::now())) {
-                    failure = refused.value_or(application::TunerError::no_signal);
+                    reception.failure = refused.value_or(application::TunerError::no_signal);
                     break;
                 }
                 const auto batch = session_.packets();
@@ -219,29 +259,49 @@ private:
                     packets_.publish(batch);
                     watch.received(Clock::now());
                 } else {
-                    dropped += !batch.empty() ? 1 : 0;
+                    reception.dropped += !batch.empty() ? 1 : 0;
                     std::this_thread::sleep_for(timing_.idle_pause);
                 }
             }
-        } catch (...) { failure = application::TunerError::failed; }
-        if (dropped != 0) {
-            try { SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped); }
-            catch (...) { /* Diagnostic delivery cannot change the reception outcome. */ }
+        } catch (...) {
+            diagnostics_->debug(packet_input_site, "A reception ended on a fault: {}.", application::HandledException().text());
+            reception.failure = application::TunerError::failed;
         }
+        return reception;
+    }
+
+    /// @brief Gives up the session, the signal and the packet stream, each even when another refuses.
+    void release(std::optional<application::TunerError>& failure)
+    {
         try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
         try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
         try { packets_.close(); } catch (...) { failure = application::TunerError::failed; }
+    }
+
+    /// @brief Tells the outcome to the receiver the host supplied, or writes a failure to the diagnostics.
+    void report(const std::optional<application::TunerError>& failure) const noexcept
+    {
         if (diagnostic_) {
             if (failure) { diagnostic_->failed(*failure); }
             else { diagnostic_->ended(); }
         } else if (failure) {
-            try {
-                SPDLOG_LOGGER_CALL(spdlog::default_logger(), FailureLogLevel().of(*failure), "Packet input reception failed: {}.",
-                    application::code_of(*failure));
-            } catch (...) { /* No diagnostic receiver was supplied. */ }
+            say_failure(*failure);
+        }
+    }
+    /// @brief Writes the end of a reception that failed, at the level its cause deserves.
+    void say_failure(application::TunerError failure) const noexcept
+    {
+        const auto code = application::code_of(failure);
+        switch (FailureLogLevel().diagnostic_of(failure)) {
+        case application::DiagnosticLevel::debug: diagnostics_->debug(packet_input_site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::error: diagnostics_->error(packet_input_site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::trace:
+        case application::DiagnosticLevel::info:
+        case application::DiagnosticLevel::warning: diagnostics_->warning(packet_input_site, "Packet input reception failed: {}.", code); break;
         }
     }
 
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     Session session_;
     std::size_t index_;
     application::PacketFanOut& packets_;

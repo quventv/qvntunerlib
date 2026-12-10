@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "domain/multiplex.hpp"
+#include "domain/transport_packet.hpp"
 
 namespace qvn::delivery {
 
@@ -21,7 +22,7 @@ public:
     /// @brief Determines whether the packet belongs to the set.
     /// @param packet One complete transport packet.
     /// @return True when its identifier is selected.
-    [[nodiscard]] bool keeps(std::span<const std::uint8_t, 188> packet) const noexcept;
+    [[nodiscard]] bool keeps(std::span<const std::uint8_t, domain::transport_packet_size> packet) const noexcept;
 private:
     std::bitset<8192> selected_;
 };

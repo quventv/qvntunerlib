@@ -12,15 +12,17 @@
 #include <catch2/catch_test_macros.hpp>
 #include <httplib.h>
 
-#include "../delivery/device_passport_fixtures.hpp"
+#include "../application/teletext_session_fakes.hpp"
 #include "../delivery/native_api_doubles.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/silent_diagnostics.hpp"
-#include "delivery/device_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "host/file_guide_persistence.hpp"
 #include "host/guide_services.hpp"
+#include "host/native_routes.hpp"
+#include "host/passport_services.hpp"
+#include "host/teletext_services.hpp"
 #include "manual_steady_clock.hpp"
 #include "recording_telemetry.hpp"
 #include "scratch_path.hpp"
@@ -29,15 +31,6 @@ using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
-
-/// @brief Answers every probe with a full passport.
-class FullProbe final : public application::DeviceCapabilityProbe {
-public:
-    std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
-    {
-        return testing::full_passport();
-    }
-};
 
 /// @brief Reads nothing: a refresh is never started in these cases.
 class UnusedReception final : public application::ReceptionFactory {
@@ -100,6 +93,8 @@ std::vector<std::pair<std::string, std::string>> documented_routes()
         path = std::regex_replace(path, std::regex("<number>"), "1");
         path = std::regex_replace(path, std::regex("<n>"), "0");
         path = std::regex_replace(path, std::regex("<id>"), "lease");
+        path = std::regex_replace(path, std::regex(R"(\[/<subcode>\])"), "");
+        path = std::regex_replace(path, std::regex("<page>"), "100");
         if (seen.insert(parts[1].str() + path).second) { routes.emplace_back(parts[1], "/api/v1" + path); }
     }
     return routes;
@@ -113,13 +108,14 @@ TEST_CASE("Every route the native interface document describes is mounted on the
     host.lineup.replace({channel(1)});
     testing::SettableDevices devices;
     devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
-    const FullProbe probe;
+    host::PassportServices passports({devices, host.diagnostics}, {"no-such-socket", 50ms, nullptr});
+    testing::ScriptedStreams channel_streams;
+    host::TeletextServices teletext({channel_streams, host.lineup, host.system_steady, host.diagnostics}, host::TeletextServices::Options{testing::limits(), {}});
     testing::ScriptedScans scans;
     const application::SignalBoard signal(1);
     application::DisabledRecordingLeases recordings;
     const application::LineupGuide guide(host.lineup, host.events);
-    auto groups = host.services.routes();
-    groups.push_back(std::make_shared<delivery::DeviceRoutes>(devices, probe, host.log));
+    auto groups = host::native_routes(host.services, passports, teletext);
     delivery::NativeApiFrontend api(guide, host.lineup, delivery::ScanDesk(scans), recordings, "", signal, devices, host.log,
         delivery::NativeApiFrontend::default_signal_pace, {}, std::move(groups));
     const auto port = api.start("127.0.0.1", 0).value();
@@ -149,6 +145,10 @@ TEST_CASE("The routes of the line-up, the guide and the refresh are the ones the
     CHECK(has("POST", "/api/v1/guide/refresh"));
     CHECK(has("DELETE", "/api/v1/guide/refresh"));
     CHECK(has("GET", "/api/v1/devices/0/capabilities"));
+    CHECK(has("GET", "/api/v1/channels/0/teletext"));
+    CHECK(has("GET", "/api/v1/channels/0/teletext/100"));
+    CHECK(has("GET", "/api/v1/channels/0/teletext/events"));
+    CHECK(has("GET", "/api/v1/channels/0/teletext/subtitles/100"));
 }
 
 TEST_CASE("The guide of an earlier run is back before anything is served", "[host][guide][composition]")

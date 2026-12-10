@@ -2,19 +2,27 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <httplib.h>
-#include <spdlog/sinks/base_sink.h>
-#include <spdlog/sinks/ostream_sink.h>
-#include <sstream>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <vector>
 
+#include "application/silent_diagnostics.hpp"
+#include "application/unavailable_device_probe.hpp"
 #include "delivery/device_passport_documents.hpp"
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
+#include "../support/eventually.hpp"
+#include "../support/precondition_trap.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "served_routes.hpp"
 
 using namespace qvn;
 using application::TunerError;
+using testing::Served;
 
 namespace {
 
@@ -24,6 +32,8 @@ public:
     std::expected<application::DevicePassport, TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
     {
         ++calls;
+        ++inside;
+        while (!released.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
         last_ordinal = ordinal;
         last_name = device.name;
         if (throws) { throw std::runtime_error("fixture probe failure"); }
@@ -33,58 +43,31 @@ public:
     std::expected<application::DevicePassport, TunerError> result = testing::full_passport();
     bool throws = false;
     mutable std::atomic<int> calls{0};
+    mutable std::atomic<int> inside{0};
+    std::atomic<bool> released{true};
     mutable std::size_t last_ordinal = 99;
     mutable std::string last_name;
 };
 
-/// @brief Serves a route group on a free local port for the length of a case.
-class Served final {
-public:
-    explicit Served(delivery::RouteGroup& group)
-    {
-        group.mount(server_, delivery::BearerToken(""));
-        port_ = server_.bind_to_any_port("127.0.0.1");
-        worker_ = std::thread([this] { server_.listen_after_bind(); });
-        server_.wait_until_ready();
-    }
+/// @brief Joins the text of every line a port recorded.
+std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
+{
+    std::string text;
+    for (const auto& line : diagnostics.lines()) { text += line.message + "\n"; }
+    return text;
+}
 
-    ~Served()
-    {
-        server_.stop();
-        worker_.join();
-    }
-
-    Served(const Served&) = delete;
-    Served& operator=(const Served&) = delete;
-
-    [[nodiscard]] httplib::Result get(const std::string& path) const { return httplib::Client("127.0.0.1", port_).Get(path); }
-
-private:
-    httplib::Server server_;
-    std::thread worker_;
-    int port_ = 0;
-};
-
-/// @brief Fails on every line it is given.
-class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
-protected:
-    void sink_it_(const spdlog::details::log_msg&) override { throw std::runtime_error("fixture sink failure"); }
-    void flush_() override {}
-};
-
-/// @brief Holds a logger that keeps its lines, and the inventory and the probe a group reads.
+/// @brief Holds a port that keeps its lines, and the inventory and the probe a group reads.
 struct Rig {
     Rig()
     {
-        logger->set_level(spdlog::level::trace);
         devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
     }
 
-    std::ostringstream lines;
-    std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("devices", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     testing::SettableDevices devices;
     ScriptedProbe probe;
-    delivery::DeviceRoutes routes{devices, probe, logger};
+    delivery::DeviceRoutes routes{devices, probe, diagnostics};
 };
 
 } // namespace
@@ -150,7 +133,7 @@ TEST_CASE("A failed inventory is a service refusal with the tuner code and the p
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.busy"})");
     CHECK(rig.probe.calls == 0);
-    CHECK(rig.lines.str().find("inventory tuner.busy") != std::string::npos);
+    CHECK(text_of(*rig.diagnostics).find("inventory tuner.busy") != std::string::npos);
 }
 
 TEST_CASE("An inventory that throws is a failure of the tuner and is logged as an error", "[delivery][devices][passport]")
@@ -165,8 +148,8 @@ TEST_CASE("An inventory that throws is a failure of the tuner and is logged as a
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.probe.calls == 0);
-    CHECK(rig.lines.str().find("[error]") != std::string::npos);
-    CHECK(rig.lines.str().find("fixture inventory failure") != std::string::npos);
+    CHECK(rig.diagnostics->count(application::DiagnosticLevel::error) == 1U);
+    CHECK(text_of(*rig.diagnostics).find("fixture inventory failure") != std::string::npos);
 }
 
 TEST_CASE("A probe that fails is a service refusal with the tuner code", "[delivery][devices][passport]")
@@ -180,7 +163,67 @@ TEST_CASE("A probe that fails is a service refusal with the tuner code", "[deliv
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.gone"})");
-    CHECK(rig.lines.str().find("[warning]") != std::string::npos);
+    CHECK(rig.diagnostics->count(application::DiagnosticLevel::warning) == 1U);
+}
+
+TEST_CASE("A platform with no passport answers the refusal of its probe on every device", "[delivery][devices][passport]")
+{
+    testing::SettableDevices devices;
+    devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
+    const application::UnavailableDeviceProbe probe;
+    delivery::DeviceRoutes routes(devices, probe, std::make_shared<application::SilentDiagnostics>());
+    Served served(routes);
+
+    for (const auto* path : {"/api/v1/devices/0/capabilities", "/api/v1/devices/1/capabilities"}) {
+        const auto answer = served.get(path);
+        REQUIRE(answer);
+        CHECK(answer->status == 503);
+        CHECK(answer->body == R"({"code":"tuner.failed"})");
+    }
+    const auto unknown = served.get("/api/v1/devices/2/capabilities");
+    REQUIRE(unknown);
+    CHECK(unknown->status == 404);
+}
+
+TEST_CASE("The refusals of the shared cases are what a platform with no passport and a reader that could not start answer", "[delivery][devices][passport][contract]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/devicePassportCases.json");
+    const auto refusals = nlohmann::json::parse(file).at("refusals");
+    REQUIRE(refusals.size() == 2U);
+    testing::SettableDevices devices;
+    devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
+    const application::UnsupportedDeviceProbe unsupported;
+    const application::UnavailableDeviceProbe failed;
+    const std::vector<const application::DeviceCapabilityProbe*> probes{&unsupported, &failed};
+
+    for (std::size_t at = 0; at < probes.size(); ++at) {
+        delivery::DeviceRoutes routes(devices, *probes[at], std::make_shared<application::SilentDiagnostics>());
+        Served served(routes);
+        const auto answer = served.get("/api/v1/devices/0/capabilities");
+        REQUIRE(answer);
+        CHECK(answer->status == refusals[at].at("status").get<int>());
+        CHECK(answer->body == "{\"code\":\"" + refusals[at].at("code").get<std::string>() + "\"}");
+    }
+}
+
+TEST_CASE("A platform with no passport answers 501 before it lists a device or takes a seat", "[delivery][devices][passport]")
+{
+    testing::SettableDevices devices;
+    devices.throws = true;
+    const application::UnsupportedDeviceProbe probe;
+    delivery::DeviceRoutes routes(devices, probe, std::make_shared<application::SilentDiagnostics>(), 1);
+    Served served(routes);
+
+    const auto answer = served.get("/api/v1/devices/0/capabilities");
+    const auto past = served.get("/api/v1/devices/9/capabilities");
+    const auto not_a_position = served.get("/api/v1/devices/abc/capabilities");
+
+    REQUIRE(answer);
+    CHECK(answer->status == 501);
+    REQUIRE(past);
+    CHECK(past->status == 501);
+    REQUIRE(not_a_position);
+    CHECK(not_a_position->status == 404);
 }
 
 TEST_CASE("A probe that throws is a failure of the tuner and is logged as an error", "[delivery][devices][passport]")
@@ -194,8 +237,8 @@ TEST_CASE("A probe that throws is a failure of the tuner and is logged as an err
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
-    CHECK(rig.lines.str().find("[error]") != std::string::npos);
-    CHECK(rig.lines.str().find("fixture probe failure") != std::string::npos);
+    CHECK(rig.diagnostics->count(application::DiagnosticLevel::error) == 1U);
+    CHECK(text_of(*rig.diagnostics).find("fixture probe failure") != std::string::npos);
 }
 
 TEST_CASE("The log names a tuner by its position and never by its device node", "[delivery][devices][passport]")
@@ -208,7 +251,7 @@ TEST_CASE("The log names a tuner by its position and never by its device node", 
     rig.probe.result = std::unexpected(TunerError::busy);
     static_cast<void>(served.get("/api/v1/devices/1/capabilities"));
 
-    const auto text = rig.lines.str();
+    const auto text = text_of(*rig.diagnostics);
     CHECK(text.find("tuner 0") != std::string::npos);
     CHECK(text.find("tuner 1") != std::string::npos);
     CHECK(text.find("adapter") == std::string::npos);
@@ -230,38 +273,41 @@ TEST_CASE("The group is logged by one fixed route name", "[delivery][devices][pa
     CHECK_FALSE(rig.routes.log_route(request));
 }
 
-TEST_CASE("A group without a logger is refused", "[delivery][devices][passport]")
+TEST_CASE("A group needs a diagnostics port", "[delivery][devices][passport]")
 {
+    const qvn::testing::PreconditionTrap trap;
     testing::SettableDevices devices;
     ScriptedProbe probe;
 
-    CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), qvn::testing::PreconditionViolation);
 }
 
-TEST_CASE("A logger that throws does not change the answer of a route", "[delivery][devices][passport]")
+TEST_CASE("Probes in progress are limited and a request past the limit lists and probes nothing", "[delivery][devices][passport][limits]")
 {
-    auto logger = std::make_shared<spdlog::logger>("throwing", std::make_shared<ThrowingSink>());
-    logger->set_level(spdlog::level::trace);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("fixture log failure"); });
-    testing::SettableDevices devices;
-    devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
-    ScriptedProbe probe;
-    delivery::DeviceRoutes routes(devices, probe, logger);
-    Served served(routes);
+    Rig rig;
+    delivery::DeviceRoutes limited(rig.devices, rig.probe, rig.diagnostics, 1);
+    Served served(limited);
+    rig.probe.released = false;
+    int first_status = 0;
+    std::thread probing([&] {
+        const auto answer = served.get("/api/v1/devices/0/capabilities");
+        first_status = answer ? answer->status : -1;
+    });
+    REQUIRE(testing::eventually([&] { return rig.probe.inside == 1; }));
 
-    const auto served_passport = served.get("/api/v1/devices/0/capabilities");
-    const auto past = served.get("/api/v1/devices/5/capabilities");
-    probe.result = std::unexpected(TunerError::gone);
-    const auto gone = served.get("/api/v1/devices/0/capabilities");
-    devices.throws = true;
-    const auto thrown = served.get("/api/v1/devices/0/capabilities");
+    const auto refused = served.get("/api/v1/devices/1/capabilities");
+    const auto unknown = served.get("/api/v1/devices/abc/capabilities");
+    rig.probe.released = true;
+    probing.join();
+    const auto later = served.get("/api/v1/devices/1/capabilities");
 
-    REQUIRE(served_passport);
-    CHECK(served_passport->status == 200);
-    REQUIRE(past);
-    CHECK(past->status == 404);
-    REQUIRE(gone);
-    CHECK(gone->body == R"({"code":"tuner.gone"})");
-    REQUIRE(thrown);
-    CHECK(thrown->body == R"({"code":"tuner.failed"})");
+    REQUIRE(refused);
+    CHECK(refused->status == 503);
+    CHECK(refused->body == R"({"code":"device.busy"})");
+    REQUIRE(unknown);
+    CHECK(unknown->status == 404);
+    CHECK(first_status == 200);
+    REQUIRE(later);
+    CHECK(later->status == 200);
+    CHECK(rig.probe.inside == 2);
 }

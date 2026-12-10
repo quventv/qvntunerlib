@@ -1,3 +1,4 @@
+#include "application/silent_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 
 #include <chrono>
@@ -33,7 +34,7 @@ public:
 class ScriptedTuner final {
 public:
     explicit ScriptedTuner(std::string script)
-        : previous_(spdlog::default_logger()), backend_({std::move(script), 2s})
+        : previous_(spdlog::default_logger()), backend_(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::move(script), 2s})
     {
         auto logger = std::make_shared<spdlog::logger>("scripted", std::make_shared<spdlog::sinks::ostream_sink_mt>(log_));
         logger->set_level(spdlog::level::trace);
@@ -195,7 +196,7 @@ TEST_CASE("A device name no script knows is refused at creation with a warning",
 {
     const ScriptedTuner scripted("locked");
 
-    CHECK_THROWS_AS(adapters::TsduckBridgeBackend({"no such tuner", 2s}).tuner(0), std::runtime_error);
+    CHECK_THROWS_AS(adapters::TsduckBridgeBackend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "no such tuner", 2s}).tuner(0), std::runtime_error);
 
     CHECK(scripted.log().find("warning TSDuck tuner creation refused") != std::string::npos);
     CHECK_THROWS_AS(scripted.backend().tuner(1), std::out_of_range);

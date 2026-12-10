@@ -12,7 +12,9 @@
 #include <utility>
 #include <vector>
 
+#include "application/diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
+#include "application/teletext/recency_index.hpp"
 
 namespace qvn::application::teletext {
 
@@ -62,6 +64,10 @@ public:
     /// @brief The most changes the cache remembers.
     static constexpr std::size_t max_changes = 256;
 
+    /// @brief Makes an empty cache.
+    /// @param diagnostics Takes the lines the cache writes about what it evicts; it must outlive the cache.
+    explicit TeletextPageCache(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
+
     /// @brief Stores a page.
     /// @param stored The page.
     void page(const TeletextPage& stored) override;
@@ -106,19 +112,19 @@ public:
 private:
     struct Entry {
         TeletextPage page;
-        std::uint64_t stamp;
     };
 
     void drop_oldest();
     void refresh_latest(std::uint8_t magazine, std::uint8_t page_number);
 
+    Diagnostics& diagnostics_;
     mutable std::mutex mutex_;
     mutable std::condition_variable changed_;
     std::map<TeletextPageKey, Entry> pages_;
     std::map<std::pair<std::uint8_t, std::uint8_t>, std::uint16_t> latest_;
     std::deque<TeletextPageChange> changes_;
+    RecencyIndex<TeletextPageKey> recency_;
     std::uint64_t sequence_ = 0;
-    std::uint64_t stamp_ = 0;
     bool closed_ = false;
 };
 

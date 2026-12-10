@@ -32,7 +32,20 @@ public:
     void read(std::span<const std::uint8_t> data, std::optional<std::uint64_t> pts);
 
 private:
-    void read_unit(std::span<const std::uint8_t> unit, bool subtitle, std::optional<std::uint64_t> pts);
+    /// @brief The two kinds of data unit that carry teletext, as ETSI EN 301 775 names them.
+    enum class UnitKind : std::uint8_t {
+        /// @brief EBU Teletext non-subtitle data, unit id 0x02.
+        teletext = 0x02,
+        /// @brief EBU Teletext subtitle data, unit id 0x03.
+        subtitle = 0x03,
+    };
+
+    /// @brief Gets the kind of teletext a data unit id names.
+    /// @param id The data unit id.
+    /// @return The kind, or nothing for a unit of another standard, which the reader skips.
+    [[nodiscard]] static std::optional<UnitKind> kind_of(std::uint8_t id) noexcept;
+
+    void read_unit(std::span<const std::uint8_t> unit, UnitKind kind, std::optional<std::uint64_t> pts);
 
     TeletextPacketSink& sink_;
     TeletextReadStats& stats_;

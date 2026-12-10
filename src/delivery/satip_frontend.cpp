@@ -4,6 +4,7 @@
 #include "delivery/satip_transport.hpp"
 #include "delivery/satip_reception_report.hpp"
 #include "delivery/udp_socket.hpp"
+#include "domain/transport_packet.hpp"
 
 #include <BasicUsageEnvironment.hh>
 #include <GroupsockHelper.hh>
@@ -24,7 +25,7 @@ namespace qvn::delivery {
 namespace {
 
 using namespace std::chrono_literals;
-constexpr std::size_t packet_size = 188;
+constexpr std::size_t packet_size = domain::transport_packet_size;
 constexpr std::size_t frame_size = 7 * packet_size;
 
 class TransportSource final : public FramedSource {

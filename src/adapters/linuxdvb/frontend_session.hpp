@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,8 @@ enum class StatisticScale : std::uint8_t {
     relative = 2,
     /// @brief A count of events.
     counter = 3,
+    /// @brief The kernel reported a scale this build does not know; the statistic is not read and the passport says so.
+    unrecognised = 4,
 };
 
 /// @brief Holds the scale each statistic the probe reads is offered in.

@@ -28,4 +28,24 @@ namespace qvn::testing {
     return all;
 }
 
+/// @brief Writes the transport stream of a subtitle service: a boxed line, then a page that clears it.
+/// @param pid The PID of the teletext.
+/// @return The bytes: page 0x88 of magazine 8 with sub-code 1, the boxed text `Hi` and a time stamp of 90000, then the same page
+/// with sub-code 2, no text and a time stamp of 270000.
+[[nodiscard]] inline std::vector<std::uint8_t> subtitle_stream(std::uint16_t pid)
+{
+    const TeletextStreamBuilder stream;
+    const TeletextPageBuilder pages;
+    TeletextHeaderControls controls;
+    controls.subtitle = true;
+    std::vector<std::uint8_t> all;
+    const auto add = [&all](const std::vector<std::array<std::uint8_t, 188>>& packets) {
+        for (const auto& each : packets) { all.insert(all.end(), each.begin(), each.end()); }
+    };
+    add(stream.transport(pid,
+        stream.pes({stream.unit(8, 0, pages.header_data(0x88, 1, controls)), stream.unit(8, 20, pages.text(std::vector<std::uint8_t>{0x0B, 0x0B, 'H', 'i', 0x0A, 0x0A}, 5))},
+            true, 0, 90'000), 0));
+    add(stream.transport(pid, stream.pes({stream.unit(8, 0, pages.header_data(0x88, 2, controls))}, true, 0, 270'000), 1));
+    return all;
+}
 } // namespace qvn::testing

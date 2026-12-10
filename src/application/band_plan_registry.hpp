@@ -21,7 +21,7 @@ namespace qvn::application {
 class BandPlanRegistry final {
 public:
     /// @brief The most bytes a table may hold.
-    static constexpr std::size_t max_text_bytes = 64 * 1024;
+    static constexpr std::size_t max_text_bytes = std::size_t{64} * 1024;
     /// @brief The most plans a table may hold.
     static constexpr std::size_t max_plans = 256;
     /// @brief The longest plan name.

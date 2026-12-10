@@ -2,6 +2,7 @@
 
 #include "adapters/linuxdvb/frontend_session.hpp"
 #include "application/device_capability_probe.hpp"
+#include "application/diagnostics.hpp"
 
 namespace qvn::adapters::linuxdvb {
 
@@ -12,7 +13,7 @@ class LinuxFrontendProbe final : public application::DeviceCapabilityProbe {
 public:
     /// @brief Makes a probe.
     /// @param opener Opens the frontends; it must outlive the probe.
-    explicit LinuxFrontendProbe(const FrontendOpener& opener) noexcept : opener_(opener) {}
+    LinuxFrontendProbe(const FrontendOpener& opener, application::Diagnostics& diagnostics) noexcept : opener_(opener), diagnostics_(diagnostics) {}
 
     /// @brief Reads the passport of a tuner.
     /// @param device The tuner; its name must be `/dev/dvb/adapter<N>/frontend<M>`.
@@ -24,6 +25,7 @@ public:
 
 private:
     const FrontendOpener& opener_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::adapters::linuxdvb

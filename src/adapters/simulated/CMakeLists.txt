@@ -1,0 +1,5 @@
+add_library(qvn_simulated STATIC simulated_air.cpp simulated_backend.cpp)
+add_library(qvn::simulated ALIAS qvn_simulated)
+target_include_directories(qvn_simulated PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(qvn_simulated PUBLIC qvn::application)
+qvn_target_warnings(qvn_simulated)

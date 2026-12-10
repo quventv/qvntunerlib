@@ -6,8 +6,9 @@ qvn_add_tests(qvn_application_tests
         channel_number_tests.cpp
         channel_numbering_tests.cpp
         decimal_text_tests.cpp
+        hex_text_tests.cpp
         device_passport_tests.cpp
-        european_band_plan_tests.cpp
+        device_quirks_tests.cpp
         handled_exception_tests.cpp
         diagnostics_tests.cpp
         guide_assembler_tests.cpp
@@ -23,6 +24,7 @@ qvn_add_tests(qvn_application_tests
         multiplex_sharing_tests.cpp
         network_clock_tests.cpp
         wall_clock_tests.cpp
+        native_carrier_wire_tests.cpp
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp
         plan_options_tests.cpp
@@ -37,11 +39,17 @@ qvn_add_tests(qvn_application_tests
         teletext_render_tests.cpp
         teletext_sessions_tests.cpp
         teletext_subtitle_tests.cpp
+        pts_tests.cpp
+        recency_index_tests.cpp
+        use_count_tests.cpp
         text_encoding_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
+        lineup_teletext_pids_tests.cpp
+        topology_passport_probe_tests.cpp
+        unavailable_device_probe_tests.cpp
         tuned_channel_streams_tests.cpp
     LIBS qvn::application)

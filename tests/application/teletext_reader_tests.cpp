@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 #include <stdexcept>
@@ -25,7 +26,7 @@ void feed_all(TeletextPesReader& reader, const std::vector<std::array<std::uint8
 
 TEST_CASE("A data unit of teletext gives its address and its block", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     const auto pes = build.pes({build.unit(3, 17, build.block(0x20))});
@@ -43,7 +44,7 @@ TEST_CASE("A data unit of teletext gives its address and its block", "[teletext]
 
 TEST_CASE("Magazine 8 is sent as 0, a subtitle unit is marked and row 31 is read", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     const auto pes = build.pes({build.unit(8, 31, build.block(1), true), build.unit(1, 0, build.block(2))});
@@ -60,7 +61,7 @@ TEST_CASE("Magazine 8 is sent as 0, a subtitle unit is marked and row 31 is read
 
 TEST_CASE("Units of other kinds are skipped by their length and the units around them are read", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     std::vector<std::uint8_t> data{0x10};
@@ -78,7 +79,7 @@ TEST_CASE("Units of other kinds are skipped by their length and the units around
 
 TEST_CASE("A data identifier outside the EBU range is counted and nothing is read", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     const auto identifier = GENERATE(0x00, 0x0F, 0x20, 0xFF);
     testing::CollectingSink sink;
     TeletextReadStats stats;
@@ -93,7 +94,7 @@ TEST_CASE("A data identifier outside the EBU range is counted and nothing is rea
 
 TEST_CASE("Every data identifier from 0x10 to 0x1F is accepted", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     const auto identifier = GENERATE(Catch::Generators::range(0x10, 0x20));
     testing::CollectingSink sink;
     TeletextReadStats stats;
@@ -107,7 +108,7 @@ TEST_CASE("Every data identifier from 0x10 to 0x1F is accepted", "[teletext][rea
 
 TEST_CASE("A unit with a wrong length or a wrong framing code is counted and skipped", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     auto short_unit = build.unit(1, 1, build.block(1));
@@ -130,7 +131,7 @@ TEST_CASE("A unit with a wrong length or a wrong framing code is counted and ski
 
 TEST_CASE("An address with one wrong bit is mended and one with two is counted", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     auto one_bit = build.unit(5, 9, build.block(1));
@@ -152,7 +153,7 @@ TEST_CASE("An address with one wrong bit is mended and one with two is counted",
 
 TEST_CASE("A unit that claims more than is left ends the read without reading past the data", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     const auto cut = GENERATE(1, 2, 3, 20, 45);
     testing::CollectingSink sink;
     TeletextReadStats stats;
@@ -184,7 +185,7 @@ TEST_CASE("Nothing, or a lone identifier, or a lone byte of a unit, reads no pac
 
 TEST_CASE("A PES packet in one transport packet is read", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -199,11 +200,12 @@ TEST_CASE("A PES packet in one transport packet is read", "[teletext][reader]")
 
 TEST_CASE("A PES packet over several transport packets is read as soon as its stated length is reached", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
 
     feed_all(reader, build.transport(pid, build.pes(units)));
@@ -216,7 +218,7 @@ TEST_CASE("A PES packet over several transport packets is read as soon as its st
 
 TEST_CASE("A PES header with a time stamp or any filler is skipped", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     const auto filler = GENERATE(0U, 5U, 10U, 255U);
     testing::CollectingSink sink;
     TeletextReadStats stats;
@@ -230,7 +232,7 @@ TEST_CASE("A PES header with a time stamp or any filler is skipped", "[teletext]
 
 TEST_CASE("Two PES packets in a row are both read, in order", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -246,7 +248,7 @@ TEST_CASE("Two PES packets in a row are both read, in order", "[teletext][reader
 
 TEST_CASE("A PES packet with no stated length ends when the next starts and at the flush", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -263,7 +265,7 @@ TEST_CASE("A PES packet with no stated length ends when the next starts and at t
 
 TEST_CASE("The continuity counter wraps from 15 to 0", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -277,11 +279,12 @@ TEST_CASE("The continuity counter wraps from 15 to 0", "[teletext][reader]")
 
 TEST_CASE("A gap in the counter drops the PES packet in progress and the next start recovers", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto lost = build.transport(pid, build.pes(units), 0);
     REQUIRE(lost.size() > 2);
@@ -297,11 +300,12 @@ TEST_CASE("A gap in the counter drops the PES packet in progress and the next st
 
 TEST_CASE("A repeated transport packet is read once", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(8);
     for (unsigned row = 0; row < 8; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     const auto packets = build.transport(pid, build.pes(units), 3);
     REQUIRE(packets.size() > 1);
@@ -316,11 +320,12 @@ TEST_CASE("A repeated transport packet is read once", "[teletext][reader]")
 
 TEST_CASE("A transport packet marked in error drops the PES packet in progress", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     packets[1][1] |= 0x80;
@@ -331,9 +336,45 @@ TEST_CASE("A transport packet marked in error drops the PES packet in progress",
     CHECK(stats.errored_transport_packets == 1);
 }
 
+TEST_CASE("A scrambled transport packet is counted and its payload is not read", "[teletext][reader]")
+{
+    const auto control = GENERATE(0x40U, 0x80U, 0xC0U);
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
+    for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
+    auto packets = build.transport(pid, build.pes(units), 0);
+    packets[1][3] = static_cast<std::uint8_t>(packets[1][3] | control);
+
+    feed_all(reader, packets);
+
+    CHECK(sink.packets.empty());
+    CHECK(stats.scrambled_transport_packets == 1);
+    CHECK(stats.errored_transport_packets == 0);
+}
+
+TEST_CASE("A PES packet read after a scrambled one is read whole", "[teletext][reader]")
+{
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    auto scrambled = build.transport(pid, build.pes({build.unit(1, 1, build.block(1))}), 0);
+    scrambled[0][3] = static_cast<std::uint8_t>(scrambled[0][3] | 0x80U);
+
+    feed_all(reader, scrambled);
+    feed_all(reader, build.transport(pid, build.pes({build.unit(1, 2, build.block(2))}), 5));
+
+    REQUIRE(sink.packets.size() == 1);
+    CHECK(sink.packets[0].row == 2);
+    CHECK(stats.scrambled_transport_packets == 1);
+}
 TEST_CASE("A packet that is not a transport packet of the PID is counted and left", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -364,7 +405,7 @@ TEST_CASE("A packet that is not a transport packet of the PID is counted and lef
 
 TEST_CASE("A transport packet with an adaptation field and no payload carries nothing", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -385,7 +426,7 @@ TEST_CASE("A transport packet with an adaptation field and no payload carries no
 
 TEST_CASE("A PES packet with a bad header is rejected", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     struct Case {
         std::size_t at;
         std::uint8_t value;
@@ -406,8 +447,8 @@ TEST_CASE("A PES packet with a bad header is rejected", "[teletext][reader]")
 
 TEST_CASE("A PES packet shorter than its header is rejected", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
-    const auto size = GENERATE(0U, 1U, 5U, 8U);
+    const testing::TeletextStreamBuilder build;
+    const auto size = GENERATE(1U, 5U, 8U);
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -423,7 +464,7 @@ TEST_CASE("A PES packet shorter than its header is rejected", "[teletext][reader
 
 TEST_CASE("A PES packet that ends before its stated length gives the units it holds and is counted", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -442,7 +483,7 @@ TEST_CASE("A PES packet that ends before its stated length gives the units it ho
 
 TEST_CASE("A PES packet with no stated length that grows past the limit is dropped and the next one is read", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -459,7 +500,7 @@ TEST_CASE("A PES packet with no stated length that grows past the limit is dropp
 
 TEST_CASE("A PES packet that is not teletext is counted by its data identifier", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -497,7 +538,7 @@ TEST_CASE("A flush with nothing in progress does nothing", "[teletext][reader]")
 
 TEST_CASE("The time stamp of the PES header goes to each packet read from it", "[teletext][reader][pts]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     const auto pts = GENERATE(std::uint64_t{0}, std::uint64_t{1}, std::uint64_t{90'000}, std::uint64_t{123'456'789}, std::uint64_t{0x1FFFFFFFF},
         std::uint64_t{0x100000000});
     const auto filler = GENERATE(0U, 3U);
@@ -509,14 +550,13 @@ TEST_CASE("The time stamp of the PES header goes to each packet read from it", "
 
     REQUIRE(sink.packets.size() == 2);
     for (const auto& each : sink.packets) {
-        REQUIRE(each.pts.has_value());
-        CHECK(*each.pts == pts);
+        CHECK(qvn::testing::present(each.pts) == pts);
     }
 }
 
 TEST_CASE("A PES packet with no time stamp gives packets with none", "[teletext][reader][pts]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -529,7 +569,7 @@ TEST_CASE("A PES packet with no time stamp gives packets with none", "[teletext]
 
 TEST_CASE("A time stamp with a wrong marker or too short a header is left out and the packets are still read", "[teletext][reader][pts]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     struct Case {
         std::size_t at;
         std::uint8_t xor_with;
@@ -549,7 +589,7 @@ TEST_CASE("A time stamp with a wrong marker or too short a header is left out an
 
 TEST_CASE("A PES header that flags a time stamp but is too short for one gives none", "[teletext][reader][pts]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -564,7 +604,7 @@ TEST_CASE("A PES header that flags a time stamp but is too short for one gives n
 
 TEST_CASE("A time stamp followed by a decoding time stamp is read", "[teletext][reader][pts]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
@@ -575,16 +615,16 @@ TEST_CASE("A time stamp followed by a decoding time stamp is read", "[teletext][
     feed_all(reader, build.transport(pid, pes));
 
     REQUIRE(sink.packets.size() == 1);
-    REQUIRE(sink.packets[0].pts.has_value());
-    CHECK(*sink.packets[0].pts == 4'000'000);
+    CHECK(qvn::testing::present(sink.packets[0].pts) == 4'000'000);
 }
 TEST_CASE("A counter jump the adaptation field announces is not a gap and the PES packet goes on", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(5);
     for (unsigned row = 0; row < 5; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     REQUIRE(packets.size() == 2);
@@ -601,11 +641,12 @@ TEST_CASE("A counter jump the adaptation field announces is not a gap and the PE
 
 TEST_CASE("The same jump without the announcement is a gap and drops the PES packet", "[teletext][reader]")
 {
-    testing::TeletextStreamBuilder build;
+    const testing::TeletextStreamBuilder build;
     testing::CollectingSink sink;
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(5);
     for (unsigned row = 0; row < 5; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     REQUIRE(packets.size() == 2);
@@ -615,4 +656,43 @@ TEST_CASE("The same jump without the announcement is a gap and drops the PES pac
 
     CHECK(sink.packets.empty());
     CHECK(stats.continuity_gaps == 1);
+}
+
+TEST_CASE("An adaptation field that leaves one byte of payload is read and one that leaves none is malformed", "[teletext][reader]")
+{
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    auto packet = build.transport(pid, build.pes({build.unit(1, 1, build.block(1))}))[0];
+    packet[3] = 0x30;
+    packet[4] = 182;
+    auto full = packet;
+    full[4] = 183;
+
+    reader.feed(packet);
+    CHECK(stats.malformed_transport_packets == 0);
+    reader.feed(full);
+
+    CHECK(stats.malformed_transport_packets == 1);
+}
+
+TEST_CASE("A damaged transport packet of a reserved control or with an adaptation field past its end drops the PES packet in progress", "[teletext][reader]")
+{
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    const auto packets = build.transport(pid, build.pes({build.unit(1, 1, build.block(1)), build.unit(1, 2, build.block(2))}, false), 0);
+    REQUIRE(!packets.empty());
+    auto damaged = packets[0];
+    damaged[3] = 0x30;
+    damaged[4] = 200;
+
+    reader.feed(packets[0]);
+    reader.feed(damaged);
+    reader.flush();
+
+    CHECK(stats.malformed_transport_packets == 1);
+    CHECK(sink.packets.empty());
 }

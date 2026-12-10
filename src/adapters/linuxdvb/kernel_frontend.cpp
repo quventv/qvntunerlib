@@ -16,15 +16,18 @@ namespace {
 
 /// @brief Reads the scale a statistic property reports.
 /// @param property The property after `FE_GET_PROPERTY`.
-/// @return The scale of the first measure, or `not_available` when none is reported or the kernel gave an unknown scale.
+/// @return The scale of the first measure, `not_available` when none is reported, or `unrecognised` when the kernel gave a scale this
+/// build does not know.
 StatisticScale scale_of(const dtv_property& property) noexcept
 {
-    if (property.u.st.len == 0) { return StatisticScale::not_available; }
+    // An unsupported statistic has a negative result.
+    if (property.result < 0 || property.u.st.len == 0) { return StatisticScale::not_available; }
     switch (property.u.st.stat[0].scale) {
     case FE_SCALE_DECIBEL: return StatisticScale::decibel;
     case FE_SCALE_RELATIVE: return StatisticScale::relative;
     case FE_SCALE_COUNTER: return StatisticScale::counter;
-    default: return StatisticScale::not_available;
+    case FE_SCALE_NOT_AVAILABLE: return StatisticScale::not_available;
+    default: return StatisticScale::unrecognised;
     }
 }
 
@@ -46,6 +49,8 @@ std::expected<std::vector<std::uint32_t>, FrontendFault> KernelFrontendSession::
     property.cmd = DTV_ENUM_DELSYS;
     dtv_properties request{.num = 1, .props = &property};
     if (const int result = calls_.control(descriptor_, FE_GET_PROPERTY, &request); result < 0) { return std::unexpected(KernelError(result).fault()); }
+    // The call succeeds; each property carries its own result.
+    if (property.result < 0) { return std::unexpected(KernelError(property.result).fault()); }
     const auto count = std::min<std::size_t>(property.u.buffer.len, sizeof property.u.buffer.data);
     return std::vector<std::uint32_t>(property.u.buffer.data, property.u.buffer.data + count);
 }

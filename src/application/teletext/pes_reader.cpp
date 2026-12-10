@@ -7,7 +7,6 @@ namespace qvn::application::teletext {
 
 namespace {
 
-constexpr std::uint8_t sync_byte = 0x47;
 constexpr std::uint16_t pid_mask = 0x1FFF;
 constexpr std::uint8_t private_stream_1 = 0xBD;
 constexpr std::size_t pes_prefix_size = 6;
@@ -37,50 +36,75 @@ TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink
 void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
 {
     ++stats_.transport_packets;
-    if (packet.size() != transport_size || packet[0] != sync_byte) {
-        ++stats_.malformed_transport_packets;
-        return;
+    const auto header = read_header(packet);
+    if (!header || !admits(*header)) { return; }
+    const std::span<const std::uint8_t, domain::transport_packet_size> whole(packet);
+    const auto payload_at = payload_offset(*header, whole);
+    if (!payload_at.has_value() || !continues(*header, whole)) { return; }
+    if (header->payload_unit_start()) {
+        finish();
+        collecting_ = true;
     }
-    if (((static_cast<std::uint16_t>(packet[1] & 0x1FU) << 8) | packet[2]) != pid_) {
+    if (collecting_) { append(packet.subspan(*payload_at)); }
+}
+
+std::optional<domain::TransportPacketHeader> TeletextPesReader::read_header(std::span<const std::uint8_t> packet)
+{
+    auto header = packet.size() == domain::transport_packet_size
+                      ? domain::TransportPacketHeader::parse(std::span<const std::uint8_t, domain::transport_packet_size>(packet))
+                      : std::nullopt;
+    if (!header) { ++stats_.malformed_transport_packets; }
+    return header;
+}
+
+bool TeletextPesReader::admits(const domain::TransportPacketHeader& header)
+{
+    if (header.pid() != pid_) {
         ++stats_.foreign_transport_packets;
-        return;
+        return false;
     }
-    if ((packet[1] & 0x80U) != 0) {
-        ++stats_.errored_transport_packets;
-        drop();
-        last_counter_.reset();
-        return;
-    }
-    const bool starts = (packet[1] & 0x40U) != 0;
-    const unsigned control = (packet[3] >> 4) & 3U;
-    const std::uint8_t counter = packet[3] & 0x0FU;
-    if (control == 0) {
+    if (header.transport_error()) { return interrupted_by(stats_.errored_transport_packets); }
+    // A scrambled payload is ciphertext, not teletext.
+    if (header.scrambling() != domain::TransportScrambling::clear) { return interrupted_by(stats_.scrambled_transport_packets); }
+    return true;
+}
+
+bool TeletextPesReader::interrupted_by(std::uint64_t& counter)
+{
+    ++counter;
+    drop();
+    last_counter_.reset();
+    return false;
+}
+
+std::optional<std::size_t> TeletextPesReader::payload_offset(const domain::TransportPacketHeader& header,
+    std::span<const std::uint8_t, domain::transport_packet_size> packet)
+{
+    if (header.adaptation_control() == domain::AdaptationControl::reserved) {
         ++stats_.malformed_transport_packets;
-        return;
+        return std::nullopt;
     }
-    std::size_t payload_at = 4;
-    if ((control & 2U) != 0) { payload_at = 5 + std::size_t{packet[4]}; }
-    if (payload_at > transport_size) {
+    const auto at = header.payload_offset(packet);
+    if (!at.has_value() && header.has_payload()) {
         ++stats_.malformed_transport_packets;
         drop();
-        return;
     }
-    if ((control & 1U) == 0) { return; }
-    const bool announced = (control & 2U) != 0 && packet[4] > 0 && (packet[5] & 0x80U) != 0;
+    return at;
+}
+
+bool TeletextPesReader::continues(const domain::TransportPacketHeader& header, std::span<const std::uint8_t, domain::transport_packet_size> packet)
+{
+    const std::uint8_t counter = header.continuity_counter();
+    const bool announced = header.has_adaptation_field() && packet[domain::transport_header_size] > 0 && (packet[domain::transport_header_size + 1] & 0x80U) != 0;
     if (last_counter_.has_value() && !announced) {
-        if (counter == *last_counter_) { return; }
+        if (counter == *last_counter_) { return false; }
         if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
             ++stats_.continuity_gaps;
             drop();
         }
     }
     last_counter_ = counter;
-    const auto payload = packet.subspan(payload_at);
-    if (starts) {
-        finish();
-        collecting_ = true;
-    }
-    if (collecting_) { append(payload); }
+    return true;
 }
 
 void TeletextPesReader::flush()
