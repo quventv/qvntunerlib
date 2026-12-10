@@ -18,5 +18,7 @@ foreach(program IN ITEMS consumer_cxx consumer_c)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${program}> $<TARGET_FILE_DIR:${program}>
             COMMAND_EXPAND_LISTS)
     endif()
-    add_test(NAME ${program} COMMAND ${program})
+    add_test(NAME ${program} COMMAND ${program} ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
+# The server runs where a recording is read.
+set_tests_properties(consumer_cxx PROPERTIES SKIP_RETURN_CODE 77)

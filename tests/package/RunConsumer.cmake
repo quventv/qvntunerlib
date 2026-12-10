@@ -17,8 +17,34 @@ function(run step)
     endif()
 endfunction()
 
+string(REPLACE "|" ";" arguments "${ARGUMENTS}")
+string(REPLACE "|" ";" packages "${PACKAGES}")
+
 run("The installation" ${CMAKE_COMMAND} --install ${BUILD_DIR} --prefix ${prefix} --config ${CONFIG})
-run("The configuration of the consumer" ${CMAKE_COMMAND} -S ${SOURCE} -B ${build} -G ${GENERATOR}
+
+# Every namespace the archives link has a named package.
+file(GLOB_RECURSE targets_file ${prefix}/*/qvntunerTargets.cmake)
+file(GLOB_RECURSE config_file ${prefix}/*/qvntunerConfig.cmake)
+if(NOT targets_file OR NOT config_file)
+    message(FATAL_ERROR "The installation holds no configuration of the package.")
+endif()
+file(READ ${targets_file} targets_text)
+file(READ ${config_file} config_text)
+string(REGEX MATCHALL "[A-Za-z0-9_]+::" spaces "${targets_text}")
+list(REMOVE_DUPLICATES spaces)
+list(REMOVE_ITEM spaces "qvntuner::")
+list(LENGTH spaces space_count)
+list(LENGTH packages package_count)
+if(NOT space_count EQUAL package_count)
+    message(FATAL_ERROR "The targets link ${space_count} namespaces (${spaces}) and the configuration names ${package_count} packages (${packages}).")
+endif()
+foreach(package IN LISTS packages)
+    if(NOT config_text MATCHES "find_dependency\\(${package}[ )]")
+        message(FATAL_ERROR "The installed configuration does not find ${package}.")
+    endif()
+endforeach()
+
+run("The configuration of the consumer" ${CMAKE_COMMAND} -S ${SOURCE} -B ${build} -G ${GENERATOR} ${arguments}
     -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM} -DCMAKE_C_COMPILER=${C_COMPILER} -DCMAKE_CXX_COMPILER=${CXX_COMPILER}
     -DCMAKE_BUILD_TYPE=${CONFIG} -DQVN_REQUIRED_VERSION=${VERSION} -DCMAKE_PREFIX_PATH=${prefix} -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF)
 run("The build of the consumer" ${CMAKE_COMMAND} --build ${build} --config ${CONFIG})
