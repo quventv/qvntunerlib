@@ -2,6 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <string>
 
+#include "../support/present.hpp"
 #include "adapters/linuxdvb/frontend_node.hpp"
 
 using qvn::adapters::linuxdvb::FrontendNode;
@@ -17,9 +18,8 @@ TEST_CASE("A frontend node is read from its device name", "[linuxdvb][node]")
         Case{"/dev/dvb/adapter999/frontend999", 999, 999}, Case{"/dev/dvb/adapter007/frontend01", 7, 1});
     INFO(each.name);
     const auto node = FrontendNode::parse(each.name);
-    REQUIRE(node);
-    CHECK(node->adapter == each.adapter);
-    CHECK(node->frontend == each.frontend);
+    CHECK(qvn::testing::present(node).adapter == each.adapter);
+    CHECK(qvn::testing::present(node).frontend == each.frontend);
 }
 
 TEST_CASE("Any other text is not a frontend node", "[linuxdvb][node]")

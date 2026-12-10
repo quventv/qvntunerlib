@@ -66,10 +66,8 @@ TEST_CASE("A session decodes the teletext of the channel it opened and the pages
 
     const auto first = lease.value()->cache().latest(1, 0x10);
     const auto second = lease.value()->cache().latest(1, 0x11);
-    REQUIRE(first.has_value());
-    REQUIRE(second.has_value());
-    CHECK(first->at(1, 0).character == U'o');
-    CHECK(second->at(1, 0).character == U'n');
+    CHECK(testing::present(first).at(1, 0).character == U'o');
+    CHECK(testing::present(second).at(1, 0).character == U'n');
     CHECK(lease.value()->stats().assembly.pages == 2);
 }
 
