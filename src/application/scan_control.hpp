@@ -116,21 +116,30 @@ struct ScanStatus {
     std::optional<ScanStartError> start_refusal{};
 };
 
-/// @brief Starts scans and says where they stand.
-class ScanControl {
+/// @brief Says where the scans of a device stand.
+class ScanStatusSource {
 public:
-    virtual ~ScanControl() = default;
+    virtual ~ScanStatusSource() = default;
 
+    /// @brief Gets where the scan stands.
+    /// @return The status, read at once.
+    [[nodiscard]] virtual ScanStatus status() const = 0;
+
+protected:
+    ScanStatusSource() = default;
+    ScanStatusSource(const ScanStatusSource&) = default;
+    ScanStatusSource& operator=(const ScanStatusSource&) = default;
+};
+
+/// @brief Starts and stops scans.
+class ScanControl : public ScanStatusSource {
+public:
     /// @brief Starts a scan that runs on its own.
     /// @return Nothing once the scan is under way, or why it was not started.
     [[nodiscard]] virtual std::expected<void, ScanStartError> start() = 0;
 
     /// @brief Requests cancellation without waiting; does nothing when no scan can be cancelled.
     virtual void request_stop() noexcept = 0;
-
-    /// @brief Gets where the scan stands.
-    /// @return The status, read at once.
-    [[nodiscard]] virtual ScanStatus status() const = 0;
 };
 
 } // namespace qvn::application

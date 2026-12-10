@@ -38,6 +38,10 @@ public:
 private:
     [[nodiscard]] std::expected<void, SnapshotWriteFailure> persist(std::span<const application::Channel> channels, std::uint64_t generation) noexcept;
     void warn_once(std::string_view reason) noexcept;
+    // Debug only; never a text naming a path or channel.
+    void note_cause(std::string_view cause) noexcept;
+    // Inside a handler only: notes the exception being handled.
+    void note_handled() noexcept;
     [[nodiscard]] bool reject_file() noexcept;
 
     std::filesystem::path path_;

@@ -10,6 +10,7 @@
 #include <vector>
 #include <spdlog/spdlog.h>
 
+#include "adapters/failure_log_level.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
@@ -34,9 +35,7 @@ public:
     void failed(application::TunerError reason) noexcept override
     {
         try {
-            if (reason == application::TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream cancelled."); return; }
-            SPDLOG_LOGGER_CALL(logger_, application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn,
-                "Probe stream failed: {}.", application::code_of(reason));
+            SPDLOG_LOGGER_CALL(logger_, adapters::FailureLogLevel().of(reason), "Probe stream ended: {}.", application::code_of(reason));
         } catch (...) {}
     }
 private:

@@ -32,8 +32,15 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
         ::setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
 #endif
     });
-    server.set_exception_handler([this](const httplib::Request&, httplib::Response& response, std::exception_ptr) {
-        try { SPDLOG_LOGGER_ERROR(&log(), "The {} request failed.", name()); }
+    server.set_exception_handler([this](const httplib::Request&, httplib::Response& response, std::exception_ptr failure) {
+        // The cause is logged; the answer keeps its fixed code.
+        try {
+            std::string cause = "unknown";
+            try { if (failure) { std::rethrow_exception(failure); } }
+            catch (const std::exception& error) { cause = error.what(); }
+            catch (...) { /* Thrown by no standard type. */ }
+            SPDLOG_LOGGER_ERROR(&log(), "The {} request failed: {}.", name(), cause);
+        }
         catch (...) { /* The failure must still return a refusal. */ }
         response.status = httplib::StatusCode::InternalServerError_500;
         response.set_content(R"({"code":"frontend.failed"})", "application/json");

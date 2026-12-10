@@ -1,3 +1,4 @@
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -50,6 +51,40 @@ TEST_CASE("Every option is read", "[host][options]")
     CHECK(options->name == "Sala");
     CHECK(options->discovery);
     CHECK(options->verbose);
+}
+
+TEST_CASE("Every option the usage names has a reader of its own", "[host][options]")
+{
+    const auto usage = HostOptionsReader::usage;
+    const auto host_usage = usage.substr(0, usage.find("qvntuner --service"));
+    std::vector<std::string> named;
+    for (std::size_t at = host_usage.find("--"); at != std::string_view::npos;) {
+        const auto end = host_usage.find_first_not_of("abcdefghijklmnopqrstuvwxyz-", at);
+        named.emplace_back(host_usage.substr(at, end - at));
+        at = host_usage.find("--", end);
+    }
+    REQUIRE(named.size() == 22);
+
+    for (const std::string& option : named) {
+        CAPTURE(option);
+        if (option == "--config") { continue; }
+        const auto alone = read({option});
+        CHECK((alone.has_value() || alone.error() != "unknown option"));
+    }
+
+    const auto options = read({"--data", "folder", "--device", ":3", "--backend", "hdhomerun", "--lock-wait-ms", "9000", "--guide-seconds", "30",
+        "--satip-port", "9000", "--satip-description-port", "9001", "--child", "77"});
+    REQUIRE(options.has_value());
+    CHECK(options->name == "Quven tuner");
+    CHECK(options->data == "folder");
+    CHECK(options->device == ":3");
+    CHECK(options->backend == "hdhomerun");
+    CHECK(options->lock_wait == std::chrono::milliseconds(9000));
+    CHECK(options->guide_listen == std::chrono::seconds(30));
+    CHECK(options->satip_port == 9000);
+    CHECK(options->satip_description_port == 9001);
+    CHECK(options->parent == 77);
+    CHECK(options->emulate.empty());
 }
 
 TEST_CASE("A command line without a carrier uses the European band plan", "[host][options]")

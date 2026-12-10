@@ -1,0 +1,47 @@
+#include <filesystem>
+#include <new>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "application/handled_exception.hpp"
+
+using qvn::application::HandledException;
+
+namespace {
+
+template <typename Thrown>
+std::string text_of(const Thrown& thrown)
+{
+    try {
+        throw thrown;
+    } catch (...) {
+        return HandledException().text();
+    }
+}
+
+} // namespace
+
+TEST_CASE("The text of a handled exception is what it says", "[application][exception]")
+{
+    CHECK(text_of(std::runtime_error("driver left the bus")) == "driver left the bus");
+    CHECK(text_of(std::logic_error("")) == "");
+    CHECK(text_of(std::bad_alloc()) == std::bad_alloc().what());
+}
+
+TEST_CASE("A thrown value of no standard type reads as unknown", "[application][exception]")
+{
+    CHECK(text_of(7) == "unknown");
+    CHECK(text_of(std::string("a text thrown as a value")) == "unknown");
+}
+
+TEST_CASE("A text that may name a folder is withheld whole", "[application][exception]")
+{
+    CHECK(text_of(std::runtime_error(R"(cannot open C:\Users\someone\lineup.json)")) == "withheld");
+    CHECK(text_of(std::runtime_error("cannot open /home/someone/lineup.json")) == "withheld");
+    CHECK(text_of(std::filesystem::filesystem_error("rename", std::filesystem::path("/var/lib/qvntuner/lineup.json"),
+        std::make_error_code(std::errc::permission_denied))) == "withheld");
+    CHECK(text_of(std::runtime_error("/")) == "withheld");
+}

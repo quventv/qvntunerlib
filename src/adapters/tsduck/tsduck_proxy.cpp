@@ -11,6 +11,7 @@
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/tsduck/tsduck_status.hpp"
+#include "adapters/failure_log_level.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/native_bridge_library.hpp"
@@ -163,8 +164,7 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
         auto level = found->level;
         delivery.write([&] {
             const auto detail = found->detail(api);
-            // Antenna and device conditions are no fault.
-            if (const auto reason = tuner_error_of(detail); reason && !is_fault(*reason)) { level = spdlog::level::warn; }
+            if (const auto reason = tuner_error_of(detail)) { level = FailureLogLevel().of(*reason); }
             return std::string(found->text) + detail;
         }, [&](std::string_view text) {
             logger->log(level, spdlog::string_view_t(text.data(), text.size()));

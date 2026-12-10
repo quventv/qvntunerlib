@@ -5,11 +5,13 @@
 #include <mutex>
 #include <thread>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/sinks/ostream_sink.h>
 
 #include "delivery/native_api_frontend.hpp"
 #include "rejecting_log_sink.hpp"
@@ -247,13 +249,15 @@ TEST_CASE("The devices are listed with what they receive, as the machine has the
 
 TEST_CASE("The HTTP frontend reports an internal provider failure without exposing its diagnostic text", "[delivery][api]")
 {
-    Served served;
+    std::ostringstream logged;
+    Served served(secret, std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(logged)));
     { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = true; }
     httplib::Client client("127.0.0.1", served.port);
     const auto failure = client.Get("/api/v1/guide.xml");
     REQUIRE(failure);
     CHECK(failure->status == 500);
     CHECK(failure->body == R"({"code":"frontend.failed"})");
+    CHECK(logged.str().find("The native API request failed: fixture private diagnostic.") != std::string::npos);
     { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = false; }
     const auto healthy = client.Get("/api/v1/guide.xml");
     REQUIRE(healthy);

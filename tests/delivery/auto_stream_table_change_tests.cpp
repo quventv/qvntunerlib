@@ -16,6 +16,7 @@
 #include "application/tuned_channel_streams.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
+#include "native_api_doubles.hpp"
 
 namespace {
 using namespace qvn;
@@ -169,7 +170,8 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
     application::TunedChannelStreams streams(lineup, sharing, factory, ids, 64 * packet_size);
     std::ostringstream logs;
     auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(logs));
-    delivery::HdHomeRunFrontend frontend({"10AB12CD", "Fixture", "", 1}, lineup, streams, streams, logger);
+    const qvn::testing::ScriptedScans scans;
+    delivery::HdHomeRunFrontend frontend({"10AB12CD", "Fixture", "", 1}, lineup, streams, streams, scans, logger);
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port.has_value());
     ClientCapture first, second;

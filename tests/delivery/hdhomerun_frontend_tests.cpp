@@ -19,6 +19,7 @@
 #include <spdlog/sinks/ostream_sink.h>
 
 #include "delivery/hdhomerun_frontend.hpp"
+#include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::delivery;
@@ -86,7 +87,8 @@ public:
 };
 
 struct Rig {
-    Rig()
+    explicit Rig(HdHomeRunStreamBounds bounds = {})
+        : frontend(DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, scans, logger, bounds)
     {
         logger->set_level(spdlog::level::trace);
         lineup.listed.push_back(NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1});
@@ -98,7 +100,8 @@ struct Rig {
     qvn::testing::SettableLineup lineup;
     FakeStreams streams;
     qvn::application::DisabledRecordingLeases recordings;
-    HdHomeRunFrontend frontend{DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, logger};
+    qvn::testing::ScriptedScans scans;
+    HdHomeRunFrontend frontend;
 };
 
 } // namespace
@@ -123,6 +126,25 @@ TEST_CASE("A client reads the device and the line-up at the address it reached t
     CHECK(lineup->body == "[{\"GuideNumber\":\"1\",\"GuideName\":\"Rai 1\",\"URL\":\"" + base + "/auto/v1\"}]");
     REQUIRE(status);
     CHECK_THAT(status->body, ContainsSubstring("\"ScanInProgress\":0"));
+}
+
+TEST_CASE("The line-up status follows the scan of the moment of the request and starts none", "[delivery][frontend]")
+{
+    Rig rig;
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+
+    { const std::scoped_lock lock(rig.scans.mutex); rig.scans.current = {.running = true, .asked = 18, .total = 36, .services = 60}; }
+    const auto running = client.Get("/lineup_status.json");
+    { const std::scoped_lock lock(rig.scans.mutex); rig.scans.current.running = false; }
+    const auto ended = client.Get("/lineup_status.json");
+
+    REQUIRE(running);
+    CHECK(running->body == R"({"ScanInProgress":1,"Progress":50,"Found":60})");
+    REQUIRE(ended);
+    CHECK_THAT(ended->body, ContainsSubstring("\"ScanInProgress\":0"));
+    CHECK(rig.scans.started == 0);
+    CHECK(rig.scans.stopped == 0);
 }
 
 TEST_CASE("The line-up served is the one of the moment of the request", "[delivery][frontend]")
@@ -295,6 +317,35 @@ TEST_CASE("An address that names no channel number never reaches the tuner", "[d
     }
 
     { const std::scoped_lock lock(rig.streams.mutex); CHECK(rig.streams.asked.empty()); }
+}
+
+TEST_CASE("A channel that delivers nothing for its idle bound ends and gives the tuner back while its viewer stays", "[delivery][frontend][stream]")
+{
+    using namespace std::chrono_literals;
+    Rig rig(HdHomeRunStreamBounds{200ms});
+    rig.streams.chunks = {std::vector<std::uint8_t>(188, 0x47)};
+    rig.streams.end = qvn::application::StreamEnd::idle;
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+    client.set_read_timeout(5s);
+    const auto began = std::chrono::steady_clock::now();
+
+    std::string body;
+    const auto answer = client.Get("/auto/v1", [&body](const char* data, std::size_t size) { body.append(data, size); return true; });
+
+    const auto lasted = std::chrono::steady_clock::now() - began;
+    REQUIRE(answer);
+    CHECK(answer->status == 200);
+    CHECK(body.size() == 188);
+    CHECK(lasted >= 200ms);
+    CHECK(lasted < 4s);
+    const auto until = std::chrono::steady_clock::now() + 10s;
+    while (rig.streams.open_streams != 0 && std::chrono::steady_clock::now() < until) {
+        std::this_thread::yield();
+    }
+    CHECK(rig.streams.open_streams == 0);
+    rig.frontend.stop();
+    CHECK_THAT(rig.written.str(), ContainsSubstring("Channel 1 ended for a viewer: stream.idle."));
 }
 
 TEST_CASE("A viewer who leaves an idle channel gives the tuner back", "[delivery][frontend][stream]")

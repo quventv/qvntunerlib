@@ -13,6 +13,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "adapters/failure_log_level.hpp"
 #include "adapters/packetinput/packet_batch.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
@@ -235,8 +236,8 @@ private:
             else { diagnostic_->ended(); }
         } else if (failure) {
             try {
-                SPDLOG_LOGGER_CALL(spdlog::default_logger(), application::is_fault(*failure) ? spdlog::level::err : spdlog::level::warn,
-                    "Packet input reception failed: {}.", application::code_of(*failure));
+                SPDLOG_LOGGER_CALL(spdlog::default_logger(), FailureLogLevel().of(*failure), "Packet input reception failed: {}.",
+                    application::code_of(*failure));
             } catch (...) { /* No diagnostic receiver was supplied. */ }
         }
     }

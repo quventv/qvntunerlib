@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +13,12 @@
 
 namespace qvn::delivery {
 
+/// @brief Bounds a channel stream served to an HDHomeRun client.
+struct HdHomeRunStreamBounds {
+    /// @brief How long a stream that delivers nothing is kept before it ends and frees its tuner.
+    std::chrono::milliseconds idle{30'000};
+};
+
 /// @brief Answers an HDHomeRun client: the device, its line-up and its scan status.
 class HdHomeRunFrontend final : public HttpDeliveryFrontend {
 public:
@@ -20,9 +27,11 @@ public:
     /// @param lineup The line-up served, read at each request.
     /// @param streams The viewer stream role; it outlives the frontend.
     /// @param recordings The recording stream role; it outlives the frontend.
+    /// @param scans Where the scan of the device stands; it outlives the frontend.
     /// @param logger The logger of the host.
+    /// @param bounds The bounds of each channel stream.
     HdHomeRunFrontend(DeviceIdentity device, const application::LineupSource& lineup, application::ChannelStreams& streams, application::RecordingLeases& recordings,
-        std::shared_ptr<spdlog::logger> logger);
+        const application::ScanStatusSource& scans, std::shared_ptr<spdlog::logger> logger, HdHomeRunStreamBounds bounds = {});
 
     ~HdHomeRunFrontend() override;
 
@@ -46,6 +55,8 @@ private:
     const application::LineupSource& lineup_;
     application::ChannelStreams& streams_;
     application::RecordingLeases& recordings_;
+    const application::ScanStatusSource& scans_;
+    HdHomeRunStreamBounds bounds_;
     HdHomeRunDocuments documents_;
 };
 

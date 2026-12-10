@@ -3,6 +3,8 @@
 #include <chrono>
 #include <optional>
 
+#include "application/monotonic_mark.hpp"
+
 namespace qvn::application {
 
 /// @brief Decides when a reception that fell silent or lost its lock is given up.
@@ -22,7 +24,7 @@ public:
 
     /// @brief Records that packets arrived.
     /// @param now The present instant.
-    constexpr void received(Clock::time_point now) noexcept { heard_ = now; }
+    constexpr void received(Clock::time_point now) noexcept { heard_ = MonotonicMark(now); }
 
     /// @brief Records a reading of the signal.
     /// @param locked Whether the tuner holds its carrier; an unavailable reading counts as unlocked.
@@ -32,7 +34,7 @@ public:
         if (locked) {
             unlocked_since_.reset();
         } else if (!unlocked_since_) {
-            unlocked_since_ = now;
+            unlocked_since_.emplace(now);
         }
     }
 
@@ -41,22 +43,13 @@ public:
     /// @return `true` if the reception is to be given up; otherwise, `false`.
     [[nodiscard]] constexpr bool lost(Clock::time_point now) const noexcept
     {
-        return waited(heard_, now) > patience_ || (unlocked_since_ && waited(*unlocked_since_, now) > patience_);
+        return heard_.elapsed(now) > patience_ || (unlocked_since_ && unlocked_since_->elapsed(now) > patience_);
     }
 
 private:
-    // A clock read before the mark waited nothing; the longest span saturates.
-    [[nodiscard]] static constexpr Clock::duration waited(Clock::time_point since, Clock::time_point now) noexcept
-    {
-        if (now <= since) { return Clock::duration::zero(); }
-        const auto from = since.time_since_epoch();
-        if (from < Clock::duration::zero() && now.time_since_epoch() > Clock::duration::max() + from) { return Clock::duration::max(); }
-        return now - since;
-    }
-
     Clock::duration patience_;
-    Clock::time_point heard_;
-    std::optional<Clock::time_point> unlocked_since_;
+    MonotonicMark heard_;
+    std::optional<MonotonicMark> unlocked_since_;
 };
 
 } // namespace qvn::application

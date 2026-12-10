@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <spdlog/spdlog.h>
@@ -75,8 +76,10 @@ bool valid_authority(std::string_view host)
 } // namespace
 
 HdHomeRunFrontend::HdHomeRunFrontend(DeviceIdentity device, const application::LineupSource& lineup,
-    application::ChannelStreams& streams, application::RecordingLeases& recordings, std::shared_ptr<spdlog::logger> logger)
-    : HttpDeliveryFrontend(std::move(logger)), device_(std::move(device)), lineup_(lineup), streams_(streams), recordings_(recordings)
+    application::ChannelStreams& streams, application::RecordingLeases& recordings, const application::ScanStatusSource& scans,
+    std::shared_ptr<spdlog::logger> logger, HdHomeRunStreamBounds bounds)
+    : HttpDeliveryFrontend(std::move(logger)), device_(std::move(device)), lineup_(lineup), streams_(streams), recordings_(recordings),
+      scans_(scans), bounds_(bounds)
 {
 }
 
@@ -113,13 +116,14 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
         const auto services = lineup_.services();
         response.set_content(documents_.lineup(*device, services), json);
     });
-    server.Get("/lineup_status.json", [](const httplib::Request&, httplib::Response& response) {
-        response.set_content(R"({"ScanInProgress":0,"ScanPossible":1,"Source":"Antenna","SourceList":["Antenna"]})", json);
+    server.Get("/lineup_status.json", [this](const httplib::Request&, httplib::Response& response) {
+        response.set_content(documents_.lineup_status(scans_.status()), json);
     });
     server.Get(R"(/auto/v(\d{1,10}))", [this](const httplib::Request& request, httplib::Response& response) {
         const std::string digits = request.matches[1];
         std::uint32_t number = 0;
         const bool recording = request.has_param("lease");
+        const std::string_view audience = recording ? "recording" : "viewer";
         const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), number);
         if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || number == 0) {
             response.status = httplib::StatusCode::NotFound_404;
@@ -157,11 +161,12 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
             return;
         }
 
-        diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} opened for a {}.", number, recording ? "recording" : "viewer"); });
+        diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} opened for a {}.", number, audience); });
         const auto stream = std::make_shared<DeadlineStream>(std::move(*opened), write_deadline);
         response.set_chunked_content_provider(
             transport_stream,
-            [this, stream, number, recording](std::size_t, httplib::DataSink& sink) {
+            [this, stream, number, audience, idle_since = std::optional<std::chrono::steady_clock::time_point>()](
+                std::size_t, httplib::DataSink& sink) mutable {
                 try {
                     const auto answer = stream->read(longest_read);
                     if (!answer) {
@@ -169,12 +174,15 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
                     }
                     const auto& bytes = *answer;
                     if (bytes) {
+                        idle_since.reset();
                         return stream->write([&] { return sink.write(reinterpret_cast<const char*>(bytes->data()), bytes->size()); });
                     }
                     if (bytes.error() == application::StreamEnd::idle) {
-                        return sink.is_writable();
+                        const auto now = std::chrono::steady_clock::now();
+                        if (!idle_since) { idle_since = now; }
+                        if (now - *idle_since < bounds_.idle) { return sink.is_writable(); }
                     }
-                    diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} ended for a {}: {}.", number, recording ? "recording" : "viewer", application::code_of(bytes.error())); });
+                    diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "Channel {} ended for a {}: {}.", number, audience, application::code_of(bytes.error())); });
                     sink.done();
                     return true;
                 } catch (...) {
@@ -182,13 +190,13 @@ void HdHomeRunFrontend::mount(httplib::Server& server)
                     return false;
                 }
             },
-            [this, stream, number, recording](bool) {
+            [this, stream, number, audience](bool) {
                 // Release the tuner when the response ends.
                 if (stream->expired()) {
-                    diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "Channel {} released for a {}: its reader took nothing for the write deadline.", number, recording ? "recording" : "viewer"); });
+                    diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "Channel {} released for a {}: its reader took nothing for the write deadline.", number, audience); });
                 }
                 stream->release();
-                diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "Channel {} stream closed for a {}.", number, recording ? "recording" : "viewer"); });
+                diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "Channel {} stream closed for a {}.", number, audience); });
             });
     });
 }

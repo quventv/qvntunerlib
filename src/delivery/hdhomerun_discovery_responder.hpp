@@ -10,6 +10,7 @@
 
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/hdhomerun_discovery.hpp"
+#include "application/rate_window.hpp"
 
 namespace qvn::delivery {
 
@@ -18,11 +19,16 @@ class UdpSocket;
 /// @brief Answers the discovery requests HDHomeRun clients broadcast, over IPv4 UDP, on a thread of its own.
 class HdHomeRunDiscoveryResponder final {
 public:
+    /// @brief The default budget of answers: fifty a second.
+    static constexpr application::RateWindow default_budget{50, std::chrono::seconds(1)};
+
     /// @brief Makes the responder of one device.
     /// @param codec What reads a request and writes the reply.
     /// @param http_port The port the device serves its documents on, named in every reply.
     /// @param logger Where the start, the stop and each answer are logged.
-    HdHomeRunDiscoveryResponder(HdHomeRunDiscovery codec, std::uint16_t http_port, std::shared_ptr<spdlog::logger> logger);
+    /// @param budget The answers given in each window of time; a request past it gets none.
+    HdHomeRunDiscoveryResponder(HdHomeRunDiscovery codec, std::uint16_t http_port, std::shared_ptr<spdlog::logger> logger,
+        application::RateWindow budget = default_budget);
 
     /// @brief Stops answering.
     ~HdHomeRunDiscoveryResponder();
@@ -40,11 +46,12 @@ public:
     void stop();
 
 private:
-    void answer_until(const std::stop_token& stop) const;
+    void answer_until(const std::stop_token& stop);
 
     HdHomeRunDiscovery codec_;
     std::uint16_t http_port_;
     std::shared_ptr<spdlog::logger> logger_;
+    application::RateWindow budget_;
     std::unique_ptr<UdpSocket> socket_;
     std::jthread answering_;
 };

@@ -21,7 +21,7 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/null_sink.h>
 
-#include "application/exception_text.hpp"
+#include "application/handled_exception.hpp"
 #include "application/lineup_guide.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/scan_job.hpp"
@@ -291,7 +291,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
             SPDLOG_LOGGER_ERROR(log, "The SAT>IP frontend could not be served: {}.", delivery::code_of(rtsp_port.error()));
             return 1;
         }
-        satip_description = delivery::SatIpDeviceDescription::make(options->device_id, *rtsp_port, *options->carrier_plan, backend.tuners());
+        satip_description = delivery::SatIpDeviceDescription::make(options->device_id, options->name, *rtsp_port, *options->carrier_plan, backend.tuners());
         if (!satip_description) {
             SPDLOG_LOGGER_ERROR(log, "The SAT>IP frontend has no supported carrier plan.");
             return 2;
@@ -311,7 +311,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
 #endif
     delivery::HdHomeRunFrontend frontend(
-        delivery::DeviceIdentity{std::format("{:08X}", options->device_id), options->name, "", backend.tuners()}, lineup, streams, streams, log);
+        delivery::DeviceIdentity{std::format("{:08X}", options->device_id), options->name, "", backend.tuners()}, lineup, streams, streams, scans, log);
     const auto port = frontend.start(options->listen, options->port);
     if (!port) {
         SPDLOG_LOGGER_ERROR(log, "The device could not be served: {}.", delivery::code_of(port.error()));
@@ -451,7 +451,7 @@ int main(int argc, char* argv[]) try
     const int outcome = serve(*options, **child);
     return (**child).parent_gone() ? 3 : outcome;
 } catch (...) {
-    try { std::cerr << "The tuner host failed: " << qvn::application::exception_text() << '\n'; }
+    try { std::cerr << "The tuner host failed: " << qvn::application::HandledException().text() << '\n'; }
     catch (...) { std::cerr << "The tuner host failed.\n"; }
     return 1;
 }

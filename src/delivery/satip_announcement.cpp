@@ -1,5 +1,7 @@
 #include "delivery/satip_announcement.hpp"
 
+#include "application/xml_text.hpp"
+
 #include <chrono>
 #include <format>
 #include <set>
@@ -12,10 +14,11 @@ constexpr auto multicast = "239.255.255.250";
 
 } // namespace
 
-SatIpDeviceDescription::SatIpDeviceDescription(std::uint32_t device_id, std::uint16_t rtsp_port, std::string capabilities)
-    : uuid_(std::format("uuid:3c696e70-0000-4000-8000-0000{:08x}", device_id)), port_(rtsp_port), capabilities_(std::move(capabilities)) {}
+SatIpDeviceDescription::SatIpDeviceDescription(std::uint32_t device_id, std::string_view name, std::uint16_t rtsp_port, std::string capabilities)
+    : uuid_(std::format("uuid:3c696e70-0000-4000-8000-0000{:08x}", device_id)), name_(application::XmlText().escaped(name)), port_(rtsp_port),
+      capabilities_(std::move(capabilities)) {}
 
-std::optional<SatIpDeviceDescription> SatIpDeviceDescription::make(std::uint32_t device_id, std::uint16_t rtsp_port,
+std::optional<SatIpDeviceDescription> SatIpDeviceDescription::make(std::uint32_t device_id, std::string_view name, std::uint16_t rtsp_port,
     const application::CarrierPlan& plan, std::size_t tuners)
 {
     class CapabilityReader final : public domain::MultiplexVisitor<std::string_view> {
@@ -34,7 +37,7 @@ std::optional<SatIpDeviceDescription> SatIpDeviceDescription::make(std::uint32_t
             capabilities.insert(capability);
         }
     }
-    if (capabilities.empty() || tuners == 0 || rtsp_port == 0) {
+    if (capabilities.empty() || tuners == 0 || rtsp_port == 0 || name.empty()) {
         return std::nullopt;
     }
     std::string advertised;
@@ -44,7 +47,7 @@ std::optional<SatIpDeviceDescription> SatIpDeviceDescription::make(std::uint32_t
         }
         advertised += std::format("{}-{}", capability, tuners);
     }
-    return SatIpDeviceDescription(device_id, rtsp_port, std::move(advertised));
+    return SatIpDeviceDescription(device_id, name, rtsp_port, std::move(advertised));
 }
 
 std::string SatIpDeviceDescription::xml() const
@@ -52,9 +55,9 @@ std::string SatIpDeviceDescription::xml() const
     return std::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
         "<root xmlns=\"urn:schemas-upnp-org:device-1-0\" xmlns:satip=\"urn:ses-com:satip\">"
         "<specVersion><major>1</major><minor>0</minor></specVersion><device>"
-        "<deviceType>{}</deviceType><friendlyName>Quven tuner</friendlyName><manufacturer>Quven</manufacturer>"
+        "<deviceType>{}</deviceType><friendlyName>{}</friendlyName><manufacturer>Quven</manufacturer>"
         "<modelName>qvntuner</modelName><UDN>{}</UDN><satip:X_SATIPCAP>{}</satip:X_SATIPCAP>"
-        "<satip:X_SATIPRTSPPORT>{}</satip:X_SATIPRTSPPORT></device></root>", device_type, uuid_, capabilities_, port_);
+        "<satip:X_SATIPRTSPPORT>{}</satip:X_SATIPRTSPPORT></device></root>", device_type, name_, uuid_, capabilities_, port_);
 }
 
 std::string SatIpDeviceDescription::notification(std::string_view location, bool alive) const

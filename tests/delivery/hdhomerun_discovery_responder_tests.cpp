@@ -78,6 +78,26 @@ TEST_CASE("A stranger's datagram gets no reply, and the next request is still an
     CHECK(rig.ask(port, any_tuner).has_value());
 }
 
+TEST_CASE("Requests past the answer budget get no reply, and a stranger's datagram spends none of it", "[delivery][discovery][socket]")
+{
+    Rig rig;
+    REQUIRE(rig.client.bind("127.0.0.1", 0).has_value());
+    HdHomeRunDiscoveryResponder bounded{rig.codec, 5004, rig.logger, qvn::application::RateWindow{2, std::chrono::hours(1)}};
+    const auto port = bounded.start("127.0.0.1", 0).value();
+    auto flipped = any_tuner;
+    flipped[5] ^= 0x01;
+
+    CHECK_FALSE(rig.ask(port, flipped, 300).has_value());
+    CHECK(rig.ask(port, any_tuner).has_value());
+    CHECK_FALSE(rig.ask(port, flipped, 300).has_value());
+    CHECK(rig.ask(port, any_tuner).has_value());
+    CHECK_FALSE(rig.ask(port, any_tuner, 300).has_value());
+    CHECK_FALSE(rig.ask(port, any_tuner, 300).has_value());
+
+    bounded.stop();
+    CHECK_THAT(rig.written.str(), ContainsSubstring("past the answer budget"));
+}
+
 TEST_CASE("A discovery port that is taken is reported, and a malformed address binds nothing", "[delivery][discovery][socket]")
 {
     Rig rig;

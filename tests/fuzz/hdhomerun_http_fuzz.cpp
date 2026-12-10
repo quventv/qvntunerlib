@@ -14,7 +14,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         Lineup lineup;
         Viewers viewers;
         Recordings recordings;
-        HdHomeRunFrontend frontend{DeviceIdentity{"10AB12CD", "Fake", "", 1}, lineup, viewers, recordings,
+        Scans scans;
+        HdHomeRunFrontend frontend{DeviceIdentity{"10AB12CD", "Fake", "", 1}, lineup, viewers, recordings, scans,
             std::make_shared<spdlog::logger>("fuzz")};
         FrontendProbe probe{frontend};
     };

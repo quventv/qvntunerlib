@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "application/channel_numbering.hpp"
+#include "application/scan_control.hpp"
 
 namespace qvn::delivery {
 
@@ -26,7 +27,7 @@ class HdHomeRunDocuments final {
 public:
     /// @brief Writes `discover.json`.
     /// @param device The device.
-    /// @return The document, in UTF-8.
+    /// @return The document, in UTF-8; its firmware version is the version of the product.
     [[nodiscard]] std::string discover(const DeviceIdentity& device) const;
 
     /// @brief Writes `lineup.json`.
@@ -35,6 +36,12 @@ public:
     /// @return The document, in UTF-8: each service under its number, named as announced or by its
     /// identifiers when it announces no name, and streamed from `/auto/v<number>`.
     [[nodiscard]] std::string lineup(const DeviceIdentity& device, std::span<const application::NumberedService> services) const;
+
+    /// @brief Writes `lineup_status.json`.
+    /// @param scan Where the scan of the device stands.
+    /// @return The document, in UTF-8: the share of the band asked and the services found while a scan runs,
+    /// the antenna source otherwise.
+    [[nodiscard]] std::string lineup_status(const application::ScanStatus& scan) const;
 };
 
 } // namespace qvn::delivery

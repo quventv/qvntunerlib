@@ -14,19 +14,12 @@ namespace qvn::host {
 
 std::optional<std::uint64_t> RepeatGate::consume(Window& state, Clock::time_point now) const
 {
-    std::uint64_t suppressed = 0;
-    if (state.admitted == 0 || (state.start <= Clock::time_point::max() - window && now >= state.start + window)) {
-        suppressed = state.suppressed;
-        state.start = now;
-        state.admitted = 0;
-        state.suppressed = 0;
-    }
-    if (state.admitted >= limit) {
+    if (!state.rate.admit(now)) {
         if (state.suppressed < std::numeric_limits<std::uint64_t>::max()) { ++state.suppressed; }
         return std::nullopt;
     }
-    ++state.admitted;
-    return suppressed;
+    // The first message of a window reports the earlier drops.
+    return state.rate.admitted() == 1 ? std::exchange(state.suppressed, 0) : 0;
 }
 
 std::optional<std::uint64_t> RepeatGate::allow(const spdlog::details::log_msg& message, Clock::time_point now)

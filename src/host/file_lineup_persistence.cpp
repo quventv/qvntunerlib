@@ -15,6 +15,7 @@
 #include <spdlog/spdlog.h>
 
 #include "application/carrier_grammar.hpp"
+#include "application/handled_exception.hpp"
 #include "application/multiplex_key.hpp"
 #include "host/atomic_snapshot_file.hpp"
 
@@ -188,6 +189,16 @@ void FileLineupPersistence::warn_once(std::string_view reason) noexcept
     } catch (...) {}
 }
 
+void FileLineupPersistence::note_cause(std::string_view cause) noexcept
+{
+    try { SPDLOG_LOGGER_DEBUG(logger_, "Lineup snapshot cause: {}.", cause); } catch (...) {}
+}
+
+void FileLineupPersistence::note_handled() noexcept
+{
+    try { note_cause(application::HandledException().text()); } catch (...) {}
+}
+
 bool FileLineupPersistence::reject_file() noexcept
 {
     try {
@@ -244,11 +255,15 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
             generation_.store((std::max)(generation_.load(), snapshot.generation));
             return std::move(snapshot.channels);
         } catch (const Json::exception&) {
-        } catch (const std::invalid_argument&) {
+            // Parser text quotes its input; only the kind is logged.
+            note_cause("malformed JSON");
+        } catch (const std::invalid_argument& refused) {
+            note_cause(refused.what());
         }
         warn_once(reject_file() ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
     } catch (...) {
         // An operational failure does not make the stored contents malformed.
+        note_handled();
         try { SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot could not be read; kept in place."); } catch (...) {}
     }
     return {};
@@ -276,6 +291,7 @@ std::expected<std::uint64_t, application::ScanGenerationError> FileLineupPersist
         generation_.store(next);
         return next;
     } catch (...) {
+        note_handled();
         return std::unexpected(application::ScanGenerationError::storage_refused);
     }
 }
@@ -289,6 +305,7 @@ std::expected<void, std::string_view> FileLineupPersistence::save(std::span<cons
         if (!stored) { return std::unexpected(stored.error().reason); }
         return {};
     } catch (...) {
+        note_handled();
         return std::unexpected("lineup snapshot could not be saved");
     }
 }
@@ -303,6 +320,7 @@ std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::sp
         if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
         return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
     } catch (...) {
+        note_handled();
         return std::unexpected(SnapshotWriteFailure{"lineup snapshot could not be prepared or written", false});
     }
 }

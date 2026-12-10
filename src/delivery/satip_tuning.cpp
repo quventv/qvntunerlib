@@ -91,8 +91,13 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
             return std::nullopt;
         }
     }
-    const auto freq = decimal(fields["freq"], 6);
-    const auto pids = SatIpPids::read(fields["pids"]);
+    // An absent field reads as empty.
+    const auto field = [&fields](std::string_view key) {
+        const auto found = fields.find(key);
+        return found == fields.end() ? std::string_view{} : found->second;
+    };
+    const auto freq = decimal(field("freq"), 6);
+    const auto pids = SatIpPids::read(field("pids"));
     if (!freq || !pids) {
         return std::nullopt;
     }
@@ -100,19 +105,19 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
     if (!frequency || *freq > 1'002'000'000) {
         return std::nullopt;
     }
-    const auto system = fields["msys"];
+    const auto system = field("msys");
     if (system == "dvbt" || system == "dvbt2") {
         if (fields.contains("sr")) {
             return std::nullopt;
         }
-        const auto width = decimal(fields["bw"], 6);
+        const auto width = decimal(field("bw"), 6);
         constexpr std::array<std::uint64_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
         if (!width || !std::ranges::contains(widths, *width)) {
             return std::nullopt;
         }
         std::optional<domain::Plp> pipe;
         if (fields.contains("plp")) {
-            const auto value = decimal(fields["plp"], 0);
+            const auto value = decimal(field("plp"), 0);
             if (system != "dvbt2" || !value || *value > 255) {
                 return std::nullopt;
             }
@@ -120,13 +125,13 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
         }
         return SatIpTuning{std::make_unique<domain::TerrestrialMultiplex>(*frequency, static_cast<std::uint32_t>(*width), pipe,
             system == "dvbt2" ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first), *pids,
-            {"1.1", std::format("{},{},{},,,,,{},,", fields["freq"], fields["bw"], system, fields["plp"]), std::string(fields["pids"])}};
+            {"1.1", std::format("{},{},{},,,,,{},,", field("freq"), field("bw"), system, field("plp")), std::string(field("pids"))}};
     }
     if (system == "dvbc" && !fields.contains("bw") && !fields.contains("plp")) {
-        const auto symbols = decimal(fields["sr"], 3);
+        const auto symbols = decimal(field("sr"), 3);
         if (symbols && *symbols > 0 && *symbols <= 20'000'000) {
             return SatIpTuning{std::make_unique<domain::CableMultiplex>(*frequency, static_cast<std::uint32_t>(*symbols)), *pids,
-                {"1.2", std::format("{},,dvbc,,{},,,,", fields["freq"], fields["sr"]), std::string(fields["pids"])}};
+                {"1.2", std::format("{},,dvbc,,{},,,,", field("freq"), field("sr")), std::string(field("pids"))}};
         }
     }
     return std::nullopt;

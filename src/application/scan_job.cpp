@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "application/exception_text.hpp"
+#include "application/handled_exception.hpp"
 #include "application/lineup_assembler.hpp"
 #include "application/scan_signal_observer.hpp"
 
@@ -176,7 +176,7 @@ void ScanJob::report_condition(TelemetryLevel level, std::string_view site, std:
 
 void ScanJob::report_failure(std::string_view site, std::string_view what) noexcept
 {
-    try { report_condition(TelemetryLevel::error, site, std::format("{}: {}", what, exception_text())); }
+    try { report_condition(TelemetryLevel::error, site, std::format("{}: {}", what, HandledException().text())); }
     catch (...) { report_condition(TelemetryLevel::error, site, what); }
 }
 

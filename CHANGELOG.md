@@ -6,6 +6,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Added
 - Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
+- Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
+- Name the product version as `FirmwareVersion` in `discover.json`.
 
 ### Changed
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
@@ -13,6 +15,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
+- End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
+- Answer at most fifty HDHomeRun discovery requests a second.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
@@ -24,6 +28,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Say in the log what a scan threw when it fails to start, to receive or to complete.
 - Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
+- Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
+- Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
 - Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
 
 ## [0.5.4] - 2026-12-09

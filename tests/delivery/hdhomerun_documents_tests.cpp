@@ -1,3 +1,4 @@
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,8 +27,41 @@ NumberedService numbered(std::uint32_t number, std::string name)
 TEST_CASE("The discovery document names the device, its tuners and its line-up", "[delivery][hdhomerun]")
 {
     CHECK(HdHomeRunDocuments().discover(device)
-        == R"({"FriendlyName":"Quven tuner","ModelNumber":"QVNTUNER","FirmwareName":"qvntuner","DeviceID":"10AB12CD",)"
+        == R"({"FriendlyName":"Quven tuner","ModelNumber":"QVNTUNER","FirmwareName":"qvntuner","FirmwareVersion":")" QVN_VERSION
+           R"(","DeviceID":"10AB12CD",)"
            R"("TunerCount":1,"BaseURL":"http://127.0.0.1:5004","LineupURL":"http://127.0.0.1:5004/lineup.json"})");
+}
+
+TEST_CASE("The discovery document stays one JSON object whatever the device is named", "[delivery][hdhomerun]")
+{
+    const DeviceIdentity hostile{"10AB12CD", "Sala \"TV\" \\ 1\n", "http://127.0.0.1:5004", 4};
+
+    const auto document = nlohmann::json::parse(HdHomeRunDocuments().discover(hostile));
+
+    CHECK(document["FriendlyName"] == "Sala \"TV\" \\ 1\n");
+    CHECK(document["FirmwareVersion"] == QVN_VERSION);
+    CHECK(document["TunerCount"] == 4);
+    CHECK(document.size() == 8);
+}
+
+TEST_CASE("The line-up status tells a running scan by the share of the band asked and what it found", "[delivery][hdhomerun]")
+{
+    using qvn::application::ScanStatus;
+    const HdHomeRunDocuments documents;
+    constexpr auto most = std::numeric_limits<std::size_t>::max();
+
+    CHECK(documents.lineup_status(ScanStatus{}) == R"({"ScanInProgress":0,"ScanPossible":1,"Source":"Antenna","SourceList":["Antenna"]})");
+    CHECK(documents.lineup_status(ScanStatus{.running = false, .asked = 7, .total = 36, .services = 40})
+        == R"({"ScanInProgress":0,"ScanPossible":1,"Source":"Antenna","SourceList":["Antenna"]})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 0, .total = 36, .services = 0}) == R"({"ScanInProgress":1,"Progress":0,"Found":0})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 9, .total = 36, .services = 24}) == R"({"ScanInProgress":1,"Progress":25,"Found":24})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 35, .total = 36, .services = 153}) == R"({"ScanInProgress":1,"Progress":97,"Found":153})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 36, .total = 36, .services = 153}) == R"({"ScanInProgress":1,"Progress":100,"Found":153})");
+    // Empty band, excess asked, and counts whose product overflows.
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 0, .total = 0, .services = 0}) == R"({"ScanInProgress":1,"Progress":0,"Found":0})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = 40, .total = 36, .services = 1}) == R"({"ScanInProgress":1,"Progress":100,"Found":1})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = most, .total = most, .services = 1}) == R"({"ScanInProgress":1,"Progress":100,"Found":1})");
+    CHECK(documents.lineup_status(ScanStatus{.running = true, .asked = most / 2, .total = most, .services = 1}) == R"({"ScanInProgress":1,"Progress":50,"Found":1})");
 }
 
 TEST_CASE("The line-up lists each service under its number with its stream address", "[delivery][hdhomerun]")

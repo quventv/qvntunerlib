@@ -131,7 +131,7 @@ private:
 struct Rig {
     explicit Rig(std::string secret)
         : api(guide, lineup, scans, recordings, std::move(secret), signal, devices, logger),
-          hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, logger)
+          hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, logger)
     {
         logger->set_level(spdlog::level::debug);
         api_port = api.start("127.0.0.1", 0).value();

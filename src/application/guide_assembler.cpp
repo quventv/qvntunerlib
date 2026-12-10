@@ -1,5 +1,5 @@
 #include "application/guide_assembler.hpp"
-#include "application/utf8_scalar.hpp"
+#include "application/xml_text.hpp"
 
 #include <algorithm>
 #include <format>
@@ -14,40 +14,6 @@ namespace qvn::application {
 namespace {
 
 using EventKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
-
-std::string xml_text(std::string_view text)
-{
-    std::string written;
-    written.reserve(text.size());
-    for (std::size_t at = 0; at < text.size();) {
-        const Utf8Scalar scalar(text.substr(at));
-        const auto length = scalar.length;
-        if (length == 0) {
-            written += "\xEF\xBF\xBD";
-            ++at;
-            continue;
-        }
-        const char first = text[at];
-        if (length == 1) {
-            const auto code = static_cast<unsigned char>(first);
-            if (first == '&') {
-                written += "&amp;";
-            } else if (first == '<') {
-                written += "&lt;";
-            } else if (first == '>') {
-                written += "&gt;";
-            } else if (first == '"') {
-                written += "&quot;";
-            } else if (code >= 0x20 || first == '\n' || first == '\t') {
-                written += first;
-            }
-        } else if (scalar.value != 0xFFFE && scalar.value != 0xFFFF) {
-            written.append(text.substr(at, length));
-        }
-        at += length;
-    }
-    return written;
-}
 
 std::string channel_of(const GuideEvent& event)
 {
@@ -81,9 +47,9 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
 std::string programme(const GuideEvent& event, std::string_view channel)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
-        instant(event.starts), instant(event.starts + event.lasts), channel, xml_text(event.title));
+        instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
     if (!event.description.empty()) {
-        written += std::format("    <desc>{}</desc>\n", xml_text(event.description));
+        written += std::format("    <desc>{}</desc>\n", XmlText().escaped(event.description));
     }
     written += "  </programme>\n";
     return written;
@@ -150,7 +116,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
     for (const GuideChannel& channel : channels) {
         if (listed.try_emplace(ServiceKey(channel.original_network, channel.transport_stream, channel.service.value()), &channel).second) {
             document += std::format("  <channel id=\"{}\">\n    <display-name>{}</display-name>\n  </channel>\n", channel.number,
-                xml_text(channel.name));
+                XmlText().escaped(channel.name));
         }
     }
 

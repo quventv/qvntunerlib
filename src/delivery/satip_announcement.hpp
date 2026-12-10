@@ -18,11 +18,12 @@ class SatIpDeviceDescription final {
 public:
     /// @brief Makes the description of the supported delivery systems in the configured carrier plan.
     /// @param device_id The configured unique device identifier.
+    /// @param name The name a person reads; an empty one makes no device.
     /// @param rtsp_port The bound RTSP port.
     /// @param plan The configured carrier plan.
     /// @param tuners The count of physical tuners.
-    /// @return The device, or none when no supported delivery systems are configured.
-    [[nodiscard]] static std::optional<SatIpDeviceDescription> make(std::uint32_t device_id, std::uint16_t rtsp_port,
+    /// @return The device, or none when no supported delivery system is configured, or the name, the port or the tuners are missing.
+    [[nodiscard]] static std::optional<SatIpDeviceDescription> make(std::uint32_t device_id, std::string_view name, std::uint16_t rtsp_port,
         const application::CarrierPlan& plan, std::size_t tuners);
     /// @brief Gets the UPnP device description.
     /// @return The XML document.
@@ -33,8 +34,9 @@ public:
     /// @return The complete NOTIFY datagram.
     [[nodiscard]] std::string notification(std::string_view location, bool alive) const;
 private:
-    SatIpDeviceDescription(std::uint32_t device_id, std::uint16_t rtsp_port, std::string capabilities);
+    SatIpDeviceDescription(std::uint32_t device_id, std::string_view name, std::uint16_t rtsp_port, std::string capabilities);
     std::string uuid_;
+    std::string name_;
     std::uint16_t port_;
     std::string capabilities_;
 };

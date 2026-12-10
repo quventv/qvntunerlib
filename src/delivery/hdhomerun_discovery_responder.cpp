@@ -15,8 +15,8 @@ constexpr int stop_check_milliseconds = 200;
 } // namespace
 
 HdHomeRunDiscoveryResponder::HdHomeRunDiscoveryResponder(HdHomeRunDiscovery codec, std::uint16_t http_port,
-    std::shared_ptr<spdlog::logger> logger)
-    : codec_(codec), http_port_(http_port), logger_(std::move(logger))
+    std::shared_ptr<spdlog::logger> logger, application::RateWindow budget)
+    : codec_(codec), http_port_(http_port), logger_(std::move(logger)), budget_(budget)
 {
     if (!logger_) { throw std::invalid_argument("discovery logger"); }
 }
@@ -68,7 +68,7 @@ void HdHomeRunDiscoveryResponder::stop()
     try { SPDLOG_LOGGER_INFO(logger_, "HDHomeRun discovery stopped."); } catch (...) { /* Logging is a side channel. */ }
 }
 
-void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop) const
+void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
 {
     while (!stop.stop_requested()) {
         sockaddr_in client{};
@@ -78,6 +78,10 @@ void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop) cons
         }
         if (!codec_.answers(*datagram)) {
             try { SPDLOG_LOGGER_TRACE(logger_, "A datagram of {} bytes on the discovery port was no request of ours.", datagram->size()); } catch (...) { /* Logging is a side channel. */ }
+            continue;
+        }
+        if (!budget_.admit(application::RateWindow::Clock::now())) {
+            try { SPDLOG_LOGGER_DEBUG(logger_, "An HDHomeRun discovery request past the answer budget got no reply."); } catch (...) { /* Logging is a side channel. */ }
             continue;
         }
 

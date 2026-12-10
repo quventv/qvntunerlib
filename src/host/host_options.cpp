@@ -55,128 +55,146 @@ template <typename Number>
     return false;
 }
 
-constexpr std::array<std::string_view, 15> value_options{
-    "--carrier", "--emulate", "--backend", "--device", "--listen", "--port", "--api-port", "--guide-seconds",
-    "--device-id", "--name", "--child", "--data", "--lock-wait-ms", "--satip-port", "--satip-description-port"};
-constexpr std::array<std::string_view, 6> switches{"--discovery", "--no-discovery", "--verbose", "--no-verbose", "--satip", "--no-satip"};
+/// @brief Holds what the arguments read so far have set.
+struct Draft {
+    HostOptions& options;
+    bool& named_backend;
+    std::vector<std::string>& carrier_specs;
+};
+
+/// @brief The code of a refused value; empty for a value its option does not take.
+using ValueRefusal = std::string_view;
+
+/// @brief Takes the value of one option into a draft.
+using ValueReader = std::expected<void, ValueRefusal> (*)(Draft& draft, std::string_view value);
+
+/// @brief Pairs an option that takes a value with what reads it.
+struct ValueOption {
+    std::string_view name;
+    ValueReader read;
+};
+
+/// @brief Pairs a switch with the flag it sets and the state it sets it to.
+struct Switch {
+    std::string_view name;
+    bool HostOptions::* flag;
+    bool state;
+};
+
+/// @brief Takes a text that only has to be present.
+/// @tparam Field The option the text is kept in.
+template <std::string HostOptions::* Field>
+[[nodiscard]] std::expected<void, ValueRefusal> read_text(Draft& draft, std::string_view value)
+{
+    if (value.empty()) { return std::unexpected(ValueRefusal{}); }
+    draft.options.*Field = value;
+    return {};
+}
+
+/// @brief Takes a port.
+/// @tparam Field The option the port is kept in.
+/// @tparam AdmitsZero Whether zero, which asks the system for a port, is a value here.
+template <std::uint16_t HostOptions::* Field, bool AdmitsZero>
+[[nodiscard]] std::expected<void, ValueRefusal> read_port(Draft& draft, std::string_view value)
+{
+    const auto port = whole<std::uint16_t>(value);
+    if (!port || (!AdmitsZero && *port == 0)) { return std::unexpected(ValueRefusal{}); }
+    draft.options.*Field = *port;
+    return {};
+}
+
+constexpr std::array value_options{
+    ValueOption{"--carrier", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        if (const auto parsed = application::CarrierGrammar::parse(value); !parsed) {
+            return std::unexpected(application::code_of(parsed.error()));
+        }
+        draft.carrier_specs.emplace_back(value);
+        return {};
+    }},
+    ValueOption{"--emulate", read_text<&HostOptions::emulate>},
+    ValueOption{"--backend", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const bool word = std::ranges::all_of(value, [](char each) { return each >= 'a' && each <= 'z'; });
+        if (value.empty() || value.size() > longest_name || !word) { return std::unexpected(ValueRefusal{}); }
+        draft.options.backend = value;
+        draft.named_backend = true;
+        return {};
+    }},
+    ValueOption{"--device", read_text<&HostOptions::device>},
+    ValueOption{"--listen", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        if (!is_ipv4(value)) { return std::unexpected(ValueRefusal{}); }
+        draft.options.listen = value;
+        return {};
+    }},
+    ValueOption{"--port", read_port<&HostOptions::port, true>},
+    ValueOption{"--api-port", read_port<&HostOptions::api_port, true>},
+    ValueOption{"--guide-seconds", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const auto seconds = whole<std::uint16_t>(value);
+        if (!seconds || *seconds > longest_guide_listen) { return std::unexpected(ValueRefusal{}); }
+        draft.options.guide_listen = std::chrono::seconds(*seconds);
+        return {};
+    }},
+    ValueOption{"--device-id", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const auto id = whole<std::uint32_t>(value, 16);
+        // All ones is the discovery wildcard.
+        if (value.size() != 8 || !id || *id == 0 || *id == 0xFFFFFFFF) { return std::unexpected(ValueRefusal{}); }
+        draft.options.device_id = *id;
+        return {};
+    }},
+    ValueOption{"--name", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const bool plain = std::ranges::all_of(value, [](char each) { return each >= 0x20 && each < 0x7F && each != '"' && each != '\\'; });
+        if (value.empty() || value.size() > longest_name || !plain) { return std::unexpected(ValueRefusal{}); }
+        draft.options.name = value;
+        return {};
+    }},
+    ValueOption{"--child", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const auto parent = whole<std::uint32_t>(value);
+        if (!parent || *parent == 0) { return std::unexpected(ValueRefusal{}); }
+        draft.options.parent = *parent;
+        return {};
+    }},
+    ValueOption{"--data", read_text<&HostOptions::data>},
+    ValueOption{"--lock-wait-ms", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        const auto milliseconds = whole<std::uint32_t>(value);
+        if (!milliseconds || *milliseconds == 0 || *milliseconds > application::maximum_lock_wait_ms) { return std::unexpected(ValueRefusal{}); }
+        draft.options.lock_wait = std::chrono::milliseconds(*milliseconds);
+        return {};
+    }},
+    ValueOption{"--satip-port", read_port<&HostOptions::satip_port, false>},
+    ValueOption{"--satip-description-port", read_port<&HostOptions::satip_description_port, false>},
+};
+
+constexpr std::array switches{
+    Switch{"--discovery", &HostOptions::discovery, true}, Switch{"--no-discovery", &HostOptions::discovery, false},
+    Switch{"--verbose", &HostOptions::verbose, true}, Switch{"--no-verbose", &HostOptions::verbose, false},
+    Switch{"--satip", &HostOptions::satip, true}, Switch{"--no-satip", &HostOptions::satip, false},
+};
 
 [[nodiscard]] bool known_option(std::string_view value)
 {
-    return std::ranges::find(value_options, value) != value_options.end()
-        || std::ranges::find(switches, value) != switches.end() || value == "--config";
+    return std::ranges::contains(value_options, value, &ValueOption::name)
+        || std::ranges::contains(switches, value, &Switch::name) || value == "--config";
 }
 
 [[nodiscard]] std::expected<void, std::string> apply(HostOptions& options, bool& named_backend,
     std::vector<std::string>& carrier_specs, std::span<const std::string_view> arguments, bool literal_values = false)
 {
+    Draft draft{options, named_backend, carrier_specs};
     for (std::size_t at = 0; at < arguments.size(); ++at) {
         const std::string_view option = arguments[at];
-        if (option == "--discovery" || option == "--no-discovery") {
-            options.discovery = option == "--discovery";
+        if (const auto flag = std::ranges::find(switches, option, &Switch::name); flag != switches.end()) {
+            options.*(flag->flag) = flag->state;
             continue;
         }
-        if (option == "--satip" || option == "--no-satip") {
-            options.satip = option == "--satip";
-            continue;
-        }
-        if (option == "--verbose" || option == "--no-verbose") {
-            options.verbose = option == "--verbose";
-            continue;
-        }
-        if (std::ranges::find(value_options, option) == value_options.end()) {
+        const auto taking = std::ranges::find(value_options, option, &ValueOption::name);
+        if (taking == value_options.end()) {
             return std::unexpected("unknown option");
         }
         if (at + 1 == arguments.size() || (!literal_values && known_option(arguments[at + 1]))) {
             return std::unexpected("missing value of " + std::string(option));
         }
-
-        const std::string_view value = arguments[++at];
-        const std::string refused = "not a value of " + std::string(option);
-        if (option == "--child") {
-            const auto parent = whole<std::uint32_t>(value);
-            if (!parent || *parent == 0) {
-                return std::unexpected(refused);
-            }
-            options.parent = *parent;
-        } else if (option == "--data") {
-            if (value.empty()) {
-                return std::unexpected(refused);
-            }
-            options.data = value;
-        } else if (option == "--carrier") {
-            if (const auto parsed = application::CarrierGrammar::parse(value); !parsed) {
-                return std::unexpected("--carrier: " + std::string(application::code_of(parsed.error())));
-            }
-            carrier_specs.emplace_back(value);
-        } else if (option == "--emulate") {
-            if (value.empty()) {
-                return std::unexpected(refused);
-            }
-            options.emulate = value;
-        } else if (option == "--backend") {
-            const bool word = std::ranges::all_of(value, [](char each) { return each >= 'a' && each <= 'z'; });
-            if (value.empty() || value.size() > longest_name || !word) {
-                return std::unexpected(refused);
-            }
-            options.backend = value;
-            named_backend = true;
-        } else if (option == "--device") {
-            if (value.empty()) {
-                return std::unexpected(refused);
-            }
-            options.device = value;
-        } else if (option == "--listen") {
-            if (!is_ipv4(value)) {
-                return std::unexpected(refused);
-            }
-            options.listen = value;
-        } else if (option == "--port") {
-            const auto port = whole<std::uint16_t>(value);
-            if (!port) {
-                return std::unexpected(refused);
-            }
-            options.port = *port;
-        } else if (option == "--api-port") {
-            const auto port = whole<std::uint16_t>(value);
-            if (!port) {
-                return std::unexpected(refused);
-            }
-            options.api_port = *port;
-        } else if (option == "--satip-port" || option == "--satip-description-port") {
-            const auto port = whole<std::uint16_t>(value);
-            if (!port || *port == 0) {
-                return std::unexpected(refused);
-            }
-            if (option == "--satip-port") {
-                options.satip_port = *port;
-            } else {
-                options.satip_description_port = *port;
-            }
-        } else if (option == "--guide-seconds") {
-            const auto seconds = whole<std::uint16_t>(value);
-            if (!seconds || *seconds > longest_guide_listen) {
-                return std::unexpected(refused);
-            }
-            options.guide_listen = std::chrono::seconds(*seconds);
-        } else if (option == "--lock-wait-ms") {
-            const auto milliseconds = whole<std::uint32_t>(value);
-            if (!milliseconds || *milliseconds == 0 || *milliseconds > application::maximum_lock_wait_ms) {
-                return std::unexpected(refused);
-            }
-            options.lock_wait = std::chrono::milliseconds(*milliseconds);
-        } else if (option == "--device-id") {
-            const auto id = whole<std::uint32_t>(value, 16);
-            // All ones is the discovery wildcard.
-            if (value.size() != 8 || !id || *id == 0 || *id == 0xFFFFFFFF) {
-                return std::unexpected(refused);
-            }
-            options.device_id = *id;
-        } else {
-            const bool plain = std::ranges::all_of(value, [](char each) { return each >= 0x20 && each < 0x7F && each != '"' && each != '\\'; });
-            if (value.empty() || value.size() > longest_name || !plain) {
-                return std::unexpected(refused);
-            }
-            options.name = value;
+        if (const auto taken = taking->read(draft, arguments[++at]); !taken) {
+            return std::unexpected(taken.error().empty() ? "not a value of " + std::string(option)
+                                                         : std::string(option) + ": " + std::string(taken.error()));
         }
     }
 

@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <spdlog/spdlog.h>
 
+#include "adapters/failure_log_level.hpp"
+
 #if defined(QVN_HAS_TSDUCK)
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
@@ -48,8 +50,7 @@ public:
 
     void failed(application::TunerError reason) noexcept override
     {
-        if (reason == application::TunerError::cancelled) { report(spdlog::level::debug, application::code_of(reason)); return; }
-        report(application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn, application::code_of(reason));
+        report(adapters::FailureLogLevel().of(reason), application::code_of(reason));
     }
 private:
     void report(spdlog::level::level_enum level, std::string_view outcome) noexcept

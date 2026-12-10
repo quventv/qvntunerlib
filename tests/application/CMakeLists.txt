@@ -3,6 +3,7 @@ qvn_add_tests(qvn_application_tests
         carrier_grammar_tests.cpp
         channel_numbering_tests.cpp
         european_band_plan_tests.cpp
+        handled_exception_tests.cpp
         guide_assembler_tests.cpp
         guide_store_tests.cpp
         lineup_assembler_tests.cpp
@@ -11,6 +12,7 @@ qvn_add_tests(qvn_application_tests
         multiplex_sharing_tests.cpp
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp
+        rate_window_tests.cpp
         reception_watch_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp

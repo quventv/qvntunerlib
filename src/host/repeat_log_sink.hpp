@@ -13,6 +13,8 @@
 #include <spdlog/details/log_msg.h>
 #include <spdlog/sinks/base_sink.h>
 
+#include "application/rate_window.hpp"
+
 namespace qvn::host {
 
 /// @brief Limits repeated log messages at one source site and severity with monotonic time.
@@ -35,8 +37,7 @@ public:
 private:
     using Site = std::tuple<std::string, int, spdlog::level::level_enum>;
     struct Window {
-        Clock::time_point start{};
-        unsigned admitted = 0;
+        application::RateWindow rate{limit, window};
         std::uint64_t suppressed = 0;
     };
     [[nodiscard]] std::optional<std::uint64_t> consume(Window& state, Clock::time_point now) const;

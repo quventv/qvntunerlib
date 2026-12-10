@@ -348,10 +348,13 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
     private:
         const Rig& source_;
     } plan(rig);
-    const auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, 8554, plan, 1);
+    const auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala <TV> & \"studio\"", 8554, plan, 1);
     REQUIRE(device);
-    CHECK_FALSE(delivery::SatIpDeviceDescription::make(0x10ab12cd, 8554, plan, 0));
+    CHECK_FALSE(delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, plan, 0));
+    CHECK_FALSE(delivery::SatIpDeviceDescription::make(0x10ab12cd, "", 8554, plan, 1));
+    CHECK_FALSE(delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 0, plan, 1));
     const auto xml = device->xml();
+    CHECK(xml.find("<friendlyName>Sala &lt;TV&gt; &amp; &quot;studio&quot;</friendlyName>") != xml.npos);
     CHECK(xml.find("DVBC-1,DVBT2-1") != xml.npos);
     CHECK(xml.find("<satip:X_SATIPRTSPPORT>8554") != xml.npos);
     const auto alive = device->notification("http://192.0.2.1:5004/satip.xml", true);

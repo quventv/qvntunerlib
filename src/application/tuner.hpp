@@ -73,9 +73,9 @@ enum class TunerError {
     return std::nullopt;
 }
 
-/// @brief Determines whether a failure is a fault of the software rather than a condition of the antenna or the device.
+/// @brief Determines whether a failure is a fault of the software.
 /// @param error The failure.
-/// @return `true` for a failure this build does not name; otherwise, `false`.
+/// @return `true` for a failure this build does not name; `false` for a condition of the antenna or the device.
 [[nodiscard]] constexpr bool is_fault(TunerError error) noexcept
 {
     return error == TunerError::failed;
