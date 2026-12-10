@@ -132,6 +132,7 @@ TEST_CASE("Without a token configured no request starts a scan, though its statu
     REQUIRE(asked);
     CHECK(asked->status == 403);
     CHECK(asked->body == R"({"code":"scan.disabled"})");
+    CHECK(asked->get_header_value("Cache-Control") == "no-store");
     CHECK(served.scans.started == 0u);
     REQUIRE(status);
     CHECK(status->body == R"({"running":true,"asked":1,"total":2,"services":38,"outcome":"completed","resumedFrom":null,"issues":[],"band":[{"frequency":546000000,"channels":38},{"frequency":554000000,"channels":null}],"preview":["One"],"generation":7})");
