@@ -155,6 +155,18 @@ TEST_CASE("A plan table that does not parse is refused before a backend is made,
     CHECK(fixture.opener().open(missing).error() == Error::unknown_plan);
 }
 
+TEST_CASE("A plan table over the limit of bytes is refused before a backend is made", "[host][opener]")
+{
+    const Fixture fixture;
+    auto oversized = options_for("fake");
+    oversized.plan_table = std::string(application::BandPlanRegistry::max_text_bytes + 1, '#');
+
+    const auto opened = fixture.opener().open(oversized);
+
+    REQUIRE_FALSE(opened);
+    CHECK(opened.error() == Error::invalid_plan_table);
+    CHECK(fixture.made == 0);
+}
 TEST_CASE("The lines of the session reach the sink of the caller", "[host][opener]")
 {
     const Fixture fixture;

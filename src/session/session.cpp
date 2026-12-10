@@ -50,6 +50,7 @@ std::expected<void, Error> Session::start_scan(std::optional<std::string_view> p
 void Session::stop_scan()
 {
     QVN_EXPECTS(state_ != nullptr);
+    // Both calls are noexcept.
     state_->scans.request_stop();
     state_->pause.wake();
 }
@@ -133,6 +134,7 @@ std::expected<void, Error> Session::start_guide_refresh()
 void Session::stop_guide_refresh()
 {
     QVN_EXPECTS(state_ != nullptr);
+    // The request to stop is noexcept.
     state_->guide_refresh.request_stop();
 }
 
@@ -148,6 +150,7 @@ std::vector<std::optional<SignalReading>> Session::signal() const
     QVN_EXPECTS(state_ != nullptr);
     const FaultBoundary boundary(*state_->diagnostics);
     std::vector<std::optional<SignalReading>> readings;
+    // Only bad_alloc can leave this reserve.
     readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
         readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},

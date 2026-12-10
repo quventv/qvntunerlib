@@ -44,6 +44,9 @@ private:
     /// @brief Takes a wait out of the pause when its scope ends, however it ends.
     class Leave;
 
+    /// @brief Ends every wait under way; the caller holds the mutex.
+    void end_all() noexcept;
+
     std::chrono::milliseconds length_;
     const application::SteadyClock& clock_;
     mutable std::mutex mutex_;

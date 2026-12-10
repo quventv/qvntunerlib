@@ -232,6 +232,8 @@ public:
     [[nodiscard]] std::expected<std::size_t, StreamEnd> read(std::span<std::uint8_t> into, std::chrono::milliseconds wait);
 
     /// @brief Reads the next bytes of the transport stream of the channel into a buffer the library allocates.
+    /// @details A buffer is allocated for each call, so this is the form for a caller that reads once or a few times; a reader that
+    /// reads in a loop uses the form that takes a buffer of its own.
     /// @param wait The longest wait.
     /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, of at most 24064 bytes, or why none
     /// came.

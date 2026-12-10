@@ -39,12 +39,17 @@ void ScanPause::wait()
     }
 }
 
+void ScanPause::end_all() noexcept
+{
+    // NOLINTNEXTLINE(misc-const-correctness) Justification: request_stop is not const.
+    for (std::stop_source* wait : under_way_) { wait->request_stop(); }
+}
+
 void ScanPause::close() noexcept
 {
     const std::scoped_lock lock(mutex_);
     closed_ = true;
-    // NOLINTNEXTLINE(misc-const-correctness) Justification: request_stop is not const.
-    for (std::stop_source* wait : under_way_) { wait->request_stop(); }
+    end_all();
 }
 
 std::size_t ScanPause::waiting() const
@@ -56,8 +61,7 @@ std::size_t ScanPause::waiting() const
 void ScanPause::wake() noexcept
 {
     const std::scoped_lock lock(mutex_);
-    // NOLINTNEXTLINE(misc-const-correctness) Justification: request_stop is not const.
-    for (std::stop_source* wait : under_way_) { wait->request_stop(); }
+    end_all();
 }
 
 } // namespace qvn::session
