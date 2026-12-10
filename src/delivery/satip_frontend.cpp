@@ -248,54 +248,50 @@ private:
         }
 
     private:
-        void handleCmd_SETUP(RTSPClientConnection* connection, char const*, char const*, char const* request) override
+        /// @brief Answers a request with a refusal and ends the session.
+        void refuse(RTSPClientConnection* connection, const char* status)
         {
-            if (media_) {
-                setRTSPResponse(connection, "455 Method Not Valid in This State");
-                return;
-            }
-            if (state_->sessions > 64) {
-                setRTSPResponse(connection, "503 Service Unavailable");
-                schedule_end();
-                return;
-            }
-            if (!SatIpTransport::read(request)) {
-                setRTSPResponse(connection, "461 Unsupported Transport");
-                schedule_end();
-                return;
-            }
-            const auto query = tuning_query(request);
-            auto tuning = query ? SatIpTuning::read(*query) : std::nullopt;
-            if (!tuning) {
-                setRTSPResponse(connection, "400 Bad Request");
-                schedule_end();
-                return;
-            }
+            setRTSPResponse(connection, status);
+            schedule_end();
+        }
+
+        /// @brief Opens the multiplex a tuning names, or says why it did not open; a viewer without a stream or a tuner out of range is a failure.
+        [[nodiscard]] std::expected<application::MultiplexView, application::ChannelOpenError> open_view(const SatIpTuning& tuning)
+        {
             std::expected<application::MultiplexView, application::ChannelOpenError> view = std::unexpected(application::ChannelOpenError::failed);
             try {
-                view = state_->streams.open_multiplex(*tuning->multiplex);
+                view = state_->streams.open_multiplex(*tuning.multiplex);
             } catch (...) {
                 state_->diagnostics.error("satip.sat_ip_viewer_creation", "SAT>IP viewer creation failed.");
             }
             if (view && (!view->stream || view->tuner >= state_->signal.tuners())) {
                 view = std::unexpected(application::ChannelOpenError::failed);
             }
+            return view;
+        }
+
+        void handleCmd_SETUP(RTSPClientConnection* connection, char const*, char const*, char const* request) override
+        {
+            if (media_) {
+                setRTSPResponse(connection, "455 Method Not Valid in This State");
+                return;
+            }
+            if (state_->sessions > 64) { refuse(connection, "503 Service Unavailable"); return; }
+            if (!SatIpTransport::read(request)) { refuse(connection, "461 Unsupported Transport"); return; }
+            const auto query = tuning_query(request);
+            auto tuning = query ? SatIpTuning::read(*query) : std::nullopt;
+            if (!tuning) { refuse(connection, "400 Bad Request"); return; }
+            auto view = open_view(*tuning);
             if (!view) {
                 state_->diagnostics.debug("satip.sat_ip_viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
-                setRTSPResponse(connection, view.error() == application::ChannelOpenError::tuner_busy
-                    ? "503 Service Unavailable" : "404 Not Found");
-                schedule_end();
+                refuse(connection, view.error() == application::ChannelOpenError::tuner_busy ? "503 Service Unavailable" : "404 Not Found");
                 return;
             }
             const auto name = std::format("stream={}", fOurSessionId);
             adapters::MediumOwner<ServerMediaSession> media(ServerMediaSession::createNew(envir(), name.c_str(), "SAT>IP", "Quven tuner"));
             adapters::MediumOwner<TransportSubsession> subsession(new TransportSubsession(envir(), std::move(*view),
                 std::move(tuning->pids), state_->signal, std::move(tuning->report), [this] { schedule_end(); }, state_->diagnostics));
-            if (!media || !media->addSubsession(subsession.get())) {
-                setRTSPResponse(connection, "500 Internal Server Error");
-                schedule_end();
-                return;
-            }
+            if (!media || !media->addSubsession(subsession.get())) { refuse(connection, "500 Internal Server Error"); return; }
             auto* pending = subsession.release();
             fOurServer.addServerMediaSession(media.get());
             media_ = media.release();
