@@ -91,6 +91,18 @@ private:
     /// @param chosen The groups of a chosen plan, or none for the configured ones.
     /// @return Nothing once the scan is under way, or why it was not started.
     [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen);
+
+    /// @brief Holds the scan state a start replaces, to put it back when the start fails.
+    struct Previous {
+        /// @brief The groups the last scan asked.
+        std::vector<CarrierAlternatives> groups;
+        /// @brief The group count before discovery.
+        std::size_t base_groups;
+        /// @brief The retained checkpoint.
+        ScanCheckpoint checkpoint;
+        /// @brief The published status.
+        ScanStatus status;
+    };
     void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
@@ -105,7 +117,7 @@ private:
     LineupPersistence& persistence_;
     Telemetry& telemetry_;
     const std::vector<CarrierAlternatives> configured_groups_;
-    // The groups before discovery added any, of the configured or the chosen plan.
+    // Group count before discovery, of the configured or chosen plan.
     std::size_t base_groups_;
     std::vector<CarrierAlternatives> groups_;
     ScanCheckpoint checkpoint_;

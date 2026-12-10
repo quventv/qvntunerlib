@@ -930,3 +930,26 @@ TEST_CASE("A start with a plan and a plain start together admit exactly one", "[
     CHECK(status.outcome == ScanOutcome::completed);
     CHECK(status.total == (planned.has_value() ? 3u : 2u));
 }
+TEST_CASE("A plan start that cannot launch its worker leaves the band, total and resume as they were", "[application][scan][job][plan]")
+{
+    bool fail = true;
+    Fixture fixture(two_carriers(), [&] {
+        if (fail) { throw 3; }
+        return std::chrono::steady_clock::now();
+    });
+    const auto before = fixture.job.status();
+
+    CHECK(refusal_of(fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"}))) == ScanStartError::worker_unavailable);
+    const auto after = fixture.job.status();
+
+    CHECK_FALSE(after.running);
+    CHECK(after.total == before.total);
+    CHECK(after.band == before.band);
+    CHECK(after.asked == 0);
+    fail = false;
+    REQUIRE(fixture.job.start().has_value());
+    const auto next = fixture.ended();
+    CHECK(next.total == 2);
+    CHECK_FALSE(next.resumed_from);
+    CHECK(next.band.front().frequency.hertz() == 498'000'000);
+}
