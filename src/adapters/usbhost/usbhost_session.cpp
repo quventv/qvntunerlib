@@ -12,6 +12,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "application/hex_text.hpp"
+
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <afunix.h>
@@ -33,7 +35,7 @@ using application::TunerError;
 
 constexpr std::string_view site = "usbhost.bridge";
 
-// The bridge protocol this client speaks; a server of another version is refused.
+// The one protocol version this client speaks.
 constexpr int bridge_protocol = 3;
 using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
@@ -282,55 +284,83 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
+// The systems this client knows, by their bridge names.
+constexpr std::array<std::pair<std::string_view, application::DeliverySystem>, 3> bridge_systems{{
+    {"DVBT", application::DeliverySystem::dvb_t}, {"DVBT2", application::DeliverySystem::dvb_t2}, {"DVBC", application::DeliverySystem::dvb_c}}};
+
+std::vector<application::DeliverySystem> systems_of(const Json& list)
+{
+    std::vector<application::DeliverySystem> received;
+    for (const auto& name : list) {
+        const auto known = std::ranges::find_if(bridge_systems, [&name](const auto& row) { return name == row.first; });
+        if (known != bridge_systems.end()) {
+            received.push_back(known->second);
+        }
+    }
+    return received;
+}
+
+// A limit with both ends, in order.
+std::optional<application::ValueRange> range_of(const Json& owner, const char* key)
+{
+    const auto found = owner.find(key);
+    if (found == owner.end() || !found->is_object()) { return std::nullopt; }
+    const auto low = found->find("min");
+    const auto high = found->find("max");
+    if (low == found->end() || high == found->end() || !low->is_number_unsigned() || !high->is_number_unsigned()) { return std::nullopt; }
+    const auto lowest = low->get<std::uint64_t>();
+    const auto highest = high->get<std::uint64_t>();
+    if (lowest > highest) { return std::nullopt; }
+    return application::ValueRange{lowest, highest};
+}
+
+// A USB identifier the bridge writes as four hexadecimal digits.
+std::optional<std::uint16_t> identifier_of(const Json& owner, const char* key)
+{
+    const auto found = owner.find(key);
+    if (found == owner.end() || !found->is_string()) { return std::nullopt; }
+    const auto text = found->get<std::string>();
+    if (text.size() != 4) { return std::nullopt; }
+    return application::HexText(text).as<std::uint16_t>();
+}
+
+std::optional<bool> flag_of(const Json& owner, const char* key)
+{
+    const auto found = owner.find(key);
+    if (found == owner.end() || !found->is_boolean()) { return std::nullopt; }
+    return found->get<bool>();
+}
+
+// What the frontend says of itself, if told.
+std::optional<BridgeCapabilities> capabilities_of(const Json& message)
+{
+    const auto found = message.find("capabilities");
+    if (found == message.end() || !found->is_object()) { return std::nullopt; }
+    BridgeCapabilities capabilities;
+    if (const auto usb = found->find("usb"); usb != found->end() && usb->is_object()) {
+        capabilities.vendor_id = identifier_of(*usb, "vendor");
+        capabilities.product_id = identifier_of(*usb, "product");
+    }
+    if (const auto driver = found->find("driver"); driver != found->end() && driver->is_string()) {
+        capabilities.driver = driver->get<std::string>();
+    }
+    capabilities.frequency_hertz = range_of(*found, "frequency_hz");
+    capabilities.symbol_rate = range_of(*found, "symbol_rate");
+    capabilities.multiple_plp = flag_of(*found, "multiple_plp");
+    capabilities.fec_auto = flag_of(*found, "fec_auto");
+    return capabilities;
+}
+
 // The tuner as the bridge describes it.
-std::optional<application::TunerDevice> described(const Json& message)
+std::optional<BridgeDescription> described(const Json& message)
 {
     const auto name = message.find("name");
     const auto systems = message.find("delivery_systems");
     if (name == message.end() || !name->is_string() || systems == message.end() || !systems->is_array()) {
         return std::nullopt;
     }
-    std::vector<std::string> received;
-    for (const auto& system : *systems) {
-        if (system == "DVBT") {
-            received.emplace_back("DVB-T");
-        } else if (system == "DVBT2") {
-            received.emplace_back("DVB-T2");
-        } else if (system == "DVBC") {
-            received.emplace_back("DVB-C");
-        }
-    }
-    return application::TunerDevice{name->get<std::string>(), "", std::move(received)};
+    return BridgeDescription{name->get<std::string>(), systems_of(*systems), capabilities_of(message)};
 }
-
-// Opens one role; `refusal` receives a busy bridge's answer.
-std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Diagnostics& diagnostics,
-    Json* refusal = nullptr)
-{
-    if (!socket.connect(path)) {
-        return std::unexpected(TunerError::gone);
-    }
-    const auto deadline = Clock::now() + control_wait;
-    if (!socket.send(Json{{"protocol", bridge_protocol}, {"role", role}}, deadline)) {
-        return std::unexpected(TunerError::gone);
-    }
-    const auto message = socket.line(deadline);
-    if (!message || !message->contains("protocol") || (*message)["protocol"] != bridge_protocol) {
-        diagnostics.warning(site, "The bridge did not accept protocol version {}.", bridge_protocol);
-        return std::unexpected(TunerError::failed);
-    }
-    if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {
-        return {};
-    }
-    if (message->contains("error") && ((*message)["error"] == "control.busy" || (*message)["error"] == "stream.busy")) {
-        if (refusal != nullptr) {
-            *refusal = *message;
-        }
-        return std::unexpected(TunerError::busy);
-    }
-    return std::unexpected(TunerError::failed);
-}
-
 } // namespace
 
 struct UsbHostSession::Connection {
@@ -462,6 +492,18 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
 
 std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
+    const auto description = describe();
+    if (!description) { return std::unexpected(description.error()); }
+    if (!*description) { return std::optional<application::TunerDevice>{}; }
+    std::vector<std::string> received;
+    for (const auto system : (**description).systems) {
+        received.emplace_back(application::code_of(system));
+    }
+    return std::optional<application::TunerDevice>(application::TunerDevice{(**description).name, "", std::move(received)});
+}
+
+std::expected<std::optional<BridgeDescription>, TunerError> UsbHostSession::describe()
+{
     Connection probe(diagnostics_);
     Json turned_away;
     if (auto opened = greet(probe.control, source_, "control", diagnostics_, &turned_away); !opened) {
@@ -471,7 +513,7 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
             }
             return std::unexpected(TunerError::failed);
         }
-        if (opened.error() == TunerError::gone) { return std::optional<application::TunerDevice>{}; }
+        if (opened.error() == TunerError::gone) { return std::optional<BridgeDescription>{}; }
         return std::unexpected(opened.error());
     }
     const auto info = probe.request(Json{{"command", "info"}});
@@ -480,8 +522,7 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
     if (!tuner || !info->contains("state") || !(*info)["state"].is_string()) {
         return std::unexpected(TunerError::failed);
     }
-    if ((*info)["state"] == "removed") { return std::optional<application::TunerDevice>{}; }
+    if ((*info)["state"] == "removed") { return std::optional<BridgeDescription>{}; }
     return tuner;
 }
-
 } // namespace qvn::adapters
