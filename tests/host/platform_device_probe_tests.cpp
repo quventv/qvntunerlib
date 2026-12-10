@@ -8,7 +8,6 @@
 
 using qvn::application::PassportSupport;
 using qvn::application::TunerDevice;
-using qvn::application::TunerError;
 using qvn::host::DeviceProbeRequest;
 using qvn::host::PlatformDeviceProbe;
 
@@ -22,6 +21,8 @@ DeviceProbeRequest request()
 } // namespace
 
 #if defined(QVN_PROBE_LEAF_LINUX)
+
+using qvn::application::TunerError;
 
 TEST_CASE("Linux makes a probe that refuses a device that is not a frontend", "[host][probe]")
 {

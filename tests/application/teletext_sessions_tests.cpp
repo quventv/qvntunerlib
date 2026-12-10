@@ -329,6 +329,7 @@ TEST_CASE("Many threads opening, using and leaving two channels while their stre
     Rig rig;
     std::atomic<bool> stop{false};
     std::vector<std::thread> users;
+    users.reserve(4);
     for (int user = 0; user < 4; ++user) {
         users.emplace_back([&rig, user] {
             for (int round = 0; round < 100; ++round) {
@@ -439,7 +440,7 @@ TEST_CASE("An opening that throws leaves the channel free to be opened again", "
     Rig rig;
     rig.streams.fail_next = true;
 
-    CHECK_THROWS_AS(rig.sessions.acquire(7), std::runtime_error);
+    CHECK_THROWS_AS(static_cast<void>(rig.sessions.acquire(7)), std::runtime_error);
     const auto again = rig.sessions.acquire(7);
 
     CHECK(again.has_value());
@@ -451,6 +452,7 @@ TEST_CASE("A session that retires as idle is never handed to a request that race
     Rig rig(limits(100ms));
     std::atomic<bool> retired_under_a_lease{false};
     std::vector<std::thread> users;
+    users.reserve(3);
     for (int user = 0; user < 3; ++user) {
         users.emplace_back([&] {
             for (int round = 0; round < 150; ++round) {
@@ -527,7 +529,7 @@ public:
     void ended(const TeletextSessionReport&) override
     {
         std::this_thread::sleep_for(100ms);
-        if (TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
+        if (const TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
     }
 
     std::atomic<TeletextSessions*> table{nullptr};

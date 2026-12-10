@@ -36,7 +36,7 @@ TeletextPage page_of(std::uint8_t magazine, std::uint8_t number, std::uint16_t s
 
 bool contains(const std::string& text, const std::string& part)
 {
-    return text.find(part) != std::string::npos;
+    return text.contains(part);
 }
 
 /// @brief Gets the events a step gives, empty for an idle step.

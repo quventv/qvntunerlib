@@ -97,7 +97,7 @@ private:
 class DeviceQuirkReader final {
 public:
     /// @brief The most bytes of text the reader takes.
-    static constexpr std::size_t max_text_bytes = 64U * 1024U;
+    static constexpr std::size_t max_text_bytes = std::size_t{64} * 1024;
     /// @brief The most devices a table holds.
     static constexpr std::size_t max_quirks = 256;
     /// @brief The most words a line holds: the identifier, `without` and a system for each system, repeated ones included.

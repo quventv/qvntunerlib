@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_probe.hpp"
 #include "fake_bridge.hpp"
@@ -61,8 +62,7 @@ TEST_CASE("The probe of a bridge reads the identity, the systems and the limits 
     CHECK(passport->device.ordinal == 2);
     CHECK(passport->device.vendor_id == std::optional<std::uint16_t>(0x0FE9));
     CHECK(passport->device.product_id == std::optional<std::uint16_t>(0x00A1));
-    REQUIRE(passport->device.driver.name);
-    CHECK(*passport->device.driver.name == application::DeviceText("si2168"));
+    CHECK(qvn::testing::present(passport->device.driver.name) == application::DeviceText("si2168"));
     REQUIRE(passport->systems.size() == 3);
     CHECK(passport->systems[0].system == application::DeliverySystem::dvb_t);
     CHECK(passport->systems[1].system == application::DeliverySystem::dvb_t2);

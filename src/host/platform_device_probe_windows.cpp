@@ -43,7 +43,7 @@ private:
 std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(DeviceProbeRequest request) const
 {
     QVN_EXPECTS(request.diagnostics != nullptr);
-    const auto diagnostics = request.diagnostics;
+    const std::shared_ptr<application::Diagnostics> diagnostics = std::move(request.diagnostics);
     try {
         return std::make_unique<OwningBridgeProbe>(diagnostics);
     } catch (...) {

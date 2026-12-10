@@ -70,7 +70,7 @@ public:
     [[nodiscard]] bool contains(const std::string& text) const
     {
         const std::scoped_lock lock(mutex);
-        return body.find(text) != std::string::npos;
+        return body.contains(text);
     }
 
     [[nodiscard]] std::string text() const
@@ -319,7 +319,7 @@ TEST_CASE("A channel that cannot be opened because the table throws answers a fa
         }
     };
     Throwing streams;
-    testing::FixedPids pids;
+    const testing::FixedPids pids;
     std::ostringstream lines;
     auto logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
     application::teletext::SilentSessionObserver observer;

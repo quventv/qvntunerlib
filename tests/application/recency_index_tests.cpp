@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "application/teletext/recency_index.hpp"
+#include "../support/present.hpp"
 
 using qvn::application::teletext::RecencyIndex;
 
@@ -34,9 +35,9 @@ TEST_CASE("The key used longest ago is the oldest and using a key again makes it
     index.touch(2);
     index.touch(3);
 
-    CHECK(index.oldest().value() == 1);
+    CHECK(qvn::testing::present(index.oldest()) == 1);
     index.touch(1);
-    CHECK(index.oldest().value() == 2);
+    CHECK(qvn::testing::present(index.oldest()) == 2);
     CHECK(index.size() == 3);
 }
 
@@ -50,7 +51,7 @@ TEST_CASE("An empty index has no oldest key and an erased key is gone", "[telete
     index.touch(6);
 
     CHECK(index.erase(5));
-    CHECK(index.oldest().value() == 6);
+    CHECK(qvn::testing::present(index.oldest()) == 6);
     CHECK_FALSE(index.rank_of(5).has_value());
     CHECK(index.size() == 1);
 }
@@ -62,7 +63,7 @@ TEST_CASE("A key that was used later ranks higher", "[teletext][recency]")
     index.touch(20);
     index.touch(10);
 
-    CHECK(index.rank_of(10).value() > index.rank_of(20).value());
+    CHECK(qvn::testing::present(index.rank_of(10)) > qvn::testing::present(index.rank_of(20)));
 }
 
 TEST_CASE("Touching, ranking and erasing among a thousand keys costs a logarithm of comparisons, not a scan", "[teletext][recency]")

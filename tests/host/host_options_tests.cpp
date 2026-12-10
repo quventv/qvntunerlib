@@ -9,6 +9,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "scratch_path.hpp"
+#include "present.hpp"
 #include "host/host_options.hpp"
 #include "application/multiplex_key.hpp"
 #include "refusal.hpp"
@@ -392,11 +393,10 @@ TEST_CASE("A quirk file gives the quirks of the host and a bad one is refused by
     REQUIRE(chosen->quirks != nullptr);
     CHECK(chosen->quirks->size() == 1U);
     const auto quirk = chosen->quirks->find(0x2040, 0x8268);
-    REQUIRE(quirk.has_value());
-    CHECK(quirk->unusable.size() == 2U);
+    CHECK(qvn::testing::present(quirk).unusable.size() == 2U);
     CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, "2040:8268 without DVB-X\n")) == "--device-quirks: quirk.system at line 1");
     CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, "2040:8268 without DVB-C\n2040:8268 without DVB-T\n")) == "--device-quirks: quirk.duplicate at line 2");
-    CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, std::string(application::DeviceQuirkReader::max_text_bytes + 1, '#'))) ==
+    CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, std::string(qvn::application::DeviceQuirkReader::max_text_bytes + 1, '#'))) ==
         "--device-quirks: quirk.too_large");
     CHECK(refusal_of(HostOptionsReader().read(named, {})) == "--device-quirks cannot read");
     const std::vector<std::string_view> none;

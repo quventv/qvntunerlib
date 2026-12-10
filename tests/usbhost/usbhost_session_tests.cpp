@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
@@ -151,10 +152,10 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
     REQUIRE(stated);
     REQUIRE(stated->strength);
     REQUIRE(stated->noise_ratio);
-    CHECK(stated->strength->value == -58'000);
-    CHECK(stated->strength->unit == application::SignalUnit::millidecibel);
-    CHECK(stated->noise_ratio->value == 29'750);
-    CHECK(stated->noise_ratio->unit == application::SignalUnit::millidecibel);
+    CHECK(qvn::testing::present(stated->strength).value == -58'000);
+    CHECK(qvn::testing::present(stated->strength).unit == application::SignalUnit::millidecibel);
+    CHECK(qvn::testing::present(stated->noise_ratio).value == 29'750);
+    CHECK(qvn::testing::present(stated->noise_ratio).unit == application::SignalUnit::millidecibel);
     const auto unknown = bridge.signal();
     REQUIRE(unknown);
     CHECK_FALSE(unknown->locked);
@@ -405,12 +406,14 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
     const auto busy = bridge.device();
     const auto unnamed = bridge.device();
     peer.join();
-    REQUIRE((idle && *idle));
-    CHECK((**idle).name == "Demodulator");
-    CHECK((**idle).systems == std::vector<std::string>{"DVB-T", "DVB-C"});
-    REQUIRE((busy && *busy));
-    CHECK((**busy).name == "Demodulator");
-    CHECK((**busy).systems == std::vector<std::string>{"DVB-T2", "DVB-C"});
+    REQUIRE(idle);
+    REQUIRE(busy);
+    const auto& described_idle = qvn::testing::present(*idle);
+    const auto& described_busy = qvn::testing::present(*busy);
+    CHECK(described_idle.name == "Demodulator");
+    CHECK(described_idle.systems == std::vector<std::string>{"DVB-T", "DVB-C"});
+    CHECK(described_busy.name == "Demodulator");
+    CHECK(described_busy.systems == std::vector<std::string>{"DVB-T2", "DVB-C"});
     REQUIRE_FALSE(unnamed);
     CHECK(unnamed.error() == application::TunerError::failed);
 }
@@ -424,7 +427,7 @@ TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol r
         fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
         fake.close(control);
     });
-    adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 10ms});
+    const adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 10ms});
     const auto inventory = backend.inventory()->list();
     REQUIRE_FALSE(inventory);
     CHECK(inventory.error() == application::TunerError::failed);

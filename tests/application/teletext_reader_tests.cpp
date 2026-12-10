@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 #include <stdexcept>
@@ -204,6 +205,7 @@ TEST_CASE("A PES packet over several transport packets is read as soon as its st
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
 
     feed_all(reader, build.transport(pid, build.pes(units)));
@@ -282,6 +284,7 @@ TEST_CASE("A gap in the counter drops the PES packet in progress and the next st
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto lost = build.transport(pid, build.pes(units), 0);
     REQUIRE(lost.size() > 2);
@@ -302,6 +305,7 @@ TEST_CASE("A repeated transport packet is read once", "[teletext][reader]")
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(8);
     for (unsigned row = 0; row < 8; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     const auto packets = build.transport(pid, build.pes(units), 3);
     REQUIRE(packets.size() > 1);
@@ -321,6 +325,7 @@ TEST_CASE("A transport packet marked in error drops the PES packet in progress",
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     packets[1][1] |= 0x80;
@@ -339,6 +344,7 @@ TEST_CASE("A scrambled transport packet is counted and its payload is not read",
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(10);
     for (unsigned row = 0; row < 10; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     packets[1][3] = static_cast<std::uint8_t>(packets[1][3] | control);
@@ -544,8 +550,7 @@ TEST_CASE("The time stamp of the PES header goes to each packet read from it", "
 
     REQUIRE(sink.packets.size() == 2);
     for (const auto& each : sink.packets) {
-        REQUIRE(each.pts.has_value());
-        CHECK(*each.pts == pts);
+        CHECK(qvn::testing::present(each.pts) == pts);
     }
 }
 
@@ -610,8 +615,7 @@ TEST_CASE("A time stamp followed by a decoding time stamp is read", "[teletext][
     feed_all(reader, build.transport(pid, pes));
 
     REQUIRE(sink.packets.size() == 1);
-    REQUIRE(sink.packets[0].pts.has_value());
-    CHECK(*sink.packets[0].pts == 4'000'000);
+    CHECK(qvn::testing::present(sink.packets[0].pts) == 4'000'000);
 }
 TEST_CASE("A counter jump the adaptation field announces is not a gap and the PES packet goes on", "[teletext][reader]")
 {
@@ -620,6 +624,7 @@ TEST_CASE("A counter jump the adaptation field announces is not a gap and the PE
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(5);
     for (unsigned row = 0; row < 5; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     REQUIRE(packets.size() == 2);
@@ -641,6 +646,7 @@ TEST_CASE("The same jump without the announcement is a gap and drops the PES pac
     TeletextReadStats stats;
     TeletextPesReader reader(pid, sink, stats);
     std::vector<std::vector<std::uint8_t>> units;
+    units.reserve(5);
     for (unsigned row = 0; row < 5; ++row) { units.push_back(build.unit(2, row, build.block(static_cast<std::uint8_t>(row)))); }
     auto packets = build.transport(pid, build.pes(units), 0);
     REQUIRE(packets.size() == 2);

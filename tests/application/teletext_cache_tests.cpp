@@ -77,7 +77,7 @@ TEST_CASE("The latest of a number is the sub-page stored last and every sub-page
 
     CHECK(cache.keys().size() == 2);
     CHECK(mark_of(cache.latest(1, 0x10)) == U'c');
-    CHECK(cache.latest(1, 0x10)->header().subcode == 1);
+    CHECK(qvn::testing::present(cache.latest(1, 0x10)).header().subcode == 1);
     CHECK(mark_of(cache.find(key_of(1, 0x10, 2))) == U'b');
 }
 
@@ -149,7 +149,7 @@ TEST_CASE("Dropping a page leaves the latest of its number pointing at the sub-p
 
     CHECK_FALSE(cache.find(key_of(1, 0x20, 0)).has_value());
     CHECK(mark_of(cache.latest(1, 0x20)) == U'b');
-    CHECK(cache.latest(1, 0x20)->header().subcode == 1);
+    CHECK(qvn::testing::present(cache.latest(1, 0x20)).header().subcode == 1);
 }
 TEST_CASE("Dropping the only page of a number removes the number", "[teletext][cache]")
 {
@@ -262,6 +262,7 @@ TEST_CASE("A cache stored from one thread is read from others without a lost cha
     std::atomic<bool> stop{false};
     std::atomic<bool> gap{false};
     std::vector<std::thread> readers;
+    readers.reserve(3);
     for (int reader = 0; reader < 3; ++reader) {
         readers.emplace_back([&] {
             std::uint64_t seen = 0;

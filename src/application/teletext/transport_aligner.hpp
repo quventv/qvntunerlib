@@ -25,7 +25,7 @@ public:
     /// @param sink Takes each packet; the span is valid during the call.
     template <typename Sink>
         requires std::invocable<Sink&, std::span<const std::uint8_t>>
-    void feed(std::span<const std::uint8_t> bytes, Sink&& sink)
+    void feed(std::span<const std::uint8_t> bytes, Sink& sink)
     {
         held_.insert(held_.end(), bytes.begin(), bytes.end());
         std::size_t at = 0;
@@ -55,7 +55,7 @@ public:
     /// @param sink Takes the packet.
     template <typename Sink>
         requires std::invocable<Sink&, std::span<const std::uint8_t>>
-    void finish(Sink&& sink)
+    void finish(Sink& sink)
     {
         if (held_.size() >= packet_size && held_.front() == sync_byte) { sink(std::span<const std::uint8_t>(held_.data(), packet_size)); }
         held_.clear();

@@ -139,7 +139,7 @@ TEST_CASE("A device whose topology says nothing keeps the identifiers of the inv
 TEST_CASE("A tuner on its own carries no group and the group of a shared receiver is a fact, not a claim about its demodulator", "[passport][topology]")
 {
     qvn::testing::RecordingDiagnostics diagnostics;
-    DeviceTopologyFacts alone;
+    const DeviceTopologyFacts alone;
     DeviceTopologyFacts shared;
     shared.tuner_group = 1;
     shared.demodulator_nodes = 1;

@@ -56,8 +56,9 @@ std::vector<std::string> TeletextSubtitleExtractor::lines_of(const TeletextPage&
 bool TeletextSubtitleExtractor::repeats_shown(const TeletextPage& page, const std::vector<std::string>& lines) const
 {
     // Unerased same text inside the longest cue is still shown.
-    return shown_.has_value() && !lines.empty() && !page.header().erase && lines == shown_->lines &&
-           Pts(*page.pts()).since(shown_->start) < max_cue_ticks;
+    const auto at = page.pts();
+    return shown_.has_value() && at.has_value() && !lines.empty() && !page.header().erase && lines == shown_->lines &&
+           Pts(*at).since(shown_->start) < max_cue_ticks;
 }
 
 TeletextSubtitleExtractor::CueLength TeletextSubtitleExtractor::length_of(Pts start, std::optional<Pts> at) noexcept

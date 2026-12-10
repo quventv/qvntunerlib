@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "application/teletext/use_count.hpp"
+#include "../support/present.hpp"
 
 using namespace std::chrono_literals;
 using qvn::application::teletext::UseCount;
@@ -12,7 +13,7 @@ using Clock = UseCount::Clock;
 
 namespace {
 
-const Clock::time_point start{std::chrono::seconds(1000)};
+constexpr Clock::time_point start{std::chrono::seconds(1000)};
 
 } // namespace
 
@@ -20,7 +21,7 @@ TEST_CASE("An object starts with its creator counted and cannot retire while it 
 {
     UseCount use(start);
 
-    CHECK(use.users().value() == 1);
+    CHECK(qvn::testing::present(use.users()) == 1);
     CHECK_FALSE(use.retire_if_unused(start + 1h, 1s));
     CHECK_FALSE(use.retired_for_good());
 }
@@ -33,7 +34,7 @@ TEST_CASE("Users are counted and given back", "[teletext][usecount]")
     REQUIRE(use.try_acquire(start));
     use.release(start);
 
-    CHECK(use.users().value() == 2);
+    CHECK(qvn::testing::present(use.users()) == 2);
 }
 
 TEST_CASE("An unused object retires only after more than the idle time", "[teletext][usecount]")
@@ -76,7 +77,7 @@ TEST_CASE("An object with a user does not retire however long it waits", "[telet
     use.release(start);
 
     CHECK_FALSE(use.retire_if_unused(start + 24h, 1s));
-    CHECK(use.users().value() == 1);
+    CHECK(qvn::testing::present(use.users()) == 1);
 }
 
 TEST_CASE("Users arriving while the object retires are counted before the decision or refused after it, never both", "[teletext][usecount]")
@@ -88,6 +89,7 @@ TEST_CASE("Users arriving while the object retires are counted before the decisi
         std::atomic<bool> retired{false};
         std::atomic<int> granted{0};
         std::vector<std::thread> users;
+        users.reserve(3);
         for (int each = 0; each < 3; ++each) {
             users.emplace_back([&] {
                 for (int attempt = 0; attempt < 50; ++attempt) {

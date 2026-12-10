@@ -155,14 +155,14 @@ private:
         }
 #endif
         socket_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+#if defined(SO_NOSIGPIPE) && !defined(_WIN32)
         if (socket_ == invalid_socket) {
             return false;
         }
-#if defined(SO_NOSIGPIPE) && !defined(_WIN32)
         const int enabled = 1;
         return ::setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) == 0;
 #else
-        return true;
+        return socket_ != invalid_socket;
 #endif
     }
 

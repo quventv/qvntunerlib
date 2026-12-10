@@ -65,6 +65,7 @@ TEST_CASE("Readers of the manual clock never see it go back while another thread
     std::atomic<bool> stop{false};
     std::atomic<bool> went_back{false};
     std::vector<std::thread> readers;
+    readers.reserve(3);
     for (int each = 0; each < 3; ++each) {
         readers.emplace_back([&] {
             auto last = clock.now();

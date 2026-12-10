@@ -310,8 +310,8 @@ void TeletextPageRenderer::render_text(const TeletextPageContent& content, Natio
             under_double_height = false;
             continue;
         }
-        if (content.rows[row].has_value()) {
-            render_row(*content.rows[row], RowTarget{page, row, row == 0 ? header_text_column : 0}, option, stats);
+        if (const auto& shown = content.rows[row]; shown.has_value()) {
+            render_row(*shown, RowTarget{page, row, row == 0 ? header_text_column : 0}, option, stats);
         }
         under_double_height = row < last_row && page.has_double_height(row);
     }

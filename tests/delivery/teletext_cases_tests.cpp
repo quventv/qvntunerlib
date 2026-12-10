@@ -9,7 +9,6 @@
 using namespace qvn;
 using application::teletext::TeletextCue;
 using application::teletext::TeletextPage;
-using application::teletext::TeletextPageKey;
 
 namespace {
 

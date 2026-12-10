@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/generators/catch_generators.hpp>
 #include <array>
 #include <set>
@@ -140,8 +141,7 @@ TEST_CASE("A designation of default sets selects the Latin sub-set of table 32",
         Case{8, 0, true, NationalOption::english}, Case{8, 4, true, NationalOption::french});
     INFO(each.group << " " << each.option);
     const auto designation = sets.designate(SetSelection{each.group, each.option});
-    REQUIRE(designation.latin_g0.has_value());
-    CHECK(*designation.latin_g0 == each.expected);
+    CHECK(qvn::testing::present(designation.latin_g0) == each.expected);
 }
 
 TEST_CASE("A reserved entry, a set without a table here and a value out of range give no Latin G0", "[teletext][charset]")

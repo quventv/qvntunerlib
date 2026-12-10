@@ -11,6 +11,7 @@
 
 #include "../delivery/device_passport_fixtures.hpp"
 #include "application/device_quirks.hpp"
+#include "../support/present.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -59,6 +60,7 @@ DeviceQuirkTable table_of(std::initializer_list<DeviceQuirk> quirks)
 std::vector<DeliverySystem> names_of(const DevicePassport& passport)
 {
     std::vector<DeliverySystem> names;
+    names.reserve(passport.systems.size());
     for (const auto& each : passport.systems) { names.push_back(each.system); }
     return names;
 }
@@ -71,8 +73,8 @@ TEST_CASE("A table is read from lines naming a device and the systems it cannot 
 
     REQUIRE(table.has_value());
     CHECK(table->size() == 2);
-    CHECK(table->find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c, DeliverySystem::dvb_t2});
-    CHECK(table->find(0x0FE9, 0xDB78)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_s2});
+    CHECK(qvn::testing::present(table->find(0x2040, 0x8268)).unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c, DeliverySystem::dvb_t2});
+    CHECK(qvn::testing::present(table->find(0x0FE9, 0xDB78)).unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_s2});
     CHECK_FALSE(table->find(0x2040, 0x8269).has_value());
 }
 
@@ -91,7 +93,7 @@ TEST_CASE("A system named twice on a line is kept once", "[quirks]")
     const auto table = DeviceQuirkReader().read("2040:8268 without DVB-C DVB-C");
 
     REQUIRE(table.has_value());
-    CHECK(table->find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
+    CHECK(qvn::testing::present(table->find(0x2040, 0x8268)).unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
 }
 
 TEST_CASE("Every delivery system a passport names can be named in a table", "[quirks]")
@@ -102,7 +104,7 @@ TEST_CASE("Every delivery system a passport names can be named in a table", "[qu
     const auto table = DeviceQuirkReader().read("1234:abcd without " + std::string(code_of(system)));
 
     REQUIRE(table.has_value());
-    CHECK(table->find(0x1234, 0xABCD)->unusable == std::vector<DeliverySystem>{system});
+    CHECK(qvn::testing::present(table->find(0x1234, 0xABCD)).unusable == std::vector<DeliverySystem>{system});
 }
 
 TEST_CASE("A line that is not valid is refused with its number and fault", "[quirks]")
@@ -147,7 +149,7 @@ TEST_CASE("A table refuses a second quirk for a device and stays as it was", "[q
     REQUIRE_FALSE(again.has_value());
     CHECK(again.error() == QuirkFault::duplicate);
     CHECK(table.size() == 1);
-    CHECK(table.find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
+    CHECK(qvn::testing::present(table.find(0x2040, 0x8268)).unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
     CHECK(table.add({0x2040, 0x8269, {}}).has_value());
     CHECK(table.size() == 2);
 }
@@ -267,7 +269,7 @@ TEST_CASE("A line of too many words is refused and one of the most words is read
     const auto over = DeviceQuirkReader().read(line + " DVB-C");
 
     REQUIRE(read.has_value());
-    CHECK(read->find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
+    CHECK(qvn::testing::present(read->find(0x2040, 0x8268)).unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
     REQUIRE_FALSE(over.has_value());
     CHECK(over.error() == QuirkError{1, QuirkFault::too_large});
 }

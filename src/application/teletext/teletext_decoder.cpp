@@ -19,14 +19,16 @@ TeletextDecoder::TeletextDecoder(std::uint16_t pid, Diagnostics& diagnostics)
 void TeletextDecoder::feed(std::span<const std::uint8_t> bytes)
 {
     const std::scoped_lock lock(mutex_);
-    aligner_.feed(bytes, [this](std::span<const std::uint8_t> packet) { reader_.feed(packet); });
+    auto take = [this](std::span<const std::uint8_t> packet) { reader_.feed(packet); };
+    aligner_.feed(bytes, take);
     watch_counters();
 }
 
 void TeletextDecoder::flush()
 {
     const std::scoped_lock lock(mutex_);
-    aligner_.finish([this](std::span<const std::uint8_t> packet) { reader_.feed(packet); });
+    auto take = [this](std::span<const std::uint8_t> packet) { reader_.feed(packet); };
+    aligner_.finish(take);
     reader_.flush();
     assembler_.flush();
     watch_counters();
