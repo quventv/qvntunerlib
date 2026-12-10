@@ -2,6 +2,7 @@
 #include <chrono>
 #include <limits>
 #include <future>
+#include <latch>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/carrier_grammar.hpp"
 #include "application/scan_job.hpp"
 #include "application/signal_board.hpp"
 #include "refusal.hpp"
@@ -813,4 +815,118 @@ TEST_CASE("Scan clock diagnostics can read scan state without reentering its mut
     REQUIRE(observed_interruption);
     CHECK(observed_interruption->running);
     CHECK_FALSE(interrupted.job.status().running);
+}
+
+namespace {
+
+std::shared_ptr<const CarrierPlan> explicit_plan(const std::vector<std::string>& carriers)
+{
+    return std::make_shared<ExplicitCarrierPlan>(ExplicitCarrierPlan::parse(carriers).value());
+}
+
+} // namespace
+
+TEST_CASE("A scan of a chosen plan asks its carriers and not the configured ones", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+
+    REQUIRE(fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"})).has_value());
+    const ScanStatus status = fixture.ended();
+
+    CHECK(status.outcome == ScanOutcome::completed);
+    CHECK(status.total == 3);
+    CHECK(status.asked == 3);
+    REQUIRE(status.band.size() == 3);
+    CHECK(status.band.front().frequency.hertz() == 474'000'000);
+    CHECK(fixture.script.tunes == 3);
+    CHECK(fixture.lineup.services().size() == 3);
+}
+
+TEST_CASE("A null plan or a plan without a group is refused before anything starts", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+
+    CHECK_THROWS_AS(fixture.job.start(nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(fixture.job.start(explicit_plan({})), std::invalid_argument);
+    CHECK_FALSE(fixture.job.status().running);
+    CHECK(fixture.job.status().generation == 0);
+    CHECK(fixture.script.tunes == 0);
+    REQUIRE(fixture.job.start().has_value());
+    CHECK(fixture.ended().total == 2);
+}
+
+TEST_CASE("A plan scan does not resume a scan interrupted on another plan", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+    fixture.script.gone_at = 482'000'000;
+    REQUIRE(fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"})).has_value());
+    const auto stopped = fixture.ended();
+    REQUIRE(stopped.outcome == ScanOutcome::interrupted);
+    REQUIRE(stopped.asked == 1);
+
+    fixture.script.gone_at.reset();
+    REQUIRE(fixture.job.start(explicit_plan({"600000000", "608000000"})).has_value());
+    const auto other = fixture.ended();
+
+    CHECK(other.outcome == ScanOutcome::completed);
+    CHECK_FALSE(other.resumed_from);
+    CHECK(other.total == 2);
+    CHECK(other.asked == 2);
+    CHECK(other.band.front().frequency.hertz() == 600'000'000);
+    CHECK(fixture.lineup.services().size() == 2);
+}
+
+TEST_CASE("A plain start resumes the plan the interrupted scan was asking", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+    fixture.script.gone_at = 482'000'000;
+    REQUIRE(fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"})).has_value());
+    REQUIRE(fixture.ended().outcome == ScanOutcome::interrupted);
+
+    fixture.script.gone_at.reset();
+    REQUIRE(fixture.job.start().has_value());
+    const auto resumed = fixture.ended();
+
+    CHECK(resumed.outcome == ScanOutcome::completed);
+    CHECK(resumed.resumed_from == 1);
+    CHECK(resumed.total == 3);
+    CHECK(resumed.services == 3);
+}
+
+TEST_CASE("A plain start after a completed plan scan returns to the configured carriers", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+    REQUIRE(fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"})).has_value());
+    REQUIRE(fixture.ended().total == 3);
+
+    REQUIRE(fixture.job.start().has_value());
+    const auto configured = fixture.ended();
+
+    CHECK(configured.total == 2);
+    CHECK(configured.band.front().frequency.hertz() == 498'000'000);
+    CHECK(fixture.lineup.services().size() == 2);
+}
+
+TEST_CASE("A start with a plan and a plain start together admit exactly one", "[application][scan][job][plan]")
+{
+    Fixture fixture;
+    fixture.hold();
+    std::latch ready(2);
+    auto with_plan = std::async(std::launch::async, [&] {
+        ready.arrive_and_wait();
+        return fixture.job.start(explicit_plan({"474000000", "482000000", "490000000"}));
+    });
+    auto plain = std::async(std::launch::async, [&] {
+        ready.arrive_and_wait();
+        return fixture.job.start();
+    });
+    const auto planned = with_plan.get();
+    const auto simple = plain.get();
+
+    REQUIRE(planned.has_value() != simple.has_value());
+    CHECK(refusal_of(planned.has_value() ? simple : planned) == ScanStartError::already_running);
+    fixture.script.may_tune.release(4);
+    const auto status = fixture.ended();
+    CHECK(status.outcome == ScanOutcome::completed);
+    CHECK(status.total == (planned.has_value() ? 3u : 2u));
 }

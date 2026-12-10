@@ -48,7 +48,7 @@ ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lin
 ScanJob::ScanJob(const ScanUseCase& scan, MultiplexSharing& sharing, Lineup& lineup, SignalBoard& signals, LineupPersistence& persistence,
     Telemetry& telemetry, std::vector<CarrierAlternatives> groups, TunerFactory tuners, Clock clock, std::optional<ScanStartError> initial_refusal)
     : scan_(scan), sharing_(sharing), lineup_(lineup), signals_(signals), persistence_(persistence), telemetry_(telemetry),
-      configured_groups_(std::move(groups)), tuners_(std::move(tuners)), clock_(std::move(clock))
+      configured_groups_(std::move(groups)), base_groups_(configured_groups_.size()), tuners_(std::move(tuners)), clock_(std::move(clock))
 {
     status_.band = make_band(configured_groups_);
     status_.total = status_.band.size();
@@ -65,6 +65,19 @@ std::vector<ScanBandEntry> ScanJob::make_band(std::span<const CarrierAlternative
 }
 
 std::expected<void, ScanStartError> ScanJob::start()
+{
+    return begin(std::nullopt);
+}
+
+std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const CarrierPlan> plan)
+{
+    if (!plan) { throw std::invalid_argument("Scan plan is null"); }
+    auto groups = plan->groups();
+    if (groups.empty()) { throw std::invalid_argument("Scan plan has no carrier group"); }
+    return begin(std::move(groups));
+}
+
+std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<CarrierAlternatives>> chosen)
 {
     std::unique_lock lock(mutex_);
     const auto refuse = [this](ScanStartError error) {
@@ -86,9 +99,10 @@ std::expected<void, ScanStartError> ScanJob::start()
         const bool fresh_checkpoint = interrupted_at_ && now >= *interrupted_at_ &&
             (*interrupted_at_ > std::chrono::steady_clock::time_point::max() - checkpoint_lifetime ||
                 now <= *interrupted_at_ + checkpoint_lifetime);
-        const bool continuing = fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
+        const bool continuing = !chosen && fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
         if (!continuing) {
-            groups_ = configured_groups_;
+            groups_ = chosen ? std::move(*chosen) : configured_groups_;
+            base_groups_ = groups_.size();
             checkpoint_ = {};
         }
         auto band = continuing ? status_.band : make_band(groups_);
@@ -133,7 +147,7 @@ void ScanJob::request_stop() noexcept
 void ScanJob::publish_progress(const ScanProgress& step)
 {
     const std::scoped_lock lock(mutex_);
-    if (groups_.size() < configured_groups_.size() || groups_.size() - configured_groups_.size() > ScanUseCase::max_discovered_groups
+    if (groups_.size() < base_groups_ || groups_.size() - base_groups_ > ScanUseCase::max_discovered_groups
         || step.total != groups_.size() || step.asked < status_.asked || step.asked > status_.asked + 1
         || step.asked > step.total || step.services < status_.services || step.services > checkpoint_.found.size()
         || (step.asked == status_.asked && step.services != status_.services)) {

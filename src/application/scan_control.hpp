@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+#include "application/carrier_plan.hpp"
 #include "application/tuner.hpp"
 #include <string_view>
 
@@ -140,6 +142,23 @@ public:
 
     /// @brief Requests cancellation without waiting; does nothing when no scan can be cancelled.
     virtual void request_stop() noexcept = 0;
+};
+
+/// @brief Starts a scan over a plan the caller chooses instead of the one the device is configured with.
+class ScanPlanControl {
+public:
+    virtual ~ScanPlanControl() = default;
+
+    /// @brief Starts a scan of a plan that runs on its own.
+    /// @param plan The carriers to ask; a scan interrupted on another plan is not resumed.
+    /// @return Nothing once the scan is under way, or why it was not started.
+    /// @exception std::invalid_argument The plan is null or has no carrier group.
+    [[nodiscard]] virtual std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan) = 0;
+
+protected:
+    ScanPlanControl() = default;
+    ScanPlanControl(const ScanPlanControl&) = default;
+    ScanPlanControl& operator=(const ScanPlanControl&) = default;
 };
 
 } // namespace qvn::application

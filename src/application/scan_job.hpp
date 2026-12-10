@@ -30,7 +30,7 @@ namespace qvn::application {
 }
 
 /// @brief Scans carrier groups on a separate thread and retains a checkpoint when interrupted.
-class ScanJob final : public ScanControl {
+class ScanJob final : public ScanControl, public ScanPlanControl {
 public:
     /// @brief Makes the tuner on the scanning thread; it is destroyed there.
     using TunerFactory = std::function<std::unique_ptr<Tuner>(std::size_t tuner)>;
@@ -78,12 +78,19 @@ public:
     [[nodiscard]] std::expected<void, ScanStartError> start() override;
 
     /// @inheritdoc
+    [[nodiscard]] std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan) override;
+
+    /// @inheritdoc
     void request_stop() noexcept override;
 
     /// @brief Gets a snapshot of the scan state without waiting for its tuner.
     [[nodiscard]] ScanStatus status() const override;
 
 private:
+    /// @brief Starts a scan, or resumes an interrupted one when no plan is chosen.
+    /// @param chosen The groups of a chosen plan, or none for the configured ones.
+    /// @return Nothing once the scan is under way, or why it was not started.
+    [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen);
     void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
@@ -98,6 +105,8 @@ private:
     LineupPersistence& persistence_;
     Telemetry& telemetry_;
     const std::vector<CarrierAlternatives> configured_groups_;
+    // The groups before discovery added any, of the configured or the chosen plan.
+    std::size_t base_groups_;
     std::vector<CarrierAlternatives> groups_;
     ScanCheckpoint checkpoint_;
     TunerFactory tuners_;
