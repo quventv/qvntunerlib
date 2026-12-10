@@ -531,6 +531,7 @@ TEST_CASE("A session that was moved from may only be destroyed or assigned to", 
     CHECK_THROWS_AS(session.channels(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.lineup_origin(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.start_scan(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.stop_scan(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.scan_status(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.plans(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.open_channel(3), testing::PreconditionViolation);

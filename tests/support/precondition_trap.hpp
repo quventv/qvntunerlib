@@ -15,10 +15,8 @@ public:
 };
 
 /// @brief Makes the precondition of a public function throw instead of ending the process, for the length of a case.
-/// @details The trap sees a violation only in a function that may throw. A violation in a `noexcept` function ends the
-/// process even with the trap set, since a throw leaving a `noexcept` function calls `std::terminate`; a case that proves a
-/// precondition therefore picks a function that is not `noexcept`, which the functions that carry a precondition are, for
-/// that reason, except `Session::stop_scan`, whose violation no case provokes.
+/// @details The trap sees a violation only in a function that may throw, and the functions that carry a precondition may: a
+/// function with a narrow contract is not `noexcept`, since a throw leaving a `noexcept` function ends the process.
 class PreconditionTrap final {
 public:
     PreconditionTrap() : previous_(domain::ContractViolation().replace(&throw_violation)) {}

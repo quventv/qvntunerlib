@@ -8,6 +8,7 @@
 #include <httplib.h>
 
 #include "fake_backend.hpp"
+#include "precondition_trap.hpp"
 #include "qvntuner/server.hpp"
 
 using namespace std::chrono_literals;
@@ -165,6 +166,21 @@ TEST_CASE("The passport of a device is served where the session has a probe and 
     REQUIRE(present);
     CHECK(present->status == 200);
     CHECK(present->body.find(R"("schema":1)") != std::string::npos);
+}
+
+TEST_CASE("A server that was moved from may only be destroyed or assigned to", "[server]")
+{
+    const testing::PreconditionTrap trap;
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto started = Server::start(session, loopback());
+    REQUIRE(started);
+    auto first = std::move(*started);
+    auto second = std::move(first);
+
+    CHECK_THROWS_AS(first.port(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(first.api_port(), testing::PreconditionViolation);
+    CHECK(second.port() != 0);
 }
 
 TEST_CASE("A backend with more tuners than a discovery answer can name is refused", "[server]")

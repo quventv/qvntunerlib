@@ -46,7 +46,7 @@ std::expected<void, Error> Session::start_scan(std::optional<std::string_view> p
     return plan ? state_->start_named_scan(*plan) : state_->start_configured_scan();
 }
 
-void Session::stop_scan() noexcept
+void Session::stop_scan()
 {
     QVN_EXPECTS(state_ != nullptr);
     state_->scans.request_stop();

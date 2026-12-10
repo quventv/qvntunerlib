@@ -123,7 +123,7 @@ public:
     [[nodiscard]] std::expected<void, Error> start_scan(std::optional<std::string_view> plan = std::nullopt);
 
     /// @brief Asks the running scan to stop, without waiting for it; does nothing when no scan can be stopped.
-    void stop_scan() noexcept;
+    void stop_scan();
 
     /// @brief Tells where the scan stands.
     /// @return The status, read at once without waiting for the tuner.

@@ -52,6 +52,10 @@ private:
 /// @brief Checks a precondition of a function; it holds in every build.
 /// @details With a compiler that implements the contracts of C++26 and the project's `QVN_NATIVE_CONTRACTS` defined it is
 /// `contract_assert`; otherwise it reports to `qvn::domain::ContractViolation`.
+///
+/// A function with a precondition is not `noexcept`: the contract is narrow, a violation must be observable by a handler that
+/// throws, and a throw leaving a `noexcept` function ends the process. `noexcept` stays where the contract is wide, as in
+/// destructors and moves. Every member of the public interface that carries a precondition has a case that violates it.
 #if defined(QVN_NATIVE_CONTRACTS) && defined(__cpp_contracts)
 #define QVN_EXPECTS(condition) contract_assert(condition)
 #else
