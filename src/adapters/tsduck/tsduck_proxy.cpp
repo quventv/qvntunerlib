@@ -278,6 +278,7 @@ void attach_descriptions(std::vector<ScannedService>& services, Call&& call, con
         SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.",
             attached, services.size(), mapped);
         if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
+        if (attached != 0 && mapped == 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached); }
     });
 }
 

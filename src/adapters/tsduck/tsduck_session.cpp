@@ -1,5 +1,4 @@
 #include "adapters/tsduck/tsduck_session.hpp"
-#include "adapters/tsduck/live_acquisition.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
@@ -112,8 +111,8 @@ private:
 class ObservedScannerTuner final : public ts::Tuner {
 public:
     ObservedScannerTuner(ts::DuckContext& duck, ts::Tuner& tuner, TsduckSession& session,
-        const domain::Multiplex& carrier, application::ScanSignalObserver* observer)
-        : ts::Tuner(duck), tuner_(tuner), session_(session), carrier_(carrier), observer_(observer) {}
+        const domain::Multiplex& carrier, application::ScanSignalObserver* observer, ServiceProgrammes& programmes)
+        : ts::Tuner(duck), tuner_(tuner), session_(session), carrier_(carrier), observer_(observer), programmes_(programmes) {}
 
     bool open(const ts::UString& name, bool info_only) override { return tuner_.open(name, info_only); }
     bool close(bool silent) override { return tuner_.close(silent); }
@@ -155,6 +154,7 @@ public:
             return 0;
         }
         const auto received = tuner_.receive(packets, maximum, abort);
+        for (std::size_t at = 0; at < received; ++at) { programmes_.feed(packets[at]); }
         if (observer_ && received != 0 &&
             (first_packet_ || std::chrono::steady_clock::now() - sampled_at_ >= std::chrono::milliseconds(250))) {
             first_packet_ = false;
@@ -193,6 +193,7 @@ private:
     TsduckSession& session_;
     const domain::Multiplex& carrier_;
     application::ScanSignalObserver* observer_;
+    ServiceProgrammes& programmes_;
     std::chrono::steady_clock::time_point sampled_at_{};
     std::chrono::steady_clock::time_point deadline_{};
     bool first_packet_ = true;
@@ -288,7 +289,7 @@ std::expected<void, TunerError> TsduckSession::tune(const domain::Multiplex& mul
     return {};
 }
 
-std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer)
+std::expected<TsduckSession::Scanned, TunerError> TsduckSession::scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer)
 {
     if (const auto tuned = tune_carrier(multiplex); !tuned) { return std::unexpected(tuned.error()); }
     auto& state = *state_;
@@ -296,7 +297,8 @@ std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(co
         state.tuner.close(true);
         return std::unexpected(TunerError::failed);
     }
-    ObservedScannerTuner observed(state.duck, state.tuner, *this, multiplex, observer);
+    auto programmes = std::make_unique<ServiceProgrammes>(state.duck);
+    ObservedScannerTuner observed(state.duck, state.tuner, *this, multiplex, observer, *programmes);
     auto scanner = std::make_unique<ts::TSScanner>(state.duck, observed, state.lock_wait);
     if (observed.failed()) {
         state.tuner.close(true);
@@ -307,7 +309,7 @@ std::expected<std::unique_ptr<ts::TSScanner>, TunerError> TsduckSession::scan(co
     if (!pat) {
         return std::unexpected(state.given_up(state.report.last().empty() ? TunerError::no_signal : state.report.reason()));
     }
-    return scanner;
+    return Scanned{std::move(scanner), std::move(programmes)};
 }
 
 ts::Tuner& TsduckSession::tuner() noexcept
@@ -333,20 +335,6 @@ std::expected<void, TunerError> TsduckSession::verify_reception(const domain::Mu
     const auto announced = NitCarrierReader().read_live(state_->duck, state_->tuner, multiplex, state_->lock_wait);
     if (!announced) { return std::unexpected(announced.error()); }
     return verify_pipe(domain::Plp::from(wire.plp).value(), *announced, state_->platform.requires_pipe_confirmation());
-}
-
-std::expected<std::unique_ptr<ServiceProgrammes>, TunerError> TsduckSession::read_programmes(std::chrono::milliseconds budget)
-{
-    State& state = *state_;
-    state.report.clear();
-    if (!state.tuner.isOpen()) { return std::unexpected(TunerError::gone); }
-    if (!state.tuner.start()) { return std::unexpected(state.given_up(state.report.reason())); }
-    auto programmes = std::make_unique<ServiceProgrammes>(state.duck);
-    const auto acquired = acquire_live(state.tuner, *programmes, budget);
-    const bool stopped = state.tuner.stop(true);
-    if (!acquired) { return std::unexpected(acquired.error()); }
-    if (!stopped) { return std::unexpected(TunerError::failed); }
-    return programmes;
 }
 
 std::optional<application::SignalReading> TsduckSession::read_signal()

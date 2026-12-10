@@ -205,3 +205,35 @@ TEST_CASE("A tuner that closes in the middle ends the collection at once with wh
     CHECK(programmes.programmes().size() == 1);
     CHECK(std::chrono::steady_clock::now() - started < 2s);
 }
+
+TEST_CASE("A tuner that starts and delivers nothing is read to the cap and gives no map and no failure", "[tsduck][live]")
+{
+    ts::DuckContext duck;
+    ScriptedTuner tuner(duck, {}, 64);
+    adapters::ServiceProgrammes programmes(duck);
+    const auto started = std::chrono::steady_clock::now();
+
+    const auto acquired = adapters::acquire_live(tuner, programmes, 300ms);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    REQUIRE(acquired);
+    CHECK_FALSE(programmes.complete());
+    CHECK(programmes.programmes().empty());
+    CHECK(tuner.delivered() == 0);
+    CHECK(elapsed >= 250ms);
+    CHECK(elapsed < 3s);
+}
+
+TEST_CASE("Maps seen in pieces while a scanner reads other tables come out whole", "[tsduck][live]")
+{
+    ts::DuckContext duck;
+    auto packets = stream_of(3, 3);
+    adapters::ServiceProgrammes programmes(duck);
+
+    for (std::size_t at = 0; at < packets.size(); ++at) {
+        programmes.feed(packets[at]);
+        CHECK(programmes.complete() == (at + 1 == packets.size()));
+    }
+
+    CHECK(programmes.programmes().size() == 3);
+}

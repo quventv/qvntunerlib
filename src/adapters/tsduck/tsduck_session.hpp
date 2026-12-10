@@ -59,16 +59,19 @@ public:
     /// @details Pipe confirmation has its own lock-wait deadline; stop is valid after opening.
     [[nodiscard]] std::expected<void, application::TunerError> verify_reception(const domain::Multiplex& multiplex);
 
+    /// @brief Holds what one scan collected from the packets of the multiplex.
+    struct Scanned {
+        /// @brief The scanner with the association, service and network tables.
+        std::unique_ptr<ts::TSScanner> scanner;
+        /// @brief The programme maps that arrived before the scanner completed, whole or not.
+        std::unique_ptr<ServiceProgrammes> programmes;
+    };
+
     /// @brief Tunes and reads tables with one scanner-owned start and stop.
     /// @param multiplex The carrier.
     /// @param observer Optional live measurements from the scanner-owned reception.
-    /// @return The completed scanner, or the tune refusal.
-    [[nodiscard]] std::expected<std::unique_ptr<ts::TSScanner>, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
-
-    /// @brief Starts the locked tuner again and collects the programme maps of its multiplex.
-    /// @param budget The most time to spend; the tuner is stopped again before the call returns.
-    /// @return The collection, complete or not; the refusal when the tuner would not start, or `cancelled`.
-    [[nodiscard]] std::expected<std::unique_ptr<ServiceProgrammes>, application::TunerError> read_programmes(std::chrono::milliseconds budget);
+    /// @return The completed scanner with the programme maps seen in the same reception, or the tune refusal.
+    [[nodiscard]] std::expected<Scanned, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
 
     /// @brief Reads calibrated platform signal information, if available.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();

@@ -1,6 +1,5 @@
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
-#include <algorithm>
 #include <utility>
 #include <stdexcept>
 
@@ -16,13 +15,6 @@ namespace qvn::adapters {
 
 using application::TunerError;
 
-namespace {
-
-// Programme maps repeat often; the cap bounds an incomplete multiplex.
-constexpr std::chrono::milliseconds programme_budget{3000};
-
-} // namespace
-
 TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform)
     : platform_(std::move(platform)), session_(platform_ ? std::make_unique<TsduckSession>(std::move(device), lock_wait, *platform_)
         : throw std::invalid_argument("platform"))
@@ -36,9 +28,11 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
     actual_.reset();
     discoveries_.clear();
     scanned_.reset();
+    programmes_.reset();
     auto scanned = session_->scan(multiplex, observer);
     if (!scanned) { return std::unexpected(scanned.error()); }
-    scanned_ = std::move(*scanned);
+    scanned_ = std::move(scanned->scanner);
+    programmes_ = std::move(scanned->programmes);
     CarrierWireWriter writer;
     actual_ = carrier_from_wire(multiplex.accept(writer));
     return {};
@@ -73,9 +67,8 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
 
     std::shared_ptr<ts::SDT> sdt;
     scanner.getSDT(sdt);
-    // A refused restart leaves the descriptions to the SDT.
-    const auto programmes = session_->read_programmes((std::min)(session_->lock_wait(), programme_budget));
-    const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes ? programmes->get() : nullptr);
+    // Maps that had not arrived leave their streams unknown.
+    const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes_.get());
 
     std::vector<application::ScannedService> services;
     for (const ts::Service& each : listed) {
