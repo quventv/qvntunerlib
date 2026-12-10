@@ -20,8 +20,10 @@ constexpr std::size_t pts_size = 5;
 std::optional<std::uint64_t> read_pts(std::span<const std::uint8_t> bytes) noexcept
 {
     if (bytes.size() < pts_size || (bytes[0] & 0xE1U) != 0x21U || (bytes[2] & 1U) == 0 || (bytes[4] & 1U) == 0) { return std::nullopt; }
-    return (std::uint64_t{(bytes[0] >> 1U) & 7U} << 30) | (std::uint64_t{bytes[1]} << 22) | (std::uint64_t{bytes[2] >> 1U} << 15) |
-           (std::uint64_t{bytes[3]} << 7) | std::uint64_t{bytes[4] >> 1U};
+    const std::uint64_t high = (std::uint64_t{bytes[0]} >> 1U) & 7U;
+    const std::uint64_t middle = std::uint64_t{bytes[2]} >> 1U;
+    const std::uint64_t low = std::uint64_t{bytes[4]} >> 1U;
+    return (high << 30) | (std::uint64_t{bytes[1]} << 22) | (middle << 15) | (std::uint64_t{bytes[3]} << 7) | low;
 }
 
 } // namespace

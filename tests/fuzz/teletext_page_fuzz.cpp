@@ -32,7 +32,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     constexpr std::size_t unit = 2 + TeletextPacket::data_size;
     for (std::size_t at = 0; at + unit <= size; at += unit) {
         TeletextPacket packet{.magazine = static_cast<std::uint8_t>(1 + (data[at] & 7U)), .row = static_cast<std::uint8_t>(data[at + 1] & 31U),
-            .subtitle = false, .data = {}};
+            .subtitle = false, .data = {}, .pts = std::nullopt};
         for (std::size_t each = 0; each < TeletextPacket::data_size; ++each) { packet.data[each] = data[at + 2 + each]; }
         assembler.packet(packet);
     }

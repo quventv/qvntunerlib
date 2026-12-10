@@ -93,7 +93,7 @@ public:
     /// @return The packet.
     [[nodiscard]] application::teletext::TeletextPacket packet(unsigned magazine, unsigned row, const application::teletext::TeletextRow& data) const
     {
-        return {.magazine = static_cast<std::uint8_t>(magazine), .row = static_cast<std::uint8_t>(row), .subtitle = false, .data = data};
+        return {.magazine = static_cast<std::uint8_t>(magazine), .row = static_cast<std::uint8_t>(row), .subtitle = false, .data = data, .pts = std::nullopt};
     }
 
     /// @brief Makes a header packet.
