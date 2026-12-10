@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <string_view>
 #include <vector>
 
@@ -34,7 +35,7 @@ enum class ServiceKind {
     case ServiceKind::data: return "data";
     case ServiceKind::unclassified: return "unclassified";
     }
-    return "unclassified";
+    std::unreachable();
 }
 
 /// @brief Describes a service beyond its identity: what it is, who sends it and what it carries.

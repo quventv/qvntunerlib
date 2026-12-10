@@ -356,13 +356,13 @@ TEST_CASE("Scanner observations preserve injected measured values through the na
 TEST_CASE("Live selected-pipe verification reads the running emulator without restarting it", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false);
-    qvn::application::IgnoredTime ignored;
+    qvn::application::IgnoredTime no_time;
     adapters::StreamOutput output{
         [](std::span<const std::uint8_t>) {},
         [](application::GuideEvent) {},
         [](const application::SignalReading&) {},
         [] {},
-        ignored
+        no_time
     };
     TestPlatform platform;
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
@@ -378,9 +378,9 @@ TEST_CASE("Live selected-pipe verification reads the running emulator without re
 TEST_CASE("Live verification uses the NIT PID named by the PAT, not a misleading default PID", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false, true);
-    qvn::application::IgnoredTime ignored;
+    qvn::application::IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](application::GuideEvent) {},
-        [](const application::SignalReading&) {}, [] {}, ignored};
+        [](const application::SignalReading&) {}, [] {}, no_time};
     TestPlatform platform;
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
@@ -405,9 +405,9 @@ TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][
     std::promise<void> ended;
     auto answer = ended.get_future();
     std::optional<SignalReading> last;
-    IgnoredTime ignored;
+    IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](GuideEvent) {},
-        [&last](const SignalReading& reading) { last = reading; }, [&ended] { ended.set_value(); }, ignored, diagnostic};
+        [&last](const SignalReading& reading) { last = reading; }, [&ended] { ended.set_value(); }, no_time, diagnostic};
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), measurement);
     REQUIRE(stream.start(requested));
     const auto status = answer.wait_for(2s);
@@ -423,9 +423,9 @@ TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "
 {
     const EmulatedTuner emulation(false, false, false);
     TestPlatform platform;
-    qvn::application::IgnoredTime ignored;
+    qvn::application::IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](application::GuideEvent) {},
-        [](const application::SignalReading&) {}, [] {}, ignored};
+        [](const application::SignalReading&) {}, [] {}, no_time};
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
     const auto result = stream.start(honoured);

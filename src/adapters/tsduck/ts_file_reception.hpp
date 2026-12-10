@@ -9,6 +9,7 @@
 #include "application/device_inventory.hpp"
 #include "application/guide_store.hpp"
 #include "application/reception.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 
 namespace qvn::adapters {

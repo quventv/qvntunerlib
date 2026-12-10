@@ -17,6 +17,7 @@
 #include "adapters/packetinput/packet_batch.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner_backend.hpp"
 

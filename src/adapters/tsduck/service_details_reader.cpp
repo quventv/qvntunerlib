@@ -6,44 +6,13 @@
 #include <utility>
 #include <vector>
 
+#include "domain/service_types.hpp"
 #include "tsBinaryTable.h"
 #include "tsPAT.h"
 
 namespace qvn::adapters {
 
 namespace {
-
-using domain::ServiceKind;
-
-/// @brief Maps a service type of EN 300 468 to what it broadcasts and whether it names high definition.
-struct ServiceTypeRow {
-    std::uint8_t type;
-    ServiceKind kind;
-    std::optional<bool> high_definition;
-};
-
-// Types 0x01 and 0x1F leave the picture size open.
-constexpr std::array service_types{
-    ServiceTypeRow{0x01, ServiceKind::television, std::nullopt},
-    ServiceTypeRow{0x02, ServiceKind::radio, std::nullopt},
-    ServiceTypeRow{0x03, ServiceKind::data, std::nullopt},
-    ServiceTypeRow{0x04, ServiceKind::television, std::nullopt},
-    ServiceTypeRow{0x05, ServiceKind::television, std::nullopt},
-    ServiceTypeRow{0x06, ServiceKind::television, std::nullopt},
-    ServiceTypeRow{0x0A, ServiceKind::radio, std::nullopt},
-    ServiceTypeRow{0x0B, ServiceKind::television, std::nullopt},
-    ServiceTypeRow{0x0C, ServiceKind::data, std::nullopt},
-    ServiceTypeRow{0x10, ServiceKind::data, std::nullopt},
-    ServiceTypeRow{0x11, ServiceKind::television, true},
-    ServiceTypeRow{0x16, ServiceKind::television, false},
-    ServiceTypeRow{0x17, ServiceKind::television, false},
-    ServiceTypeRow{0x18, ServiceKind::television, false},
-    ServiceTypeRow{0x19, ServiceKind::television, true},
-    ServiceTypeRow{0x1A, ServiceKind::television, true},
-    ServiceTypeRow{0x1B, ServiceKind::television, true},
-    ServiceTypeRow{0x1C, ServiceKind::television, true},
-    ServiceTypeRow{0x1F, ServiceKind::television, std::nullopt},
-};
 
 std::vector<DescriptorView> views_of(const ts::DescriptorList& list)
 {
@@ -60,10 +29,10 @@ void describe_service(domain::ServiceDetails& details, std::uint8_t type)
 {
     if (type == 0) { return; }
     details.service_type = type;
-    const auto row = std::ranges::find(service_types, type, &ServiceTypeRow::type);
-    if (row == service_types.end()) { return; }
-    details.kind = row->kind;
-    details.high_definition = row->high_definition;
+    if (const auto meaning = domain::ServiceTypes().meaning_of(type)) {
+        details.kind = meaning->kind;
+        details.high_definition = meaning->high_definition;
+    }
 }
 
 } // namespace
@@ -85,27 +54,34 @@ bool ServiceProgrammes::complete() const noexcept
 
 void ServiceProgrammes::handleTable(ts::SectionDemux&, const ts::BinaryTable& table)
 {
-    if (table.tableId() == ts::TID_PAT) {
-        const ts::PAT pat(duck_, table);
-        if (!pat.isValid()) { return; }
-        std::set<std::uint16_t> services;
-        for (const auto& [service, pid] : pat.pmts) {
-            services.insert(service);
-            const auto known = pids_.find(service);
-            if (known != pids_.end() && known->second != pid) {
-                programmes_.erase(service);
-            }
-            pids_[service] = pid;
-            demux_.addPID(pid);
-        }
-        for (const auto& [service, pid] : pids_) {
-            if (!services.contains(service)) { programmes_.erase(service); }
-        }
-        listed_ = std::move(services);
-    } else if (table.tableId() == ts::TID_PMT) {
-        auto map = std::make_shared<ts::PMT>(duck_, table);
-        if (map->isValid()) { programmes_[map->service_id] = std::move(map); }
+    if (table.tableId() == ts::TID_PAT) { take_association(table); }
+    else if (table.tableId() == ts::TID_PMT) { take_map(table); }
+}
+
+void ServiceProgrammes::take_association(const ts::BinaryTable& table)
+{
+    const ts::PAT pat(duck_, table);
+    if (!pat.isValid()) { return; }
+    std::map<std::uint16_t, ts::PID> listed(pat.pmts.begin(), pat.pmts.end());
+    std::set<ts::PID> wanted;
+    for (const auto& [service, pid] : listed) { wanted.insert(pid); }
+    for (const auto& [service, pid] : pids_) {
+        const auto now = listed.find(service);
+        if (now != listed.end() && now->second == pid) { continue; }
+        programmes_.erase(service);
+        if (!wanted.contains(pid)) { demux_.removePID(pid); }
     }
+    for (const ts::PID pid : wanted) { demux_.addPID(pid); }
+    std::set<std::uint16_t> services;
+    for (const auto& [service, pid] : listed) { services.insert(service); }
+    listed_ = std::move(services);
+    pids_ = std::move(listed);
+}
+
+void ServiceProgrammes::take_map(const ts::BinaryTable& table)
+{
+    auto map = std::make_shared<ts::PMT>(duck_, table);
+    if (map->isValid()) { programmes_[map->service_id] = std::move(map); }
 }
 
 std::map<std::uint16_t, domain::ServiceDetails> ServiceDetailsReader::read(ts::DuckContext& duck, const ts::SDT* sdt,

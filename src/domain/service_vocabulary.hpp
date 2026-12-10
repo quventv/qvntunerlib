@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "domain/service_details.hpp"
 
@@ -26,7 +27,7 @@ public:
         case VideoCodec::vvc: return "vvc";
         case VideoCodec::unrecognised: return "unrecognised";
         }
-        return "unrecognised";
+        std::unreachable();
     }
 
     /// @brief Gets the name of an audio codec.
@@ -43,7 +44,7 @@ public:
         case AudioCodec::dts: return "dts";
         case AudioCodec::unrecognised: return "unrecognised";
         }
-        return "unrecognised";
+        std::unreachable();
     }
 
     /// @brief Gets the name of an audio purpose.
@@ -57,7 +58,7 @@ public:
         case AudioPurpose::hearing_impaired: return "hearing_impaired";
         case AudioPurpose::visual_commentary: return "visual_commentary";
         }
-        return "unspecified";
+        std::unreachable();
     }
 
     /// @brief Gets the name of a subtitle style.
@@ -69,7 +70,7 @@ public:
         case SubtitleStyle::normal: return "normal";
         case SubtitleStyle::hard_of_hearing: return "hard_of_hearing";
         }
-        return "normal";
+        std::unreachable();
     }
 
     /// @brief Gets the name of a teletext purpose.
@@ -84,7 +85,7 @@ public:
         case TeletextPurpose::schedule: return "schedule";
         case TeletextPurpose::hearing_impaired_subtitles: return "hearing_impaired_subtitles";
         }
-        return "initial";
+        std::unreachable();
     }
 
     /// @brief Reads the name of a video codec.
@@ -115,11 +116,12 @@ public:
     /// @brief Reads the name of a service kind.
     /// @param name The name.
     /// @return The kind, or nothing when none has the name.
-    [[nodiscard]] constexpr std::optional<ServiceKind> service_kind(std::string_view name) const noexcept
-    {
-        const auto found = std::ranges::find_if(service_kinds, [name](ServiceKind kind) { return code_of(kind) == name; });
-        return found == service_kinds.end() ? std::nullopt : std::optional<ServiceKind>(*found);
-    }
+    [[nodiscard]] constexpr std::optional<ServiceKind> service_kind(std::string_view name) const noexcept { return find(service_kinds, name); }
+
+    /// @brief Gets the name of a service kind.
+    /// @param kind The kind.
+    /// @return The name, such as `television`.
+    [[nodiscard]] constexpr std::string_view name_of(ServiceKind kind) const noexcept { return code_of(kind); }
 
 private:
     // Every enumerator once; the last one ends each list.

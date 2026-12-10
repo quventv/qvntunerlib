@@ -317,6 +317,47 @@ TEST_CASE("A new association table forgets the maps of services it drops or move
     CHECK_FALSE(programmes.complete());
 }
 
+TEST_CASE("A programme map on a packet identifier an association gave up is no longer read, through two changes of association", "[tsduck][details]")
+{
+    ts::DuckContext duck;
+    ts::PAT first_listing(1, true, transport, ts::PID_NIT);
+    first_listing.pmts[1] = 0x100;
+    first_listing.pmts[2] = 0x110;
+    ts::PAT second_listing(2, true, transport, ts::PID_NIT);
+    second_listing.pmts[1] = 0x200;
+    ts::PAT third_listing(3, true, transport, ts::PID_NIT);
+    third_listing.pmts[1] = 0x100;
+    ts::PMT stale(1, true, 1, 0x101);
+    add_stream(stale, 0x101, 0x1B);
+    ts::PMT moved(1, true, 1, 0x201);
+    add_stream(moved, 0x201, 0x1B);
+    ts::PMT dropped(1, true, 2, 0x111);
+    add_stream(dropped, 0x111, 0x03);
+    adapters::ServiceProgrammes programmes(duck);
+    const auto feed = [&](ts::PID pid, const ts::AbstractTable& table, std::uint8_t continuity) {
+        Bytes bytes;
+        qvn::testing::append_tables(bytes, pid, {&table}, continuity);
+        for (std::size_t at = 0; at + ts::PKT_SIZE <= bytes.size(); at += ts::PKT_SIZE) {
+            ts::TSPacket packet;
+            std::copy_n(bytes.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
+            programmes.feed(packet);
+        }
+    };
+
+    feed(ts::PID_PAT, first_listing, 0);
+    feed(ts::PID_PAT, second_listing, 1);
+    feed(0x100, stale, 0);
+    feed(0x110, dropped, 0);
+    CHECK(programmes.programmes().empty());
+    feed(0x200, moved, 0);
+    CHECK(programmes.programmes().size() == 1);
+
+    feed(ts::PID_PAT, third_listing, 2);
+    CHECK(programmes.programmes().empty());
+    feed(0x100, stale, 1);
+    CHECK(programmes.programmes().size() == 1);
+    CHECK(programmes.complete());
+}
 TEST_CASE("Without programme maps a service keeps what its service table says and its streams stay unknown", "[tsduck][details]")
 {
     ts::SDT services(true, 1, true, transport, network);

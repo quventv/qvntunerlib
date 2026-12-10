@@ -7,6 +7,7 @@
 
 #include "application/guide_store.hpp"
 #include "application/reception.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 #include "application/stream_diagnostic.hpp"
 

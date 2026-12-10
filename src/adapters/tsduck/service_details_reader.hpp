@@ -42,6 +42,14 @@ public:
 private:
     void handleTable(ts::SectionDemux& demux, const ts::BinaryTable& table) override;
 
+    /// @brief Takes a programme association table: forgets the maps of services it drops or moves and listens to the new maps.
+    /// @param table The table.
+    void take_association(const ts::BinaryTable& table);
+
+    /// @brief Takes a programme map.
+    /// @param table The table.
+    void take_map(const ts::BinaryTable& table);
+
     ts::DuckContext& duck_;
     ts::SectionDemux demux_;
     std::optional<std::set<std::uint16_t>> listed_;
