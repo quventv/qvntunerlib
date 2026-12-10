@@ -1,7 +1,27 @@
 /* Uses the C interface of an installed package. */
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdio.h>
 
 #include <qvntuner/qvntuner.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <time.h>
+#endif
+
+/* Gives the threads of a bridge time to act before the next round. */
+static void pause_briefly(void)
+{
+#if defined(_WIN32)
+    Sleep(20);
+#else
+    const struct timespec step = {0, 20L * 1000 * 1000};
+    nanosleep(&step, nullptr);
+#endif
+}
 
 int main(void)
 {
@@ -21,6 +41,16 @@ int main(void)
         return 1;
     }
     qvn_catalog_destroy(catalog);
+    for (int round = 0; round < 50; ++round) {
+        qvn_catalog* again = nullptr;
+        if (qvn_catalog_create(&again) != QVN_STATUS_OK) {
+            fprintf(stderr, "A catalog could not be made again in round %d.\n", round);
+            return 1;
+        }
+        qvn_catalog_destroy(again);
+        pause_briefly();
+    }
+    fprintf(stderr, "The catalog was made and destroyed 50 times.\n");
     printf("qvntuner %s\n", qvn_version());
     return 0;
 }
