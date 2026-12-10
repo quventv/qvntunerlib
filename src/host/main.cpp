@@ -26,6 +26,7 @@
 #include "application/lineup_persistence.hpp"
 #include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
+#include "application/steady_clock.hpp"
 #include "delivery/device_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
@@ -42,6 +43,7 @@
 #include "delivery/system_recording_lease_ids.hpp"
 #include "host/backend_catalogue.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "host/guide_services.hpp"
 #include "host/host_lifecycles.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
@@ -264,16 +266,22 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::MultiplexSharing sharing(backend.tuners(), options->lock_wait);
     application::GuideStore events(most_guide_events, telemetry);
     application::SignalBoard signal(backend.tuners());
-    host::LoggerDiagnostics diagnostics(log, telemetry, log_failures);
+    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
     const application::SystemWallClock wall_clock;
-    application::NetworkClock network_clock(wall_clock, diagnostics);
+    const application::SystemSteadyClock monotonic;
+    application::NetworkClock network_clock(wall_clock, *diagnostics);
     const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(
-        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = diagnostics});
+        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = *diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
+    host::GuideServices guide_services(
+        {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
+            .reception = reception, .diagnostics = diagnostics, .log = log},
+        {.data = options->data, .most_events = most_guide_events});
     if (!child && !service) {
         listen_for_guide(*options, lineup, reception, events, *log, lifecycle);
     }
+    guide_services.start_saving();
     if (lifecycle.stop_requested()) {
         return 0;
     }
@@ -285,7 +293,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
     const auto probe = host::PlatformDeviceProbe().make();
-    delivery::NativeApiFrontend::RouteGroups groups;
+    delivery::NativeApiFrontend::RouteGroups groups = guide_services.routes();
     if (probe) {
         groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));
     } else {

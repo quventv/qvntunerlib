@@ -18,7 +18,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Refresh the guide on request with `POST /api/v1/guide/refresh`: the event tables of each carrier of the line-up are read in turn on a tuner nobody holds, which a viewer or a recording may take at any moment, and `GET` and `DELETE` of the same path give its progress and stop it.
 - Compare the local clock with the time and date and time offset tables of the multiplex being read, report a clock more than two minutes off, and give the last comparison at `GET /api/v1/guide/clock`.
 - Read the demodulator nodes of a Windows tuner, whether it reports signal statistics, the provider and version of its driver, whether its model has an extension of its own and which filters stand on one receiver, without connecting a graph, for the device topology read.
-- Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again only when an event was stored.
+- Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again every minute and when the host stops, only when an event was stored. Temporary files an interrupted write left are removed at the start.
+- Mount the routes of the channel card, `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` and `/api/v1/guide/refresh` in the host; a test composes the host graph and fails when a route the interface document describes answers 404.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 

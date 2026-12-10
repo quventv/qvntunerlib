@@ -11,6 +11,9 @@
 #include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/network_clock.hpp"
+#include <spdlog/spdlog.h>
+
+#include "application/silent_diagnostics.hpp"
 #include "delivery/guide_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
@@ -53,7 +56,7 @@ struct Served {
     Served()
         : signal(1), api(guide, lineup, scans, recordings, "", signal, devices, std::make_shared<spdlog::logger>("test"),
               delivery::NativeApiFrontend::default_signal_pace, {},
-              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, wall, std::make_shared<spdlog::logger>("test"))})
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, wall, std::make_shared<qvn::application::SilentDiagnostics>())})
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -143,7 +146,7 @@ TEST_CASE("An empty line-up answers an empty list", "[delivery][guide][now]")
     CHECK(served.get() == nlohmann::json::array());
 }
 
-TEST_CASE("The guide routes need a logger, and refuse its absence as a violated precondition", "[delivery][guide][now][precondition]")
+TEST_CASE("The guide routes need a diagnostics port, and refuse its absence as a violated precondition", "[delivery][guide][now][precondition]")
 {
     const qvn::testing::PreconditionTrap trap;
     const testing::SettableLineup lineup{};
@@ -162,7 +165,7 @@ TEST_CASE("The guide route is logged by its own name and no other path is its", 
     const SetWallClock wall{};
     testing::RecordingDiagnostics diagnostics;
     const application::NetworkClock network(wall, diagnostics);
-    const delivery::GuideRoutes routes(lineup, events, network, wall, std::make_shared<spdlog::logger>("test"));
+    const delivery::GuideRoutes routes(lineup, events, network, wall, std::make_shared<qvn::application::SilentDiagnostics>());
     httplib::Request now;
     now.path = "/api/v1/guide/now";
     httplib::Request other;

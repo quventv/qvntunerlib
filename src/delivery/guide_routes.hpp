@@ -5,7 +5,7 @@
 #include <optional>
 #include <string_view>
 
-#include <spdlog/spdlog.h>
+#include "application/diagnostics.hpp"
 
 #include "application/guide_store.hpp"
 #include "application/lineup_source.hpp"
@@ -23,10 +23,10 @@ public:
     /// @param events The events of the guide; they outlive this object.
     /// @param network The comparison of the local clock with the broadcast time; it outlives this object.
     /// @param clock Answers the present instant, in universal time; it outlives this object.
-    /// @param logger The logger refusals are written to.
-    /// @pre The logger is not null.
+    /// @param diagnostics The port refusals are written to.
+    /// @pre The port is not null.
     GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
-        const application::WallClock& clock, std::shared_ptr<spdlog::logger> logger);
+        const application::WallClock& clock, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `GET /api/v1/guide/now` and `GET /api/v1/guide/clock`.
     /// @param server The server of the native interface.
@@ -41,7 +41,7 @@ private:
     const application::GuideEventSource& events_;
     const application::NetworkClock& network_;
     const application::WallClock& clock_;
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 
 } // namespace qvn::delivery

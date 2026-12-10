@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/service_routes.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
@@ -20,7 +21,7 @@ httplib::Request request_for(const char* path)
 
 } // namespace
 
-TEST_CASE("The channel routes need a logger", "[delivery][routes]")
+TEST_CASE("The channel routes need a diagnostics port", "[delivery][routes]")
 {
     const qvn::testing::SettableLineup lineup{};
 
@@ -30,7 +31,7 @@ TEST_CASE("The channel routes need a logger", "[delivery][routes]")
 TEST_CASE("The channel routes are logged by one name that carries no number", "[delivery][routes]")
 {
     const qvn::testing::SettableLineup lineup{};
-    const delivery::ServiceRoutes routes(lineup, std::make_shared<spdlog::logger>("test"));
+    const delivery::ServiceRoutes routes(lineup, std::make_shared<qvn::application::SilentDiagnostics>());
 
     CHECK(routes.log_route(request_for("/api/v1/channels/7")) == "/api/v1/channels/<number>");
     CHECK(routes.log_route(request_for("/api/v1/channels/anything at all")) == "/api/v1/channels/<number>");

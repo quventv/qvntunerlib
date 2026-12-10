@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -7,6 +8,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "host/snapshot_log.hpp"
 
 namespace qvn::host {
 
@@ -50,6 +53,15 @@ public:
     /// @param path The file.
     /// @return True when the file was renamed.
     [[nodiscard]] bool set_aside(const std::filesystem::path& path) const noexcept;
+
+    /// @brief Removes the temporary files an earlier write left beside a snapshot, so they do not pile up.
+    /// @details Only files old enough that no writer can still own them are removed. The count goes to the log at debug level.
+    /// @param path The snapshot, whose temporary files are looked for in its folder.
+    /// @param log Takes the count and a refusal of the file system.
+    void clear_leftovers(const std::filesystem::path& path, SnapshotLog& log) const noexcept;
+
+    /// @brief The age a temporary file passes before it is called a leftover.
+    static constexpr std::chrono::seconds leftover_age{60};
 };
 
 } // namespace qvn::host
