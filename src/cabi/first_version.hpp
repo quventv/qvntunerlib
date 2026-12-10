@@ -80,16 +80,27 @@ struct FirstVersion<qvn_signal_reading> {
     static constexpr std::size_t size = 64;
 };
 
-static_assert(FirstVersion<qvn_options>::size <= sizeof(qvn_options));
-static_assert(FirstVersion<qvn_component>::size <= sizeof(qvn_component));
-static_assert(FirstVersion<qvn_channel>::size <= sizeof(qvn_channel));
-static_assert(FirstVersion<qvn_scan_status>::size <= sizeof(qvn_scan_status));
-static_assert(FirstVersion<qvn_scan_band>::size <= sizeof(qvn_scan_band));
-static_assert(FirstVersion<qvn_channel_guide>::size <= sizeof(qvn_channel_guide));
-static_assert(FirstVersion<qvn_guide_event>::size <= sizeof(qvn_guide_event));
-static_assert(FirstVersion<qvn_guide_rating>::size <= sizeof(qvn_guide_rating));
-static_assert(FirstVersion<qvn_clock_comparison>::size <= sizeof(qvn_clock_comparison));
-static_assert(FirstVersion<qvn_guide_refresh_status>::size <= sizeof(qvn_guide_refresh_status));
-static_assert(FirstVersion<qvn_signal_reading>::size <= sizeof(qvn_signal_reading));
+/// @brief Gets where a structure of the first version ends, from its last field.
+/// @tparam Record The structure.
+/// @param offset The offset of its last field.
+/// @param size The size of its last field.
+/// @return The end of that field, rounded up to the alignment of the structure.
+template <typename Record>
+[[nodiscard]] constexpr std::size_t end_after(std::size_t offset, std::size_t size) noexcept
+{
+    return (offset + size + alignof(Record) - 1) / alignof(Record) * alignof(Record);
+}
 
+static_assert(FirstVersion<qvn_options>::size == end_after<qvn_options>(offsetof(qvn_options, log_user), sizeof(qvn_options::log_user)));
+static_assert(FirstVersion<qvn_component>::size == end_after<qvn_component>(offsetof(qvn_component, language), sizeof(qvn_component::language)));
+static_assert(FirstVersion<qvn_channel>::size == end_after<qvn_channel>(offsetof(qvn_channel, provider), sizeof(qvn_channel::provider)));
+static_assert(FirstVersion<qvn_scan_status>::size == end_after<qvn_scan_status>(offsetof(qvn_scan_status, generation), sizeof(qvn_scan_status::generation)));
+static_assert(FirstVersion<qvn_scan_band>::size == end_after<qvn_scan_band>(offsetof(qvn_scan_band, services), sizeof(qvn_scan_band::services)));
+static_assert(FirstVersion<qvn_channel_guide>::size == end_after<qvn_channel_guide>(offsetof(qvn_channel_guide, name), sizeof(qvn_channel_guide::name)));
+static_assert(FirstVersion<qvn_guide_event>::size
+    == end_after<qvn_guide_event>(offsetof(qvn_guide_event, extended_description), sizeof(qvn_guide_event::extended_description)));
+static_assert(FirstVersion<qvn_guide_rating>::size == end_after<qvn_guide_rating>(offsetof(qvn_guide_rating, country), sizeof(qvn_guide_rating::country)));
+static_assert(FirstVersion<qvn_clock_comparison>::size == end_after<qvn_clock_comparison>(offsetof(qvn_clock_comparison, observed), sizeof(qvn_clock_comparison::observed)));
+static_assert(FirstVersion<qvn_guide_refresh_status>::size == end_after<qvn_guide_refresh_status>(offsetof(qvn_guide_refresh_status, events), sizeof(qvn_guide_refresh_status::events)));
+static_assert(FirstVersion<qvn_signal_reading>::size == end_after<qvn_signal_reading>(offsetof(qvn_signal_reading, quality), sizeof(qvn_signal_reading::quality)));
 } // namespace qvn::cabi
