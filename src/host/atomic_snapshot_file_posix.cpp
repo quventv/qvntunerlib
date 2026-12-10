@@ -15,7 +15,8 @@ namespace {
 [[nodiscard]] bool flush(int descriptor) noexcept
 {
 #if defined(__APPLE__)
-    // Darwin's fsync stops at the cache of the drive. A volume that cannot go further says so.
+    // Darwin fsync stops at the drive cache.
+// A volume that cannot go further says so.
     if (fcntl(descriptor, F_FULLFSYNC) == 0) { return true; }
     if (errno != ENOTSUP && errno != ENOTTY && errno != EINVAL) { return false; }
 #endif

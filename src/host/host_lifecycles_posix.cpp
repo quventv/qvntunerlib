@@ -16,7 +16,7 @@ void install_stop_handlers(std::atomic_bool& stop)
     process_stop = &stop;
     std::signal(SIGINT, signal_stop);
     std::signal(SIGTERM, signal_stop);
-    // A reader that left must end its stream, not the process.
+    // A reader that left ends its stream, not the process.
     std::signal(SIGPIPE, SIG_IGN);
 }
 

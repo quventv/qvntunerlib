@@ -83,7 +83,7 @@ void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
             continue;
         }
 
-        const auto local = UdpSocket::local_address_towards(client);
+        const auto local = UdpAddresses().local_address_towards(client);
         const auto reply = local ? codec_.reply("http://" + *local + ":" + std::to_string(http_port_)) : std::nullopt;
         if (!reply || !socket_->send(*reply, client)) {
             diagnostics_->warning("discovery.not_answered", "An HDHomeRun discovery request could not be answered.");

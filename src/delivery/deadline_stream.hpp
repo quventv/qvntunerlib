@@ -37,7 +37,7 @@ public:
     {
         application::ChannelStream* held = nullptr;
         {
-            // The release only runs during a write, which this thread is not making now.
+            // Release runs only inside a write, not this thread's.
             const std::scoped_lock lock(mutex_);
             held = stream_.get();
         }

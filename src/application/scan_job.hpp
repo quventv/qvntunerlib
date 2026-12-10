@@ -94,6 +94,22 @@ private:
     /// @return Nothing once the scan is under way, or why it was not started.
     [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen);
 
+    /// @brief Names whether a start begins a scan or resumes the interrupted one.
+    enum class StartKind {
+        /// @brief A scan from the first group.
+        fresh,
+        /// @brief The scan that was interrupted, from the group it stopped at.
+        continued,
+    };
+
+    /// @brief Names whether the checkpoint a scan left can be resumed from.
+    enum class Checkpoint {
+        /// @brief The reception ended in a way that leaves the checkpoint true.
+        valid,
+        /// @brief The reception failed, so what the checkpoint holds cannot be relied on.
+        invalid,
+    };
+
     /// @brief Holds the scan state a start replaces, to put it back when the start fails.
     struct Previous {
         /// @brief The groups the last scan asked.
@@ -121,12 +137,12 @@ private:
     /// @param chosen The groups of a chosen plan, or none for the configured ones.
     /// @param previous Receives the state replaced, as soon as it is replaced, so that a failure can put it back.
     /// @return `true` when the interrupted scan is resumed and nothing was replaced.
-    [[nodiscard]] bool select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous);
+    [[nodiscard]] StartKind select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous);
 
     /// @brief Makes the status of the scan about to run.
-    /// @param continuing Whether the scan resumes the interrupted one.
+    /// @param kind Whether the scan resumes the interrupted one.
     /// @param generation The generation reserved for it.
-    [[nodiscard]] ScanStatus status_of_start(bool continuing, std::uint64_t generation) const;
+    [[nodiscard]] ScanStatus status_of_start(StartKind kind, std::uint64_t generation) const;
 
     /// @brief Publishes the new status and starts the thread that scans.
     /// @param lease The tuner reserved for the scan.
@@ -144,8 +160,8 @@ private:
     void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
 
     /// @brief Receives the groups of the scan; a failure is reported and read from the answer.
-    /// @return `false` when the reception failed, which leaves the checkpoint unusable.
-    [[nodiscard]] bool receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication,
+    /// @return `Checkpoint::invalid` when the reception failed, which leaves the checkpoint unusable.
+    [[nodiscard]] Checkpoint receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication,
         ScanReport& report);
 
     /// @brief Gives the tuner back and reports what the reception left unsaid.
@@ -157,7 +173,7 @@ private:
 
     /// @brief Reads the instant an interrupted scan may be resumed from.
     /// @return The instant, or nothing when the scan did not end interrupted with a usable checkpoint.
-    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> interruption_instant(ScanOutcome outcome, bool checkpoint_valid);
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> interruption_instant(ScanOutcome outcome, Checkpoint checkpoint);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
     void report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;

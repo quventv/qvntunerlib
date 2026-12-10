@@ -134,7 +134,7 @@ public:
     explicit RawControl(std::uint16_t port)
     {
         socket_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        const auto address = delivery::UdpSocket::address("127.0.0.1", port);
+        const auto address = delivery::UdpAddresses().address("127.0.0.1", port);
         if (socket_ == INVALID_SOCKET || !address || ::connect(socket_, reinterpret_cast<const sockaddr*>(&*address), sizeof(*address)) != 0) {
             close();
             throw std::runtime_error("RTSP fixture could not connect");
@@ -363,7 +363,7 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
     CHECK(xml.find("<friendlyName>Sala &lt;TV&gt; &amp; &quot;studio&quot;</friendlyName>") != xml.npos);
     CHECK(xml.find("DVBC-1,DVBT2-1") != xml.npos);
     CHECK(xml.find("<satip:X_SATIPRTSPPORT>8554") != xml.npos);
-    const auto alive = device->notification("http://192.0.2.1:5004/satip.xml", true);
+    const auto alive = device->notification("http://192.0.2.1:5004/satip.xml", delivery::Presence::alive);
     CHECK(alive.starts_with("NOTIFY * HTTP/1.1\r\n"));
     CHECK(alive.find("NTS: ssdp:alive\r\n") != alive.npos);
     CHECK(alive.find("LOCATION: http://192.0.2.1:5004/satip.xml") != alive.npos);
@@ -374,7 +374,7 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
     auto response = client.Get("/satip.xml");
     REQUIRE(response);
     CHECK(response->body == xml);
-    const auto bye = device->notification("", false);
+    const auto bye = device->notification("", delivery::Presence::byebye);
     CHECK(bye.find("NTS: ssdp:byebye\r\n") != bye.npos);
     CHECK(bye.find("LOCATION:") == bye.npos);
 }

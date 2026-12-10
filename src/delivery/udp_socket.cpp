@@ -153,7 +153,7 @@ bool UdpSocket::send(std::span<const std::uint8_t> bytes, const sockaddr_in& rec
     return sent >= 0 && static_cast<std::size_t>(sent) == bytes.size();
 }
 
-std::optional<std::string> UdpSocket::local_address_towards(const sockaddr_in& peer)
+std::optional<std::string> UdpAddresses::local_address_towards(const sockaddr_in& peer) const
 {
     // Select the route without sending a datagram.
     const UdpSocket probe;
@@ -170,7 +170,7 @@ std::optional<std::string> UdpSocket::local_address_towards(const sockaddr_in& p
     return std::string(text);
 }
 
-std::optional<sockaddr_in> UdpSocket::address(const std::string& host, std::uint16_t port) noexcept
+std::optional<sockaddr_in> UdpAddresses::address(const std::string& host, std::uint16_t port) const noexcept
 {
     sockaddr_in made{};
     made.sin_family = AF_INET;

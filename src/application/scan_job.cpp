@@ -100,20 +100,21 @@ bool ScanJob::checkpoint_is_fresh(std::chrono::steady_clock::time_point now) con
         (*interrupted_at_ > std::chrono::steady_clock::time_point::max() - checkpoint_lifetime || now <= *interrupted_at_ + checkpoint_lifetime);
 }
 
-bool ScanJob::select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous)
+ScanJob::StartKind ScanJob::select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous)
 {
     const auto now = clock_();
     const bool continuing = !chosen && checkpoint_is_fresh(now) && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
-    if (continuing) { return true; }
+    if (continuing) { return StartKind::continued; }
     previous.emplace(std::move(groups_), base_groups_, std::move(checkpoint_), status_);
     if (chosen) { groups_ = std::move(*chosen); } else { groups_ = configured_groups_; }
     base_groups_ = groups_.size();
     checkpoint_ = {};
-    return false;
+    return StartKind::fresh;
 }
 
-ScanStatus ScanJob::status_of_start(bool continuing, std::uint64_t generation) const
+ScanStatus ScanJob::status_of_start(StartKind kind, std::uint64_t generation) const
 {
+    const bool continuing = kind == StartKind::continued;
     return ScanStatus{
         .running = true,
         .asked = checkpoint_.next_group,
@@ -167,8 +168,8 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
     if (!generation) { return refuse(generation.error()); }
     std::optional<Previous> previous;
     try {
-        const bool continuing = select_plan(std::move(chosen), previous);
-        auto next = status_of_start(continuing, *generation);
+        const auto kind = select_plan(std::move(chosen), previous);
+        auto next = status_of_start(kind, *generation);
         launch(std::move(*lease), *generation, std::move(next));
     } catch (...) {
         return abandon_start(lock, previous, *generation);
@@ -231,7 +232,7 @@ void ScanJob::report_failure(std::string_view site, std::string_view what) noexc
     catch (...) { report_condition(TelemetryLevel::error, site, what); }
 }
 
-bool ScanJob::receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication, ScanReport& report)
+ScanJob::Checkpoint ScanJob::receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication, ScanReport& report)
 {
     GenerationSignalObserver observer(publication, lease, stop);
     try {
@@ -240,11 +241,11 @@ bool ScanJob::receive(const std::stop_token& stop, const Lease<ScanClaim>& lease
         report = scan_.scan_groups(*tuner, groups_, checkpoint_, [this](const ScanProgress& step) { publish_progress(step); },
             [&stop, &lease] { return stop.stop_requested() || lease.revoked(); }, &observer);
         report.interrupted = report.interrupted || stop.stop_requested() || lease.revoked();
-        return true;
+        return Checkpoint::valid;
     } catch (...) {
         report.interrupted = true;
         report_failure("scan.receive", "Scan reception failed");
-        return false;
+        return Checkpoint::invalid;
     }
 }
 
@@ -283,9 +284,9 @@ ScanOutcome ScanJob::commit(const std::stop_token& stop, ScanReport& report)
     }
 }
 
-std::optional<std::chrono::steady_clock::time_point> ScanJob::interruption_instant(ScanOutcome outcome, bool checkpoint_valid)
+std::optional<std::chrono::steady_clock::time_point> ScanJob::interruption_instant(ScanOutcome outcome, Checkpoint checkpoint)
 {
-    if (outcome != ScanOutcome::interrupted || !checkpoint_valid) { return std::nullopt; }
+    if (outcome != ScanOutcome::interrupted || checkpoint == Checkpoint::invalid) { return std::nullopt; }
     try { return clock_(); }
     catch (...) {
         report_failure("scan.clock", "Scan checkpoint clock failed");
@@ -296,11 +297,11 @@ std::optional<std::chrono::steady_clock::time_point> ScanJob::interruption_insta
 void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
 {
     ScanReport report;
-    const bool checkpoint_valid = receive(stop, lease, publication, report);
+    const auto checkpoint = receive(stop, lease, publication, report);
     publication.close();
     end_reception(lease, report);
     const ScanOutcome outcome = commit(stop, report);
-    const auto interrupted = interruption_instant(outcome, checkpoint_valid);
+    const auto interrupted = interruption_instant(outcome, checkpoint);
     const std::scoped_lock lock(mutex_);
     interrupted_at_ = interrupted;
     status_.running = false;

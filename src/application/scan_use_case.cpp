@@ -8,7 +8,7 @@ namespace qvn::application {
 
 namespace {
 
-// A tuner gone or held by another program would refuse every carrier left.
+// A tuner gone or taken refuses every carrier left.
 [[nodiscard]] constexpr bool halts_scan(TunerError error) noexcept
 {
     return error == TunerError::gone || error == TunerError::busy;
@@ -48,7 +48,7 @@ std::set<MultiplexKey> known_carriers(const std::vector<CarrierAlternatives>& gr
     for (const auto& group : groups) {
         for (const auto& candidate : group.candidates()) { known.insert(reader.read(*candidate)); }
     }
-    // Auto-detected identities of consumed groups may differ from the requested plan.
+    // Auto-detected identities may differ from the plan.
     for (const auto& carrier : checkpoint.locked_carriers) {
         if (carrier) { known.insert(reader.read(*carrier)); }
     }

@@ -63,8 +63,9 @@ std::string SatIpDeviceDescription::xml() const
         "<satip:X_SATIPRTSPPORT>{}</satip:X_SATIPRTSPPORT></device></root>", device_type, name_, uuid_, capabilities_, port_);
 }
 
-std::string SatIpDeviceDescription::notification(std::string_view location, bool alive) const
+std::string SatIpDeviceDescription::notification(std::string_view location, Presence presence) const
 {
+    const bool alive = presence == Presence::alive;
     const auto present = alive ? std::format("CACHE-CONTROL: max-age=60\r\nLOCATION: {}\r\nSERVER: qvntuner UPnP/1.0 SATIP/1.2\r\n", location) : "";
     return std::format("NOTIFY * HTTP/1.1\r\nHOST: {}:1900\r\nNT: {}\r\nNTS: ssdp:{}\r\nUSN: {}::{}\r\n{}\r\n",
         multicast, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
@@ -118,18 +119,18 @@ std::string SatIpDeviceDescription::search_response(std::string_view location, s
 SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port)
     : device_(std::move(device))
 {
-    const auto peer = UdpSocket::address(multicast, 1900);
+    const auto peer = UdpAddresses().address(multicast, 1900);
     if (!peer || !socket_.valid() || host.starts_with("127.")) {
         return;
     }
     peer_ = *peer;
-    const auto local = host == "0.0.0.0" ? UdpSocket::local_address_towards(peer_) : std::optional{host};
+    const auto local = host == "0.0.0.0" ? UdpAddresses().local_address_towards(peer_) : std::optional{host};
     if (!local || !socket_.bind(*local, 0)) {
         return;
     }
     location_ = std::format("http://{}:{}/satip.xml", *local, http_port);
-    alive_ = device_.notification(location_, true);
-    byebye_ = device_.notification(location_, false);
+    alive_ = device_.notification(location_, Presence::alive);
+    byebye_ = device_.notification(location_, Presence::byebye);
     // Without the group, announcements alone find the device.
     searching_ = search_socket_.bind_shared("0.0.0.0", 1900).has_value() && search_socket_.join_group(multicast, *local);
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);

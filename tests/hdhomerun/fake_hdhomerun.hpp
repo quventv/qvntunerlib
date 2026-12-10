@@ -40,7 +40,7 @@ public:
         if (listener_ == invalid) {
             return;
         }
-        const auto local = delivery::UdpSocket::address(address, port);
+        const auto local = delivery::UdpAddresses().address(address, port);
         if (!local || ::bind(listener_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) != 0 || ::listen(listener_, 4) != 0) {
             return;
         }
@@ -265,7 +265,7 @@ private:
         while (!stop.stop_requested()) {
             const auto port_number = target_.load();
             if (port_number != 0) {
-                const auto destination = delivery::UdpSocket::address("127.0.0.1", port_number);
+                const auto destination = delivery::UdpAddresses().address("127.0.0.1", port_number);
                 if (destination) {
                     video_socket_.send(bytes, *destination);
                 }

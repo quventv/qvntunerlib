@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <concepts>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -27,7 +28,7 @@ constexpr std::uint16_t longest_guide_listen = 600;
 /// @param text The input digits.
 /// @param base The numeric base.
 /// @return The number, or none for an invalid input.
-template <typename Number>
+template <std::integral Number>
 [[nodiscard]] std::optional<Number> whole(std::string_view text, int base = 10)
 {
     Number value{};
@@ -57,10 +58,18 @@ template <typename Number>
     return false;
 }
 
+/// @brief Says whether anything named the backend or the host takes the one it was built with.
+enum class BackendChoice {
+    /// @brief Nothing named a backend.
+    unnamed,
+    /// @brief `--backend` named one.
+    named,
+};
+
 /// @brief Holds what the arguments read so far have set.
 struct Draft {
     HostOptions& options;
-    bool& named_backend;
+    BackendChoice& backend_choice;
     std::vector<std::string>& carrier_specs;
 };
 
@@ -120,7 +129,7 @@ constexpr std::array value_options{
         const bool word = std::ranges::all_of(value, [](char each) { return each >= 'a' && each <= 'z'; });
         if (value.empty() || value.size() > longest_name || !word) { return std::unexpected(ValueRefusal{}); }
         draft.options.backend = value;
-        draft.named_backend = true;
+        draft.backend_choice = BackendChoice::named;
         return {};
     }},
     ValueOption{"--device", read_text<&HostOptions::device>},
@@ -179,10 +188,10 @@ constexpr std::array switches{
         || std::ranges::contains(switches, value, &Switch::name) || value == "--config";
 }
 
-[[nodiscard]] std::expected<void, std::string> apply(HostOptions& options, bool& named_backend,
+[[nodiscard]] std::expected<void, std::string> apply(HostOptions& options, BackendChoice& backend_choice,
     std::vector<std::string>& carrier_specs, std::span<const std::string_view> arguments, bool literal_values = false)
 {
-    Draft draft{options, named_backend, carrier_specs};
+    Draft draft{options, backend_choice, carrier_specs};
     for (std::size_t at = 0; at < arguments.size(); ++at) {
         const std::string_view option = arguments[at];
         if (const auto flag = std::ranges::find(switches, option, &Switch::name); flag != switches.end()) {
@@ -208,7 +217,7 @@ constexpr std::array switches{
 /// @brief Holds what the arguments and the configuration said before it is checked as a whole.
 struct Collected {
     HostOptions options;
-    bool named_backend = false;
+    BackendChoice backend_choice = BackendChoice::unnamed;
     std::vector<std::string> carrier_specs;
 };
 
@@ -226,11 +235,11 @@ struct Collected {
 
 /// @brief Settles `--emulate`, which takes the place of the carriers and of the backend.
 /// @return Nothing, or the refusal when it is asked beside a carrier or a named backend.
-[[nodiscard]] std::expected<void, std::string> settle_emulation(HostOptions& options, std::vector<std::string>& carrier_specs, bool named_backend)
+[[nodiscard]] std::expected<void, std::string> settle_emulation(HostOptions& options, std::vector<std::string>& carrier_specs, BackendChoice backend_choice)
 {
     if (options.emulate.empty()) { return {}; }
     if (!carrier_specs.empty()) { return std::unexpected("--emulate takes the place of --carrier"); }
-    if (named_backend) { return std::unexpected("--emulate chooses the backend itself"); }
+    if (backend_choice == BackendChoice::named) { return std::unexpected("--emulate chooses the backend itself"); }
     options.backend = "recording";
     options.device = options.emulate;
     // The recording is one multiplex: a nominal carrier names it.
@@ -287,7 +296,7 @@ struct Collected {
 [[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table)
 {
     auto& options = collected.options;
-    if (const auto settled = settle_emulation(options, collected.carrier_specs, collected.named_backend); !settled) { return std::unexpected(settled.error()); }
+    if (const auto settled = settle_emulation(options, collected.carrier_specs, collected.backend_choice); !settled) { return std::unexpected(settled.error()); }
     if (!options.plan.empty() && !collected.carrier_specs.empty()) { return std::unexpected("--plan takes the place of --carrier and --emulate"); }
     if (const auto chosen = choose_carriers(options, collected.carrier_specs, plan_table); !chosen) { return std::unexpected(chosen.error()); }
     if (const auto settled = settle_ports(options); !settled) { return std::unexpected(settled.error()); }
@@ -336,7 +345,7 @@ namespace {
 /// @param key The key of the line.
 /// @param value The value of the line.
 /// @return Nothing, or the refusal, which the caller prefixes with the line.
-[[nodiscard]] std::expected<void, std::string> apply_entry(HostOptions& options, bool& named_backend, std::vector<std::string>& carrier_specs,
+[[nodiscard]] std::expected<void, std::string> apply_entry(HostOptions& options, BackendChoice& backend_choice, std::vector<std::string>& carrier_specs,
     std::string_view key, std::string_view value)
 {
     std::string option = "--" + std::string(key);
@@ -351,12 +360,12 @@ namespace {
     } else {
         tokens = {option, value};
     }
-    return apply(options, named_backend, carrier_specs, tokens, true);
+    return apply(options, backend_choice, carrier_specs, tokens, true);
 }
 
 /// @brief Reads the configuration text, one `key=value` line at a time.
 /// @return Nothing, or the refusal naming the line.
-[[nodiscard]] std::expected<void, std::string> read_configuration(std::string_view configuration, HostOptions& options, bool& named_backend,
+[[nodiscard]] std::expected<void, std::string> read_configuration(std::string_view configuration, HostOptions& options, BackendChoice& backend_choice,
     std::vector<std::string>& carrier_specs)
 {
     std::set<std::string_view> keys;
@@ -370,7 +379,7 @@ namespace {
         if (separator == std::string_view::npos || entry.contains('\0')) { return std::unexpected(prefix + "expected key=value"); }
         const auto key = trim(entry.substr(0, separator));
         if (!keys.insert(key).second && key != "carrier") { return std::unexpected(prefix + "duplicate key: " + std::string(key)); }
-        if (const auto parsed = apply_entry(options, named_backend, carrier_specs, key, trim(entry.substr(separator + 1))); !parsed) {
+        if (const auto parsed = apply_entry(options, backend_choice, carrier_specs, key, trim(entry.substr(separator + 1))); !parsed) {
             return std::unexpected(prefix + parsed.error());
         }
     }
@@ -381,18 +390,18 @@ namespace {
 /// @details They are validated alone first; carriers or an emulation among them take the place of the ones the file named.
 /// @return Nothing, or the refusal.
 [[nodiscard]] std::expected<void, std::string> override_with_arguments(std::span<const std::string_view> arguments, HostOptions& options,
-    bool& named_backend, std::vector<std::string>& carrier_specs)
+    BackendChoice& backend_choice, std::vector<std::string>& carrier_specs)
 {
     HostOptions command;
-    bool command_backend = false;
+    BackendChoice command_backend = BackendChoice::unnamed;
     std::vector<std::string> command_carriers;
     if (const auto parsed = apply(command, command_backend, command_carriers, arguments); !parsed) { return std::unexpected(parsed.error()); }
     if (!command_carriers.empty() || !command.emulate.empty()) {
         carrier_specs.clear();
         options.emulate.clear();
-        if (!command.emulate.empty()) { named_backend = false; }
+        if (!command.emulate.empty()) { backend_choice = BackendChoice::unnamed; }
     }
-    return apply(options, named_backend, carrier_specs, arguments);
+    return apply(options, backend_choice, carrier_specs, arguments);
 }
 
 /// @brief Applies the configuration text, then the arguments over it.
@@ -403,10 +412,10 @@ namespace {
 {
     if (configuration.size() > maximum_configuration_bytes) { return std::unexpected("--config exceeds 65536 bytes"); }
     Collected collected;
-    if (const auto read = read_configuration(configuration, collected.options, collected.named_backend, collected.carrier_specs); !read) {
+    if (const auto read = read_configuration(configuration, collected.options, collected.backend_choice, collected.carrier_specs); !read) {
         return std::unexpected(read.error());
     }
-    if (const auto applied = override_with_arguments(arguments, collected.options, collected.named_backend, collected.carrier_specs); !applied) {
+    if (const auto applied = override_with_arguments(arguments, collected.options, collected.backend_choice, collected.carrier_specs); !applied) {
         return std::unexpected(applied.error());
     }
     return collected;

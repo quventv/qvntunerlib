@@ -20,6 +20,8 @@
 
 namespace qvn::delivery {
 
+class UdpAddresses;
+
 /// @brief Owns one IPv4 datagram socket.
 class UdpSocket final {
 public:
@@ -66,18 +68,9 @@ public:
     /// @return `true` if the system took every byte; otherwise, `false`.
     bool send(std::span<const std::uint8_t> bytes, const sockaddr_in& receiver) noexcept;
 
-    /// @brief Finds the local address datagrams to a peer leave from.
-    /// @param peer The peer.
-    /// @return The address in dotted form, or nothing when no route reaches the peer.
-    [[nodiscard]] static std::optional<std::string> local_address_towards(const sockaddr_in& peer);
-
-    /// @brief Writes an IPv4 address and a port as a socket address.
-    /// @param host The address in dotted form.
-    /// @param port The port.
-    /// @return The socket address, or nothing when the address is malformed.
-    [[nodiscard]] static std::optional<sockaddr_in> address(const std::string& host, std::uint16_t port) noexcept;
-
 private:
+    friend class UdpAddresses;
+
     /// @brief Names who else may bind the port of a socket.
     enum class Ownership {
         /// @brief No other socket may.
@@ -96,6 +89,21 @@ private:
     static constexpr Handle none = -1;
 #endif
     Handle handle_ = none;
+};
+
+/// @brief Writes socket addresses and finds the routes datagrams take, without holding a socket.
+class UdpAddresses final {
+public:
+    /// @brief Finds the local address datagrams to a peer leave from.
+    /// @param peer The peer.
+    /// @return The address in dotted form, or nothing when no route reaches the peer.
+    [[nodiscard]] std::optional<std::string> local_address_towards(const sockaddr_in& peer) const;
+
+    /// @brief Writes an IPv4 address and a port as a socket address.
+    /// @param host The address in dotted form.
+    /// @param port The port.
+    /// @return The socket address, or nothing when the address is malformed.
+    [[nodiscard]] std::optional<sockaddr_in> address(const std::string& host, std::uint16_t port) const noexcept;
 };
 
 } // namespace qvn::delivery

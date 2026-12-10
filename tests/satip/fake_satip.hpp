@@ -34,7 +34,7 @@ public:
             return;
         }
         listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        const auto address = delivery::UdpSocket::address("127.0.0.1", 0);
+        const auto address = delivery::UdpAddresses().address("127.0.0.1", 0);
         if (listener_ == INVALID_SOCKET || !address ||
             ::bind(listener_, reinterpret_cast<const sockaddr*>(&*address), sizeof(*address)) != 0 || ::listen(listener_, 4) != 0) {
             return;
@@ -194,8 +194,8 @@ private:
                 const auto timestamp = std::uint32_t(sequence) * 1800;
                 rtp[4] = static_cast<std::uint8_t>(timestamp >> 24); rtp[5] = static_cast<std::uint8_t>(timestamp >> 16);
                 rtp[6] = static_cast<std::uint8_t>(timestamp >> 8); rtp[7] = static_cast<std::uint8_t>(timestamp);
-                const auto video = delivery::UdpSocket::address("127.0.0.1", port);
-                const auto status = delivery::UdpSocket::address("127.0.0.1", static_cast<std::uint16_t>(port + 1));
+                const auto video = delivery::UdpAddresses().address("127.0.0.1", port);
+                const auto status = delivery::UdpAddresses().address("127.0.0.1", static_cast<std::uint16_t>(port + 1));
                 if (video && status) {
                     rtp_->send(rtp, *video);
                     const auto compound = compound_rtcp();

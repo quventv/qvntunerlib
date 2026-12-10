@@ -40,6 +40,9 @@ enum class FrontendError {
 }
 
 /// @brief Serves a protocol through a common, non-overridable lifecycle.
+/// @details The class is a base and cannot be made on its own: a protocol provides its name for the lines it writes, `bind`, which
+/// opens its transport and gives the port, and `shutdown`, which closes it. `start` and `stop` are the same for every protocol, and
+/// so are the lines about them.
 class DeliveryFrontend {
 public:
     virtual ~DeliveryFrontend() = default;
@@ -80,6 +83,8 @@ private:
 };
 
 /// @brief Serves bounded HTTP routes on a private HTTP server.
+/// @details The class is the base of the HTTP frontends and cannot be made on its own: a frontend provides its name, `mount`, which
+/// registers its routes before the server starts, and `log_route`, which names a request by a fixed route and never by its arguments.
 class HttpDeliveryFrontend : public DeliveryFrontend {
 public:
     /// @brief The largest request body any HTTP frontend reads.

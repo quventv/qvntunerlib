@@ -16,6 +16,14 @@
 
 namespace qvn::delivery {
 
+/// @brief Names what an SSDP notification says of the device.
+enum class Presence {
+    /// @brief The device is there and may be reached at its location.
+    alive,
+    /// @brief The device leaves the network.
+    byebye,
+};
+
 /// @brief The stable description and SSDP announcement of a SAT>IP device.
 class SatIpDeviceDescription final {
 public:
@@ -33,9 +41,9 @@ public:
     [[nodiscard]] std::string xml() const;
     /// @brief Gets the SSDP notification for this device.
     /// @param location The description URL; a byebye omits it.
-    /// @param alive True for `ssdp:alive`; false for `ssdp:byebye`.
+    /// @param presence Whether the device announces itself (`ssdp:alive`) or leaves (`ssdp:byebye`).
     /// @return The complete NOTIFY datagram.
-    [[nodiscard]] std::string notification(std::string_view location, bool alive) const;
+    [[nodiscard]] std::string notification(std::string_view location, Presence presence) const;
     /// @brief Reads an SSDP datagram and says which target of a search this device answers.
     /// @param datagram The bytes received on the SSDP port.
     /// @return The `ST` header of an `M-SEARCH * HTTP/1.1` with `MAN: "ssdp:discover"` that names `ssdp:all`,

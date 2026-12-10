@@ -75,7 +75,7 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
         for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
         slot->holders.clear();
     }
-    // The holder insertion may allocate; publish the new slot only after it succeeds.
+    // Insertion may allocate: publish the slot after it succeeds.
     slot->holders.push_back(Holder{share, requester});
     slot->multiplex = multiplex;
     slot->reservation.reset();

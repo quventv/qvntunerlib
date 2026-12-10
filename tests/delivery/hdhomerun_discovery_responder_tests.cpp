@@ -38,7 +38,7 @@ struct Rig {
     std::optional<std::vector<std::uint8_t>> ask(std::uint16_t port, const std::vector<std::uint8_t>& datagram, int wait = 3000)
     {
         sockaddr_in from{};
-        client.send(datagram, UdpSocket::address("127.0.0.1", port).value());
+        client.send(datagram, UdpAddresses().address("127.0.0.1", port).value());
         return client.receive(wait, from);
     }
 
@@ -137,7 +137,7 @@ TEST_CASE("An oversized UDP discovery datagram is discarded whole and the next o
     UdpSocket writer;
     const auto port = reader.bind("127.0.0.1", 0);
     REQUIRE(port);
-    const auto destination = UdpSocket::address("127.0.0.1", *port);
+    const auto destination = UdpAddresses().address("127.0.0.1", *port);
     REQUIRE(destination);
     REQUIRE(writer.send(std::vector<std::uint8_t>(2049, 0), *destination));
     sockaddr_in sender{};
@@ -150,11 +150,11 @@ TEST_CASE("An oversized UDP discovery datagram is discarded whole and the next o
 
 TEST_CASE("The UDP helper refuses invalid address strings and impossible wait or packet lengths", "[delivery][discovery][socket]")
 {
-    CHECK_FALSE(UdpSocket::address(std::string("127.0.0.1\0tail", 14), 1));
+    CHECK_FALSE(UdpAddresses().address(std::string("127.0.0.1\0tail", 14), 1));
     UdpSocket socket;
     sockaddr_in sender{};
     CHECK_FALSE(socket.receive(-1, sender));
-    const auto destination = UdpSocket::address("127.0.0.1", 1);
+    const auto destination = UdpAddresses().address("127.0.0.1", 1);
     REQUIRE(destination);
     CHECK_FALSE(socket.send(std::vector<std::uint8_t>(65508), *destination));
 }

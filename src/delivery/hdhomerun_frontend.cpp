@@ -172,7 +172,7 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
 {
     const bool recording = requester == application::Requester::recording;
     auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
-    // A viewer that has just left is noticed at its next write, so a busy tuner is asked again before the refusal.
+    // A viewer that left is noticed late: ask again.
     for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
          && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
         std::this_thread::sleep_for(departure_poll);

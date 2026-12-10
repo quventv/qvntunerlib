@@ -102,7 +102,7 @@ public:
         if (auto* viewer = std::get_if<Lease<ViewerClaim>>(&claim_)) {
             if (owner_.sharing_.last(*viewer)) { owner_.stop_reception(viewer->tuner()); }
             reception_.reset();
-            // Release only after the reception is stopped, while opens remain serialized.
+            // Release after the reception stops, while opens are serialized.
             const Lease<ViewerClaim> released = std::move(*viewer);
         } else {
             auto& recording = *std::get<std::shared_ptr<Recording>>(claim_);

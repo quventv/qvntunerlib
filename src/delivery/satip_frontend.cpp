@@ -361,7 +361,7 @@ private:
 
 [[nodiscard]] int bind_socket(UsageEnvironment& environment, const std::string& host, Port& port)
 {
-    const auto address = UdpSocket::address(host, ntohs(port.num()));
+    const auto address = UdpAddresses().address(host, ntohs(port.num()));
     if (!address) {
         return -1;
     }
