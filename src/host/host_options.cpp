@@ -116,6 +116,7 @@ constexpr std::array value_options{
     ValueOption{"--emulate", read_text<&HostOptions::emulate>},
     ValueOption{"--plan", read_text<&HostOptions::plan>},
     ValueOption{"--plan-file", read_text<&HostOptions::plan_file>},
+    ValueOption{"--device-quirks", read_text<&HostOptions::quirks_file>},
     ValueOption{"--backend", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
         const bool word = std::ranges::all_of(value, [](char each) { return each >= 'a' && each <= 'z'; });
         if (value.empty() || value.size() > longest_name || !word) { return std::unexpected(ValueRefusal{}); }
@@ -224,7 +225,20 @@ struct Collected {
     return std::unexpected("--plan-file: " + std::string(application::code_of(parsed.error().error)) + line);
 }
 
-[[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table)
+/// @brief Reads the quirk table of the host: none, or the text of `--device-quirks`.
+/// @param table The text of the file, or nothing for no table.
+/// @return The table, nothing for no file, or the refusal naming the code and the line.
+[[nodiscard]] std::expected<std::shared_ptr<const application::DeviceQuirkTable>, std::string> quirks_of(std::optional<std::string_view> table)
+{
+    if (!table) { return std::shared_ptr<const application::DeviceQuirkTable>{}; }
+    auto parsed = application::DeviceQuirkReader().read(*table);
+    if (parsed) { return std::make_shared<const application::DeviceQuirkTable>(std::move(*parsed)); }
+    const auto line = parsed.error().line == 0 ? std::string() : " at line " + std::to_string(parsed.error().line);
+    return std::unexpected("--device-quirks: " + std::string(application::code_of(parsed.error().fault)) + line);
+}
+
+[[nodiscard]] std::expected<HostOptions, std::string> finish(Collected collected, std::optional<std::string_view> plan_table,
+    std::optional<std::string_view> quirk_table)
 {
     auto& options = collected.options;
     auto& carrier_specs = collected.carrier_specs;
@@ -247,6 +261,12 @@ struct Collected {
     if (options.plan_file.empty() != !plan_table.has_value()) {
         return std::unexpected("--plan-file cannot read");
     }
+    if (options.quirks_file.empty() != !quirk_table.has_value()) {
+        return std::unexpected("--device-quirks cannot read");
+    }
+    auto quirks = quirks_of(quirk_table);
+    if (!quirks) { return std::unexpected(quirks.error()); }
+    options.quirks = std::move(*quirks);
     auto plans = plans_of(plan_table);
     if (!plans) { return std::unexpected(plans.error()); }
     options.plans = std::make_shared<const application::BandPlanRegistry>(std::move(*plans));
@@ -394,11 +414,11 @@ std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const 
 }
 
 std::expected<HostOptions, std::string> HostOptionsReader::read(std::span<const std::string_view> arguments, std::string_view configuration,
-    std::optional<std::string_view> plan_table) const
+    std::optional<std::string_view> plan_table, std::optional<std::string_view> quirk_table) const
 {
     auto collected = collect(arguments, configuration);
     if (!collected) { return std::unexpected(collected.error()); }
-    return finish(std::move(*collected), plan_table);
+    return finish(std::move(*collected), plan_table, quirk_table);
 }
 
 std::expected<HostOptions, std::string> HostOptionsReader::read_with_file(std::span<const std::string_view> arguments) const
@@ -426,10 +446,20 @@ std::expected<HostOptions, std::string> HostOptionsReader::read_with_file(std::s
     }
     auto collected = collect(command, configuration);
     if (!collected) { return std::unexpected(collected.error()); }
-    if (collected->options.plan_file.empty()) { return finish(std::move(*collected), std::nullopt); }
-    const auto table = contents_of(collected->options.plan_file, application::BandPlanRegistry::max_text_bytes, "--plan-file");
-    if (!table) { return std::unexpected(table.error()); }
-    return finish(std::move(*collected), *table);
+    std::optional<std::string> plan_table;
+    if (!collected->options.plan_file.empty()) {
+        auto table = contents_of(collected->options.plan_file, application::BandPlanRegistry::max_text_bytes, "--plan-file");
+        if (!table) { return std::unexpected(table.error()); }
+        plan_table = std::move(*table);
+    }
+    std::optional<std::string> quirk_table;
+    if (!collected->options.quirks_file.empty()) {
+        auto table = contents_of(collected->options.quirks_file, application::DeviceQuirkReader::max_text_bytes, "--device-quirks");
+        if (!table) { return std::unexpected(table.error()); }
+        quirk_table = std::move(*table);
+    }
+    return finish(std::move(*collected), plan_table ? std::optional<std::string_view>(*plan_table) : std::nullopt,
+        quirk_table ? std::optional<std::string_view>(*quirk_table) : std::nullopt);
 }
 
 } // namespace qvn::host

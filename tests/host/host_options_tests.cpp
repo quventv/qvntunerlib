@@ -381,6 +381,55 @@ TEST_CASE("A plan file takes the place of the compiled table, whole", "[host][op
     CHECK(refusal_of(HostOptionsReader().read(none, {}, table)) == "--plan-file cannot read");
 }
 
+TEST_CASE("A quirk file gives the quirks of the host and a bad one is refused by line", "[host][options][quirks]")
+{
+    const std::vector<std::string_view> named{"--device-quirks", "quirks.txt"};
+    constexpr std::string_view table = "# one device\n2040:8268 without DVB-C DVB-T2\n";
+
+    const auto chosen = HostOptionsReader().read(named, {}, std::nullopt, table);
+
+    REQUIRE(chosen.has_value());
+    REQUIRE(chosen->quirks != nullptr);
+    CHECK(chosen->quirks->size() == 1U);
+    const auto quirk = chosen->quirks->find(0x2040, 0x8268);
+    REQUIRE(quirk.has_value());
+    CHECK(quirk->unusable.size() == 2U);
+    CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, "2040:8268 without DVB-X\n")) == "--device-quirks: quirk.system at line 1");
+    CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, "2040:8268 without DVB-C\n2040:8268 without DVB-T\n")) == "--device-quirks: quirk.duplicate at line 2");
+    CHECK(refusal_of(HostOptionsReader().read(named, {}, std::nullopt, std::string(application::DeviceQuirkReader::max_text_bytes + 1, '#'))) ==
+        "--device-quirks: quirk.too_large");
+    CHECK(refusal_of(HostOptionsReader().read(named, {})) == "--device-quirks cannot read");
+    const std::vector<std::string_view> none;
+    CHECK(refusal_of(HostOptionsReader().read(none, {}, std::nullopt, table)) == "--device-quirks cannot read");
+    const auto without = HostOptionsReader().read(none, {});
+    REQUIRE(without.has_value());
+    CHECK(without->quirks == nullptr);
+}
+
+TEST_CASE("A quirk file is read from disk within its limit and refused when it is no regular file", "[host][options][quirks]")
+{
+    const auto folder = qvn::testing::ScratchPath("qvn-quirks").path();
+    std::filesystem::create_directories(folder);
+    const auto file = (folder / "quirks.txt").string();
+    { std::ofstream(file, std::ios::binary) << "2040:8268 without DVB-C\n"; }
+    const auto large = (folder / "large.txt").string();
+    { std::ofstream(large, std::ios::binary) << std::string(qvn::application::DeviceQuirkReader::max_text_bytes + 1, '#'); }
+    const std::string directory = folder.string();
+    const std::vector<std::string_view> read_file{"--device-quirks", file};
+    const std::vector<std::string_view> too_large{"--device-quirks", large};
+    const std::vector<std::string_view> not_a_file{"--device-quirks", directory};
+
+    const auto read = HostOptionsReader().read_with_file(read_file);
+    const auto oversized = HostOptionsReader().read_with_file(too_large);
+    const auto folder_named = HostOptionsReader().read_with_file(not_a_file);
+
+    REQUIRE(read.has_value());
+    REQUIRE(read->quirks != nullptr);
+    CHECK(read->quirks->size() == 1U);
+    CHECK(refusal_of(oversized) == "--device-quirks: quirk.too_large");
+    CHECK(refusal_of(folder_named) == "--device-quirks is not a readable regular file");
+}
+
 TEST_CASE("A plan file is read from disk within its limit and refused when it is no regular file", "[host][options][plan]")
 {
     const auto folder = qvn::testing::ScratchPath("qvn-plan").path();

@@ -99,9 +99,15 @@ add_library(qvn::host_sentry ALIAS qvn_host_sentry)
 target_include_directories(qvn_host_sentry PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 qvn_target_warnings(qvn_host_sentry)
 
+add_library(qvn_host_services STATIC passport_services.cpp teletext_services.cpp)
+add_library(qvn::host_services ALIAS qvn_host_services)
+target_include_directories(qvn_host_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(qvn_host_services PUBLIC qvn::host_probe qvn::delivery qvn::application spdlog::spdlog)
+qvn_target_warnings(qvn_host_services)
+
 add_executable(qvntuner main.cpp)
 target_compile_definitions(qvntuner PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
-target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
+target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_services qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
 qvn_stage_sentry_runtime(qvntuner)
 if(MSVC)
     # getenv is only read before any thread is started.
