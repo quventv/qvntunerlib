@@ -113,7 +113,7 @@ private:
     static void report_failure(void* value, std::int32_t status, std::string_view message) noexcept
     {
         auto& self = *static_cast<Runtime*>(value);
-        static_cast<void>(SatIpStatus().tuner(status, self.diagnostics_));
+        static_cast<void>(self.status_.tuner(status, self.diagnostics_));
         self.diagnostics_.warning("satip.callback_refused", "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
     }
 
@@ -134,6 +134,7 @@ private:
     application::MultiplexStreams& streams_;
     const application::SignalReadings& signal_;
     application::Diagnostics& diagnostics_;
+    SatIpStatus status_;
     NativeHandle<qvn_si_server, &SatIpBridge::server_destroy> server_;
 };
 

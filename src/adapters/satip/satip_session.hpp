@@ -36,8 +36,9 @@ public:
     [[nodiscard]] std::expected<void, application::TunerError> start(const domain::Multiplex& multiplex);
     /// @brief Tears down the session and releases its sockets.
     void stop() noexcept;
-    /// @brief Takes the next available transport packets.
-    /// @return Bytes valid until the next packet read.
+    /// @brief Takes the packets of the frames that have arrived.
+    /// @details Invalid frames are dropped and counted; the loss is warned at most every twelve seconds.
+    /// @return Whole packets, valid until the next call.
     [[nodiscard]] std::span<const std::uint8_t> packets();
     /// @brief Reads the most recent real-time reception announcement.
     /// @return Its reading or the refusal when the session or announcement is lost.
@@ -48,6 +49,8 @@ public:
 
 private:
     class Connection;
+    void report_dropped_frames();
+
     std::unique_ptr<Connection> connection_;
     std::string source_;
     std::size_t index_;
