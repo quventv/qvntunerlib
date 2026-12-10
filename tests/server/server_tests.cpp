@@ -1,0 +1,167 @@
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include <catch2/catch_test_macros.hpp>
+#include <httplib.h>
+
+#include "fake_backend.hpp"
+#include "qvntuner/server.hpp"
+
+using namespace std::chrono_literals;
+using namespace qvn;
+using qvntuner::Error;
+using qvntuner::Server;
+using qvntuner::ServerOptions;
+
+namespace {
+
+constexpr const char* token = "0123456789abcdef";
+
+ServerOptions loopback()
+{
+    ServerOptions options;
+    options.port = 0;
+    options.api_port = 0;
+    options.token = token;
+    return options;
+}
+
+application::Channel channel(std::uint32_t number)
+{
+    return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(7), std::nullopt, "Rete"}, number},
+        std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+}
+
+httplib::Headers bearer()
+{
+    return {{"Authorization", std::string("Bearer ") + token}};
+}
+
+} // namespace
+
+TEST_CASE("A server over a session serves its health, its line-up and its devices on the ports it was given", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    state->devices = {application::TunerDevice{"Tuner", "usb", {"DVB-T"}, std::nullopt, std::nullopt}};
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+
+    auto server = Server::start(session, loopback());
+
+    REQUIRE(server);
+    CHECK(server->port() != 0);
+    CHECK(server->api_port() != 0);
+    CHECK(server->port() != server->api_port());
+    httplib::Client api("127.0.0.1", server->api_port());
+    const auto health = api.Get("/api/v1/health");
+    REQUIRE(health);
+    CHECK(health->status == 200);
+    CHECK(health->body.find(R"("lineup":"restored")") != std::string::npos);
+    const auto lineup = api.Get("/api/v1/lineup");
+    REQUIRE(lineup);
+    CHECK(lineup->body.find(R"("number":5)") != std::string::npos);
+    const auto devices = api.Get("/api/v1/devices");
+    REQUIRE(devices);
+    CHECK(devices->body.find(R"("name":"Tuner")") != std::string::npos);
+    httplib::Client hdhomerun("127.0.0.1", server->port());
+    const auto discover = hdhomerun.Get("/discover.json");
+    REQUIRE(discover);
+    CHECK(discover->status == 200);
+}
+
+TEST_CASE("A server refuses what it cannot serve: a session that was moved from, a short token and one port for two frontends", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto taker = std::move(session);
+
+    CHECK(Server::start(session, loopback()).error() == Error::invalid_option);
+
+    auto short_token = loopback();
+    short_token.token = "short";
+    CHECK(Server::start(taker, short_token).error() == Error::invalid_option);
+    auto same = loopback();
+    same.port = 5300;
+    same.api_port = 5300;
+    CHECK(Server::start(taker, same).error() == Error::invalid_option);
+}
+
+TEST_CASE("A port that is taken refuses the second server and leaves the first one serving", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto first = Server::start(session, loopback());
+    REQUIRE(first);
+    auto second_options = loopback();
+    second_options.api_port = first->api_port();
+
+    const auto second = Server::start(session, second_options);
+
+    REQUIRE_FALSE(second);
+    CHECK(second.error() == Error::listen_failed);
+    CHECK(httplib::Client("127.0.0.1", first->api_port()).Get("/api/v1/health"));
+}
+
+TEST_CASE("A server keeps serving the session it was made over when that session is moved", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+    auto started = Server::start(session, loopback());
+    REQUIRE(started);
+    std::optional<Server> server(std::move(*started));
+
+    auto moved = std::move(session);
+
+    const auto lineup = httplib::Client("127.0.0.1", server->api_port()).Get("/api/v1/lineup");
+    REQUIRE(lineup);
+    CHECK(lineup->body.find(R"("number":5)") != std::string::npos);
+    CHECK(moved.channels().size() == 1);
+    // The session outlives the server it serves.
+    server.reset();
+}
+
+TEST_CASE("A scan of a named plan is started over HTTP through the session, and refused for a plan the table lacks", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto server = Server::start(session, loopback());
+    REQUIRE(server);
+    httplib::Client api("127.0.0.1", server->api_port());
+
+    const auto refused = api.Post("/api/v1/scan", bearer(), R"({"plan":"mars"})", "application/json");
+    const auto unauthorised = api.Post("/api/v1/scan", R"({"plan":"one"})", "application/json");
+    const auto started = api.Post("/api/v1/scan", bearer(), R"({"plan":"one"})", "application/json");
+
+    REQUIRE(refused);
+    CHECK(refused->status == 404);
+    CHECK(refused->body == R"({"code":"band_plan.unknown_plan"})");
+    REQUIRE(unauthorised);
+    CHECK(unauthorised->status == 401);
+    REQUIRE(started);
+    CHECK(started->status == 202);
+    session.stop_scan();
+}
+
+TEST_CASE("The passport of a device is served where the session has a probe and is not a route where it has none", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    state->devices = {application::TunerDevice{"Tuner", "usb", {"DVB-T"}, std::nullopt, std::nullopt}};
+    auto without = testing::session_from(testing::dependencies_for(state));
+    auto with_dependencies = testing::dependencies_for(state);
+    with_dependencies.probe = std::make_unique<testing::EchoProbe>();
+    auto with = testing::session_from(std::move(with_dependencies));
+    auto plain = Server::start(without, loopback());
+    auto probed = Server::start(with, loopback());
+    REQUIRE(plain);
+    REQUIRE(probed);
+
+    const auto absent = httplib::Client("127.0.0.1", plain->api_port()).Get("/api/v1/devices/0/capabilities");
+    const auto present = httplib::Client("127.0.0.1", probed->api_port()).Get("/api/v1/devices/0/capabilities");
+
+    REQUIRE(absent);
+    CHECK(absent->status == 404);
+    REQUIRE(present);
+    CHECK(present->status == 200);
+    CHECK(present->body.find(R"("schema":1)") != std::string::npos);
+}

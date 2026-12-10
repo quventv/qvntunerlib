@@ -16,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+
 #include "application/lineup_persistence.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/telemetry.hpp"
@@ -223,4 +225,16 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
     return dependencies;
 }
 
+/// @brief Opens a session over dependencies, and stops the case when that fails.
+/// @param dependencies What the session is made from.
+/// @param options The options of the session.
+/// @return The session.
+inline qvntuner::Session session_from(session::SessionDependencies dependencies, const qvntuner::Options& options = {})
+{
+    auto opened = qvntuner::SessionAccess().assemble(std::move(dependencies), options);
+    REQUIRE(opened);
+    return std::move(*opened);
+}
+
 } // namespace qvn::testing
+

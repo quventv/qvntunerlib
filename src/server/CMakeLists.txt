@@ -1,0 +1,5 @@
+add_library(qvn_server STATIC server.cpp)
+add_library(qvn::server ALIAS qvn_server)
+target_include_directories(qvn_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(qvn_server PUBLIC qvn::session qvn::delivery)
+qvn_target_warnings(qvn_server)

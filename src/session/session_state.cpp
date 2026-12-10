@@ -24,7 +24,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
           [raw = backend.get()](std::size_t tuner) { return raw->tuner(tuner); }),
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
-      roles{guide, lineup, scans, scans, scans, streams, streams, streams, signal, *inventory, probe.get(), *plans, *default_plan, *backend, *log}
+      roles{guide, lineup, scans, scans, scans, streams, streams, streams, signal, *inventory, probe.get(), *plans, *default_plan, *backend, log}
 {
     lineup.replace_restored(persistence->load());
 }

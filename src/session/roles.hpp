@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <spdlog/logger.h>
 
 #include "application/band_plan_registry.hpp"
@@ -50,7 +52,7 @@ struct Roles {
     /// @brief The backend, for the number of its tuners.
     const application::TunerBackend& backend;
     /// @brief The logger of the session.
-    spdlog::logger& log;
+    const std::shared_ptr<spdlog::logger>& log;
 };
 
 } // namespace qvn::session
