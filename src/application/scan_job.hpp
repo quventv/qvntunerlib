@@ -1,9 +1,11 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -103,7 +105,59 @@ private:
         /// @brief The published status.
         ScanStatus status;
     };
+    /// @brief Notes why a start was refused and answers with it.
+    /// @param error The reason.
+    /// @return The refusal, ready to be returned; the published status holds it too.
+    [[nodiscard]] std::unexpected<ScanStartError> refuse(ScanStartError error);
+
+    /// @brief Reserves the next generation with the line-up as it stands.
+    /// @return The generation, or the reason it could not be reserved; the status holds the generation either way.
+    [[nodiscard]] std::expected<std::uint64_t, ScanStartError> reserve_generation();
+
+    /// @brief Tells whether the interrupted scan of a moment ago may be resumed at the instant given.
+    [[nodiscard]] bool checkpoint_is_fresh(std::chrono::steady_clock::time_point now) const;
+
+    /// @brief Chooses the groups of the scan about to start, and keeps what it replaces.
+    /// @param chosen The groups of a chosen plan, or none for the configured ones.
+    /// @param previous Receives the state replaced, as soon as it is replaced, so that a failure can put it back.
+    /// @return `true` when the interrupted scan is resumed and nothing was replaced.
+    [[nodiscard]] bool select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous);
+
+    /// @brief Makes the status of the scan about to run.
+    /// @param continuing Whether the scan resumes the interrupted one.
+    /// @param generation The generation reserved for it.
+    [[nodiscard]] ScanStatus status_of_start(bool continuing, std::uint64_t generation) const;
+
+    /// @brief Publishes the new status and starts the thread that scans.
+    /// @param lease The tuner reserved for the scan.
+    /// @param generation The generation reserved for it.
+    /// @param next The status to publish.
+    void launch(Lease<ScanClaim> lease, std::uint64_t generation, ScanStatus next);
+
+    /// @brief Puts back what a failed start replaced and refuses the start; called inside a handler only.
+    /// @param lock The lock of the start, released before the failure is reported.
+    /// @param previous The state replaced, if any.
+    /// @param generation The generation reserved for the scan.
+    [[nodiscard]] std::expected<void, ScanStartError> abandon_start(std::unique_lock<std::mutex>& lock, std::optional<Previous>& previous,
+        std::uint64_t generation);
+
     void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
+
+    /// @brief Receives the groups of the scan; a failure is reported and read from the answer.
+    /// @return `false` when the reception failed, which leaves the checkpoint unusable.
+    [[nodiscard]] bool receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication,
+        ScanReport& report);
+
+    /// @brief Gives the tuner back and reports what the reception left unsaid.
+    void end_reception(Lease<ScanClaim>& lease, ScanReport& report);
+
+    /// @brief Assembles and keeps the line-up when the scan ran to its end.
+    /// @return How the scan ended.
+    [[nodiscard]] ScanOutcome commit(const std::stop_token& stop, ScanReport& report);
+
+    /// @brief Reads the instant an interrupted scan may be resumed from.
+    /// @return The instant, or nothing when the scan did not end interrupted with a usable checkpoint.
+    [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> interruption_instant(ScanOutcome outcome, bool checkpoint_valid);
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
     void report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <expected>
@@ -17,6 +18,7 @@
 
 using namespace std::chrono_literals;
 using qvntuner::Error;
+using qvntuner::LineupOrigin;
 using qvntuner::Session;
 
 namespace {
@@ -482,26 +484,59 @@ TEST_CASE("Stopping a scan that waits for a busy tuner ends it without the whole
     CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
 }
 
-TEST_CASE("Many threads using one session at once break nothing", "[session][facade][threads]")
+namespace {
+
+bool same_line_up(const std::vector<qvntuner::Channel>& left, const std::vector<qvntuner::Channel>& right)
 {
+    return std::ranges::equal(left, right, [](const qvntuner::Channel& one, const qvntuner::Channel& other) {
+        return one.number == other.number && one.name == other.name && one.original_network == other.original_network &&
+            one.transport_stream == other.transport_stream && one.service == other.service && one.frequency_hz == other.frequency_hz;
+    });
+}
+
+void give_one_service(const std::shared_ptr<testing::FakeBackendState>& state)
+{
+    const std::scoped_lock lock(state->mutex);
+    state->lockable = {546'000'000};
+    state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
+}
+
+} // namespace
+
+TEST_CASE("Many threads using one session at once break nothing, and every line-up they read is a whole one", "[session][facade][threads]")
+{
+    const auto restored = make_session(new_state(), three_channels()).channels();
+    const auto scan_state = new_state();
+    give_one_service(scan_state);
+    auto scanner = make_session(scan_state, {}, 2);
+    REQUIRE(scanner.start_scan("one"));
+    REQUIRE(within_two_seconds([&] { return !scanner.scan_status().running; }));
+    const auto scanned = scanner.channels();
+    REQUIRE(scanned.size() == 1);
+
     const auto state = new_state();
-    {
-        const std::scoped_lock lock(state->mutex);
-        state->lockable = {546'000'000};
-        state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
-    }
+    give_one_service(state);
     auto session = make_session(state, three_channels(), 2);
-    std::atomic<unsigned> opened{0};
+    std::atomic<unsigned> reads{0};
+    std::atomic<unsigned> mixed{0};
+    std::atomic<unsigned> strange_origin{0};
     {
         std::vector<std::jthread> workers;
         for (int worker = 0; worker < 6; ++worker) {
             workers.emplace_back([&, worker] {
                 for (int round = 0; round < 200; ++round) {
                     switch ((worker + round) % 6) {
-                    case 0: static_cast<void>(session.channels()); break;
+                    case 0: {
+                        const auto seen = session.channels();
+                        ++reads;
+                        if (!same_line_up(seen, restored) && !same_line_up(seen, scanned)) { ++mixed; }
+                        const auto origin = session.lineup_origin();
+                        if (origin != LineupOrigin::restored && origin != LineupOrigin::scanned) { ++strange_origin; }
+                        break;
+                    }
                     case 1: static_cast<void>(session.scan_status()); static_cast<void>(session.plans()); break;
                     case 2: static_cast<void>(session.start_scan("one")); session.stop_scan(); break;
-                    case 3: if (auto stream = session.open_channel(3)) { ++opened; static_cast<void>(stream->read(0ms)); } break;
+                    case 3: if (auto stream = session.open_channel(3)) { static_cast<void>(stream->read(0ms)); } break;
                     case 4: if (auto lease = session.take_recording(40)) { static_cast<void>(lease->release()); } break;
                     default: static_cast<void>(session.signal()); static_cast<void>(session.guide_xmltv()); static_cast<void>(session.devices()); break;
                     }
@@ -510,10 +545,24 @@ TEST_CASE("Many threads using one session at once break nothing", "[session][fac
         }
     }
 
+    CHECK(reads > 0);
+    CHECK(mixed == 0);
+    CHECK(strange_origin == 0);
     session.stop_scan();
-    CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
-    const auto listed = session.channels().size();
-    CHECK((listed == 3 || listed == 1));
+    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    const auto last = session.channels();
+    if (session.lineup_origin() == LineupOrigin::scanned) {
+        CHECK(same_line_up(last, scanned));
+    } else {
+        CHECK(session.lineup_origin() == LineupOrigin::restored);
+        CHECK(same_line_up(last, restored));
+    }
+
+    REQUIRE(session.start_scan("one"));
+    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    CHECK(session.scan_status().outcome == qvntuner::ScanOutcome::completed);
+    CHECK(session.lineup_origin() == LineupOrigin::scanned);
+    CHECK(same_line_up(session.channels(), scanned));
 }
 TEST_CASE("A session writes its opening and its closing at info level and a scan request at debug level", "[session][facade][diagnostics]")
 {

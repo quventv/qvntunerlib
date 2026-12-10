@@ -77,77 +77,104 @@ std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const Carrier
     return begin(std::move(groups));
 }
 
+std::unexpected<ScanStartError> ScanJob::refuse(ScanStartError error)
+{
+    status_.start_refusal = error;
+    return std::unexpected(error);
+}
+
+std::expected<std::uint64_t, ScanStartError> ScanJob::reserve_generation()
+{
+    const auto generation = persistence_.begin_scan(lineup_.snapshot());
+    if (!generation) {
+        status_.generation = persistence_.generation();
+        return std::unexpected(scan_start_error(generation.error()));
+    }
+    status_.generation = *generation;
+    return *generation;
+}
+
+bool ScanJob::checkpoint_is_fresh(std::chrono::steady_clock::time_point now) const
+{
+    return interrupted_at_ && now >= *interrupted_at_ &&
+        (*interrupted_at_ > std::chrono::steady_clock::time_point::max() - checkpoint_lifetime || now <= *interrupted_at_ + checkpoint_lifetime);
+}
+
+bool ScanJob::select_plan(std::optional<std::vector<CarrierAlternatives>> chosen, std::optional<Previous>& previous)
+{
+    const auto now = clock_();
+    const bool continuing = !chosen && checkpoint_is_fresh(now) && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
+    if (continuing) { return true; }
+    previous.emplace(std::move(groups_), base_groups_, std::move(checkpoint_), status_);
+    if (chosen) { groups_ = std::move(*chosen); } else { groups_ = configured_groups_; }
+    base_groups_ = groups_.size();
+    checkpoint_ = {};
+    return false;
+}
+
+ScanStatus ScanJob::status_of_start(bool continuing, std::uint64_t generation) const
+{
+    return ScanStatus{
+        .running = true,
+        .asked = checkpoint_.next_group,
+        .total = groups_.size(),
+        .services = checkpoint_.found.size(),
+        .outcome = status_.outcome,
+        .resumed_from = continuing ? std::optional(checkpoint_.next_group) : std::nullopt,
+        .issues = checkpoint_.reported_issues(),
+        .band = continuing ? status_.band : make_band(groups_),
+        .preview = continuing ? status_.preview : std::vector<std::string>{},
+        .generation = generation,
+        .start_refusal = std::nullopt,
+    };
+}
+
+void ScanJob::launch(Lease<ScanClaim> lease, std::uint64_t generation, ScanStatus next)
+{
+    auto publication = signals_.begin_scan(lease.tuner(), generation);
+    status_ = std::move(next);
+    committing_ = false;
+    scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
+        run(std::move(stop), std::move(held), std::move(signal));
+    }, std::move(lease), std::move(publication));
+}
+
+std::expected<void, ScanStartError> ScanJob::abandon_start(std::unique_lock<std::mutex>& lock, std::optional<Previous>& previous, std::uint64_t generation)
+{
+    if (previous) {
+        groups_ = std::move(previous->groups);
+        base_groups_ = previous->base_groups;
+        checkpoint_ = std::move(previous->checkpoint);
+        status_ = std::move(previous->status);
+        status_.generation = generation;
+    }
+    status_.running = false;
+    status_.outcome = ScanOutcome::interrupted;
+    interrupted_at_.reset();
+    const auto failure = refuse(ScanStartError::worker_unavailable);
+    lock.unlock();
+    report_failure("scan.worker", "Scan could not start");
+    return failure;
+}
+
 std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<CarrierAlternatives>> chosen)
 {
     std::unique_lock lock(mutex_);
-    const auto refuse = [this](ScanStartError error) {
-        status_.start_refusal = error;
-        return std::unexpected(error);
-    };
     if (status_.running) { return refuse(ScanStartError::already_running); }
     auto lease = sharing_.reserve();
     if (!lease) { return refuse(ScanStartError::tuner_busy); }
-    const auto complete = lineup_.snapshot();
-    const auto generation = persistence_.begin_scan(complete);
-    if (!generation) {
-        status_.generation = persistence_.generation();
-        return refuse(scan_start_error(generation.error()));
-    }
-    status_.generation = *generation;
+    const auto generation = reserve_generation();
+    if (!generation) { return refuse(generation.error()); }
     std::optional<Previous> previous;
     try {
-        const auto now = clock_();
-        const bool fresh_checkpoint = interrupted_at_ && now >= *interrupted_at_ &&
-            (*interrupted_at_ > std::chrono::steady_clock::time_point::max() - checkpoint_lifetime ||
-                now <= *interrupted_at_ + checkpoint_lifetime);
-        const bool continuing = !chosen && fresh_checkpoint && status_.outcome == ScanOutcome::interrupted && checkpoint_.next_group <= groups_.size();
-        if (!continuing) {
-            previous.emplace(std::move(groups_), base_groups_, std::move(checkpoint_), status_);
-            groups_ = chosen ? std::move(*chosen) : configured_groups_;
-            base_groups_ = groups_.size();
-            checkpoint_ = {};
-        }
-        auto band = continuing ? status_.band : make_band(groups_);
-        auto preview = continuing ? status_.preview : std::vector<std::string>{};
-        ScanStatus next{
-            .running = true,
-            .asked = checkpoint_.next_group,
-            .total = groups_.size(),
-            .services = checkpoint_.found.size(),
-            .outcome = status_.outcome,
-            .resumed_from = continuing ? std::optional(checkpoint_.next_group) : std::nullopt,
-            .issues = checkpoint_.reported_issues(),
-            .band = std::move(band),
-            .preview = std::move(preview),
-            .generation = *generation,
-            .start_refusal = std::nullopt,
-        };
-        auto publication = signals_.begin_scan(lease->tuner(), *generation);
-        status_ = std::move(next);
-        committing_ = false;
-        scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
-            run(std::move(stop), std::move(held), std::move(signal));
-        }, std::move(*lease), std::move(publication));
+        const bool continuing = select_plan(std::move(chosen), previous);
+        auto next = status_of_start(continuing, *generation);
+        launch(std::move(*lease), *generation, std::move(next));
     } catch (...) {
-        // Restores the previous scan state when the worker cannot start.
-        if (previous) {
-            groups_ = std::move(previous->groups);
-            base_groups_ = previous->base_groups;
-            checkpoint_ = std::move(previous->checkpoint);
-            status_ = std::move(previous->status);
-            status_.generation = *generation;
-        }
-        status_.running = false;
-        status_.outcome = ScanOutcome::interrupted;
-        interrupted_at_.reset();
-        const auto failure = refuse(ScanStartError::worker_unavailable);
-        lock.unlock();
-        report_failure("scan.worker", "Scan could not start");
-        return failure;
+        return abandon_start(lock, previous, *generation);
     }
     return {};
 }
-
 void ScanJob::request_stop() noexcept
 {
     const std::scoped_lock lock(mutex_);
@@ -204,10 +231,8 @@ void ScanJob::report_failure(std::string_view site, std::string_view what) noexc
     catch (...) { report_condition(TelemetryLevel::error, site, what); }
 }
 
-void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
+bool ScanJob::receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication, ScanReport& report)
 {
-    ScanReport report;
-    bool checkpoint_valid = true;
     GenerationSignalObserver observer(publication, lease, stop);
     try {
         const std::unique_ptr<Tuner> tuner = tuners_(lease.tuner());
@@ -215,12 +240,16 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
         report = scan_.scan_groups(*tuner, groups_, checkpoint_, [this](const ScanProgress& step) { publish_progress(step); },
             [&stop, &lease] { return stop.stop_requested() || lease.revoked(); }, &observer);
         report.interrupted = report.interrupted || stop.stop_requested() || lease.revoked();
+        return true;
     } catch (...) {
-        checkpoint_valid = false;
         report.interrupted = true;
         report_failure("scan.receive", "Scan reception failed");
+        return false;
     }
-    publication.close();
+}
+
+void ScanJob::end_reception(Lease<ScanClaim>& lease, ScanReport& report)
+{
     // Close the tuner before releasing its reservation.
     const bool revoked = sharing_.release_scan(lease);
     report.interrupted = report.interrupted || revoked;
@@ -230,39 +259,52 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
     if (report.discovery_truncated) {
         report_condition(TelemetryLevel::warning, "scan.discovery", "Discovered carrier limit reached");
     }
+}
 
-    ScanOutcome outcome = ScanOutcome::interrupted;
+ScanOutcome ScanJob::commit(const std::stop_token& stop, ScanReport& report)
+{
     {
         const std::scoped_lock lock(mutex_);
         report.interrupted = report.interrupted || stop.stop_requested();
         committing_ = !report.interrupted;
     }
+    if (report.interrupted) { return ScanOutcome::interrupted; }
     try {
-        if (!report.interrupted) {
-            auto channels = LineupAssembler().assemble(report, checkpoint_.locked_carriers);
-            if (!channels.empty()) {
-                if (const auto saved = persistence_.save(channels); !saved) {
-                    report_condition(TelemetryLevel::warning, "scan.persistence", saved.error());
-                }
-                lineup_.replace(std::move(channels));
-                outcome = ScanOutcome::completed;
-            } else {
-                outcome = ScanOutcome::nothing_found;
-            }
+        auto channels = LineupAssembler().assemble(report, checkpoint_.locked_carriers);
+        if (channels.empty()) { return ScanOutcome::nothing_found; }
+        if (const auto saved = persistence_.save(channels); !saved) {
+            report_condition(TelemetryLevel::warning, "scan.persistence", saved.error());
         }
+        lineup_.replace(std::move(channels));
+        return ScanOutcome::completed;
     } catch (...) {
         report_failure("scan.complete", "Scan completion failed");
+        return ScanOutcome::interrupted;
     }
-    std::optional<std::chrono::steady_clock::time_point> interrupted;
-    if (outcome == ScanOutcome::interrupted && checkpoint_valid) {
-        try { interrupted = clock_(); }
-        catch (...) { report_failure("scan.clock", "Scan checkpoint clock failed"); }
+}
+
+std::optional<std::chrono::steady_clock::time_point> ScanJob::interruption_instant(ScanOutcome outcome, bool checkpoint_valid)
+{
+    if (outcome != ScanOutcome::interrupted || !checkpoint_valid) { return std::nullopt; }
+    try { return clock_(); }
+    catch (...) {
+        report_failure("scan.clock", "Scan checkpoint clock failed");
+        return std::nullopt;
     }
+}
+
+void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
+{
+    ScanReport report;
+    const bool checkpoint_valid = receive(stop, lease, publication, report);
+    publication.close();
+    end_reception(lease, report);
+    const ScanOutcome outcome = commit(stop, report);
+    const auto interrupted = interruption_instant(outcome, checkpoint_valid);
     const std::scoped_lock lock(mutex_);
     interrupted_at_ = interrupted;
     status_.running = false;
     status_.outcome = outcome;
     committing_ = false;
 }
-
 } // namespace qvn::application
