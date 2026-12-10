@@ -69,6 +69,9 @@ public:
     /// @brief The most genres, ratings or components one event may carry.
     static constexpr std::uint64_t most_entries = 256;
 
+    /// @brief The longest stride, in bytes, of a rating or component entry.
+    static constexpr std::uint64_t longest_stride = 4096;
+
     /// @brief Tells whether an event has details worth sending.
     /// @param event The event.
     /// @return False when its details are empty.
@@ -164,7 +167,10 @@ private:
     [[nodiscard]] static std::optional<EventWireRefusal> refusal_of(const qvn_td_event_details& wire) noexcept
     {
         if (wire.size < sizeof(wire)) { return EventWireRefusal::structure_size; }
-        if (wire.rating_size < sizeof(qvn_td_rating) || wire.component_size < sizeof(qvn_td_event_component)) { return EventWireRefusal::entry_size; }
+        if (wire.rating_size < sizeof(qvn_td_rating) || wire.component_size < sizeof(qvn_td_event_component) || wire.rating_size > longest_stride ||
+            wire.component_size > longest_stride) {
+            return EventWireRefusal::entry_size;
+        }
         if (wire.content_count > most_entries || wire.rating_count > most_entries || wire.component_count > most_entries) { return EventWireRefusal::count; }
         if ((wire.content_count != 0 && !wire.content) || (wire.rating_count != 0 && !wire.ratings) ||
             (wire.component_count != 0 && !wire.components)) {

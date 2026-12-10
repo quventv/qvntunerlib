@@ -13,6 +13,7 @@
 #include "application/lineup_source.hpp"
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/hdhomerun_documents.hpp"
+#include "delivery/seat_limit.hpp"
 
 namespace qvn::delivery {
 
@@ -20,6 +21,8 @@ namespace qvn::delivery {
 struct HdHomeRunStreamBounds {
     /// @brief How long a stream that delivers nothing is kept before it ends and frees its tuner.
     std::chrono::milliseconds idle{30'000};
+    /// @brief The most viewers that wait for a tuner a leaving viewer still holds; the next is refused.
+    std::size_t waiting_viewers = 4;
 };
 
 /// @brief Answers an HDHomeRun client: the device, its line-up and its scan status.
@@ -79,6 +82,7 @@ private:
     const application::ScanStatusSource& scans_;
     HdHomeRunStreamBounds bounds_;
     HdHomeRunDocuments documents_;
+    mutable SeatLimit departures_;
 };
 
 } // namespace qvn::delivery

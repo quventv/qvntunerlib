@@ -8,6 +8,7 @@
 #include <thread>
 #include <utility>
 #include "application/channel_number.hpp"
+#include "application/handled_exception.hpp"
 #include "delivery/deadline_stream.hpp"
 #include "delivery/recording_lease_documents.hpp"
 
@@ -87,7 +88,7 @@ HdHomeRunFrontend::HdHomeRunFrontend(DeviceIdentity device, const application::L
     application::ChannelStreams& streams, application::RecordingLeases& recordings, const application::ScanStatusSource& scans,
     std::shared_ptr<application::Diagnostics> diagnostics, HdHomeRunStreamBounds bounds)
     : HttpDeliveryFrontend(std::move(diagnostics)), device_(std::move(device)), lineup_(lineup), streams_(streams), recordings_(recordings),
-      scans_(scans), bounds_(bounds)
+      scans_(scans), bounds_(bounds), departures_(bounds.waiting_viewers)
 {
 }
 
@@ -172,9 +173,12 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
 {
     const bool recording = requester == application::Requester::recording;
     auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
+    if (recording || opened || opened.error() != application::ChannelOpenError::tuner_busy) { return opened; }
     // A viewer that left is noticed late: ask again.
-    for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
-         && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
+    const auto seat = departures_.take();
+    if (!seat) { return opened; }
+    for (const auto until = std::chrono::steady_clock::now() + departure_grace;
+         !opened && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
         std::this_thread::sleep_for(departure_poll);
         opened = streams_.open(number);
     }
@@ -222,7 +226,7 @@ void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_
                 sink.done();
                 return true;
             } catch (...) {
-                diagnostics().error("hdhomerun.stream_failed", "Channel stream could not continue.");
+                diagnostics().error("hdhomerun.stream_failed", "Channel stream could not continue: {}.", application::HandledException().text());
                 return false;
             }
         },

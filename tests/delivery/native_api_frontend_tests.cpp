@@ -352,6 +352,20 @@ TEST_CASE("The HTTP frontend reports an internal provider failure without exposi
     CHECK(healthy->body == "<tv/>");
 }
 
+TEST_CASE("A tuner inventory that throws is refused and the log line names its cause", "[delivery][api]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    Served served(secret, diagnostics);
+    { const std::scoped_lock lock(served.devices.mutex); served.devices.throws = true; }
+    httplib::Client client("127.0.0.1", served.port);
+
+    const auto failure = client.Get("/api/v1/devices");
+
+    REQUIRE(failure);
+    CHECK(failure->status == 503);
+    CHECK(diagnostics->last_message("native.enumeration_failed") == "Tuner enumeration could not complete: fixture inventory failure.");
+}
+
 TEST_CASE("A native scan response is the same whether the port takes its lines or none", "[delivery][api]")
 {
     Served served(secret, std::make_shared<qvn::application::SilentDiagnostics>());

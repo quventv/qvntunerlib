@@ -209,3 +209,22 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     REQUIRE_FALSE(ended.has_value());
     CHECK(ended.error() == application::StreamEnd::source_ended);
 }
+
+TEST_CASE("A batch of packets the bridge refuses is counted and the event reader goes on", "[tsduck][proxy][events]")
+{
+#ifndef QVN_TSDUCK_BRIDGE_AVAILABLE
+    SKIP("The TSDuck C ABI bridge was not supplied");
+#endif
+    const auto decoder = adapters::TsduckDecoding::open();
+    REQUIRE(decoder.has_value());
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore events(100, telemetry);
+    application::SignalBoard signal(1);
+    const qvn::testing::QuietParts quiet(events, signal);
+    const auto reader = (*decoder)->events(quiet.parts());
+    const std::vector<std::uint8_t> cut(100, 0x47);
+
+    CHECK_NOTHROW(reader->read(cut));
+    CHECK_NOTHROW(reader->read(cut));
+    CHECK_NOTHROW(reader->read({}));
+}

@@ -598,15 +598,19 @@ public:
         failed_ = false;
         const bool refused = bridge().event_reader_read(handle_.get(), packets.data(), packets.size()) != QVN_TD_OK;
         report_refused_details(pending_);
+        // A refused batch is counted and skipped.
         if (refused || failed_) {
-            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck event read refused: {}.", bridge().diagnostic(handle_.get())); });
-            throw std::runtime_error("TSDuck event reading failed");
+            ++refused_batches_;
+            bridge().report([&](spdlog::logger& logger) {
+                SPDLOG_LOGGER_ERROR(&logger, "TSDuck event read refused ({} batches so far): {}.", refused_batches_, bridge().diagnostic(handle_.get()));
+            });
         }
     }
 
 private:
     ReceptionParts parts_;
     bool failed_ = false;
+    std::uint64_t refused_batches_ = 0;
     PendingDetails pending_;
     NativeHandle<qvn_td_event_reader, &Bridge::event_reader_destroy> handle_;
 };

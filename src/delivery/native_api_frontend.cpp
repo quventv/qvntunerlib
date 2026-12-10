@@ -8,6 +8,7 @@
 #include <thread>
 #include <utility>
 
+#include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
@@ -183,7 +184,7 @@ void NativeApiFrontend::serve_devices(httplib::Response& response) const
 {
     std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
     try { devices = devices_.list(); }
-    catch (...) { diagnostics().error("native.enumeration_failed", "Tuner enumeration could not complete."); }
+    catch (...) { diagnostics().error("native.enumeration_failed", "Tuner enumeration could not complete: {}.", application::HandledException().text()); }
     if (!devices) {
         diagnostics().warning("native.inventory_failed", "Tuner inventory failed: {}.", application::code_of(devices.error()));
         JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));

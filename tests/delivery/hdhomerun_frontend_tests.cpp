@@ -9,6 +9,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -297,6 +298,34 @@ TEST_CASE("A tuner a leaving viewer still holds is asked again before the channe
     CHECK(rig.streams.asked.size() == 4);
 }
 
+TEST_CASE("Viewers that wait for a busy tuner are bounded and the next is refused at once", "[delivery][frontend][stream]")
+{
+    HdHomeRunStreamBounds bounds;
+    bounds.waiting_viewers = 1;
+    Rig rig(bounds);
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::tuner_busy; }
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    std::array<std::chrono::milliseconds, 3> took{};
+    std::array<int, 3> statuses{};
+    {
+        std::vector<std::jthread> askers;
+        askers.reserve(took.size());
+        for (std::size_t at = 0; at < took.size(); ++at) {
+            askers.emplace_back([&, at] {
+                httplib::Client client("127.0.0.1", port);
+                const auto began = std::chrono::steady_clock::now();
+                const auto answer = client.Get("/auto/v1");
+                took[at] = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
+                statuses[at] = answer ? answer->status : 0;
+            });
+        }
+    }
+
+    CHECK(std::ranges::count(statuses, 503) == 3);
+    CHECK(std::ranges::count_if(took, [](std::chrono::milliseconds each) { return each >= std::chrono::milliseconds(450); }) == 1);
+    rig.frontend.stop();
+}
+
 TEST_CASE("A channel the line-up does not hold is not found, and one without signal is unavailable", "[delivery][frontend][stream]")
 {
     Rig rig;
@@ -472,4 +501,5 @@ TEST_CASE("An unexpected stream reader failure closes that response and leaves t
     CHECK(healthy->status == 200);
     rig.frontend.stop();
     CHECK(rig.streams.open_streams == 0);
+    CHECK_THAT(rig.written(), ContainsSubstring("Channel stream could not continue: Fixture stream failed."));
 }
