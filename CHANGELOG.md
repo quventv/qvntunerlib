@@ -15,7 +15,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Changed
 - Keep the passport of a tuner for ten minutes while its device is unchanged, where every request read the machine again; a Linux passport without statistics, which the frontend states only after a lock, is read again.
-- Keep at most eight mebibytes of teletext pages for a channel, and give them back when its session ends for want of a user.
+- Keep at most 512 teletext pages for a channel, within eight mebibytes, and give them back when its session ends for want of a user.
 - Write the document of a teletext page once while the page is unchanged.
 - Read the transport packets of a teletext session where they arrive and receive from the USB driver without clearing a buffer each time.- Serve the restored line-up at once when a console host restarts with one, and scan in the background as a service does, instead of scanning for minutes before the first client can ask for a channel. A console host with no line-up still scans before it serves, and the line-up is replaced only when the scan completes. The guide is no longer read from the air at that start; when the restored guide holds no event, one refresh of the guide starts when the first scan ends.
 - Guarantee the Windows and Linux payloads only when GCC 16.2 builds them; the macOS payload stays on AppleClang. Windows on Arm is no longer a guaranteed payload, and the Linux builder compiles GCC 16.2.0 from its released sources instead of taking a March 2026 snapshot of the toolchain PPA.

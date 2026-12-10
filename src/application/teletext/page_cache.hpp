@@ -61,9 +61,9 @@ class TeletextPageCache final : public TeletextPageSink {
 public:
     /// @brief The most bytes of pages one cache holds.
     static constexpr std::size_t max_bytes = std::size_t{8} * 1024 * 1024;
-    /// @brief The most pages the cache holds: what `max_bytes` allows.
-    static constexpr std::size_t max_pages = max_bytes / sizeof(TeletextPage);
-    static_assert(max_pages >= 64, "a cache must hold the pages of a service");
+    /// @brief The most pages the cache holds, the same on every platform; they fit in `max_bytes`.
+    static constexpr std::size_t max_pages = 512;
+    static_assert(max_pages * sizeof(TeletextPage) <= max_bytes, "the pages of a cache must fit its bytes");
     /// @brief The most changes the cache remembers.
     static constexpr std::size_t max_changes = 256;
 
