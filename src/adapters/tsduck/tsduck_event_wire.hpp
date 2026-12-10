@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -50,7 +51,7 @@ public:
         std::vector<qvn_td_rating> ratings;
         for (const auto& each : details.ratings) {
             qvn_td_rating wire{};
-            copy_code(each.country, wire.country);
+            copy_code(each.country.view(), wire.country);
             wire.rating = each.rating;
             ratings.push_back(wire);
         }
@@ -60,7 +61,7 @@ public:
             wire.stream_content = each.stream_content;
             wire.component_type = each.component_type;
             wire.component_tag = each.tag;
-            copy_code(each.language, wire.language);
+            copy_code(each.language.view(), wire.language);
             components.push_back(wire);
         }
 
@@ -106,16 +107,16 @@ public:
         const auto* ratings = reinterpret_cast<const std::byte*>(wire.ratings);
         for (std::uint64_t at = 0; at < wire.rating_count; ++at) {
             const auto& each = *reinterpret_cast<const qvn_td_rating*>(ratings + at * wire.rating_size);
-            auto country = letters_of(each.country, true);
-            if (!country || country->size() != 3) { return std::nullopt; }
-            details.ratings.push_back({std::move(*country), each.rating});
+            const auto country = code_in<domain::CountryCode>(each.country);
+            if (!country) { return std::nullopt; }
+            details.ratings.push_back({*country, each.rating});
         }
         const auto* components = reinterpret_cast<const std::byte*>(wire.components);
         for (std::uint64_t at = 0; at < wire.component_count; ++at) {
             const auto& each = *reinterpret_cast<const qvn_td_event_component*>(components + at * wire.component_size);
-            auto language = letters_of(each.language, false);
-            if (!language || (!language->empty() && language->size() != 3)) { return std::nullopt; }
-            details.components.push_back({each.stream_content, each.component_type, each.component_tag, std::move(*language)});
+            const auto language = code_in<domain::LanguageCode>(each.language);
+            if (!language) { return std::nullopt; }
+            details.components.push_back({each.stream_content, each.component_type, each.component_tag, *language});
         }
         return described;
     }
@@ -124,25 +125,24 @@ private:
     static constexpr std::size_t longest_text = 1024 * 1024;
 
     /// @brief Copies a code of up to three letters into a four-byte field, leaving the last byte zero.
-    /// @param code The code.
+    /// @param code The letters of the code.
     /// @param field The field.
-    static void copy_code(const std::string& code, char (&field)[4]) noexcept
+    static void copy_code(std::string_view code, char (&field)[4]) noexcept
     {
-        const std::size_t count = (std::min)(code.size(), std::size_t{3});
-        std::copy_n(code.begin(), count, field);
+        std::copy_n(code.begin(), (std::min)(code.size(), std::size_t{3}), field);
     }
 
-    /// @brief Reads a code of three letters, or none, from a four-byte field.
-    /// @param field The field.
-    /// @param upper Whether the letters must be upper case rather than lower case.
-    /// @return The code, empty when the field starts with a zero, or nothing when it holds anything else than three letters of the case.
-    [[nodiscard]] static std::optional<std::string> letters_of(const char (&field)[4], bool upper)
+    /// @brief Reads a code from a four-byte field.
+    /// @tparam Code The type of the code.
+    /// @param field The field; it ends with a zero byte.
+    /// @return The code, or nothing when the field does not end or holds anything but a code of the type.
+    template <typename Code>
+    [[nodiscard]] static std::optional<Code> code_in(const char (&field)[4])
     {
-        if (field[0] == '\0') { return std::string{}; }
-        std::string code(field, 3);
-        const bool fits = field[3] == '\0' && std::ranges::all_of(code, [upper](char each) { return upper ? (each >= 'A' && each <= 'Z') : (each >= 'a' && each <= 'z'); });
-        if (!fits) { return std::nullopt; }
-        return code;
+        if (field[3] != '\0') { return std::nullopt; }
+        const auto code = Code::from(std::string_view(field));
+        if (!code) { return std::nullopt; }
+        return *code;
     }
 };
 

@@ -28,17 +28,17 @@ public:
     }
     std::string visit(const domain::AudioComponent& component) override
     {
-        return "audio " + number(component.pid()) + " " + number(static_cast<int>(component.codec())) + " '" + component.language() +
+        return "audio " + number(component.pid()) + " " + number(static_cast<int>(component.codec())) + " '" + component.language().text() +
             "' " + number(static_cast<int>(component.purpose()));
     }
     std::string visit(const domain::SubtitleComponent& component) override
     {
-        return "subtitle " + number(component.pid()) + " '" + component.language() + "' " + number(static_cast<int>(component.style())) + " " +
+        return "subtitle " + number(component.pid()) + " '" + component.language().text() + "' " + number(static_cast<int>(component.style())) + " " +
             number(component.composition_page()) + " " + number(component.ancillary_page());
     }
     std::string visit(const domain::TeletextComponent& component) override
     {
-        return "teletext " + number(component.pid()) + " '" + component.language() + "' " + number(static_cast<int>(component.purpose())) +
+        return "teletext " + number(component.pid()) + " '" + component.language().text() + "' " + number(static_cast<int>(component.purpose())) +
             " " + number(component.page());
     }
     std::string visit(const domain::DataComponent& component) override

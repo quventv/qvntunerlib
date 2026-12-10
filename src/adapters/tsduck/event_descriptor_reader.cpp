@@ -73,8 +73,7 @@ public:
     void read(std::span<const std::uint8_t> body, const TextDecoder&, EventFacts& facts) const override
     {
         for (; body.size() >= rating_entry; body = body.subspan(rating_entry)) {
-            auto country = DvbLanguage().upper(body);
-            if (!country.empty()) { facts.ratings.push_back({std::move(country), body[3]}); }
+            if (const auto country = DvbLanguage().upper(body)) { facts.ratings.push_back({*country, body[3]}); }
         }
     }
 };
@@ -95,7 +94,7 @@ public:
 /// @param pieces The pieces in any order.
 /// @param language The language to join.
 /// @return The text of the pieces numbered 0, 1, 2 and so on up to the first number missing.
-std::string joined(const std::vector<EventFacts::ExtendedPiece>& pieces, const std::string& language)
+std::string joined(const std::vector<EventFacts::ExtendedPiece>& pieces, const domain::LanguageCode& language)
 {
     std::vector<const EventFacts::ExtendedPiece*> chosen;
     for (const auto& piece : pieces) {
@@ -155,7 +154,7 @@ EventReading EventDescriptorReader::read(std::span<const DescriptorView> descrip
     }
 
     EventReading reading;
-    std::string language;
+    domain::LanguageCode language;
     if (facts.short_event) {
         reading.title = std::move(facts.short_event->title);
         reading.description = std::move(facts.short_event->description);

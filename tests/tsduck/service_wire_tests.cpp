@@ -60,16 +60,16 @@ public:
     std::string visit(const domain::VideoComponent& component) override { return "video " + n(component.pid()) + " " + n(static_cast<int>(component.codec())); }
     std::string visit(const domain::AudioComponent& component) override
     {
-        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language() + " " + n(static_cast<int>(component.purpose()));
+        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose()));
     }
     std::string visit(const domain::SubtitleComponent& component) override
     {
-        return "subtitle " + n(component.pid()) + " " + component.language() + " " + n(static_cast<int>(component.style())) + " " +
+        return "subtitle " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.style())) + " " +
             n(component.composition_page()) + " " + n(component.ancillary_page());
     }
     std::string visit(const domain::TeletextComponent& component) override
     {
-        return "teletext " + n(component.pid()) + " " + component.language() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
+        return "teletext " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
     }
     std::string visit(const domain::DataComponent& component) override { return "data " + n(component.pid()) + " " + n(component.stream_type()); }
 
@@ -296,7 +296,7 @@ TEST_CASE("A field a kind of component does not use must arrive as zero", "[tsdu
 TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
 {
     domain::ServiceDetails details;
-    details.components.emplace().push_back(std::make_shared<const domain::AudioComponent>(0x101, domain::AudioCodec::mpeg, std::string{}, domain::AudioPurpose::unspecified));
+    details.components.emplace().push_back(std::make_shared<const domain::AudioComponent>(0x101, domain::AudioCodec::mpeg, domain::LanguageCode{}, domain::AudioPurpose::unspecified));
 
     const auto read = ServiceDetailsWire().read(write(service_of(details)).wire);
 

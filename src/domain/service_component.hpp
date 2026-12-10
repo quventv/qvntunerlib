@@ -9,6 +9,10 @@
 #include <string>
 #include <utility>
 
+#include "domain/letter_code.hpp"
+#include "domain/packet_id.hpp"
+#include "domain/teletext_page.hpp"
+
 namespace qvn::domain {
 
 class VideoComponent;
@@ -106,9 +110,6 @@ inline constexpr std::array every_teletext_purpose{TeletextPurpose::initial, Tel
     TeletextPurpose::schedule, TeletextPurpose::hearing_impaired_subtitles};
 static_assert(every_teletext_purpose.size() == static_cast<std::size_t>(TeletextPurpose::hearing_impaired_subtitles) + 1);
 
-/// @brief The first packet identifier no stream may use: identifiers have thirteen bits and the last of them is reserved.
-inline constexpr std::uint16_t packet_id_limit = 0x2000;
-
 /// @brief Answers one question about a component, once per kind of stream.
 /// @tparam Result The type of the answer: a value, never `void` or a reference.
 template <std::movable Result>
@@ -149,7 +150,7 @@ public:
 
     /// @brief Gets the packet identifier the stream travels on.
     /// @return The identifier, below 0x2000.
-    [[nodiscard]] std::uint16_t pid() const noexcept { return pid_; }
+    [[nodiscard]] std::uint16_t pid() const noexcept { return pid_.value(); }
 
     /// @brief Hands the component to the visitor's member for its kind.
     /// @tparam Result The type of the answer.
@@ -178,7 +179,7 @@ protected:
 
     /// @brief Makes a component on a packet identifier.
     /// @param pid The packet identifier.
-    explicit ServiceComponent(std::uint16_t pid) noexcept : pid_(pid) {}
+    explicit ServiceComponent(PacketId pid) noexcept : pid_(pid) {}
 
     ServiceComponent(const ServiceComponent&) = default;
     ServiceComponent& operator=(const ServiceComponent&) = default;
@@ -202,7 +203,7 @@ private:
         mutable std::optional<Result> result;
     };
 
-    std::uint16_t pid_;
+    PacketId pid_;
 };
 
 /// @brief Represents a video stream.
@@ -211,7 +212,7 @@ public:
     /// @brief Makes a video component.
     /// @param pid The packet identifier.
     /// @param codec How the picture is coded.
-    VideoComponent(std::uint16_t pid, VideoCodec codec) noexcept : ServiceComponent(pid), codec_(codec) {}
+    VideoComponent(PacketId pid, VideoCodec codec) noexcept : ServiceComponent(pid), codec_(codec) {}
 
     /// @brief Gets how the picture is coded.
     /// @return The codec.
@@ -230,18 +231,18 @@ public:
     /// @brief Makes an audio component.
     /// @param pid The packet identifier.
     /// @param codec How the sound is coded.
-    /// @param language The ISO 639-2 language code in lower case, or empty when the stream declares none.
+    /// @param language The language code, or none when the stream declares none.
     /// @param purpose What the stream is meant for.
-    AudioComponent(std::uint16_t pid, AudioCodec codec, std::string language, AudioPurpose purpose)
-        : ServiceComponent(pid), codec_(codec), language_(std::move(language)), purpose_(purpose) {}
+    AudioComponent(PacketId pid, AudioCodec codec, LanguageCode language, AudioPurpose purpose) noexcept
+        : ServiceComponent(pid), codec_(codec), language_(language), purpose_(purpose) {}
 
     /// @brief Gets how the sound is coded.
     /// @return The codec.
     [[nodiscard]] AudioCodec codec() const noexcept { return codec_; }
 
     /// @brief Gets the language of the sound.
-    /// @return The ISO 639-2 code in lower case, or empty.
-    [[nodiscard]] const std::string& language() const noexcept { return language_; }
+    /// @return The code, or none.
+    [[nodiscard]] const LanguageCode& language() const noexcept { return language_; }
 
     /// @brief Gets what the stream is meant for.
     /// @return The purpose.
@@ -252,7 +253,7 @@ protected:
 
 private:
     AudioCodec codec_;
-    std::string language_;
+    LanguageCode language_;
     AudioPurpose purpose_;
 };
 
@@ -261,18 +262,18 @@ class SubtitleComponent final : public ServiceComponent {
 public:
     /// @brief Makes a subtitle component.
     /// @param pid The packet identifier.
-    /// @param language The ISO 639-2 language code in lower case, or empty.
+    /// @param language The language code, or none.
     /// @param style How the subtitles are meant to be read.
     /// @param composition_page The composition page the service draws on.
     /// @param ancillary_page The ancillary page it shares with other services, equal to the composition page when none.
-    SubtitleComponent(std::uint16_t pid, std::string language, SubtitleStyle style, std::uint16_t composition_page,
-        std::uint16_t ancillary_page)
-        : ServiceComponent(pid), language_(std::move(language)), style_(style), composition_page_(composition_page),
+    SubtitleComponent(PacketId pid, LanguageCode language, SubtitleStyle style, std::uint16_t composition_page,
+        std::uint16_t ancillary_page) noexcept
+        : ServiceComponent(pid), language_(language), style_(style), composition_page_(composition_page),
           ancillary_page_(ancillary_page) {}
 
     /// @brief Gets the language of the subtitles.
-    /// @return The ISO 639-2 code in lower case, or empty.
-    [[nodiscard]] const std::string& language() const noexcept { return language_; }
+    /// @return The code, or none.
+    [[nodiscard]] const LanguageCode& language() const noexcept { return language_; }
 
     /// @brief Gets how the subtitles are meant to be read.
     /// @return The style.
@@ -290,7 +291,7 @@ protected:
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
-    std::string language_;
+    LanguageCode language_;
     SubtitleStyle style_;
     std::uint16_t composition_page_;
     std::uint16_t ancillary_page_;
@@ -301,15 +302,15 @@ class TeletextComponent final : public ServiceComponent {
 public:
     /// @brief Makes a teletext component.
     /// @param pid The packet identifier.
-    /// @param language The ISO 639-2 language code in lower case, or empty.
+    /// @param language The language code, or none.
     /// @param purpose What the page carries.
-    /// @param page The page number as a viewer types it, from 100 to 899.
-    TeletextComponent(std::uint16_t pid, std::string language, TeletextPurpose purpose, std::uint16_t page)
-        : ServiceComponent(pid), language_(std::move(language)), purpose_(purpose), page_(page) {}
+    /// @param page The page number as a viewer types it.
+    TeletextComponent(PacketId pid, LanguageCode language, TeletextPurpose purpose, TeletextPage page) noexcept
+        : ServiceComponent(pid), language_(language), purpose_(purpose), page_(page) {}
 
     /// @brief Gets the language of the page.
-    /// @return The ISO 639-2 code in lower case, or empty.
-    [[nodiscard]] const std::string& language() const noexcept { return language_; }
+    /// @return The code, or none.
+    [[nodiscard]] const LanguageCode& language() const noexcept { return language_; }
 
     /// @brief Gets what the page carries.
     /// @return The purpose.
@@ -317,15 +318,15 @@ public:
 
     /// @brief Gets the page number.
     /// @return The number a viewer types, from 100 to 899.
-    [[nodiscard]] std::uint16_t page() const noexcept { return page_; }
+    [[nodiscard]] std::uint16_t page() const noexcept { return page_.value(); }
 
 protected:
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
 
 private:
-    std::string language_;
+    LanguageCode language_;
     TeletextPurpose purpose_;
-    std::uint16_t page_;
+    TeletextPage page_;
 };
 
 /// @brief Represents a stream that carries neither pictures, sound, subtitles nor teletext.
@@ -334,7 +335,7 @@ public:
     /// @brief Makes a data component.
     /// @param pid The packet identifier.
     /// @param stream_type The stream type the programme map gives.
-    DataComponent(std::uint16_t pid, std::uint8_t stream_type) noexcept : ServiceComponent(pid), stream_type_(stream_type) {}
+    DataComponent(PacketId pid, std::uint8_t stream_type) noexcept : ServiceComponent(pid), stream_type_(stream_type) {}
 
     /// @brief Gets the stream type.
     /// @return The type from the programme map.

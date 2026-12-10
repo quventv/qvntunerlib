@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "domain/letter_code.hpp"
+
 namespace qvn::domain {
 
 /// @brief Names the genre of an event by the two levels the content descriptor gives.
@@ -23,8 +25,8 @@ struct ContentNibble {
 
 /// @brief Gives the age a broadcaster recommends an event for, in one country.
 struct ParentalRating {
-    /// @brief The ISO 3166 code of the country, three upper case letters.
-    std::string country;
+    /// @brief The ISO 3166 code of the country.
+    CountryCode country;
     /// @brief The rating byte as broadcast: 0 undefined, 1 to 15 for an age of that value plus three, above that the broadcaster's own.
     std::uint8_t rating;
 
@@ -42,8 +44,8 @@ struct EventComponent {
     std::uint8_t component_type;
     /// @brief The tag that matches the stream identifier of the programme map.
     std::uint8_t tag;
-    /// @brief The ISO 639-2 language code in lower case, or empty when the descriptor carries none.
-    std::string language;
+    /// @brief The ISO 639-2 language code, or none when the descriptor carries none.
+    LanguageCode language;
 
     /// @brief Compares two components by value.
     /// @param other The component to compare with.

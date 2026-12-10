@@ -24,18 +24,18 @@ public:
     std::string visit(const domain::AudioComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"audio","codec":"{}","language":{},"purpose":"{}"}})", component.pid(),
-            names_.name_of(component.codec()), JsonText().quoted(component.language()), names_.name_of(component.purpose()));
+            names_.name_of(component.codec()), JsonText().quoted(component.language().view()), names_.name_of(component.purpose()));
     }
     std::string visit(const domain::SubtitleComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"subtitle","language":{},"style":"{}","compositionPage":{},"ancillaryPage":{}}})",
-            component.pid(), JsonText().quoted(component.language()), names_.name_of(component.style()), component.composition_page(),
+            component.pid(), JsonText().quoted(component.language().view()), names_.name_of(component.style()), component.composition_page(),
             component.ancillary_page());
     }
     std::string visit(const domain::TeletextComponent& component) override
     {
         return std::format(R"({{"pid":{},"kind":"teletext","language":{},"purpose":"{}","page":{}}})", component.pid(),
-            JsonText().quoted(component.language()), names_.name_of(component.purpose()), component.page());
+            JsonText().quoted(component.language().view()), names_.name_of(component.purpose()), component.page());
     }
     std::string visit(const domain::DataComponent& component) override
     {

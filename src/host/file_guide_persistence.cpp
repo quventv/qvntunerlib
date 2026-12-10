@@ -55,28 +55,17 @@ constexpr std::uint64_t largest_word = 65'535;
     return text;
 }
 
-/// @brief Reads a code of three letters of one range.
+/// @brief Reads a code of three letters from its stored text.
+/// @tparam Code The type of the code.
 /// @param value The stored string.
-/// @param lowest The first letter of the range.
-/// @param highest The last letter of the range.
 /// @return The code.
-/// @exception std::invalid_argument The string is not three letters of the range.
-[[nodiscard]] std::string three_letters(const Json& value, char lowest, char highest)
+/// @exception std::invalid_argument The string is not a code of the type.
+template <typename Code>
+[[nodiscard]] Code stored_code(const Json& value)
 {
-    auto code = value.get<std::string>();
-    if (code.size() != 3 || !std::ranges::all_of(code, [=](char each) { return each >= lowest && each <= highest; })) {
-        throw std::invalid_argument("code outside snapshot range");
-    }
-    return code;
-}
-
-/// @brief Reads a country code of three capital letters.
-[[nodiscard]] std::string country_code(const Json& value) { return three_letters(value, 'A', 'Z'); }
-
-/// @brief Reads a language code of three lower case letters, or none.
-[[nodiscard]] std::string language_code(const Json& value)
-{
-    return value.get<std::string>().empty() ? std::string() : three_letters(value, 'a', 'z');
+    const auto code = Code::from(value.get<std::string>());
+    if (!code) { throw std::invalid_argument("code outside snapshot range"); }
+    return *code;
 }
 
 [[nodiscard]] Json write_details(const domain::EventDetails& details)
@@ -84,10 +73,10 @@ constexpr std::uint64_t largest_word = 65'535;
     Json content = Json::array();
     for (const auto& each : details.content) { content.push_back(Json::array({each.level1, each.level2, each.user})); }
     Json ratings = Json::array();
-    for (const auto& each : details.ratings) { ratings.push_back({{"country", each.country}, {"rating", each.rating}}); }
+    for (const auto& each : details.ratings) { ratings.push_back({{"country", each.country.text()}, {"rating", each.rating}}); }
     Json components = Json::array();
     for (const auto& each : details.components) {
-        components.push_back({{"streamContent", each.stream_content}, {"componentType", each.component_type}, {"tag", each.tag}, {"language", each.language}});
+        components.push_back({{"streamContent", each.stream_content}, {"componentType", each.component_type}, {"tag", each.tag}, {"language", each.language.text()}});
     }
     return {{"extendedDescription", details.extended_description}, {"content", std::move(content)}, {"ratings", std::move(ratings)},
         {"components", std::move(components)}};
@@ -114,7 +103,7 @@ constexpr std::uint64_t largest_word = 65'535;
 [[nodiscard]] std::vector<domain::ParentalRating> read_ratings(const Json& list)
 {
     std::vector<domain::ParentalRating> ratings;
-    for (const auto& each : bounded_array(list)) { ratings.push_back({country_code(each.at("country")), byte_of(each.at("rating"), largest_byte)}); }
+    for (const auto& each : bounded_array(list)) { ratings.push_back({stored_code<domain::CountryCode>(each.at("country")), byte_of(each.at("rating"), largest_byte)}); }
     return ratings;
 }
 
@@ -123,7 +112,7 @@ constexpr std::uint64_t largest_word = 65'535;
     std::vector<domain::EventComponent> components;
     for (const auto& each : bounded_array(list)) {
         components.push_back({byte_of(each.at("streamContent"), largest_nibble), byte_of(each.at("componentType"), largest_byte),
-            byte_of(each.at("tag"), largest_byte), language_code(each.at("language"))});
+            byte_of(each.at("tag"), largest_byte), stored_code<domain::LanguageCode>(each.at("language"))});
     }
     return components;
 }

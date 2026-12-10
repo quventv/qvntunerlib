@@ -97,11 +97,11 @@ TEST_CASE("A provider and a name with quotes, backslashes and control characters
 {
     domain::ServiceDetails details;
     details.provider = "Pro \"vider\" \\ \n\x01";
-    details.components.emplace().push_back(std::make_shared<const domain::AudioComponent>(1, domain::AudioCodec::aac, "it\"", domain::AudioPurpose::unspecified));
+    details.components.emplace().push_back(std::make_shared<const domain::AudioComponent>(1, domain::AudioCodec::aac, "ita", domain::AudioPurpose::unspecified));
 
     const auto channel = nlohmann::json::parse(ServiceDocuments().channel(numbered(std::move(details), "Na \"me\" \n")));
 
     CHECK(channel.at("provider") == "Pro \"vider\" \\ \n\x01");
     CHECK(channel.at("name") == "Na \"me\" \n");
-    CHECK(channel.at("components")[0].at("language") == "it\"");
+    CHECK(channel.at("components")[0].at("language") == "ita");
 }

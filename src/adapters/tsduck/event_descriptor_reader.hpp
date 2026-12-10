@@ -17,14 +17,14 @@ namespace qvn::adapters {
 struct EventFacts {
     /// @brief The title and short description of a short event descriptor.
     struct ShortEvent {
-        std::string language;
+        domain::LanguageCode language;
         std::string title;
         std::string description;
     };
     /// @brief One piece of the long description, from one extended event descriptor.
     struct ExtendedPiece {
         std::uint8_t number;
-        std::string language;
+        domain::LanguageCode language;
         std::string text;
     };
 

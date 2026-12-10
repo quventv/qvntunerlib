@@ -50,7 +50,7 @@ void add_stream(ts::PMT& map, ts::PID pid, std::uint8_t type, const std::vector<
 class Text final : public domain::ServiceComponentVisitor<std::string> {
 public:
     std::string visit(const domain::VideoComponent& component) override { return "video " + std::to_string(component.pid()); }
-    std::string visit(const domain::AudioComponent& component) override { return "audio " + std::to_string(component.pid()) + " " + component.language(); }
+    std::string visit(const domain::AudioComponent& component) override { return "audio " + std::to_string(component.pid()) + " " + component.language().text(); }
     std::string visit(const domain::SubtitleComponent& component) override { return "subtitle " + std::to_string(component.pid()); }
     std::string visit(const domain::TeletextComponent& component) override { return "teletext " + std::to_string(component.pid()); }
     std::string visit(const domain::DataComponent& component) override { return "data " + std::to_string(component.pid()); }

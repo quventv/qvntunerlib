@@ -47,21 +47,21 @@ struct StreamEntry {
 struct StreamFacts {
     /// @brief One entry of an ISO 639 language descriptor.
     struct Language {
-        std::string code;
+        domain::LanguageCode code;
         domain::AudioPurpose purpose;
     };
     /// @brief One entry of a subtitling descriptor.
     struct Subtitle {
-        std::string code;
+        domain::LanguageCode code;
         domain::SubtitleStyle style;
         std::uint16_t composition_page;
         std::uint16_t ancillary_page;
     };
     /// @brief One entry of a teletext descriptor.
     struct Teletext {
-        std::string code;
+        domain::LanguageCode code;
         domain::TeletextPurpose purpose;
-        std::uint16_t page;
+        domain::TeletextPage page;
     };
 
     /// @brief The sound coding a descriptor names, when one does.

@@ -72,17 +72,17 @@ public:
     std::string visit(const domain::AudioComponent& component) override
     {
         return "audio " + std::to_string(component.pid()) + " " + std::to_string(static_cast<int>(component.codec())) + " " +
-            component.language() + " " + std::to_string(static_cast<int>(component.purpose()));
+            component.language().text() + " " + std::to_string(static_cast<int>(component.purpose()));
     }
     std::string visit(const domain::SubtitleComponent& component) override
     {
-        return "subtitle " + std::to_string(component.pid()) + " " + component.language() + " " +
+        return "subtitle " + std::to_string(component.pid()) + " " + component.language().text() + " " +
             std::to_string(static_cast<int>(component.style())) + " " + std::to_string(component.composition_page()) + " " +
             std::to_string(component.ancillary_page());
     }
     std::string visit(const domain::TeletextComponent& component) override
     {
-        return "teletext " + std::to_string(component.pid()) + " " + component.language() + " " +
+        return "teletext " + std::to_string(component.pid()) + " " + component.language().text() + " " +
             std::to_string(static_cast<int>(component.purpose())) + " " + std::to_string(component.page());
     }
     std::string visit(const domain::DataComponent& component) override

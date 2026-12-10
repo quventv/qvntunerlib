@@ -65,7 +65,7 @@ std::string programme(const GuideEvent& event, std::string_view channel)
     }
     for (const auto& rating : event.details.ratings) {
         if (const auto age = words.minimum_age(rating.rating)) {
-            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country), *age);
+            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country.view()), *age);
         }
     }
     written += "  </programme>\n";

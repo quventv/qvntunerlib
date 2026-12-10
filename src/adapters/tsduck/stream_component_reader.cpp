@@ -119,7 +119,7 @@ public:
             const unsigned units = body[4] & 0x0F;
             if (!purpose || tens > 9 || units > 9) { continue; }
             const unsigned magazine = (body[3] & teletext_magazine_mask) == 0 ? hundreds_magazine : (body[3] & teletext_magazine_mask);
-            facts.teletext.push_back({DvbLanguage().lower(body), *purpose, static_cast<std::uint16_t>(magazine * 100 + tens * 10 + units)});
+            facts.teletext.push_back({DvbLanguage().lower(body), *purpose, domain::TeletextPage(static_cast<std::uint16_t>(magazine * 100 + tens * 10 + units))});
         }
     }
 
@@ -179,7 +179,7 @@ using Components = std::vector<std::shared_ptr<const domain::ServiceComponent>>;
 void add_audio(Components& components, std::uint16_t pid, AudioCodec codec, const StreamFacts& facts)
 {
     if (facts.languages.empty()) {
-        components.push_back(std::make_shared<const domain::AudioComponent>(pid, codec, std::string{}, domain::AudioPurpose::unspecified));
+        components.push_back(std::make_shared<const domain::AudioComponent>(pid, codec, domain::LanguageCode{}, domain::AudioPurpose::unspecified));
         return;
     }
     for (const auto& language : facts.languages) {

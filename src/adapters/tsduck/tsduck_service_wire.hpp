@@ -133,9 +133,8 @@ public:
 private:
     using Component = std::shared_ptr<const domain::ServiceComponent>;
 
-    // The longest text and language code a description carries.
+    // The longest text a description carries.
     static constexpr std::size_t longest_text = 1024 * 1024;
-    static constexpr std::size_t longest_language = 16;
 
     /// @brief Finds why the fixed part of a description is refused.
     /// @param wire The structure.
@@ -259,7 +258,7 @@ private:
             auto wire = begin(component, QVN_TD_COMPONENT_AUDIO);
             wire.codec = static_cast<std::uint8_t>(write_audio(component.codec()));
             wire.purpose = static_cast<std::uint8_t>(write_purpose(component.purpose()));
-            wire.language = {component.language().data(), component.language().size()};
+            wire.language = {component.language().view().data(), component.language().view().size()};
             return wire;
         }
 
@@ -269,7 +268,7 @@ private:
             wire.purpose = static_cast<std::uint8_t>(write_style(component.style()));
             wire.page = component.composition_page();
             wire.ancillary_page = component.ancillary_page();
-            wire.language = {component.language().data(), component.language().size()};
+            wire.language = {component.language().view().data(), component.language().view().size()};
             return wire;
         }
 
@@ -278,7 +277,7 @@ private:
             auto wire = begin(component, QVN_TD_COMPONENT_TELETEXT);
             wire.purpose = static_cast<std::uint8_t>(write_teletext(component.purpose()));
             wire.page = component.page();
-            wire.language = {component.language().data(), component.language().size()};
+            wire.language = {component.language().view().data(), component.language().view().size()};
             return wire;
         }
 
@@ -301,7 +300,7 @@ private:
     };
 
     /// @brief Makes the component of one wire kind from its structure.
-    using ComponentFactory = Component (*)(const qvn_td_component& wire, const std::string& language);
+    using ComponentFactory = Component (*)(const qvn_td_component& wire, const domain::LanguageCode& language);
 
     /// @brief Ties a wire kind of component to the function that reads it.
     struct ComponentRow {
@@ -309,35 +308,36 @@ private:
         ComponentFactory make;
     };
 
-    [[nodiscard]] static Component make_video(const qvn_td_component& wire, const std::string&)
+    [[nodiscard]] static Component make_video(const qvn_td_component& wire, const domain::LanguageCode&)
     {
         if (wire.purpose != 0) { return nullptr; }
         const auto codec = read_listed(domain::every_video_codec, wire.codec, write_video);
         return codec ? std::make_shared<const domain::VideoComponent>(wire.pid, *codec) : nullptr;
     }
 
-    [[nodiscard]] static Component make_audio(const qvn_td_component& wire, const std::string& language)
+    [[nodiscard]] static Component make_audio(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         const auto codec = read_listed(domain::every_audio_codec, wire.codec, write_audio);
         const auto purpose = read_listed(domain::every_audio_purpose, wire.purpose, write_purpose);
         return codec && purpose ? std::make_shared<const domain::AudioComponent>(wire.pid, *codec, language, *purpose) : nullptr;
     }
 
-    [[nodiscard]] static Component make_subtitle(const qvn_td_component& wire, const std::string& language)
+    [[nodiscard]] static Component make_subtitle(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         if (wire.codec != 0) { return nullptr; }
         const auto style = read_listed(domain::every_subtitle_style, wire.purpose, write_style);
         return style ? std::make_shared<const domain::SubtitleComponent>(wire.pid, language, *style, wire.page, wire.ancillary_page) : nullptr;
     }
 
-    [[nodiscard]] static Component make_teletext(const qvn_td_component& wire, const std::string& language)
+    [[nodiscard]] static Component make_teletext(const qvn_td_component& wire, const domain::LanguageCode& language)
     {
         if (wire.codec != 0) { return nullptr; }
         const auto purpose = read_listed(domain::every_teletext_purpose, wire.purpose, write_teletext);
-        return purpose ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, wire.page) : nullptr;
+        const auto page = domain::TeletextPage::from(wire.page);
+        return purpose && page ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, *page) : nullptr;
     }
 
-    [[nodiscard]] static Component make_data(const qvn_td_component& wire, const std::string&)
+    [[nodiscard]] static Component make_data(const qvn_td_component& wire, const domain::LanguageCode&)
     {
         if (wire.purpose != 0) { return nullptr; }
         return std::make_shared<const domain::DataComponent>(wire.pid, wire.codec);
@@ -352,11 +352,12 @@ private:
 
     [[nodiscard]] static Component read_component(const qvn_td_component& wire)
     {
-        if (wire.size < sizeof(qvn_td_component) || wire.pid >= domain::packet_id_limit || !text_fits(wire.language) || wire.language.size > longest_language) {
-            return nullptr;
-        }
+        if (wire.size < sizeof(qvn_td_component) || !domain::PacketId::from(wire.pid) || !text_fits(wire.language)) { return nullptr; }
+        const auto language = domain::LanguageCode::from(copy_of(wire.language));
+        if (!language) { return nullptr; }
         const auto row = std::ranges::find(component_rows, static_cast<std::int32_t>(wire.kind), &ComponentRow::kind);
-        return row == component_rows.end() ? nullptr : row->make(wire, copy_of(wire.language));
-    }};
+        return row == component_rows.end() ? nullptr : row->make(wire, *language);
+    }
+};
 
 } // namespace qvn::adapters

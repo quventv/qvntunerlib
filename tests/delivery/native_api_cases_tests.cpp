@@ -119,14 +119,14 @@ qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
             components.push_back(std::make_shared<const VideoComponent>(pid, names.video_codec(each.at("codec").get<std::string>()).value()));
         } else if (kind == "audio") {
             components.push_back(std::make_shared<const AudioComponent>(pid, names.audio_codec(each.at("codec").get<std::string>()).value(),
-                each.at("language").get<std::string>(), names.audio_purpose(each.at("purpose").get<std::string>()).value()));
+                qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(), names.audio_purpose(each.at("purpose").get<std::string>()).value()));
         } else if (kind == "subtitle") {
-            components.push_back(std::make_shared<const SubtitleComponent>(pid, each.at("language").get<std::string>(),
+            components.push_back(std::make_shared<const SubtitleComponent>(pid, qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(),
                 names.subtitle_style(each.at("style").get<std::string>()).value(), each.at("compositionPage").get<std::uint16_t>(),
                 each.at("ancillaryPage").get<std::uint16_t>()));
         } else if (kind == "teletext") {
-            components.push_back(std::make_shared<const TeletextComponent>(pid, each.at("language").get<std::string>(),
-                names.teletext_purpose(each.at("purpose").get<std::string>()).value(), each.at("page").get<std::uint16_t>()));
+            components.push_back(std::make_shared<const TeletextComponent>(pid, qvn::domain::LanguageCode::from(each.at("language").get<std::string>()).value(),
+                names.teletext_purpose(each.at("purpose").get<std::string>()).value(), qvn::domain::TeletextPage::from(each.at("page").get<std::uint16_t>()).value()));
         } else if (kind == "data") {
             components.push_back(std::make_shared<const DataComponent>(pid, each.at("streamType").get<std::uint8_t>()));
         } else {

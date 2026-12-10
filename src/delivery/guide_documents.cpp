@@ -31,7 +31,7 @@ std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held
     std::string document = "[";
     for (const auto& rating : held) {
         if (const auto age = words.minimum_age(rating.rating)) {
-            document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country), *age);
+            document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country.view()), *age);
         }
     }
     return document + ']';

@@ -96,19 +96,19 @@ public:
     Json visit(const domain::AudioComponent& component) override
     {
         return {{"pid", component.pid()}, {"kind", "audio"}, {"codec", std::string(names_.name_of(component.codec()))},
-            {"language", component.language()}, {"purpose", std::string(names_.name_of(component.purpose()))}};
+            {"language", component.language().text()}, {"purpose", std::string(names_.name_of(component.purpose()))}};
     }
     /// @inheritdoc
     Json visit(const domain::SubtitleComponent& component) override
     {
-        return {{"pid", component.pid()}, {"kind", "subtitle"}, {"language", component.language()},
+        return {{"pid", component.pid()}, {"kind", "subtitle"}, {"language", component.language().text()},
             {"style", std::string(names_.name_of(component.style()))}, {"compositionPage", component.composition_page()},
             {"ancillaryPage", component.ancillary_page()}};
     }
     /// @inheritdoc
     Json visit(const domain::TeletextComponent& component) override
     {
-        return {{"pid", component.pid()}, {"kind", "teletext"}, {"language", component.language()},
+        return {{"pid", component.pid()}, {"kind", "teletext"}, {"language", component.language().text()},
             {"purpose", std::string(names_.name_of(component.purpose()))}, {"page", component.page()}};
     }
     /// @inheritdoc
@@ -146,13 +146,11 @@ private:
     return text;
 }
 
-[[nodiscard]] std::string read_language(const Json& value)
+[[nodiscard]] domain::LanguageCode read_language(const Json& value)
 {
-    auto code = read_text(value, 3, "language");
-    if (!code.empty() && (code.size() != 3 || !std::ranges::all_of(code, [](char each) { return each >= 'a' && each <= 'z'; }))) {
-        throw std::invalid_argument("language outside snapshot bound");
-    }
-    return code;
+    const auto code = domain::LanguageCode::from(read_text(value, domain::LanguageCode::length, "language"));
+    if (!code) { throw std::invalid_argument("language outside snapshot bound"); }
+    return *code;
 }
 
 [[nodiscard]] std::optional<bool> read_flag(const Json& value)
@@ -165,16 +163,16 @@ private:
 using ComponentPtr = std::shared_ptr<const domain::ServiceComponent>;
 
 /// @brief Reads one kind of component from its entry.
-using ComponentReader = ComponentPtr (*)(std::uint16_t pid, const Json& entry);
+using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry);
 
-[[nodiscard]] ComponentPtr read_video(std::uint16_t pid, const Json& entry)
+[[nodiscard]] ComponentPtr read_video(domain::PacketId pid, const Json& entry)
 {
     const auto codec = domain::ServiceVocabulary().video_codec(entry.at("codec").get<std::string>());
     if (!codec) { throw std::invalid_argument("video codec unknown to snapshot"); }
     return std::make_shared<const domain::VideoComponent>(pid, *codec);
 }
 
-[[nodiscard]] ComponentPtr read_audio(std::uint16_t pid, const Json& entry)
+[[nodiscard]] ComponentPtr read_audio(domain::PacketId pid, const Json& entry)
 {
     const domain::ServiceVocabulary names;
     const auto codec = names.audio_codec(entry.at("codec").get<std::string>());
@@ -183,7 +181,7 @@ using ComponentReader = ComponentPtr (*)(std::uint16_t pid, const Json& entry);
     return std::make_shared<const domain::AudioComponent>(pid, *codec, read_language(entry.at("language")), *purpose);
 }
 
-[[nodiscard]] ComponentPtr read_subtitle(std::uint16_t pid, const Json& entry)
+[[nodiscard]] ComponentPtr read_subtitle(domain::PacketId pid, const Json& entry)
 {
     const auto style = domain::ServiceVocabulary().subtitle_style(entry.at("style").get<std::string>());
     if (!style) { throw std::invalid_argument("subtitle style unknown to snapshot"); }
@@ -192,15 +190,15 @@ using ComponentReader = ComponentPtr (*)(std::uint16_t pid, const Json& entry);
         static_cast<std::uint16_t>(unsigned_value(entry.at("ancillaryPage"), 65535)));
 }
 
-[[nodiscard]] ComponentPtr read_teletext(std::uint16_t pid, const Json& entry)
+[[nodiscard]] ComponentPtr read_teletext(domain::PacketId pid, const Json& entry)
 {
     const auto purpose = domain::ServiceVocabulary().teletext_purpose(entry.at("purpose").get<std::string>());
-    const auto page = unsigned_value(entry.at("page"), 899);
-    if (!purpose || page < 100) { throw std::invalid_argument("teletext purpose or page outside snapshot range"); }
-    return std::make_shared<const domain::TeletextComponent>(pid, read_language(entry.at("language")), *purpose, static_cast<std::uint16_t>(page));
+    const auto page = domain::TeletextPage::from(unsigned_value(entry.at("page"), std::numeric_limits<std::uint64_t>::max()));
+    if (!purpose || !page) { throw std::invalid_argument("teletext purpose or page outside snapshot range"); }
+    return std::make_shared<const domain::TeletextComponent>(pid, read_language(entry.at("language")), *purpose, *page);
 }
 
-[[nodiscard]] ComponentPtr read_data(std::uint16_t pid, const Json& entry)
+[[nodiscard]] ComponentPtr read_data(domain::PacketId pid, const Json& entry)
 {
     return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), 255)));
 }
@@ -211,11 +209,12 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
 
 [[nodiscard]] ComponentPtr read_component(const Json& entry)
 {
-    const auto pid = unsigned_value(entry.at("pid"), 0x1FFF);
+    const auto pid = domain::PacketId::from(unsigned_value(entry.at("pid"), std::numeric_limits<std::uint64_t>::max()));
+    if (!pid) { throw std::invalid_argument("packet identifier outside snapshot range"); }
     const auto kind = entry.at("kind").get<std::string>();
     const auto reader = std::ranges::find(component_readers, kind, &std::pair<std::string_view, ComponentReader>::first);
     if (reader == component_readers.end()) { throw std::invalid_argument("component kind unknown to snapshot"); }
-    return reader->second(static_cast<std::uint16_t>(pid), entry);
+    return reader->second(*pid, entry);
 }
 
 [[nodiscard]] domain::ServiceDetails read_details(const Json& document)
