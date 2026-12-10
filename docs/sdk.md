@@ -81,7 +81,7 @@ Each `Channel` carries `details`, a `ServiceDetails`: its `kind` (television, ra
 
 ## Server options
 
-`ServerOptions::token` is empty, which refuses every request that changes the device, or at least sixteen characters. The HDHomeRun and native ports are distinct unless both are zero. The backend has from one to 255 tuners, which a discovery answer can name. `ServerOptions::discovery` answers discovery requests on the address of `DiscoveryOptions::address`, `0.0.0.0` by default, so a request that must stay on this machine names a loopback address. Anything else is `Error::invalid_option`.
+`ServerOptions::token` is empty, which refuses every request that changes the device, or at least sixteen characters. The HDHomeRun and native ports are distinct unless both are zero. The backend has from one to 255 tuners, which a discovery answer can name. `ServerOptions::discovery` answers discovery requests on the address of `DiscoveryOptions::address`, `0.0.0.0` by default, so a request that must stay on this machine names a loopback address; with `ServerOptions::satip` set it also announces the SAT>IP device, which is the one switch for both. Anything else is `Error::invalid_option`.
 
 The native interface of a server serves every route [native-api.md](native-api.md) describes: the line-up, the guide and its refresh, the passports of the devices where the platform reads them, and the teletext of the channels. The refresh it starts is the refresh `Session::start_guide_refresh` starts, so the two never run at once.
 

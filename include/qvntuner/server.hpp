@@ -44,7 +44,8 @@ struct ServerOptions {
     std::string name = "Quven tuner";
     /// @brief The identifier HDHomeRun clients keep the device by.
     std::uint32_t device_id = 0x10AB12CD;
-    /// @brief The answers to discovery requests, given when this holds a value.
+    /// @brief The answers to discovery requests, and the announcement of the SAT>IP device when `satip` holds a value too, given when
+    /// this holds a value; the two are one switch, since both make the device found on the network.
     std::optional<DiscoveryOptions> discovery{};
     /// @brief The SAT>IP frontend, served when this holds a value.
     std::optional<SatIpOptions> satip{};
