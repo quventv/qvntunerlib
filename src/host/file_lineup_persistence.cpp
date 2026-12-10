@@ -1,10 +1,12 @@
 #include "host/file_lineup_persistence.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -17,6 +19,7 @@
 #include "application/carrier_grammar.hpp"
 #include "application/handled_exception.hpp"
 #include "application/multiplex_key.hpp"
+#include "domain/service_vocabulary.hpp"
 #include "host/atomic_snapshot_file.hpp"
 
 namespace qvn::host {
@@ -27,8 +30,10 @@ using Channel = application::Channel;
 constexpr std::size_t maximum_bytes = 16 * 1024 * 1024;
 constexpr std::size_t maximum_channels = 10000;
 constexpr std::size_t maximum_name = 4096;
+constexpr std::size_t maximum_components = 4096;
 constexpr unsigned legacy_version = 1;
-constexpr unsigned version = 2;
+constexpr unsigned numbered_version = 2;
+constexpr unsigned version = 3;
 
 /// @brief Writes all tuning fields through the multiplex hierarchy's pure visitor.
 class CarrierDocument final : public domain::MultiplexVisitor<Json> {
@@ -74,6 +79,159 @@ public:
     return value.get<std::uint64_t>();
 }
 
+/// @brief Writes a stream of a service through the component hierarchy's pure visitor.
+class ComponentDocument final : public domain::ServiceComponentVisitor<Json> {
+public:
+    /// @inheritdoc
+    Json visit(const domain::VideoComponent& component) override
+    {
+        return {{"pid", component.pid()}, {"kind", "video"}, {"codec", std::string(names_.name_of(component.codec()))}};
+    }
+    /// @inheritdoc
+    Json visit(const domain::AudioComponent& component) override
+    {
+        return {{"pid", component.pid()}, {"kind", "audio"}, {"codec", std::string(names_.name_of(component.codec()))},
+            {"language", component.language()}, {"purpose", std::string(names_.name_of(component.purpose()))}};
+    }
+    /// @inheritdoc
+    Json visit(const domain::SubtitleComponent& component) override
+    {
+        return {{"pid", component.pid()}, {"kind", "subtitle"}, {"language", component.language()},
+            {"style", std::string(names_.name_of(component.style()))}, {"compositionPage", component.composition_page()},
+            {"ancillaryPage", component.ancillary_page()}};
+    }
+    /// @inheritdoc
+    Json visit(const domain::TeletextComponent& component) override
+    {
+        return {{"pid", component.pid()}, {"kind", "teletext"}, {"language", component.language()},
+            {"purpose", std::string(names_.name_of(component.purpose()))}, {"page", component.page()}};
+    }
+    /// @inheritdoc
+    Json visit(const domain::DataComponent& component) override
+    {
+        return {{"pid", component.pid()}, {"kind", "data"}, {"streamType", component.stream_type()}};
+    }
+
+private:
+    domain::ServiceVocabulary names_;
+};
+
+[[nodiscard]] Json write_details(const domain::ServiceDetails& details)
+{
+    Json components = nullptr;
+    if (details.components) {
+        if (details.components->size() > maximum_components) { throw std::invalid_argument("too many components for snapshot"); }
+        components = Json::array();
+        ComponentDocument document;
+        for (const auto& component : *details.components) {
+            if (!component) { throw std::invalid_argument("snapshot component missing"); }
+            components.push_back(component->accept(document));
+        }
+    }
+    const auto flag = [](const std::optional<bool>& value) { return value ? Json(*value) : Json(nullptr); };
+    return {{"serviceType", details.service_type ? Json(*details.service_type) : Json(nullptr)},
+        {"kind", std::string(code_of(details.kind))}, {"provider", details.provider}, {"scrambled", flag(details.scrambled)},
+        {"highDefinition", flag(details.high_definition)}, {"components", std::move(components)}};
+}
+
+[[nodiscard]] std::string read_text(const Json& value, std::size_t longest, std::string_view what)
+{
+    auto text = value.get<std::string>();
+    if (text.size() > longest || text.find('\0') != std::string::npos) { throw std::invalid_argument(std::string(what) + " outside snapshot bound"); }
+    return text;
+}
+
+[[nodiscard]] std::string read_language(const Json& value)
+{
+    auto code = read_text(value, 3, "language");
+    if (!code.empty() && (code.size() != 3 || !std::ranges::all_of(code, [](char each) { return each >= 'a' && each <= 'z'; }))) {
+        throw std::invalid_argument("language outside snapshot bound");
+    }
+    return code;
+}
+
+[[nodiscard]] std::optional<bool> read_flag(const Json& value)
+{
+    if (value.is_null()) { return std::nullopt; }
+    if (!value.is_boolean()) { throw std::invalid_argument("flag outside snapshot range"); }
+    return value.get<bool>();
+}
+
+using ComponentPtr = std::shared_ptr<const domain::ServiceComponent>;
+
+/// @brief Reads one kind of component from its entry.
+using ComponentReader = ComponentPtr (*)(std::uint16_t pid, const Json& entry);
+
+[[nodiscard]] ComponentPtr read_video(std::uint16_t pid, const Json& entry)
+{
+    const auto codec = domain::ServiceVocabulary().video_codec(entry.at("codec").get<std::string>());
+    if (!codec) { throw std::invalid_argument("video codec unknown to snapshot"); }
+    return std::make_shared<const domain::VideoComponent>(pid, *codec);
+}
+
+[[nodiscard]] ComponentPtr read_audio(std::uint16_t pid, const Json& entry)
+{
+    const domain::ServiceVocabulary names;
+    const auto codec = names.audio_codec(entry.at("codec").get<std::string>());
+    const auto purpose = names.audio_purpose(entry.at("purpose").get<std::string>());
+    if (!codec || !purpose) { throw std::invalid_argument("audio codec or purpose unknown to snapshot"); }
+    return std::make_shared<const domain::AudioComponent>(pid, *codec, read_language(entry.at("language")), *purpose);
+}
+
+[[nodiscard]] ComponentPtr read_subtitle(std::uint16_t pid, const Json& entry)
+{
+    const auto style = domain::ServiceVocabulary().subtitle_style(entry.at("style").get<std::string>());
+    if (!style) { throw std::invalid_argument("subtitle style unknown to snapshot"); }
+    return std::make_shared<const domain::SubtitleComponent>(pid, read_language(entry.at("language")), *style,
+        static_cast<std::uint16_t>(unsigned_value(entry.at("compositionPage"), 65535)),
+        static_cast<std::uint16_t>(unsigned_value(entry.at("ancillaryPage"), 65535)));
+}
+
+[[nodiscard]] ComponentPtr read_teletext(std::uint16_t pid, const Json& entry)
+{
+    const auto purpose = domain::ServiceVocabulary().teletext_purpose(entry.at("purpose").get<std::string>());
+    const auto page = unsigned_value(entry.at("page"), 899);
+    if (!purpose || page < 100) { throw std::invalid_argument("teletext purpose or page outside snapshot range"); }
+    return std::make_shared<const domain::TeletextComponent>(pid, read_language(entry.at("language")), *purpose, static_cast<std::uint16_t>(page));
+}
+
+[[nodiscard]] ComponentPtr read_data(std::uint16_t pid, const Json& entry)
+{
+    return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), 255)));
+}
+
+// Each kind a snapshot may name is read by the function on its row.
+constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_readers{{
+    {"video", &read_video}, {"audio", &read_audio}, {"subtitle", &read_subtitle}, {"teletext", &read_teletext}, {"data", &read_data}}};
+
+[[nodiscard]] ComponentPtr read_component(const Json& entry)
+{
+    const auto pid = unsigned_value(entry.at("pid"), 0x1FFF);
+    const auto kind = entry.at("kind").get<std::string>();
+    const auto reader = std::ranges::find(component_readers, kind, &std::pair<std::string_view, ComponentReader>::first);
+    if (reader == component_readers.end()) { throw std::invalid_argument("component kind unknown to snapshot"); }
+    return reader->second(static_cast<std::uint16_t>(pid), entry);
+}
+
+[[nodiscard]] domain::ServiceDetails read_details(const Json& document)
+{
+    if (!document.is_object()) { throw std::invalid_argument("service details outside snapshot range"); }
+    domain::ServiceDetails details;
+    if (const auto& type = document.at("serviceType"); !type.is_null()) { details.service_type = static_cast<std::uint8_t>(unsigned_value(type, 255)); }
+    const auto kind = domain::ServiceVocabulary().service_kind(document.at("kind").get<std::string>());
+    if (!kind) { throw std::invalid_argument("service kind unknown to snapshot"); }
+    details.kind = *kind;
+    details.provider = read_text(document.at("provider"), maximum_name, "provider");
+    details.scrambled = read_flag(document.at("scrambled"));
+    details.high_definition = read_flag(document.at("highDefinition"));
+    const auto& components = document.at("components");
+    if (components.is_null()) { return details; }
+    if (!components.is_array() || components.size() > maximum_components) { throw std::invalid_argument("component count outside snapshot bound"); }
+    auto& read = details.components.emplace();
+    for (const auto& each : components) { read.push_back(read_component(each)); }
+    return details;
+}
+
 [[nodiscard]] std::shared_ptr<const domain::Multiplex> read_carrier(const Json& carrier)
 {
     const auto delivery = carrier.at("delivery").get<std::string>();
@@ -114,7 +272,7 @@ struct Snapshot {
 [[nodiscard]] Snapshot read_snapshot(const Json& document)
 {
     const auto stored_version = unsigned_value(document.at("version"), std::numeric_limits<unsigned>::max());
-    if (stored_version != legacy_version && stored_version != version) {
+    if (stored_version != legacy_version && stored_version != numbered_version && stored_version != version) {
         throw std::invalid_argument("snapshot version unsupported");
     }
     const auto generation = stored_version == legacy_version ? std::uint64_t{0} :
@@ -148,8 +306,10 @@ struct Snapshot {
         }
         auto carrier = read_carrier(entry.at("carrier"));
         const auto identity = application::MultiplexKeyReader().read(*carrier);
+        // A snapshot before version three describes no service beyond its name.
+        auto details = stored_version == version ? read_details(entry.at("details")) : domain::ServiceDetails{};
         channels.push_back(Channel{application::NumberedService{application::ScannedService{
-            network, transport, domain::ServiceId(service), lcn, std::move(name), identity}, number}, std::move(carrier)});
+            network, transport, domain::ServiceId(service), lcn, std::move(name), identity, std::move(details)}, number}, std::move(carrier)});
     }
     return {std::move(channels), generation};
 }
@@ -167,7 +327,7 @@ struct Snapshot {
         }
         entries.push_back({{"number", channel.numbered.number}, {"network", service.original_network}, {"transport", service.transport_stream},
             {"service", service.service.value()}, {"lcn", service.lcn ? Json(service.lcn->value()) : Json(nullptr)}, {"name", service.name},
-            {"carrier", channel.carrier->accept(carrier)}});
+            {"carrier", channel.carrier->accept(carrier)}, {"details", write_details(service.details)}});
     }
     return {{"version", version}, {"scanGeneration", generation}, {"channels", std::move(entries)}};
 }
