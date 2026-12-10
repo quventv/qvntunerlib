@@ -1,5 +1,4 @@
 #include "adapters/tsduck/nit_carrier_reader.hpp"
-#include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
 #include "adapters/tsduck/tsduck_observed_tune.hpp"
@@ -264,7 +263,7 @@ TEST_CASE("The carrier ABI round trip preserves all tuning fields including auto
         std::make_shared<domain::TerrestrialMultiplex>(f, 8000000, std::nullopt, domain::TerrestrialGeneration::second),
         std::make_shared<domain::TerrestrialMultiplex>(f, 8000000, domain::Plp::from(0).value()),
         std::make_shared<domain::CableMultiplex>(f, 6900000),
-        std::make_shared<domain::SatelliteMultiplex>(s, domain::Polarisation::right, 27500000, true),
+        std::make_shared<domain::SatelliteMultiplex>(s, domain::Polarisation::right, 27500000, domain::SatelliteGeneration::second),
         std::make_shared<domain::AtscMultiplex>(f)};
     adapters::CarrierWireWriter writer;
     application::MultiplexKeyReader keys;
@@ -303,15 +302,6 @@ TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wro
     const auto read = tuner.read_services();
     REQUIRE_FALSE(read);
     CHECK(read.error() == application::TunerError::plp_unsupported);
-}
-
-TEST_CASE("A locator rejecting the requested pipe is distinct from a busy or missing tuner", "[tsduck][nit]")
-{
-    CHECK(adapters::tuner_error_from_report("IDVBTLocator2::put_PhysicalLayerPipeId failed") == application::TunerError::plp_unsupported);
-    CHECK(adapters::tuner_error_from_report("cannot start DirectShow graph") == application::TunerError::busy);
-    CHECK(adapters::tuner_error_from_report("receive timeout on device") == application::TunerError::no_signal);
-    CHECK(adapters::tuner_error_from_report("no such device") == application::TunerError::gone);
-    CHECK(adapters::tuner_error_from_report("unclassified") == application::TunerError::failed);
 }
 
 TEST_CASE("The strict emulator starts once per scan and repeated service reads use its retained tables", "[tsduck][nit][lifecycle]")

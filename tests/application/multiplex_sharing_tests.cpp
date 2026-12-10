@@ -194,10 +194,11 @@ TEST_CASE("Many threads leasing and leaving leave every tuner free", "[applicati
 TEST_CASE("One satellite frequency on two polarisations is two multiplexes", "[application][sharing]")
 {
     using qvn::domain::Polarisation;
+    using qvn::domain::SatelliteGeneration;
     using qvn::domain::SatelliteMultiplex;
     const auto transponder = Frequency::from_hertz(11'766'000'000).value();
-    const auto horizontal = MultiplexKeyReader().read(SatelliteMultiplex(transponder, Polarisation::horizontal, 29'900'000, true));
-    const auto vertical = MultiplexKeyReader().read(SatelliteMultiplex(transponder, Polarisation::vertical, 29'900'000, true));
+    const auto horizontal = MultiplexKeyReader().read(SatelliteMultiplex(transponder, Polarisation::horizontal, 29'900'000, SatelliteGeneration::second));
+    const auto vertical = MultiplexKeyReader().read(SatelliteMultiplex(transponder, Polarisation::vertical, 29'900'000, SatelliteGeneration::second));
     MultiplexSharing sharing(1, std::chrono::milliseconds(200));
 
     const auto first = sharing.lease<ViewerClaim>(horizontal);

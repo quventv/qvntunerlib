@@ -93,7 +93,9 @@ InitialScanResult scan(const application::TunerBackend& backend, std::vector<app
         SPDLOG_LOGGER_INFO(&log, "Scanned {} of {} carriers, {} services so far.", step.asked, step.total, step.services);
     }, [&lifecycle] { return lifecycle.stop_requested(); });
     for (const application::SkippedCarrier& skipped : report.skipped) {
-        SPDLOG_LOGGER_WARN(&log, "Carrier {} Hz gave nothing: {}.", skipped.multiplex.frequency.hertz(), application::code_of(skipped.reason));
+        // Most of a scanned band is silent.
+        SPDLOG_LOGGER_CALL(&log, skipped.reason == application::TunerError::no_signal ? spdlog::level::info : spdlog::level::warn,
+            "Carrier {} Hz gave nothing: {}.", skipped.multiplex.frequency.hertz(), application::code_of(skipped.reason));
     }
     if (report.tuner_left()) {
         SPDLOG_LOGGER_ERROR(&log, "The tuner left during the scan.");

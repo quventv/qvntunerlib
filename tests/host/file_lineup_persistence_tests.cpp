@@ -74,8 +74,8 @@ TEST_CASE("Lineup snapshots round-trip every delivery and preserve assigned numb
         channel(2, 1024, std::make_shared<domain::TerrestrialMultiplex>(frequency, 7'000'000, std::nullopt, domain::TerrestrialGeneration::second)),
         channel(3, 1025, std::make_shared<domain::TerrestrialMultiplex>(frequency, 8'000'000, domain::Plp::from(255).value())),
         channel(4, 1026, std::make_shared<domain::CableMultiplex>(frequency, 6'900'000)),
-        channel(5, 1027, std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::vertical, 27'500'000, false)),
-        channel(6, 1028, std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::right, 29'500'000, true)),
+        channel(5, 1027, std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::vertical, 27'500'000, domain::SatelliteGeneration::first)),
+        channel(6, 1028, std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::right, 29'500'000, domain::SatelliteGeneration::second)),
         channel(7, 1029, std::make_shared<domain::AtscMultiplex>(frequency)),
     };
     REQUIRE(fixture.store.save(channels).has_value());

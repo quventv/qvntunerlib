@@ -180,6 +180,14 @@ private:
     std::uint32_t symbol_rate_;
 };
 
+/// @brief Names the generation of a satellite broadcast.
+enum class SatelliteGeneration {
+    /// @brief DVB-S.
+    first,
+    /// @brief DVB-S2.
+    second,
+};
+
 /// @brief Represents a DVB-S or DVB-S2 multiplex on a transponder.
 class SatelliteMultiplex final : public Multiplex {
 public:
@@ -187,9 +195,9 @@ public:
     /// @param frequency The transponder frequency, before any block converter.
     /// @param polarisation The polarisation it is sent on.
     /// @param symbol_rate The symbol rate in symbols per second.
-    /// @param second_generation Whether it is DVB-S2.
-    SatelliteMultiplex(Frequency frequency, Polarisation polarisation, std::uint32_t symbol_rate, bool second_generation) noexcept
-        : Multiplex(frequency), polarisation_(polarisation), symbol_rate_(symbol_rate), second_generation_(second_generation)
+    /// @param generation The generation.
+    SatelliteMultiplex(Frequency frequency, Polarisation polarisation, std::uint32_t symbol_rate, SatelliteGeneration generation) noexcept
+        : Multiplex(frequency), polarisation_(polarisation), symbol_rate_(symbol_rate), generation_(generation)
     {
     }
 
@@ -201,9 +209,9 @@ public:
     /// @return The rate in symbols per second.
     [[nodiscard]] std::uint32_t symbol_rate() const noexcept { return symbol_rate_; }
 
-    /// @brief Determines whether the multiplex is of the second generation.
-    /// @return `true` for DVB-S2; `false` for DVB-S.
-    [[nodiscard]] bool second_generation() const noexcept { return second_generation_; }
+    /// @brief Gets whether the multiplex is DVB-S or DVB-S2.
+    /// @return The generation.
+    [[nodiscard]] SatelliteGeneration generation() const noexcept { return generation_; }
 
 protected:
     void dispatch_to(const DispatchBase& dispatch) const override { dispatch.on(*this); }
@@ -211,7 +219,7 @@ protected:
 private:
     Polarisation polarisation_;
     std::uint32_t symbol_rate_;
-    bool second_generation_;
+    SatelliteGeneration generation_;
 };
 
 /// @brief Represents a terrestrial ATSC multiplex, whose frequency says all a tuner needs.

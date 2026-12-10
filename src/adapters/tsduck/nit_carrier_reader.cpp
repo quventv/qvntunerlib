@@ -52,7 +52,8 @@ Carrier described_carrier(const ts::ModulationArgs& args)
     }
     if ((delivery == ts::DS_DVB_S || delivery == ts::DS_DVB_S2) && args.symbol_rate && *args.symbol_rate != 0 && args.polarity) {
         if (const auto pol = polarisation(*args.polarity)) {
-            return std::make_shared<domain::SatelliteMultiplex>(*frequency, *pol, *args.symbol_rate, delivery == ts::DS_DVB_S2);
+            return std::make_shared<domain::SatelliteMultiplex>(*frequency, *pol, *args.symbol_rate,
+                delivery == ts::DS_DVB_S2 ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
         }
     }
     return {};

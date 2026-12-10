@@ -42,7 +42,7 @@ TEST_CASE("Carrier grammar keeps the complete delivery parameters and legacy spe
     CHECK(transpose.frequency().hertz() == 11700000000ULL);
     CHECK(transpose.polarisation() == domain::Polarisation::vertical);
     CHECK(transpose.symbol_rate() == 27500000);
-    CHECK(transpose.second_generation());
+    CHECK(transpose.generation() == domain::SatelliteGeneration::second);
 
     const auto atsc = application::CarrierGrammar::parse("a:573000000");
     REQUIRE(atsc);
@@ -142,7 +142,7 @@ TEST_CASE("Every multiplex leaf has a carrier spelling that recreates its identi
     const std::array<std::shared_ptr<const domain::Multiplex>, 4> leaves{
         std::make_shared<domain::TerrestrialMultiplex>(terrestrial, 8000000, std::nullopt),
         std::make_shared<domain::CableMultiplex>(terrestrial, 6900000),
-        std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::vertical, 27500000, true),
+        std::make_shared<domain::SatelliteMultiplex>(satellite, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::second),
         std::make_shared<domain::AtscMultiplex>(terrestrial),
     };
     CarrierSpelling spelling;

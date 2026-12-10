@@ -97,7 +97,8 @@ private:
     MultiplexKey visit(const domain::SatelliteMultiplex& multiplex) override
     {
         return {multiplex.frequency(), std::nullopt, multiplex.polarisation(),
-            multiplex.second_generation() ? MultiplexDelivery::dvb_s2 : MultiplexDelivery::dvb_s, 0, multiplex.symbol_rate()};
+            multiplex.generation() == domain::SatelliteGeneration::second ? MultiplexDelivery::dvb_s2 : MultiplexDelivery::dvb_s,
+            0, multiplex.symbol_rate()};
     }
 
     MultiplexKey visit(const domain::AtscMultiplex& multiplex) override

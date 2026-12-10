@@ -131,7 +131,8 @@ public:
         if (!pol) { return std::unexpected(pol.error()); }
         const auto symbols = symbol_rate(fields[3]);
         if (!symbols) { return std::unexpected(symbols.error()); }
-        return std::shared_ptr<const domain::Multiplex>(std::make_shared<domain::SatelliteMultiplex>(carrier, *pol, *symbols, fields.size() == 5));
+        return std::shared_ptr<const domain::Multiplex>(std::make_shared<domain::SatelliteMultiplex>(carrier, *pol, *symbols,
+            fields.size() == 5 ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first));
     }
 };
 

@@ -56,7 +56,7 @@ public:
         case domain::Polarisation::right: polarisation = "r"; break;
         }
         return {{"delivery", "satellite"}, {"frequency", carrier.frequency().hertz()}, {"symbolRate", carrier.symbol_rate()},
-            {"polarisation", polarisation}, {"generation", carrier.second_generation() ? 2u : 1u}};
+            {"polarisation", polarisation}, {"generation", carrier.generation() == domain::SatelliteGeneration::second ? 2u : 1u}};
     }
     /// @inheritdoc
     Json visit(const domain::AtscMultiplex& carrier) override

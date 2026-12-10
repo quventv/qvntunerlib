@@ -230,7 +230,8 @@ private:
             else { diagnostic_->ended(); }
         } else if (failure) {
             try {
-                SPDLOG_LOGGER_ERROR(spdlog::default_logger(), "Packet input reception failed: {}.", application::code_of(*failure));
+                SPDLOG_LOGGER_CALL(spdlog::default_logger(), application::is_fault(*failure) ? spdlog::level::err : spdlog::level::warn,
+                    "Packet input reception failed: {}.", application::code_of(*failure));
             } catch (...) { /* No diagnostic receiver was supplied. */ }
         }
     }

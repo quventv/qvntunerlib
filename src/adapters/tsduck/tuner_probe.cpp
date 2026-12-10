@@ -35,7 +35,8 @@ public:
     {
         try {
             if (reason == application::TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "Probe stream cancelled."); return; }
-            SPDLOG_LOGGER_ERROR(logger_, "Probe stream failed: {}.", application::code_of(reason));
+            SPDLOG_LOGGER_CALL(logger_, application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn,
+                "Probe stream failed: {}.", application::code_of(reason));
         } catch (...) {}
     }
 private:

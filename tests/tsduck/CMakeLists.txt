@@ -10,6 +10,7 @@ if(NOT (WIN32 OR APPLE) OR TARGET qvn_tsduck_native)
         ../../src/host/backend_catalogue.cpp
         ../support/no_dialogs.cpp
         event_reader_tests.cpp
+        failure_map_tests.cpp
         nit_carrier_tests.cpp
         nit_gap_tests.cpp
         platform_lifetime_tests.cpp
@@ -43,7 +44,8 @@ endif()
 
 if(WIN32 OR APPLE)
     find_package(spdlog CONFIG REQUIRED)
-    add_executable(qvn_tsduck_proxy_tests proxy_tests.cpp ../support/no_dialogs.cpp)
+    # The failure map names no TSDuck type: the host compiles it too.
+    add_executable(qvn_tsduck_proxy_tests proxy_tests.cpp failure_map_tests.cpp ../support/no_dialogs.cpp)
     target_link_libraries(qvn_tsduck_proxy_tests PRIVATE qvn::tsduck Catch2::Catch2WithMain spdlog::spdlog)
     qvn_target_warnings(qvn_tsduck_proxy_tests)
     if(TARGET qvn_tsduck_bridge)

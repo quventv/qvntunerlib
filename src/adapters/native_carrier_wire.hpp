@@ -34,7 +34,7 @@ public:
         }
         if (polarisation < QVN_NATIVE_HORIZONTAL || polarisation > QVN_NATIVE_RIGHT) { throw std::invalid_argument("polarisation"); }
         return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, -1,
-            polarisation, mux.second_generation() ? 1 : 0};
+            polarisation, mux.generation() == domain::SatelliteGeneration::second ? 1 : 0};
     }
 
     qvn_native_carrier visit(const domain::AtscMultiplex& mux) override
@@ -83,7 +83,8 @@ public:
         case QVN_NATIVE_RIGHT: polarisation = domain::Polarisation::right; break;
         default: throw std::invalid_argument("polarisation");
         }
-        return std::make_shared<domain::SatelliteMultiplex>(*frequency, polarisation, value.symbol_rate, value.second_generation == 1);
+        return std::make_shared<domain::SatelliteMultiplex>(*frequency, polarisation, value.symbol_rate,
+            value.second_generation == 1 ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
     }
     case QVN_NATIVE_ATSC:
         if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {

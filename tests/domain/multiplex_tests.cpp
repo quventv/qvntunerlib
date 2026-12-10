@@ -21,7 +21,7 @@ public:
 
     std::string visit(const SatelliteMultiplex& multiplex) override
     {
-        return std::string(multiplex.second_generation() ? "satellite2 " : "satellite ") + std::to_string(multiplex.symbol_rate());
+        return std::string(multiplex.generation() == SatelliteGeneration::second ? "satellite2 " : "satellite ") + std::to_string(multiplex.symbol_rate());
     }
 
     std::string visit(const AtscMultiplex& multiplex) override { return "atsc " + std::to_string(multiplex.frequency().hertz()); }
@@ -36,7 +36,7 @@ TEST_CASE("A list of mixed multiplexes answers each by its own kind", "[domain][
     found.push_back(std::make_unique<TerrestrialMultiplex>(carrier, 8'000'000, std::nullopt));
     found.push_back(std::make_unique<CableMultiplex>(carrier, 6'900'000));
     found.push_back(std::make_unique<TerrestrialMultiplex>(carrier, 7'000'000, Plp::from(3).value()));
-    found.push_back(std::make_unique<SatelliteMultiplex>(Frequency::from_hertz(11'766'000'000).value(), Polarisation::vertical, 29'900'000, true));
+    found.push_back(std::make_unique<SatelliteMultiplex>(Frequency::from_hertz(11'766'000'000).value(), Polarisation::vertical, 29'900'000, SatelliteGeneration::second));
     found.push_back(std::make_unique<AtscMultiplex>(carrier));
     Describe describe;
 

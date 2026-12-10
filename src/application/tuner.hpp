@@ -2,9 +2,11 @@
 
 #include "application/scan_signal_observer.hpp"
 
-#include <expected>
+#include <array>
 #include <cstdint>
+#include <expected>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -56,6 +58,27 @@ enum class TunerError {
         return "tuner.cancelled";
     }
     return "tuner.unknown";
+}
+
+/// @brief Reads a tuner failure from its stable code.
+/// @param code The code, as `code_of` writes it.
+/// @return The failure, or nothing for a code no failure carries.
+[[nodiscard]] constexpr std::optional<TunerError> tuner_error_of(std::string_view code) noexcept
+{
+    constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed,
+        TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+    for (const TunerError each : all) {
+        if (code_of(each) == code) { return each; }
+    }
+    return std::nullopt;
+}
+
+/// @brief Determines whether a failure is a fault of the software rather than a condition of the antenna or the device.
+/// @param error The failure.
+/// @return `true` for a failure this build does not name; otherwise, `false`.
+[[nodiscard]] constexpr bool is_fault(TunerError error) noexcept
+{
+    return error == TunerError::failed;
 }
 
 /// @brief Defines what a scan asks of one tuner.

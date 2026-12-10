@@ -36,7 +36,7 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
     const auto selected = channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, *domain::Plp::from(1)));
     REQUIRE_FALSE(selected);
     CHECK(selected.error() == application::TunerError::plp_unsupported);
-    CHECK_FALSE(channel.encode(domain::SatelliteMultiplex(frequency, domain::Polarisation::horizontal, 27'500'000, true)));
+    CHECK_FALSE(channel.encode(domain::SatelliteMultiplex(frequency, domain::Polarisation::horizontal, 27'500'000, domain::SatelliteGeneration::second)));
     CHECK_FALSE(channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(12'750'000'000))));
     CHECK_FALSE(channel.encode(domain::TerrestrialMultiplex(frequency, 7'500'000, std::nullopt)));
     REQUIRE((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000"));

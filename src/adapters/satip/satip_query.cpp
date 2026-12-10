@@ -70,9 +70,10 @@ std::expected<std::string, TunerError> SatIpQuery::visit(const domain::Satellite
     case domain::Polarisation::right: polarisation = 'r'; break;
     }
     if (polarisation == '\0') { return std::unexpected(TunerError::failed); }
+    const bool second = multiplex.generation() == domain::SatelliteGeneration::second;
     std::string query = std::format("src=1&freq={}&pol={}&msys={}&sr={}", frequency(multiplex.frequency()), polarisation,
-        multiplex.second_generation() ? "dvbs2" : "dvbs", symbols(multiplex.symbol_rate()));
-    if (!multiplex.second_generation()) {
+        second ? "dvbs2" : "dvbs", symbols(multiplex.symbol_rate()));
+    if (!second) {
         query += "&ro=0.35&mtype=qpsk&plts=off";
     }
     return query + "&pids=all";

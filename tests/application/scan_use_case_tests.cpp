@@ -1,3 +1,4 @@
+#include <array>
 #include <deque>
 #include <initializer_list>
 #include <map>
@@ -195,6 +196,21 @@ TEST_CASE("Every tuner failure carries a stable code", "[application][scan]")
     CHECK(code_of(TunerError::busy) == "tuner.busy");
     CHECK(code_of(TunerError::no_signal) == "tuner.no_signal");
     CHECK(code_of(TunerError::gone) == "tuner.gone");
+}
+
+TEST_CASE("Every tuner failure is read back from its code, and only the unnamed one is a fault", "[application][scan]")
+{
+    constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed,
+        TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+    for (const TunerError each : all) {
+        CAPTURE(code_of(each));
+        CHECK(tuner_error_of(code_of(each)) == each);
+        CHECK(is_fault(each) == (each == TunerError::failed));
+    }
+    static_assert(!tuner_error_of("tuner.unknown"));
+    static_assert(!tuner_error_of(""));
+    static_assert(!tuner_error_of("tuner.busy "));
+    static_assert(!tuner_error_of("TUNER.BUSY"));
 }
 TEST_CASE("Each service of a scan names the multiplex it was read from", "[application][scan]")
 {

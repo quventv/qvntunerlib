@@ -39,10 +39,10 @@ TEST_CASE("Multiplex identity covers all tune-defining parameters and delivery s
     CHECK(reader.read(domain::TerrestrialMultiplex(frequency, 8000000, std::nullopt))
         != reader.read(domain::AtscMultiplex(frequency)));
     const auto sat = domain::Frequency::from_hertz(11700000000).value();
-    CHECK(reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, false))
-        != reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, true)));
-    CHECK(reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, true))
-        != reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::horizontal, 27500000, true)));
+    CHECK(reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::first))
+        != reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::second)));
+    CHECK(reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::second))
+        != reader.read(domain::SatelliteMultiplex(sat, domain::Polarisation::horizontal, 27500000, domain::SatelliteGeneration::second)));
 }
 
 TEST_CASE("Ordering of every complete multiplex identity agrees with equality", "[sharing][multiplex]")
@@ -58,9 +58,9 @@ TEST_CASE("Ordering of every complete multiplex identity agrees with equality", 
         reader.read(domain::TerrestrialMultiplex(f, 7000000, std::nullopt)),
         reader.read(domain::CableMultiplex(f, 6900000)), reader.read(domain::CableMultiplex(f, 6900001)),
         reader.read(domain::AtscMultiplex(f)),
-        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::horizontal, 27500000, false)),
-        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::horizontal, 27500000, true)),
-        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::vertical, 27500000, true))
+        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::horizontal, 27500000, domain::SatelliteGeneration::first)),
+        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::horizontal, 27500000, domain::SatelliteGeneration::second)),
+        reader.read(domain::SatelliteMultiplex(s, domain::Polarisation::vertical, 27500000, domain::SatelliteGeneration::second))
     };
     for (const auto& left : keys) {
         for (const auto& right : keys) {

@@ -13,6 +13,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
+- Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
@@ -21,6 +22,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Stop a scan whose tuner stays busy, as another program holding it makes it refuse every frequency, and keep the frequency pending so the next scan resumes there; a busy tuner cost each frequency of the band before.
 - Name the failure of a refused tune in the log, such as `tuner.busy`, beside the diagnostic the bridge allows.
 - Say in the log what a scan threw when it fails to start, to receive or to complete.
+- Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
+- Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
 
 ## [0.5.4] - 2026-12-09
 

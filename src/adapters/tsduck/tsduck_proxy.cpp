@@ -160,8 +160,14 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
             [&](WireNotice) { unknown(); });
         const auto found = std::ranges::find(notice_logs, meaning, &NoticeLog::meaning);
         if (found == notice_logs.end()) { unknown(); return; }
-        delivery.write([&] { return std::string(found->text) + found->detail(api); }, [&](std::string_view text) {
-            logger->log(found->level, spdlog::string_view_t(text.data(), text.size()));
+        auto level = found->level;
+        delivery.write([&] {
+            const auto detail = found->detail(api);
+            // Antenna and device conditions are no fault.
+            if (const auto reason = tuner_error_of(detail); reason && !is_fault(*reason)) { level = spdlog::level::warn; }
+            return std::string(found->text) + detail;
+        }, [&](std::string_view text) {
+            logger->log(level, spdlog::string_view_t(text.data(), text.size()));
         });
     });
 }
@@ -265,26 +271,24 @@ public:
         } : nullptr;
         const auto status = bridge().tune_observed(handle_.get(), &written, &observation, callback);
         auto result = result_of(status);
-        if (!result) {
-            bridge().report([&](spdlog::logger& logger) {
-                SPDLOG_LOGGER_WARN(&logger, "TSDuck tune refused ({}): {}.", code_of(result.error()), bridge().diagnostic(handle_.get()));
-            });
-        }
+        if (!result) { report_refusal("tune", result.error()); }
         return result;
     }
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {
         Services output{};
         const auto status = bridge().services(handle_.get(), &output, on_service);
-        if (status != QVN_TD_OK) { bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service read refused: {}.", bridge().diagnostic(handle_.get())); }); }
-        return services_of(std::move(output), status);
+        auto services = services_of(std::move(output), status);
+        if (!services) { report_refusal("service read", services.error()); }
+        return services;
     }
     std::shared_ptr<const domain::Multiplex> actual_carrier() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().actual_carrier(handle_.get(), &output, on_carrier);
         if (status != QVN_TD_OK || output.failed || output.value.size() > 1) {
-            throw std::runtime_error("TSDuck actual carrier failed");
+            report_unread("actual carrier");
+            return nullptr;
         }
         return output.value.empty() ? nullptr : std::move(output.value.front());
     }
@@ -293,10 +297,31 @@ public:
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().discoveries(handle_.get(), &output, on_carrier);
-        if (status != QVN_TD_OK || output.failed) { throw std::runtime_error("TSDuck carrier discovery failed"); }
+        if (status != QVN_TD_OK || output.failed) {
+            report_unread("carrier discovery");
+            return {};
+        }
         return std::move(output.value);
     }
 private:
+    // A band scan expects silent carriers and its own cancellation.
+    void report_refusal(std::string_view operation, TunerError reason) const noexcept
+    {
+        const bool expected = reason == TunerError::no_signal || reason == TunerError::cancelled;
+        bridge().report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_CALL(&logger, expected ? spdlog::level::debug : spdlog::level::warn, "TSDuck {} refused ({}): {}.",
+                operation, code_of(reason), bridge().diagnostic(handle_.get()));
+        });
+    }
+
+    // The scan goes on with the carrier it asked for.
+    void report_unread(std::string_view what) const noexcept
+    {
+        bridge().report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck {} could not be read: {}.", what, bridge().diagnostic(handle_.get()));
+        });
+    }
+
     NativeHandle<qvn_td_tuner, &Bridge::tuner_destroy> handle_;
 };
 

@@ -49,7 +49,7 @@ public:
     void failed(application::TunerError reason) noexcept override
     {
         if (reason == application::TunerError::cancelled) { report(spdlog::level::debug, application::code_of(reason)); return; }
-        report(spdlog::level::err, application::code_of(reason));
+        report(application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn, application::code_of(reason));
     }
 private:
     void report(spdlog::level::level_enum level, std::string_view outcome) noexcept

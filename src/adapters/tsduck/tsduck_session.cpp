@@ -74,7 +74,7 @@ private:
     ts::ModulationArgs visit(const domain::SatelliteMultiplex& multiplex) override
     {
         ts::ModulationArgs args;
-        args.delivery_system = multiplex.second_generation() ? ts::DS_DVB_S2 : ts::DS_DVB_S;
+        args.delivery_system = multiplex.generation() == domain::SatelliteGeneration::second ? ts::DS_DVB_S2 : ts::DS_DVB_S;
         args.frequency = multiplex.frequency().hertz();
         args.symbol_rate = multiplex.symbol_rate();
         args.polarity = polarity_of(multiplex.polarisation());
