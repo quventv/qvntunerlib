@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string_view>
+#include <utility>
 
 #include "application/lineup_source.hpp"
 
@@ -16,7 +17,7 @@ namespace qvn::delivery {
     case application::LineupOrigin::restored: return "restored";
     case application::LineupOrigin::scanned: return "scanned";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 } // namespace qvn::delivery

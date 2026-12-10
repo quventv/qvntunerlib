@@ -5,6 +5,8 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <vector>
+#include <vector>
 
 #include "adapters/tsduck/live_acquisition.hpp"
 #include "application/multiplex_key.hpp"
@@ -105,6 +107,135 @@ private:
 
 using PipeGroup = std::tuple<std::uint64_t, std::uint32_t, std::uint16_t>;
 
+/// @brief Keeps each carrier once, in the order it was first described.
+class CarrierSet final {
+public:
+    /// @brief Binds the set to the list it fills.
+    /// @param carriers The list; it outlives this object.
+    explicit CarrierSet(std::vector<Carrier>& carriers) noexcept : carriers_(carriers) {}
+
+    /// @brief Adds a carrier unless it is absent or one with the same tuning was added.
+    /// @param carrier The carrier, or null.
+    void add(Carrier carrier)
+    {
+        if (carrier && unique_.insert(application::MultiplexKeyReader().read(*carrier)).second) { carriers_.push_back(std::move(carrier)); }
+    }
+
+private:
+    std::vector<Carrier>& carriers_;
+    std::set<application::MultiplexKey> unique_;
+};
+
+/// @brief Gets the bandwidth a terrestrial second generation descriptor announces.
+/// @param t2 The descriptor.
+/// @param base What the delivery descriptors of the same transport stream said.
+/// @param fallback The bandwidth to take when nothing else says one, or zero.
+/// @return The bandwidth in hertz, or zero when it cannot be told.
+std::uint32_t t2_width(const ts::T2DeliverySystemDescriptor& t2, const ts::ModulationArgs& base, std::uint32_t fallback)
+{
+    if (t2.has_extension) {
+        constexpr std::array widths{8'000'000u, 7'000'000u, 6'000'000u, 5'000'000u, 10'000'000u, 1'712'000u};
+        return t2.bandwidth < widths.size() ? widths[t2.bandwidth] : 0;
+    }
+    if (base.bandwidth && *base.bandwidth <= UINT32_MAX) { return static_cast<std::uint32_t>(*base.bandwidth); }
+    return fallback;
+}
+
+/// @brief Gets the frequencies a terrestrial second generation descriptor names.
+/// @param t2 The descriptor.
+/// @param base What the delivery descriptors of the same transport stream said.
+/// @param current The carrier being read, taken when the descriptor names none and belongs to its own transport stream.
+/// @param local Whether the descriptor belongs to the transport stream being read.
+/// @return The frequencies, which may be none.
+std::vector<std::uint64_t> t2_frequencies(const ts::T2DeliverySystemDescriptor& t2, const ts::ModulationArgs& base,
+    const domain::Multiplex& current, bool local)
+{
+    std::vector<std::uint64_t> frequencies;
+    for (const auto& cell : t2.cells) {
+        frequencies.insert(frequencies.end(), cell.centre_frequency.begin(), cell.centre_frequency.end());
+        for (const auto& subcell : cell.subcells) { frequencies.push_back(subcell.transposer_frequency); }
+    }
+    if (frequencies.empty() && base.frequency) { frequencies.push_back(*base.frequency); }
+    if (frequencies.empty() && local) { frequencies.push_back(current.frequency().hertz()); }
+    return frequencies;
+}
+
+/// @brief Gathers the physical layer pipes that the terrestrial second generation descriptors of a network announce.
+class T2Findings final {
+public:
+    /// @brief Reads the second generation descriptors of one transport stream.
+    /// @param duck The decoder context.
+    /// @param descriptors The descriptors of the transport stream.
+    /// @param base What its delivery descriptors said.
+    /// @param local Whether the transport stream is the one being read.
+    /// @param requested The tuning of the carrier being read.
+    /// @param current The carrier being read.
+    /// @return Whether the transport stream holds a valid second generation descriptor.
+    bool read(ts::DuckContext& duck, const ts::DescriptorList& descriptors, const ts::ModulationArgs& base, bool local,
+        const application::MultiplexKey& requested, const domain::Multiplex& current)
+    {
+        bool found = false;
+        for (std::size_t index = 0; index < descriptors.count(); ++index) {
+            const auto& descriptor = descriptors[index];
+            if (descriptor.tag() != ts::DID_DVB_EXTENSION || descriptor.payloadSize() == 0 || descriptor.payload()[0] != ts::XDID_DVB_T2_DELIVERY) { continue; }
+            const ts::T2DeliverySystemDescriptor t2(duck, descriptor);
+            if (!t2.isValid()) { continue; }
+            found = true;
+            const auto width = t2_width(t2, base, local ? requested.bandwidth_hertz : 0);
+            if (width != 0) { note(t2, width, t2_frequencies(t2, base, current, local), local, current.frequency().hertz()); }
+        }
+        return found;
+    }
+
+    /// @brief Describes the carriers the pipes make and says what the current carrier turned out to be.
+    /// @param current The carrier being read.
+    /// @param transport_known Whether the transport stream being read is known.
+    /// @param requested The tuning of the carrier being read.
+    /// @param carriers Receives the carriers.
+    /// @param result Receives the facts about the current carrier.
+    void publish(const domain::Multiplex& current, bool transport_known, const application::MultiplexKey& requested, CarrierSet& carriers,
+        NitCarriers& result) const
+    {
+        for (const auto& [key, ps] : pipes_) {
+            const auto [hertz, width, system] = key;
+            const auto frequency = domain::Frequency::from_hertz(hertz).value();
+            const bool current_frequency = hertz == current.frequency().hertz() &&
+                (current_systems_.contains(system) || (!transport_known && requested.delivery == application::MultiplexDelivery::dvb_t2));
+            if (current_frequency) {
+                result.current_t2 = true;
+                result.multiple_pipes |= ps.size() > 1;
+            }
+            if (ps.size() == 1) {
+                carriers.add(std::make_shared<domain::TerrestrialMultiplex>(frequency, width, std::nullopt, domain::TerrestrialGeneration::second));
+                continue;
+            }
+            for (const auto pipe : ps) {
+                carriers.add(std::make_shared<domain::TerrestrialMultiplex>(frequency, width, domain::Plp::from(pipe).value(),
+                    domain::TerrestrialGeneration::second));
+            }
+        }
+        if (local_pipes_.size() == 1) { result.current_pipe = domain::Plp::from(*local_pipes_.begin()).value(); }
+    }
+
+private:
+    void note(const ts::T2DeliverySystemDescriptor& t2, std::uint32_t width, const std::vector<std::uint64_t>& frequencies, bool local,
+        std::uint64_t current_hertz)
+    {
+        for (const auto hertz : frequencies) {
+            if (!domain::Frequency::from_hertz(hertz)) { continue; }
+            pipes_[{hertz, width, t2.T2_system_id}].insert(t2.plp_id);
+            if (local && hertz == current_hertz) {
+                current_systems_.insert(t2.T2_system_id);
+                local_pipes_.insert(t2.plp_id);
+            }
+        }
+    }
+
+    std::map<PipeGroup, std::set<std::uint8_t>> pipes_;
+    std::set<std::uint16_t> current_systems_;
+    std::set<std::uint8_t> local_pipes_;
+};
+
 } // namespace
 
 NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::NIT& nit, const domain::Multiplex& current,
@@ -113,79 +244,17 @@ NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::NIT& nit, co
     NitCarriers result;
     if (!nit.isValid()) { return result; }
     const auto requested = application::MultiplexKeyReader().read(current);
-    std::set<application::MultiplexKey> unique;
-    std::map<PipeGroup, std::set<std::uint8_t>> pipes;
-    std::set<std::uint16_t> current_systems;
-    std::set<std::uint8_t> local_pipes;
-    const auto append = [&](Carrier carrier) {
-        if (carrier && unique.insert(application::MultiplexKeyReader().read(*carrier)).second) {
-            result.carriers.push_back(std::move(carrier));
-        }
-    };
-
+    CarrierSet carriers(result.carriers);
+    T2Findings found;
     for (const auto& [id, stream] : nit.transports) {
         ts::ModulationArgs base;
         base.fromDeliveryDescriptors(duck, stream.descs, id.transport_stream_id);
         const bool local = transport && id == *transport;
-        bool has_t2 = false;
-        for (std::size_t index = 0; index < stream.descs.count(); ++index) {
-            const auto& descriptor = stream.descs[index];
-            if (descriptor.tag() != ts::DID_DVB_EXTENSION || descriptor.payloadSize() == 0 ||
-                descriptor.payload()[0] != ts::XDID_DVB_T2_DELIVERY) { continue; }
-            const ts::T2DeliverySystemDescriptor t2(duck, descriptor);
-            if (!t2.isValid()) { continue; }
-            has_t2 = true;
-            std::uint32_t width = 0;
-            if (t2.has_extension) {
-                constexpr std::array widths{8'000'000u, 7'000'000u, 6'000'000u, 5'000'000u, 10'000'000u, 1'712'000u};
-                if (t2.bandwidth >= widths.size()) { continue; }
-                width = widths[t2.bandwidth];
-            } else if (base.bandwidth && *base.bandwidth <= UINT32_MAX) {
-                width = static_cast<std::uint32_t>(*base.bandwidth);
-            } else if (local) {
-                width = requested.bandwidth_hertz;
-            }
-            if (width == 0) { continue; }
-            std::vector<std::uint64_t> frequencies;
-            for (const auto& cell : t2.cells) {
-                frequencies.insert(frequencies.end(), cell.centre_frequency.begin(), cell.centre_frequency.end());
-                for (const auto& subcell : cell.subcells) { frequencies.push_back(subcell.transposer_frequency); }
-            }
-            if (frequencies.empty() && base.frequency) { frequencies.push_back(*base.frequency); }
-            if (frequencies.empty() && local) { frequencies.push_back(current.frequency().hertz()); }
-            for (const auto hertz : frequencies) {
-                if (!domain::Frequency::from_hertz(hertz)) { continue; }
-                pipes[{hertz, width, t2.T2_system_id}].insert(t2.plp_id);
-                if (local && hertz == current.frequency().hertz()) {
-                    current_systems.insert(t2.T2_system_id);
-                    local_pipes.insert(t2.plp_id);
-                }
-            }
-        }
-        if (!has_t2) { append(described_carrier(base)); }
+        if (!found.read(duck, stream.descs, base, local, requested, current)) { carriers.add(described_carrier(base)); }
     }
-    for (const auto& [key, ps] : pipes) {
-        const auto [hertz, width, system] = key;
-        const auto frequency = domain::Frequency::from_hertz(hertz).value();
-        const bool current_frequency = hertz == current.frequency().hertz() &&
-            (current_systems.contains(system) || (!transport && requested.delivery == application::MultiplexDelivery::dvb_t2));
-        if (current_frequency) {
-            result.current_t2 = true;
-            result.multiple_pipes |= ps.size() > 1;
-        }
-        if (ps.size() == 1) {
-            append(std::make_shared<domain::TerrestrialMultiplex>(frequency, width, std::nullopt, domain::TerrestrialGeneration::second));
-        } else {
-            for (const auto pipe : ps) {
-                append(std::make_shared<domain::TerrestrialMultiplex>(frequency, width, domain::Plp::from(pipe).value(),
-                    domain::TerrestrialGeneration::second));
-            }
-        }
-    }
-    if (local_pipes.size() == 1) { result.current_pipe = domain::Plp::from(*local_pipes.begin()).value(); }
+    found.publish(current, transport.has_value(), requested, carriers, result);
     return result;
 }
-
 NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::TSScanner& scanner, const domain::Multiplex& current) const
 {
     std::shared_ptr<ts::NIT> nit;

@@ -91,32 +91,32 @@ public:
     /// @brief Reads the name of a video codec.
     /// @param name The name.
     /// @return The codec, or nothing when no codec has the name.
-    [[nodiscard]] constexpr std::optional<VideoCodec> video_codec(std::string_view name) const noexcept { return find(video_codecs, name); }
+    [[nodiscard]] constexpr std::optional<VideoCodec> video_codec(std::string_view name) const noexcept { return find(every_video_codec, name); }
 
     /// @brief Reads the name of an audio codec.
     /// @param name The name.
     /// @return The codec, or nothing when no codec has the name.
-    [[nodiscard]] constexpr std::optional<AudioCodec> audio_codec(std::string_view name) const noexcept { return find(audio_codecs, name); }
+    [[nodiscard]] constexpr std::optional<AudioCodec> audio_codec(std::string_view name) const noexcept { return find(every_audio_codec, name); }
 
     /// @brief Reads the name of an audio purpose.
     /// @param name The name.
     /// @return The purpose, or nothing when none has the name.
-    [[nodiscard]] constexpr std::optional<AudioPurpose> audio_purpose(std::string_view name) const noexcept { return find(audio_purposes, name); }
+    [[nodiscard]] constexpr std::optional<AudioPurpose> audio_purpose(std::string_view name) const noexcept { return find(every_audio_purpose, name); }
 
     /// @brief Reads the name of a subtitle style.
     /// @param name The name.
     /// @return The style, or nothing when none has the name.
-    [[nodiscard]] constexpr std::optional<SubtitleStyle> subtitle_style(std::string_view name) const noexcept { return find(subtitle_styles, name); }
+    [[nodiscard]] constexpr std::optional<SubtitleStyle> subtitle_style(std::string_view name) const noexcept { return find(every_subtitle_style, name); }
 
     /// @brief Reads the name of a teletext purpose.
     /// @param name The name.
     /// @return The purpose, or nothing when none has the name.
-    [[nodiscard]] constexpr std::optional<TeletextPurpose> teletext_purpose(std::string_view name) const noexcept { return find(teletext_purposes, name); }
+    [[nodiscard]] constexpr std::optional<TeletextPurpose> teletext_purpose(std::string_view name) const noexcept { return find(every_teletext_purpose, name); }
 
     /// @brief Reads the name of a service kind.
     /// @param name The name.
     /// @return The kind, or nothing when none has the name.
-    [[nodiscard]] constexpr std::optional<ServiceKind> service_kind(std::string_view name) const noexcept { return find(service_kinds, name); }
+    [[nodiscard]] constexpr std::optional<ServiceKind> service_kind(std::string_view name) const noexcept { return find(every_service_kind, name); }
 
     /// @brief Gets the name of a service kind.
     /// @param kind The kind.
@@ -124,23 +124,6 @@ public:
     [[nodiscard]] constexpr std::string_view name_of(ServiceKind kind) const noexcept { return code_of(kind); }
 
 private:
-    // Every enumerator once; the last one ends each list.
-    static constexpr std::array video_codecs{VideoCodec::mpeg2, VideoCodec::h264, VideoCodec::hevc, VideoCodec::vvc, VideoCodec::unrecognised};
-    static constexpr std::array audio_codecs{AudioCodec::mpeg, AudioCodec::aac, AudioCodec::ac3, AudioCodec::eac3, AudioCodec::ac4,
-        AudioCodec::dts, AudioCodec::unrecognised};
-    static constexpr std::array audio_purposes{AudioPurpose::unspecified, AudioPurpose::clean_effects, AudioPurpose::hearing_impaired,
-        AudioPurpose::visual_commentary};
-    static constexpr std::array subtitle_styles{SubtitleStyle::normal, SubtitleStyle::hard_of_hearing};
-    static constexpr std::array teletext_purposes{TeletextPurpose::initial, TeletextPurpose::subtitles, TeletextPurpose::information,
-        TeletextPurpose::schedule, TeletextPurpose::hearing_impaired_subtitles};
-    static constexpr std::array service_kinds{ServiceKind::television, ServiceKind::radio, ServiceKind::data, ServiceKind::unclassified};
-    static_assert(video_codecs.size() == static_cast<std::size_t>(VideoCodec::unrecognised) + 1);
-    static_assert(audio_codecs.size() == static_cast<std::size_t>(AudioCodec::unrecognised) + 1);
-    static_assert(audio_purposes.size() == static_cast<std::size_t>(AudioPurpose::visual_commentary) + 1);
-    static_assert(subtitle_styles.size() == static_cast<std::size_t>(SubtitleStyle::hard_of_hearing) + 1);
-    static_assert(teletext_purposes.size() == static_cast<std::size_t>(TeletextPurpose::hearing_impaired_subtitles) + 1);
-    static_assert(service_kinds.size() == static_cast<std::size_t>(ServiceKind::unclassified) + 1);
-
     /// @brief Finds the value that has a name.
     /// @tparam Value The enumeration.
     /// @tparam Count The number of enumerators.

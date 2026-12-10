@@ -128,31 +128,4 @@ private:
     std::jthread worker_;
 };
 
-    /// @brief Names how a wait ended.
-    enum class Waited { elapsed, stopped, revoked };
-
-    void run(std::stop_token stop, std::vector<std::shared_ptr<const domain::Multiplex>> carriers);
-    [[nodiscard]] Visit visit(std::stop_token stop, const domain::Multiplex& carrier);
-    [[nodiscard]] std::unique_ptr<GuideTunerLease> reserved(std::stop_token stop);
-    [[nodiscard]] Visit read(std::stop_token stop, const domain::Multiplex& carrier, const GuideTunerLease& lease);
-    [[nodiscard]] Waited wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const;
-    void count(Visit how);
-    void finish(GuideRefreshOutcome outcome);
-    void summarize(GuideRefreshOutcome outcome);
-
-    const CarrierSource& carriers_;
-    GuideTunerSource& tuners_;
-    ReceptionFactory& reception_;
-    const GuideStore& store_;
-    Diagnostics& diagnostics_;
-    Timing timing_;
-    mutable std::mutex mutex_;
-    GuideRefreshStatus status_;
-    // Counted by the worker alone, from the start of a refresh to its end.
-    std::size_t lock_failures_ = 0;
-    std::size_t faults_ = 0;
-    // Last member: destroyed and joined before the rest.
-    std::jthread worker_;
-};
-
 } // namespace qvn::application

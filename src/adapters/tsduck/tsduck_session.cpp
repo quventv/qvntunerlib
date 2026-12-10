@@ -103,7 +103,7 @@ private:
         case domain::Polarisation::right:
             return ts::POL_RIGHT;
         }
-        return ts::POL_AUTO;
+        std::unreachable();
     }
 };
 

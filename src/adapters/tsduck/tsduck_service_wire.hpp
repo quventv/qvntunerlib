@@ -3,10 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <concepts>
 #include <cstdint>
+#include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -16,9 +21,45 @@
 
 namespace qvn::adapters {
 
+/// @brief Names why a description from the bridge was refused.
+enum class ServiceWireRefusal {
+    /// @brief The structure is smaller than this library's.
+    size,
+    /// @brief The structures of the components are smaller than this library's.
+    component_size,
+    /// @brief The description carries more components than the bound allows.
+    count,
+    /// @brief Components are announced but not present, or the programme map was not read.
+    pointer,
+    /// @brief A text is too long or points nowhere.
+    text,
+    /// @brief The service kind is none this library knows.
+    kind,
+    /// @brief A component is malformed or of a kind this library has no reader for.
+    component,
+};
+
+/// @brief Gets the stable name of a refusal, for the debug line that tells why a description was dropped.
+/// @param refusal The refusal.
+/// @return The name, such as `component_size`.
+[[nodiscard]] constexpr std::string_view code_of(ServiceWireRefusal refusal) noexcept
+{
+    switch (refusal) {
+    case ServiceWireRefusal::size: return "size";
+    case ServiceWireRefusal::component_size: return "component_size";
+    case ServiceWireRefusal::count: return "count";
+    case ServiceWireRefusal::pointer: return "pointer";
+    case ServiceWireRefusal::text: return "text";
+    case ServiceWireRefusal::kind: return "kind";
+    case ServiceWireRefusal::component: return "component";
+    }
+    std::unreachable();
+}
+
 /// @brief Converts the description of a service between the bridge's fixed-width structures and the domain.
 /// @details Writing is exhaustive over the domain's enumerators with no default, so a new one stops the build; reading
-/// searches the same lists, so a wire value no list names is refused.
+/// walks the domain's list of each enumeration, so a wire value no enumerator has is refused, and a component is read by
+/// the row of its kind in one table, so a kind without a row is refused.
 class ServiceDetailsWire final {
 public:
     /// @brief Names the service a description belongs to and what it says.
@@ -36,7 +77,7 @@ public:
     /// @tparam Receiver A callable taking `const qvn_td_service_details&`.
     /// @param service The service with its description.
     /// @param receiver The receiver; the structure and its arrays are valid only during the call.
-    template <typename Receiver>
+    template <std::invocable<const qvn_td_service_details&> Receiver>
     void write(const application::ScannedService& service, Receiver&& receiver) const
     {
         const auto& details = service.details;
@@ -64,16 +105,13 @@ public:
 
     /// @brief Reads a description.
     /// @param wire The structure as the bridge wrote it.
-    /// @return The service and its description, or nothing when a size, count, kind or value is outside the contract.
-    [[nodiscard]] std::optional<Described> read(const qvn_td_service_details& wire) const
+    /// @return The service and its description, or why a size, count, text, kind or component is outside the contract.
+    [[nodiscard]] std::expected<Described, ServiceWireRefusal> read(const qvn_td_service_details& wire) const
     {
-        const bool mapped = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
-        if (wire.size < sizeof(wire) || wire.component_size < sizeof(qvn_td_component) || wire.component_count > most_components ||
-            (wire.component_count != 0 && (!wire.components || !mapped)) || !text_fits(wire.provider)) {
-            return std::nullopt;
-        }
+        if (const auto refusal = refusal_of(wire)) { return std::unexpected(*refusal); }
         const auto kind = read_kind(wire.kind);
-        if (!kind) { return std::nullopt; }
+        if (!kind) { return std::unexpected(ServiceWireRefusal::kind); }
+        const bool mapped = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
         Described described{wire.network, wire.transport, wire.service, {}};
         auto& details = described.details;
         details.kind = *kind;
@@ -86,7 +124,7 @@ public:
         for (std::uint64_t at = 0; at < wire.component_count; ++at) {
             const auto& component = *reinterpret_cast<const qvn_td_component*>(bytes + at * wire.component_size);
             auto each = read_component(component);
-            if (!each) { return std::nullopt; }
+            if (!each) { return std::unexpected(ServiceWireRefusal::component); }
             details.components->push_back(std::move(each));
         }
         return described;
@@ -95,26 +133,23 @@ public:
 private:
     using Component = std::shared_ptr<const domain::ServiceComponent>;
 
+    // The longest text, and the longest language code, a description may carry.
     static constexpr std::size_t longest_text = 1024 * 1024;
     static constexpr std::size_t longest_language = 16;
 
-    static constexpr std::array all_video{domain::VideoCodec::mpeg2, domain::VideoCodec::h264, domain::VideoCodec::hevc,
-        domain::VideoCodec::vvc, domain::VideoCodec::unrecognised};
-    static constexpr std::array all_audio{domain::AudioCodec::mpeg, domain::AudioCodec::aac, domain::AudioCodec::ac3,
-        domain::AudioCodec::eac3, domain::AudioCodec::ac4, domain::AudioCodec::dts, domain::AudioCodec::unrecognised};
-    static constexpr std::array all_purposes{domain::AudioPurpose::unspecified, domain::AudioPurpose::clean_effects,
-        domain::AudioPurpose::hearing_impaired, domain::AudioPurpose::visual_commentary};
-    static constexpr std::array all_styles{domain::SubtitleStyle::normal, domain::SubtitleStyle::hard_of_hearing};
-    static constexpr std::array all_teletext{domain::TeletextPurpose::initial, domain::TeletextPurpose::subtitles,
-        domain::TeletextPurpose::information, domain::TeletextPurpose::schedule, domain::TeletextPurpose::hearing_impaired_subtitles};
-    static constexpr std::array all_kinds{domain::ServiceKind::television, domain::ServiceKind::radio, domain::ServiceKind::data,
-        domain::ServiceKind::unclassified};
-    static_assert(all_video.size() == static_cast<std::size_t>(domain::VideoCodec::unrecognised) + 1);
-    static_assert(all_audio.size() == static_cast<std::size_t>(domain::AudioCodec::unrecognised) + 1);
-    static_assert(all_purposes.size() == static_cast<std::size_t>(domain::AudioPurpose::visual_commentary) + 1);
-    static_assert(all_styles.size() == static_cast<std::size_t>(domain::SubtitleStyle::hard_of_hearing) + 1);
-    static_assert(all_teletext.size() == static_cast<std::size_t>(domain::TeletextPurpose::hearing_impaired_subtitles) + 1);
-    static_assert(all_kinds.size() == static_cast<std::size_t>(domain::ServiceKind::unclassified) + 1);
+    /// @brief Finds why the fixed part of a description is refused.
+    /// @param wire The structure.
+    /// @return The first refusal, or nothing when the fixed part is within the contract.
+    [[nodiscard]] static std::optional<ServiceWireRefusal> refusal_of(const qvn_td_service_details& wire) noexcept
+    {
+        const bool mapped = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
+        if (wire.size < sizeof(wire)) { return ServiceWireRefusal::size; }
+        if (wire.component_size < sizeof(qvn_td_component)) { return ServiceWireRefusal::component_size; }
+        if (wire.component_count > most_components) { return ServiceWireRefusal::count; }
+        if (wire.component_count != 0 && (!wire.components || !mapped)) { return ServiceWireRefusal::pointer; }
+        if (!text_fits(wire.provider)) { return ServiceWireRefusal::text; }
+        return std::nullopt;
+    }
 
     [[nodiscard]] static std::int32_t write_video(domain::VideoCodec codec) noexcept
     {
@@ -125,7 +160,7 @@ private:
         case domain::VideoCodec::vvc: return QVN_TD_VIDEO_VVC;
         case domain::VideoCodec::unrecognised: return QVN_TD_VIDEO_UNRECOGNISED;
         }
-        return QVN_TD_VIDEO_UNRECOGNISED;
+        std::unreachable();
     }
 
     [[nodiscard]] static std::int32_t write_audio(domain::AudioCodec codec) noexcept
@@ -139,7 +174,7 @@ private:
         case domain::AudioCodec::dts: return QVN_TD_AUDIO_DTS;
         case domain::AudioCodec::unrecognised: return QVN_TD_AUDIO_UNRECOGNISED;
         }
-        return QVN_TD_AUDIO_UNRECOGNISED;
+        std::unreachable();
     }
 
     [[nodiscard]] static std::int32_t write_purpose(domain::AudioPurpose purpose) noexcept
@@ -150,7 +185,7 @@ private:
         case domain::AudioPurpose::hearing_impaired: return QVN_TD_AUDIO_HEARING_IMPAIRED;
         case domain::AudioPurpose::visual_commentary: return QVN_TD_AUDIO_VISUAL_COMMENTARY;
         }
-        return QVN_TD_AUDIO_UNSPECIFIED;
+        std::unreachable();
     }
 
     [[nodiscard]] static std::int32_t write_style(domain::SubtitleStyle style) noexcept
@@ -159,7 +194,7 @@ private:
         case domain::SubtitleStyle::normal: return QVN_TD_SUBTITLE_NORMAL;
         case domain::SubtitleStyle::hard_of_hearing: return QVN_TD_SUBTITLE_HARD_OF_HEARING;
         }
-        return QVN_TD_SUBTITLE_NORMAL;
+        std::unreachable();
     }
 
     [[nodiscard]] static std::int32_t write_teletext(domain::TeletextPurpose purpose) noexcept
@@ -171,7 +206,7 @@ private:
         case domain::TeletextPurpose::schedule: return QVN_TD_TELETEXT_SCHEDULE;
         case domain::TeletextPurpose::hearing_impaired_subtitles: return QVN_TD_TELETEXT_HEARING_IMPAIRED_SUBTITLES;
         }
-        return QVN_TD_TELETEXT_INITIAL;
+        std::unreachable();
     }
 
     [[nodiscard]] static std::int32_t write_kind(domain::ServiceKind kind) noexcept
@@ -182,17 +217,18 @@ private:
         case domain::ServiceKind::data: return QVN_TD_SERVICE_DATA;
         case domain::ServiceKind::unclassified: return QVN_TD_SERVICE_UNCLASSIFIED;
         }
-        return QVN_TD_SERVICE_UNCLASSIFIED;
+        std::unreachable();
     }
 
-    template <typename Value, std::size_t Count, typename Writer>
+    template <typename Value, std::size_t Count, std::invocable<Value> Writer>
+        requires std::convertible_to<std::invoke_result_t<Writer, Value>, std::int32_t>
     [[nodiscard]] static std::optional<Value> read_listed(const std::array<Value, Count>& all, std::int32_t wire, Writer write) noexcept
     {
         const auto found = std::ranges::find_if(all, [&](Value each) { return write(each) == wire; });
         return found == all.end() ? std::nullopt : std::optional<Value>(*found);
     }
 
-    [[nodiscard]] static std::optional<domain::ServiceKind> read_kind(std::int32_t wire) noexcept { return read_listed(all_kinds, wire, write_kind); }
+    [[nodiscard]] static std::optional<domain::ServiceKind> read_kind(std::int32_t wire) noexcept { return read_listed(domain::every_service_kind, wire, write_kind); }
 
     [[nodiscard]] static std::uint32_t flags_of(const domain::ServiceDetails& details) noexcept
     {
@@ -264,36 +300,58 @@ private:
         }
     };
 
+    /// @brief Makes the component of one wire kind from its structure.
+    using ComponentFactory = Component (*)(const qvn_td_component& wire, const std::string& language);
+
+    /// @brief Ties a wire kind of component to the function that reads it.
+    struct ComponentRow {
+        std::int32_t kind;
+        ComponentFactory make;
+    };
+
+    [[nodiscard]] static Component make_video(const qvn_td_component& wire, const std::string&)
+    {
+        const auto codec = read_listed(domain::every_video_codec, wire.codec, write_video);
+        return codec ? std::make_shared<const domain::VideoComponent>(wire.pid, *codec) : nullptr;
+    }
+
+    [[nodiscard]] static Component make_audio(const qvn_td_component& wire, const std::string& language)
+    {
+        const auto codec = read_listed(domain::every_audio_codec, wire.codec, write_audio);
+        const auto purpose = read_listed(domain::every_audio_purpose, wire.purpose, write_purpose);
+        return codec && purpose ? std::make_shared<const domain::AudioComponent>(wire.pid, *codec, language, *purpose) : nullptr;
+    }
+
+    [[nodiscard]] static Component make_subtitle(const qvn_td_component& wire, const std::string& language)
+    {
+        const auto style = read_listed(domain::every_subtitle_style, wire.purpose, write_style);
+        return style ? std::make_shared<const domain::SubtitleComponent>(wire.pid, language, *style, wire.page, wire.ancillary_page) : nullptr;
+    }
+
+    [[nodiscard]] static Component make_teletext(const qvn_td_component& wire, const std::string& language)
+    {
+        const auto purpose = read_listed(domain::every_teletext_purpose, wire.purpose, write_teletext);
+        return purpose ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, wire.page) : nullptr;
+    }
+
+    [[nodiscard]] static Component make_data(const qvn_td_component& wire, const std::string&)
+    {
+        return std::make_shared<const domain::DataComponent>(wire.pid, wire.codec);
+    }
+
+    // Every kind of component the bridge may send has a row here; a kind without one is refused.
+    static constexpr std::array component_rows{
+        ComponentRow{QVN_TD_COMPONENT_VIDEO, &make_video}, ComponentRow{QVN_TD_COMPONENT_AUDIO, &make_audio},
+        ComponentRow{QVN_TD_COMPONENT_SUBTITLE, &make_subtitle}, ComponentRow{QVN_TD_COMPONENT_TELETEXT, &make_teletext},
+        ComponentRow{QVN_TD_COMPONENT_DATA, &make_data}};
+
     [[nodiscard]] static Component read_component(const qvn_td_component& wire)
     {
-        if (wire.size < sizeof(qvn_td_component) || wire.pid >= 0x2000 || !text_fits(wire.language) || wire.language.size > longest_language) {
+        if (wire.size < sizeof(qvn_td_component) || wire.pid >= domain::packet_id_limit || !text_fits(wire.language) || wire.language.size > longest_language) {
             return nullptr;
         }
-        const auto language = copy_of(wire.language);
-        switch (wire.kind) {
-        case QVN_TD_COMPONENT_VIDEO: {
-            const auto codec = read_listed(all_video, wire.codec, write_video);
-            return codec ? std::make_shared<const domain::VideoComponent>(wire.pid, *codec) : nullptr;
-        }
-        case QVN_TD_COMPONENT_AUDIO: {
-            const auto codec = read_listed(all_audio, wire.codec, write_audio);
-            const auto purpose = read_listed(all_purposes, wire.purpose, write_purpose);
-            return codec && purpose ? std::make_shared<const domain::AudioComponent>(wire.pid, *codec, language, *purpose) : nullptr;
-        }
-        case QVN_TD_COMPONENT_SUBTITLE: {
-            const auto style = read_listed(all_styles, wire.purpose, write_style);
-            return style ? std::make_shared<const domain::SubtitleComponent>(wire.pid, language, *style, wire.page, wire.ancillary_page) : nullptr;
-        }
-        case QVN_TD_COMPONENT_TELETEXT: {
-            const auto purpose = read_listed(all_teletext, wire.purpose, write_teletext);
-            return purpose ? std::make_shared<const domain::TeletextComponent>(wire.pid, language, *purpose, wire.page) : nullptr;
-        }
-        case QVN_TD_COMPONENT_DATA:
-            return std::make_shared<const domain::DataComponent>(wire.pid, wire.codec);
-        default:
-            return nullptr;
-        }
-    }
-};
+        const auto row = std::ranges::find(component_rows, static_cast<std::int32_t>(wire.kind), &ComponentRow::kind);
+        return row == component_rows.end() ? nullptr : row->make(wire, copy_of(wire.language));
+    }};
 
 } // namespace qvn::adapters

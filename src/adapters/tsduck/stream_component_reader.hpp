@@ -128,6 +128,12 @@ public:
 
 private:
     class Table;
+
+    /// @brief Reads every descriptor of a loop that a reader answers to.
+    /// @param descriptors The loop.
+    /// @return What the descriptors said.
+    [[nodiscard]] StreamFacts facts_of(std::span<const DescriptorView> descriptors) const;
+
     std::unique_ptr<Table> table_;
 };
 

@@ -30,6 +30,14 @@ constexpr std::size_t language_entry = 4;
 constexpr std::size_t subtitling_entry = 8;
 constexpr std::size_t teletext_entry = 5;
 constexpr std::size_t access_minimum = 4;
+// Subtitling types: normal from 0x10, hard of hearing from 0x20.
+constexpr std::uint8_t first_subtitling_type = 0x10;
+constexpr std::uint8_t hard_of_hearing_subtitling_type = 0x20;
+constexpr std::uint8_t last_subtitling_type = 0x2F;
+// Type: upper five bits. Magazine: lower three; zero means eight.
+constexpr unsigned teletext_type_shift = 3;
+constexpr unsigned teletext_magazine_mask = 0x07;
+constexpr unsigned hundreds_magazine = 8;
 
 /// @brief Names what a stream type says about a stream before its descriptors are read.
 enum class StreamClass { video, audio, other };
@@ -86,9 +94,9 @@ public:
     {
         for (; body.size() >= subtitling_entry; body = body.subspan(subtitling_entry)) {
             const auto type = body[3];
-            if (type < 0x10 || type > 0x2F) { continue; }
+            if (type < first_subtitling_type || type > last_subtitling_type) { continue; }
             facts.subtitles.push_back({DvbLanguage().lower(body),
-                type >= 0x20 ? domain::SubtitleStyle::hard_of_hearing : domain::SubtitleStyle::normal,
+                type >= hard_of_hearing_subtitling_type ? domain::SubtitleStyle::hard_of_hearing : domain::SubtitleStyle::normal,
                 static_cast<std::uint16_t>((body[4] << 8) | body[5]), static_cast<std::uint16_t>((body[6] << 8) | body[7])});
         }
     }
@@ -106,11 +114,11 @@ public:
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
         for (; body.size() >= teletext_entry; body = body.subspan(teletext_entry)) {
-            const auto purpose = purpose_of(static_cast<std::uint8_t>(body[3] >> 3));
+            const auto purpose = purpose_of(static_cast<std::uint8_t>(body[3] >> teletext_type_shift));
             const unsigned tens = body[4] >> 4;
             const unsigned units = body[4] & 0x0F;
             if (!purpose || tens > 9 || units > 9) { continue; }
-            const unsigned magazine = (body[3] & 0x07) == 0 ? 8 : (body[3] & 0x07);
+            const unsigned magazine = (body[3] & teletext_magazine_mask) == 0 ? hundreds_magazine : (body[3] & teletext_magazine_mask);
             facts.teletext.push_back({DvbLanguage().lower(body), *purpose, static_cast<std::uint16_t>(magazine * 100 + tens * 10 + units)});
         }
     }
@@ -118,14 +126,10 @@ public:
 private:
     [[nodiscard]] static std::optional<domain::TeletextPurpose> purpose_of(std::uint8_t type) noexcept
     {
-        switch (type) {
-        case 1: return domain::TeletextPurpose::initial;
-        case 2: return domain::TeletextPurpose::subtitles;
-        case 3: return domain::TeletextPurpose::information;
-        case 4: return domain::TeletextPurpose::schedule;
-        case 5: return domain::TeletextPurpose::hearing_impaired_subtitles;
-        default: return std::nullopt;
-        }
+        // Type zero is reserved, so the table starts at one.
+        constexpr std::array purposes{domain::TeletextPurpose::initial, domain::TeletextPurpose::subtitles, domain::TeletextPurpose::information,
+            domain::TeletextPurpose::schedule, domain::TeletextPurpose::hearing_impaired_subtitles};
+        return type >= 1 && type <= purposes.size() ? std::optional(purposes[type - 1]) : std::nullopt;
     }
 
     std::uint8_t tag_;
@@ -236,12 +240,18 @@ StreamComponentReader::StreamComponentReader() : table_(std::make_unique<Table>(
 
 StreamComponentReader::~StreamComponentReader() = default;
 
-StreamReading StreamComponentReader::read(const StreamEntry& stream) const
+StreamFacts StreamComponentReader::facts_of(std::span<const DescriptorView> descriptors) const
 {
     StreamFacts facts;
-    for (const auto& descriptor : stream.descriptors) {
+    for (const auto& descriptor : descriptors) {
         if (const auto* reader = table_->find(descriptor.tag)) { reader->read(descriptor.body, facts); }
     }
+    return facts;
+}
+
+StreamReading StreamComponentReader::read(const StreamEntry& stream) const
+{
+    const auto facts = facts_of(stream.descriptors);
 
     StreamReading reading;
     reading.conditional_access = facts.conditional_access;
@@ -269,12 +279,7 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
 
 bool StreamComponentReader::announces_conditional_access(std::span<const DescriptorView> descriptors) const
 {
-    StreamFacts facts;
-    const auto* reader = table_->find(access_tag);
-    for (const auto& descriptor : descriptors) {
-        if (descriptor.tag == access_tag && reader) { reader->read(descriptor.body, facts); }
-    }
-    return facts.conditional_access;
+    return facts_of(descriptors).conditional_access;
 }
 
 std::vector<std::uint8_t> StreamComponentReader::handled_tags() const

@@ -72,7 +72,7 @@ std::optional<BdaDriver> BdaDriverReader::read(std::string_view path) const
     SP_DEVINFO_DATA device{};
     device.cbSize = sizeof(device);
     DWORD needed = 0;
-    // The call fails for want of a buffer, and fills the device it names.
+    // Fails for want of a buffer; fills the device.
     SetupDiGetDeviceInterfaceDetailW(set.get(), &interface_data, nullptr, 0, &needed, &device);
     if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || device.DevInst == 0) { return std::nullopt; }
     BdaDriver driver;

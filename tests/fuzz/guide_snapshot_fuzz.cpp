@@ -1,4 +1,4 @@
-// Any bytes as the guide snapshot: a refused one is set aside, an accepted one is written again and read back whole.
+// Any bytes as the guide snapshot; accepted ones round-trip.
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
@@ -40,7 +40,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     qvn::host::FileGuidePersistence persistence(folder(), logger);
     const auto events = persistence.load();
     if (!events.empty()) {
-        // What was read can be written, and what was written reads back the same.
+        // What was read can be written back the same.
         const auto saved = persistence.save(events, std::chrono::sys_seconds{});
         if (saved && persistence.load().size() != events.size()) { std::abort(); }
     }

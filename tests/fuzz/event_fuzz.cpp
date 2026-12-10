@@ -38,7 +38,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     for (const ts::TSPacket& packet : packets) {
         reader.read({packet.b, ts::PKT_SIZE});
     }
-    // The same bytes as a time and date table, and as a time offset table without its checksum.
+    // The same bytes as a time table, with no checksum.
     for (const std::uint8_t table : {std::uint8_t(0x70), std::uint8_t(0x73)}) {
         const auto time_section = std::make_shared<ts::Section>(table, false, data, std::min<std::size_t>(payload, 32), ts::PID(0x14));
         ts::OneShotPacketizer time_packetizer(duck, 0x14);

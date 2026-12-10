@@ -62,7 +62,7 @@ void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)
 
 std::optional<std::string_view> ServiceRoutes::log_route(const httplib::Request& request) const
 {
-    // The route has one segment after the prefix; deeper paths belong to other groups.
+    // One segment follows the prefix; deeper paths belong elsewhere.
     if (request.path.starts_with(prefix) && request.path.size() > prefix.size() && request.path.find('/', prefix.size()) == std::string::npos) {
         return "/api/v1/channels/<number>";
     }

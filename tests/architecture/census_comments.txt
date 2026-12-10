@@ -11,8 +11,6 @@
 1 src/adapters/hdhomerun/CMakeLists.txt
 1 src/adapters/linuxdvb/kernel_frontend.cpp
 2 src/adapters/tsduck/CMakeLists.txt
-1 src/adapters/tsduck/ts_file_reception.cpp
-1 src/adapters/tsduck/tsduck_c.cpp
 1 src/adapters/usbhost/CMakeLists.txt
 5 src/adapters/usbhost/usbhost_session.cpp
 1 src/application/multiplex_sharing.cpp
@@ -22,7 +20,6 @@
 1 src/delivery/deadline_stream.hpp
 1 src/delivery/hdhomerun_frontend.cpp
 2 src/host/CMakeLists.txt
-1 src/host/atomic_snapshot_file_posix.cpp
 1 src/host/host_lifecycles_posix.cpp
 1 tests/application/scan_use_case_tests.cpp
 1 tests/application/teletext_assembler_tests.cpp
@@ -36,7 +33,4 @@
 1 tests/hdhomerun/CMakeLists.txt
 1 tests/hdhomerun/fake_hdhomerun.hpp
 2 tests/host/CMakeLists.txt
-1 tests/host/file_lineup_persistence_tests.cpp
 4 tests/tsduck/CMakeLists.txt
-2 tests/tsduck/scripted_bridge.cpp
-2 tests/tsduck/service_filter_tests.cpp

@@ -64,7 +64,7 @@ private:
         }
     }
 
-    // A PID counts its packets across tables, as a real multiplex does.
+    // A PID counts its packets across tables, like a multiplex.
     void add(ts::TSPacket packet)
     {
         packet.setCC(continuity_[packet.getPID()]++ & 0x0F);
@@ -75,7 +75,7 @@ private:
     std::map<ts::PID, std::uint8_t> continuity_;
 };
 
-// Reads back what a filter kept: the PIDs, and the programmes its table names.
+// Reads back the PIDs and programmes a filter kept.
 class Kept final : private ts::TableHandlerInterface {
 public:
     explicit Kept(const std::vector<std::uint8_t>& bytes) : demux_(duck_, this)

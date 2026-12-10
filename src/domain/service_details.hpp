@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -23,6 +25,10 @@ enum class ServiceKind {
     /// @brief The network announces no service type, or one this library does not classify.
     unclassified,
 };
+
+/// @brief Lists every service kind once, in declaration order.
+inline constexpr std::array every_service_kind{ServiceKind::television, ServiceKind::radio, ServiceKind::data, ServiceKind::unclassified};
+static_assert(every_service_kind.size() == static_cast<std::size_t>(ServiceKind::unclassified) + 1);
 
 /// @brief Gets the stable code a kind has in documents and logs.
 /// @param kind The kind.

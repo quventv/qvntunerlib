@@ -45,7 +45,7 @@ public:
 private:
     // The modified Julian date of 1970-01-01.
     static constexpr int unix_epoch_date = 40587;
-    // The exclusive bounds of the hours of a time of day and of a length.
+    // The hour bounds of a day and a length.
     static constexpr int hours_in_a_day = 24;
     static constexpr int hours_in_a_length = 100;
 

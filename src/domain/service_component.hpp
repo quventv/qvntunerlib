@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -29,6 +31,10 @@ enum class VideoCodec {
     unrecognised,
 };
 
+/// @brief Lists every video codec once, in declaration order; whoever names or reads the codecs walks this list.
+inline constexpr std::array every_video_codec{VideoCodec::mpeg2, VideoCodec::h264, VideoCodec::hevc, VideoCodec::vvc, VideoCodec::unrecognised};
+static_assert(every_video_codec.size() == static_cast<std::size_t>(VideoCodec::unrecognised) + 1);
+
 /// @brief Names how an audio stream is coded.
 enum class AudioCodec {
     /// @brief MPEG-1 or MPEG-2 audio.
@@ -47,6 +53,11 @@ enum class AudioCodec {
     unrecognised,
 };
 
+/// @brief Lists every audio codec once, in declaration order.
+inline constexpr std::array every_audio_codec{AudioCodec::mpeg, AudioCodec::aac, AudioCodec::ac3, AudioCodec::eac3, AudioCodec::ac4,
+    AudioCodec::dts, AudioCodec::unrecognised};
+static_assert(every_audio_codec.size() == static_cast<std::size_t>(AudioCodec::unrecognised) + 1);
+
 /// @brief Names what an audio stream is meant for, as the ISO 639 language descriptor declares it.
 enum class AudioPurpose {
     /// @brief The stream declares no purpose, or the descriptor carries none.
@@ -59,6 +70,11 @@ enum class AudioPurpose {
     visual_commentary,
 };
 
+/// @brief Lists every audio purpose once, in declaration order.
+inline constexpr std::array every_audio_purpose{AudioPurpose::unspecified, AudioPurpose::clean_effects, AudioPurpose::hearing_impaired,
+    AudioPurpose::visual_commentary};
+static_assert(every_audio_purpose.size() == static_cast<std::size_t>(AudioPurpose::visual_commentary) + 1);
+
 /// @brief Names how a subtitle stream is meant to be read.
 enum class SubtitleStyle {
     /// @brief Subtitles that carry the dialogue.
@@ -66,6 +82,10 @@ enum class SubtitleStyle {
     /// @brief Subtitles that also describe sound, for viewers with impaired hearing.
     hard_of_hearing,
 };
+
+/// @brief Lists every subtitle style once, in declaration order.
+inline constexpr std::array every_subtitle_style{SubtitleStyle::normal, SubtitleStyle::hard_of_hearing};
+static_assert(every_subtitle_style.size() == static_cast<std::size_t>(SubtitleStyle::hard_of_hearing) + 1);
 
 /// @brief Names what a teletext page carries.
 enum class TeletextPurpose {
@@ -80,6 +100,14 @@ enum class TeletextPurpose {
     /// @brief Subtitles for viewers with impaired hearing.
     hearing_impaired_subtitles,
 };
+
+/// @brief Lists every teletext purpose once, in declaration order.
+inline constexpr std::array every_teletext_purpose{TeletextPurpose::initial, TeletextPurpose::subtitles, TeletextPurpose::information,
+    TeletextPurpose::schedule, TeletextPurpose::hearing_impaired_subtitles};
+static_assert(every_teletext_purpose.size() == static_cast<std::size_t>(TeletextPurpose::hearing_impaired_subtitles) + 1);
+
+/// @brief The first packet identifier no stream may use: identifiers have thirteen bits and the last of them is reserved.
+inline constexpr std::uint16_t packet_id_limit = 0x2000;
 
 /// @brief Answers one question about a component, once per kind of stream.
 /// @tparam Result The type of the answer: a value, never `void` or a reference.

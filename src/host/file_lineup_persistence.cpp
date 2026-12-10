@@ -205,7 +205,7 @@ using ComponentReader = ComponentPtr (*)(std::uint16_t pid, const Json& entry);
     return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), 255)));
 }
 
-// Each kind a snapshot may name is read by the function on its row.
+// Each kind a snapshot names has its row.
 constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_readers{{
     {"video", &read_video}, {"audio", &read_audio}, {"subtitle", &read_subtitle}, {"teletext", &read_teletext}, {"data", &read_data}}};
 
@@ -311,7 +311,7 @@ struct Snapshot {
         }
         auto carrier = read_carrier(entry.at("carrier"));
         const auto identity = application::MultiplexKeyReader().read(*carrier);
-        // A snapshot before version three describes no service beyond its name.
+        // An older snapshot describes no service beyond its name.
         auto details = stored_version == version ? read_details(entry.at("details")) : domain::ServiceDetails{};
         channels.push_back(Channel{application::NumberedService{application::ScannedService{
             network, transport, domain::ServiceId(service), lcn, std::move(name), identity, std::move(details)}, number}, std::move(carrier)});

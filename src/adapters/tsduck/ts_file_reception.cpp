@@ -114,7 +114,7 @@ void TsFileMultiplexStream::replay(const std::stop_token& stop)
         file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()));
         const std::size_t whole = static_cast<std::size_t>(file.gcount()) / ts::PKT_SIZE * ts::PKT_SIZE;
         if (whole == 0) {
-            // Rewind once; a recording with no complete packet cannot make progress.
+            // Rewind once; without a whole packet there is no progress.
             if (rewound_without_packets || file.bad()) { return; }
             rewound_without_packets = true;
             file.clear();

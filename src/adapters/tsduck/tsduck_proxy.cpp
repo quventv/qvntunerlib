@@ -239,6 +239,7 @@ std::expected<std::vector<ScannedService>, TunerError> services_of(Services outp
 struct Descriptions {
     std::vector<ServiceDetailsWire::Described> read;
     std::size_t refused = 0;
+    std::optional<ServiceWireRefusal> last_refusal;
     bool failed = false;
 };
 
@@ -248,8 +249,9 @@ void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) n
     if (output.failed) { return; }
     if (!each) { output.failed = true; return; }
     try {
-        if (auto described = ServiceDetailsWire().read(*each)) { output.read.push_back(std::move(*described)); }
-        else { ++output.refused; }
+        auto described = ServiceDetailsWire().read(*each);
+        if (described) { output.read.push_back(std::move(*described)); }
+        else { ++output.refused; output.last_refusal = described.error(); }
     } catch (...) { output.failed = true; }
 }
 
@@ -279,6 +281,7 @@ void attach_descriptions(std::vector<ScannedService>& services, Call&& call, con
         SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.",
             attached, services.size(), mapped);
         if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
+        if (output.last_refusal) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused description failed on its {}.", code_of(*output.last_refusal)); }
         if (attached != 0 && mapped == 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached); }
     });
 }

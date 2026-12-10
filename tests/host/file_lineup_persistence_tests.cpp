@@ -168,7 +168,7 @@ TEST_CASE("A filesystem refusal returns a named error for the caller without thr
 {
     SnapshotFixture fixture;
     const std::vector channels{channel(1, 1, terrestrial())};
-    // A directory at the destination refuses atomic replacement on every platform.
+    // A directory at the destination refuses atomic replacement everywhere.
     REQUIRE(fs::create_directory(fixture.file()));
     const auto refused = fixture.store.save(channels);
     REQUIRE_FALSE(refused.has_value());

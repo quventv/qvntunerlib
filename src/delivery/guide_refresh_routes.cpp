@@ -37,7 +37,7 @@ GuideRefreshRoutes::GuideRefreshRoutes(application::GuideRefreshControl& refresh
 
 void GuideRefreshRoutes::mount(httplib::Server& server, const BearerToken& token)
 {
-    // A request that changes the device names no refresh until it carries the secret.
+    // A request that changes the device needs the secret.
     const auto permits = [this, gate = TokenGate(token)](const httplib::Request& request, httplib::Response& response) {
         JsonReply(response).uncached();
         if (gate.admits(request, response, "guide.refresh_disabled")) { return true; }

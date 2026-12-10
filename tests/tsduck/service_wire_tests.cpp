@@ -4,6 +4,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <set>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -235,6 +237,37 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
     }
 }
 
+TEST_CASE("A refused description says why, and every reason has a name", "[tsduck][wire]")
+{
+    using adapters::ServiceWireRefusal;
+    struct Case {
+        ServiceWireRefusal why;
+        void (*spoil)(Written&);
+    };
+    const Case cases[]{
+        {ServiceWireRefusal::size, [](Written& w) { w.wire.size = sizeof(qvn_td_service_details) - 1; }},
+        {ServiceWireRefusal::component_size, [](Written& w) { w.wire.component_size = sizeof(qvn_td_component) - 1; }},
+        {ServiceWireRefusal::count, [](Written& w) { w.wire.component_count = ServiceDetailsWire::most_components + 1; }},
+        {ServiceWireRefusal::pointer, [](Written& w) { w.wire.components = nullptr; }},
+        {ServiceWireRefusal::text, [](Written& w) { w.wire.provider = {nullptr, 4}; }},
+        {ServiceWireRefusal::kind, [](Written& w) { w.wire.kind = 200; }},
+        {ServiceWireRefusal::component, [](Written& w) { w.components[0].kind = 99; w.wire.components = w.components.data(); }},
+    };
+    std::set<std::string_view> names;
+    for (const auto& each : cases) {
+        auto spoiled = write(service_of(everything()));
+        spoiled.wire.components = spoiled.components.data();
+        spoiled.wire.provider = {spoiled.provider.data(), spoiled.provider.size()};
+        each.spoil(spoiled);
+
+        const auto read = ServiceDetailsWire().read(spoiled.wire);
+
+        REQUIRE_FALSE(read.has_value());
+        CHECK(read.error() == each.why);
+        CHECK(names.insert(adapters::code_of(each.why)).second);
+    }
+    CHECK(names.size() == 7);
+}
 TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
 {
     domain::ServiceDetails details;

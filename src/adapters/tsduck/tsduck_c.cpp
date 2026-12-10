@@ -82,7 +82,7 @@ struct qvn_td_event_reader {
 namespace {
 
 using Diagnostic = adapters::BoundedDiagnostic<256>;
-// A caller's static destructor still calls the bridge after this thread's locals are destroyed.
+// A late static destructor may call after thread locals die.
 using ThreadDiagnostic = adapters::BoundedDiagnostic<256, adapters::Unshared>;
 static_assert(std::is_trivially_destructible_v<ThreadDiagnostic>);
 thread_local ThreadDiagnostic create_error;
@@ -310,7 +310,7 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
-// The details of an event go first, so that the receiver holds them when the event itself arrives.
+// Details go first, so the receiver holds them.
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
     const adapters::EventDetailsWire wire;
@@ -614,7 +614,7 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
 {
     return call([&]() -> int32_t {
         if (!out || !network_type || out->size < offsetof(qvn_td_device_topology, driver_name)) { throw std::invalid_argument("topology request"); }
-        // No inventory holds this ordinal, so the platform is not asked.
+        // No inventory holds this ordinal; the platform is not asked.
         if (ordinal >= adapters::TsduckDeviceInventory::most_devices) { return QVN_TD_GONE; }
         const auto inventory = adapters::TsduckDeviceInventory(bridge_composition.platform);
         const auto listed = inventory.list();
@@ -631,7 +631,7 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
             wire.vendor = *device.vendor_id;
             wire.product = *device.product_id;
         }
-        // The driver texts stay valid until the next read on this thread.
+        // Driver texts stay valid until the next read here.
         thread_local std::string driver_provider;
         thread_local std::string driver_version;
         if (topology) {

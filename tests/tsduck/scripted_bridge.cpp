@@ -1,4 +1,4 @@
-// A bridge of the current ABI whose tuner acts out the script its device name carries.
+// A bridge whose tuner acts out its scripted name.
 #include "adapters/tsduck/tsduck_c.h"
 
 #include <algorithm>
@@ -176,7 +176,7 @@ int32_t QVN_TD_CALL qvn_td_inventory(int32_t, void* context, qvn_td_device_cb fo
     return QVN_TD_OK;
 }
 
-// Reception and decoding belong to the cases that drive the real bridge.
+// Reception and decoding belong to the real-bridge cases.
 qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text, uint32_t, int32_t, void*, qvn_td_packets_cb, qvn_td_event_cb, qvn_td_signal_cb,
     qvn_td_end_cb)
 {
