@@ -279,7 +279,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
-    const auto probe = host::PlatformDeviceProbe().make();
+    const auto probe = host::PlatformDeviceProbe().make(diagnostics);
     delivery::NativeApiFrontend::RouteGroups groups;
     if (probe) {
         groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));

@@ -2,7 +2,7 @@
 
 namespace qvn::host {
 
-std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make() const
+std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make([[maybe_unused]] std::shared_ptr<application::Diagnostics> diagnostics) const
 {
     return nullptr;
 }

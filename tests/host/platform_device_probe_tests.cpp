@@ -1,5 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
+
+#include "application/silent_diagnostics.hpp"
 #include "host/platform_device_probe.hpp"
 
 using qvn::application::TunerDevice;
@@ -10,7 +13,7 @@ using qvn::host::PlatformDeviceProbe;
 
 TEST_CASE("Linux makes a probe that refuses a device that is not a frontend", "[host][probe]")
 {
-    const auto probe = PlatformDeviceProbe().make();
+    const auto probe = PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>());
 
     REQUIRE(probe);
     const auto passport = probe->probe(TunerDevice{"Not a frontend", "", {}, std::nullopt, std::nullopt}, 0);
@@ -20,8 +23,8 @@ TEST_CASE("Linux makes a probe that refuses a device that is not a frontend", "[
 
 TEST_CASE("Two probes of Linux are independent of each other", "[host][probe]")
 {
-    const auto first = PlatformDeviceProbe().make();
-    auto second = PlatformDeviceProbe().make();
+    const auto first = PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>());
+    auto second = PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>());
 
     REQUIRE(first);
     REQUIRE(second);
@@ -34,7 +37,7 @@ TEST_CASE("Two probes of Linux are independent of each other", "[host][probe]")
 
 TEST_CASE("A platform without the Linux interface makes no probe", "[host][probe]")
 {
-    CHECK_FALSE(PlatformDeviceProbe().make());
+    CHECK_FALSE(PlatformDeviceProbe().make(std::make_shared<qvn::application::SilentDiagnostics>()));
 }
 
 #endif

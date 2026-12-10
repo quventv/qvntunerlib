@@ -1,8 +1,12 @@
 #include "host/platform_device_probe.hpp"
 
+#include <memory>
+#include <utility>
+
 #include "adapters/linuxdvb/kernel_frontend.hpp"
 #include "adapters/linuxdvb/linux_frontend_probe.hpp"
 #include "adapters/linuxdvb/posix_kernel_calls.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::host {
 
@@ -11,6 +15,13 @@ namespace {
 /// @brief Keeps the system calls and the opener the Linux probe reads through.
 class OwningLinuxProbe final : public application::DeviceCapabilityProbe {
 public:
+    /// @brief Keeps the port the probe writes to.
+    /// @param diagnostics The port; a precondition, it is not null.
+    explicit OwningLinuxProbe(std::shared_ptr<application::Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics))
+    {
+        QVN_EXPECTS(diagnostics_ != nullptr);
+    }
+
     /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(
         const application::TunerDevice& device, std::size_t ordinal) const override
@@ -19,16 +30,17 @@ public:
     }
 
 private:
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     adapters::linuxdvb::PosixKernelCalls calls_;
     adapters::linuxdvb::KernelFrontendOpener opener_{calls_};
-    adapters::linuxdvb::LinuxFrontendProbe probe_{opener_};
+    adapters::linuxdvb::LinuxFrontendProbe probe_{opener_, *diagnostics_};
 };
 
 } // namespace
 
-std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make() const
+std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(std::shared_ptr<application::Diagnostics> diagnostics) const
 {
-    return std::make_unique<OwningLinuxProbe>();
+    return std::make_unique<OwningLinuxProbe>(std::move(diagnostics));
 }
 
 } // namespace qvn::host
