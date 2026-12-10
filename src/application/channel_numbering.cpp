@@ -1,7 +1,9 @@
 #include "application/channel_numbering.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <tuple>
+#include <utility>
 
 namespace qvn::application {
 
@@ -12,9 +14,8 @@ auto identity_of(const ScannedService& service)
     return std::tuple(service.original_network, service.transport_stream, service.service.value());
 }
 
-} // namespace
-
-std::vector<NumberedService> ChannelNumbering::number(std::span<const ScannedService> services) const
+/// @brief Puts the services in order of identity, a service on a known carrier before one on none, and keeps one of each identity.
+std::vector<ScannedService> distinct_services(std::span<const ScannedService> services)
 {
     std::vector<ScannedService> ordered(services.begin(), services.end());
     std::ranges::sort(ordered, [](const ScannedService& left, const ScannedService& right) {
@@ -34,36 +35,55 @@ std::vector<NumberedService> ChannelNumbering::number(std::span<const ScannedSer
     });
     const auto duplicates = std::ranges::unique(ordered, {}, identity_of);
     ordered.erase(duplicates.begin(), duplicates.end());
+    return ordered;
+}
 
+/// @brief The services that got the number their network claimed, and those that did not.
+struct Claims {
     std::vector<NumberedService> numbered;
-    numbered.reserve(ordered.size());
     std::vector<ScannedService> displaced;
     std::vector<ScannedService> unnumbered;
     std::uint32_t highest = 0;
+};
+
+/// @brief Gives each service the number its network claims, to the first of those that claim the same.
+Claims claim_numbers(const std::vector<ScannedService>& ordered)
+{
+    Claims claims;
+    claims.numbered.reserve(ordered.size());
     for (const ScannedService& service : ordered) {
         if (!service.lcn) {
-            unnumbered.push_back(service);
+            claims.unnumbered.push_back(service);
             continue;
         }
-
         const std::uint32_t claimed = service.lcn->value();
-        highest = std::max(highest, claimed);
-        const bool taken = std::ranges::any_of(numbered, [claimed](const NumberedService& given) { return given.number == claimed; });
+        claims.highest = std::max(claims.highest, claimed);
+        const bool taken = std::ranges::any_of(claims.numbered, [claimed](const NumberedService& given) { return given.number == claimed; });
         if (taken) {
-            displaced.push_back(service);
+            claims.displaced.push_back(service);
         } else {
-            numbered.push_back(NumberedService{service, claimed});
+            claims.numbered.push_back(NumberedService{service, claimed});
         }
     }
-
-    for (const auto* rest : {&displaced, &unnumbered}) {
-        for (const ScannedService& service : *rest) {
-            numbered.push_back(NumberedService{service, ++highest});
-        }
-    }
-
-    std::ranges::sort(numbered, {}, &NumberedService::number);
-    return numbered;
+    return claims;
 }
 
+/// @brief Gives the services that lost their claim, then those that made none, the numbers above the highest claimed.
+void number_the_rest(Claims& claims)
+{
+    for (const auto* rest : {&claims.displaced, &claims.unnumbered}) {
+        for (const ScannedService& service : *rest) {
+            claims.numbered.push_back(NumberedService{service, ++claims.highest});
+        }
+    }
+}
+} // namespace
+
+std::vector<NumberedService> ChannelNumbering::number(std::span<const ScannedService> services) const
+{
+    auto claims = claim_numbers(distinct_services(services));
+    number_the_rest(claims);
+    std::ranges::sort(claims.numbered, {}, &NumberedService::number);
+    return std::move(claims.numbered);
+}
 } // namespace qvn::application

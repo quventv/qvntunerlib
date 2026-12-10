@@ -1,4 +1,5 @@
 #include <atomic>
+#include <cstddef>
 #include <chrono>
 #include <thread>
 #include <vector>
@@ -26,26 +27,38 @@ bool within_two_seconds(Condition condition)
     return true;
 }
 
+/// @brief Waits until a pause holds a given number of waits that have read their start, for at most five seconds.
+void await_waiting(const ScanPause& pause, std::size_t count)
+{
+    const auto limit = std::chrono::steady_clock::now() + 5s;
+    while (pause.waiting() < count && std::chrono::steady_clock::now() < limit) { std::this_thread::yield(); }
+}
+
 /// @brief Runs a wait on a thread and tells whether it has ended.
+/// @details The constructor returns once the wait has read its start from the clock, so a case that moves the clock afterwards
+/// moves it against a start that is already fixed. The destructor wakes the pause, so a case that fails cannot hang in the join.
 class Waiter final {
 public:
-    explicit Waiter(ScanPause& pause) : thread_([this, &pause] {
-        started_ = true;
+    explicit Waiter(ScanPause& pause) : pause_(pause), before_(pause.waiting()), thread_([this, &pause] {
         pause.wait();
         ended_ = true;
     })
     {
-        while (!started_) { std::this_thread::yield(); }
+        await_waiting(pause, before_ + 1);
     }
+
+    ~Waiter() { pause_.wake(); }
+    Waiter(const Waiter&) = delete;
+    Waiter& operator=(const Waiter&) = delete;
 
     [[nodiscard]] bool ended() const { return ended_.load(); }
 
 private:
-    std::atomic<bool> started_{false};
+    ScanPause& pause_;
+    std::size_t before_;
     std::atomic<bool> ended_{false};
     std::jthread thread_;
 };
-
 } // namespace
 
 TEST_CASE("A wait ends when the clock has moved the whole length, and not before", "[session][pause]")
@@ -60,6 +73,7 @@ TEST_CASE("A wait ends when the clock has moved the whole length, and not before
 
     clock.advance(1ms);
     CHECK(within_two_seconds([&] { return waiter.ended(); }));
+    CHECK(pause.waiting() == 0);
 }
 
 TEST_CASE("A wake ends the wait at once, however far the clock is from its end", "[session][pause]")
@@ -108,10 +122,16 @@ TEST_CASE("A pause of zero length ends at once and a pause called as a function 
     ScanPause four(4s, clock);
 
     none();
-    std::thread caller([&] { four(); });
-    std::this_thread::sleep_for(30ms);
-    four.wake();
-    caller.join();
+    std::atomic<bool> ended{false};
+    std::jthread caller([&] {
+        four();
+        ended = true;
+    });
+    await_waiting(four, 1);
+    CHECK_FALSE(ended.load());
 
-    SUCCEED();
+    four.wake();
+
+    CHECK(within_two_seconds([&] { return ended.load(); }));
+    CHECK(four.waiting() == 0);
 }

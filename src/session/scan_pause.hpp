@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 
@@ -32,12 +33,17 @@ public:
     /// @brief Ends every wait under way.
     void wake() noexcept;
 
+    /// @brief Counts the waits that have read their start from the clock and are still under way.
+    /// @details A caller that moves a manual clock waits for this count first, so that a wait cannot read its start after the move.
+    [[nodiscard]] std::size_t waiting() const;
+
 private:
     std::chrono::milliseconds length_;
     const application::SteadyClock& clock_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable woken_;
     std::uint64_t generation_ = 0;
+    std::size_t waiting_ = 0;
 };
 
 } // namespace qvn::session

@@ -33,6 +33,81 @@ namespace {
     return number;
 }
 
+/// @brief The fields of a query by key; an absent field reads as empty.
+class QueryFields final {
+public:
+    /// @brief Splits a query into its fields.
+    /// @param query The query, without its question mark.
+    /// @return The fields, or nothing for a query that is empty, too long, has a field with no key or value or a key twice.
+    [[nodiscard]] static std::optional<QueryFields> split(std::string_view query)
+    {
+        if (query.empty() || query.size() > 1024) { return std::nullopt; }
+        QueryFields result;
+        while (!query.empty()) {
+            const auto end = query.find('&');
+            const auto pair = query.substr(0, end);
+            const auto equals = pair.find('=');
+            if (equals == pair.npos || equals == 0 || equals + 1 == pair.size() ||
+                !result.fields_.emplace(pair.substr(0, equals), pair.substr(equals + 1)).second) {
+                return std::nullopt;
+            }
+            if (end == query.npos) { break; }
+            query.remove_prefix(end + 1);
+            if (query.empty()) { return std::nullopt; }
+        }
+        return result;
+    }
+
+    /// @brief Tells whether every key is one the subset knows.
+    [[nodiscard]] bool only_known_keys() const
+    {
+        return std::ranges::all_of(fields_, [](const auto& field) {
+            const auto& key = field.first;
+            return key == "msys" || key == "freq" || key == "bw" || key == "sr" || key == "plp" || key == "pids";
+        });
+    }
+
+    /// @brief Gets the value of a key, empty when the key is absent.
+    [[nodiscard]] std::string_view field(std::string_view key) const
+    {
+        const auto found = fields_.find(key);
+        return found == fields_.end() ? std::string_view{} : found->second;
+    }
+
+    /// @brief Tells whether a key is present.
+    [[nodiscard]] bool has(std::string_view key) const { return fields_.contains(key); }
+
+private:
+    std::map<std::string_view, std::string_view> fields_;
+};
+
+/// @brief Reads a DVB-T or DVB-T2 request whose frequency and PIDs were read.
+std::optional<SatIpTuning> terrestrial_tuning(const QueryFields& fields, const domain::Frequency& frequency, const SatIpPids& pids, std::string_view system)
+{
+    if (fields.has("sr")) { return std::nullopt; }
+    const auto width = decimal(fields.field("bw"), 6);
+    constexpr std::array<std::uint64_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
+    if (!width || !std::ranges::contains(widths, *width)) { return std::nullopt; }
+    std::optional<domain::Plp> pipe;
+    if (fields.has("plp")) {
+        const auto value = decimal(fields.field("plp"), 0);
+        if (system != "dvbt2" || !value || *value > 255) { return std::nullopt; }
+        pipe = *domain::Plp::from(static_cast<int>(*value));
+    }
+    return SatIpTuning{std::make_unique<domain::TerrestrialMultiplex>(frequency, static_cast<std::uint32_t>(*width), pipe,
+        system == "dvbt2" ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first), pids,
+        {"1.1", std::format("{},{},{},,,,,{},,", fields.field("freq"), fields.field("bw"), system, fields.field("plp")), std::string(fields.field("pids"))}};
+}
+
+/// @brief Reads a DVB-C request whose frequency and PIDs were read.
+std::optional<SatIpTuning> cable_tuning(const QueryFields& fields, const domain::Frequency& frequency, const SatIpPids& pids)
+{
+    if (fields.has("bw") || fields.has("plp")) { return std::nullopt; }
+    const auto symbols = decimal(fields.field("sr"), 3);
+    if (!symbols || *symbols == 0 || *symbols > 20'000'000) { return std::nullopt; }
+    return SatIpTuning{std::make_unique<domain::CableMultiplex>(frequency, static_cast<std::uint32_t>(*symbols)), pids,
+        {"1.2", std::format("{},,dvbc,,{},,,,", fields.field("freq"), fields.field("sr")), std::string(fields.field("pids"))}};
+}
 } // namespace
 
 std::optional<SatIpPids> SatIpPids::read(std::string_view text)
@@ -68,76 +143,16 @@ bool SatIpPids::keeps(std::span<const std::uint8_t, domain::transport_packet_siz
 
 std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
 {
-    if (query.empty() || query.size() > 1024) {
-        return std::nullopt;
-    }
-    std::map<std::string_view, std::string_view> fields;
-    while (!query.empty()) {
-        const auto end = query.find('&');
-        const auto pair = query.substr(0, end);
-        const auto equals = pair.find('=');
-        if (equals == pair.npos || equals == 0 || equals + 1 == pair.size() ||
-            !fields.emplace(pair.substr(0, equals), pair.substr(equals + 1)).second) {
-            return std::nullopt;
-        }
-        if (end == query.npos) {
-            break;
-        }
-        query.remove_prefix(end + 1);
-        if (query.empty()) {
-            return std::nullopt;
-        }
-    }
-    for (const auto& [key, value] : fields) {
-        static_cast<void>(value);
-        if (key != "msys" && key != "freq" && key != "bw" && key != "sr" && key != "plp" && key != "pids") {
-            return std::nullopt;
-        }
-    }
-    // An absent field reads as empty.
-    const auto field = [&fields](std::string_view key) {
-        const auto found = fields.find(key);
-        return found == fields.end() ? std::string_view{} : found->second;
-    };
-    const auto freq = decimal(field("freq"), 6);
-    const auto pids = SatIpPids::read(field("pids"));
-    if (!freq || !pids) {
-        return std::nullopt;
-    }
+    const auto fields = QueryFields::split(query);
+    if (!fields || !fields->only_known_keys()) { return std::nullopt; }
+    const auto freq = decimal(fields->field("freq"), 6);
+    const auto pids = SatIpPids::read(fields->field("pids"));
+    if (!freq || !pids) { return std::nullopt; }
     const auto frequency = domain::Frequency::from_hertz(*freq);
-    if (!frequency || *freq > 1'002'000'000) {
-        return std::nullopt;
-    }
-    const auto system = field("msys");
-    if (system == "dvbt" || system == "dvbt2") {
-        if (fields.contains("sr")) {
-            return std::nullopt;
-        }
-        const auto width = decimal(field("bw"), 6);
-        constexpr std::array<std::uint64_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
-        if (!width || !std::ranges::contains(widths, *width)) {
-            return std::nullopt;
-        }
-        std::optional<domain::Plp> pipe;
-        if (fields.contains("plp")) {
-            const auto value = decimal(field("plp"), 0);
-            if (system != "dvbt2" || !value || *value > 255) {
-                return std::nullopt;
-            }
-            pipe = *domain::Plp::from(static_cast<int>(*value));
-        }
-        return SatIpTuning{std::make_unique<domain::TerrestrialMultiplex>(*frequency, static_cast<std::uint32_t>(*width), pipe,
-            system == "dvbt2" ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first), *pids,
-            {"1.1", std::format("{},{},{},,,,,{},,", field("freq"), field("bw"), system, field("plp")), std::string(field("pids"))}};
-    }
-    if (system == "dvbc" && !fields.contains("bw") && !fields.contains("plp")) {
-        const auto symbols = decimal(field("sr"), 3);
-        if (symbols && *symbols > 0 && *symbols <= 20'000'000) {
-            return SatIpTuning{std::make_unique<domain::CableMultiplex>(*frequency, static_cast<std::uint32_t>(*symbols)), *pids,
-                {"1.2", std::format("{},,dvbc,,{},,,,", field("freq"), field("sr")), std::string(field("pids"))}};
-        }
-    }
+    if (!frequency || *freq > 1'002'000'000) { return std::nullopt; }
+    const auto system = fields->field("msys");
+    if (system == "dvbt" || system == "dvbt2") { return terrestrial_tuning(*fields, *frequency, *pids, system); }
+    if (system == "dvbc") { return cable_tuning(*fields, *frequency, *pids); }
     return std::nullopt;
 }
-
 } // namespace qvn::delivery
