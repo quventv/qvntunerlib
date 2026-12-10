@@ -17,7 +17,7 @@ public:
     /// @brief Makes the routes.
     /// @param lineup The line-up served; it outlives this object.
     /// @param diagnostics The port refusals are written to.
-    /// @exception std::invalid_argument The port is null.
+    /// @pre The port is not null.
     ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `GET /api/v1/channels/<number>`.

@@ -276,6 +276,8 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = *diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
+    // Built after the reception and the sharing it reads.
+    // Destroyed after the frontend that mounts its routes.
     host::GuideServices guide_services(
         {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
             .reception = reception, .diagnostics = diagnostics, .log = log},

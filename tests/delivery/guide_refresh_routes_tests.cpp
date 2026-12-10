@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/precondition_trap.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/guide_refresh_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
@@ -155,10 +156,17 @@ TEST_CASE("A stop request with the token answers 204, including when nothing run
     CHECK(served.refresh.stops == 1);
 }
 
-TEST_CASE("The refresh routes need a diagnostics port and are logged by one name", "[delivery][guide][refresh]")
+TEST_CASE("The refresh routes refuse a missing diagnostics port as a violated precondition", "[delivery][guide][refresh][precondition]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    ScriptedRefresh refresh;
+
+    CHECK_THROWS_AS(delivery::GuideRefreshRoutes(refresh, nullptr), qvn::testing::PreconditionViolation);
+}
+
+TEST_CASE("The refresh routes are logged by one name", "[delivery][guide][refresh]")
 {
     ScriptedRefresh refresh;
-    CHECK_THROWS_AS(delivery::GuideRefreshRoutes(refresh, nullptr), std::invalid_argument);
     const delivery::GuideRefreshRoutes routes(refresh, std::make_shared<qvn::application::SilentDiagnostics>());
     httplib::Request on;
     on.path = "/api/v1/guide/refresh";

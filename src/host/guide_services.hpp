@@ -68,7 +68,7 @@ public:
     /// @brief Restores the snapshot and prepares the refresh; saving starts with `start_saving`.
     /// @param parts What the guide reads.
     /// @param options How it is kept.
-    /// @pre The save interval is longer than zero.
+    /// @pre The diagnostics port and the logger of the parts are not null, and the save interval is longer than zero.
     GuideServices(const Parts& parts, const Options& options);
 
     GuideServices(const GuideServices&) = delete;
@@ -89,6 +89,7 @@ public:
     [[nodiscard]] bool saving() const noexcept { return saver_.has_value(); }
 
     /// @brief Makes the groups of routes of the line-up, the guide and its refresh.
+    /// @details Call it once: a second call makes a second set of groups, and mounting both puts two groups on the same routes.
     /// @return The groups, each holding references to these services.
     [[nodiscard]] delivery::NativeApiFrontend::RouteGroups routes();
 

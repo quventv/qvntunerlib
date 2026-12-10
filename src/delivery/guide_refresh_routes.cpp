@@ -1,11 +1,11 @@
 #include "delivery/guide_refresh_routes.hpp"
 
-#include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "delivery/guide_documents.hpp"
 #include "delivery/json_reply.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::delivery {
 
@@ -32,7 +32,7 @@ constexpr std::string_view refresh_path = "/api/v1/guide/refresh";
 GuideRefreshRoutes::GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<application::Diagnostics> diagnostics)
     : refresh_(refresh), diagnostics_(std::move(diagnostics))
 {
-    if (!diagnostics_) { throw std::invalid_argument("guide refresh routes diagnostics"); }
+    QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
 void GuideRefreshRoutes::mount(httplib::Server& server, const BearerToken& token)

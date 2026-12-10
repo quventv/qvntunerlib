@@ -23,6 +23,7 @@
 #include "host/file_guide_persistence.hpp"
 #include "host/guide_services.hpp"
 #include "manual_steady_clock.hpp"
+#include "precondition_trap.hpp"
 #include "scratch_path.hpp"
 
 using namespace qvn;
@@ -214,6 +215,22 @@ TEST_CASE("Starting to save twice keeps one saver", "[host][guide][composition]"
     CHECK_FALSE(clock.until_paused(2, 50ms));
     std::error_code ignored;
     std::filesystem::remove_all(folder.path(), ignored);
+}
+
+TEST_CASE("A missing diagnostics port or logger is a violated precondition", "[host][guide][composition][precondition]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    Host host;
+    const host::GuideServices::Options options{.data = {}, .most_events = 64};
+    const auto services = [&](std::shared_ptr<application::Diagnostics> diagnostics, std::shared_ptr<spdlog::logger> log) {
+        return host::GuideServices(
+            {.lineup = host.lineup, .sharing = host.sharing, .events = host.events, .network = host.network, .wall = host.wall,
+                .steady = host.steady, .reception = host.reception, .diagnostics = std::move(diagnostics), .log = std::move(log)},
+            options);
+    };
+
+    CHECK_THROWS_AS(services(nullptr, host.log), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(services(host.diagnostics, nullptr), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("Without a data folder no snapshot is kept, nothing is restored and no saver starts", "[host][guide][composition]")

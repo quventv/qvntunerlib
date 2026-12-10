@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/precondition_trap.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/service_routes.hpp"
 #include "native_api_doubles.hpp"
@@ -21,11 +22,12 @@ httplib::Request request_for(const char* path)
 
 } // namespace
 
-TEST_CASE("The channel routes need a diagnostics port", "[delivery][routes]")
+TEST_CASE("The channel routes refuse a missing diagnostics port as a violated precondition", "[delivery][routes][precondition]")
 {
+    const qvn::testing::PreconditionTrap trap;
     const qvn::testing::SettableLineup lineup{};
 
-    CHECK_THROWS_AS(delivery::ServiceRoutes(lineup, nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(delivery::ServiceRoutes(lineup, nullptr), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("The channel routes are logged by one name that carries no number", "[delivery][routes]")

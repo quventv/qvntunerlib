@@ -1,13 +1,13 @@
 #include "delivery/service_routes.hpp"
 
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "application/channel_number.hpp"
 #include "delivery/json_reply.hpp"
 #include "delivery/service_documents.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::delivery {
 
@@ -22,7 +22,7 @@ constexpr std::string_view prefix = "/api/v1/channels/";
 ServiceRoutes::ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<application::Diagnostics> diagnostics)
     : lineup_(lineup), diagnostics_(std::move(diagnostics))
 {
-    if (!diagnostics_) { throw std::invalid_argument("service routes diagnostics"); }
+    QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
 void ServiceRoutes::mount(httplib::Server& server, const BearerToken&)

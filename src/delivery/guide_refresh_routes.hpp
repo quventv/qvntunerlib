@@ -17,7 +17,7 @@ public:
     /// @brief Makes the routes.
     /// @param refresh The refresh asked; it outlives this object.
     /// @param diagnostics The port requests are written to.
-    /// @exception std::invalid_argument The port is null.
+    /// @pre The port is not null.
     GuideRefreshRoutes(application::GuideRefreshControl& refresh, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `POST`, `GET` and `DELETE` of `/api/v1/guide/refresh`.
