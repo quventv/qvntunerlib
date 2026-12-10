@@ -28,7 +28,7 @@ public:
         return {};
     }
     void request_stop() noexcept override { ++stops; }
-    application::GuideRefreshStatus status() const override { return current; }
+    [[nodiscard]] application::GuideRefreshStatus status() const override { return current; }
 
     std::atomic<unsigned> starts{0};
     std::atomic<unsigned> stops{0};

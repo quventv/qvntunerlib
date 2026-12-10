@@ -58,7 +58,8 @@ TEST_CASE("Every kind of service is named", "[delivery][documents]")
              std::pair{domain::ServiceKind::data, "data"}, std::pair{domain::ServiceKind::unclassified, "unclassified"}}) {
         domain::ServiceDetails details;
         details.kind = row.first;
-        CHECK(nlohmann::json::parse(ServiceDocuments().entry(numbered(std::move(details)))).at("kind") == row.second);
+        const auto document = nlohmann::json::parse(ServiceDocuments().entry(numbered(std::move(details))));
+        CHECK(document.at("kind") == row.second);
     }
 }
 

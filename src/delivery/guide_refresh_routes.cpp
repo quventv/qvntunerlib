@@ -20,7 +20,7 @@ constexpr std::string_view refresh_path = "/api/v1/guide/refresh";
 [[nodiscard]] int status_of(application::GuideRefreshStartError error) noexcept
 {
     switch (error) {
-    case application::GuideRefreshStartError::already_running: return httplib::StatusCode::Conflict_409;
+    case application::GuideRefreshStartError::already_running:
     case application::GuideRefreshStartError::empty_lineup: return httplib::StatusCode::Conflict_409;
     case application::GuideRefreshStartError::worker_unavailable: return httplib::StatusCode::ServiceUnavailable_503;
     }

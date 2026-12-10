@@ -280,7 +280,7 @@ TEST_CASE("Version two snapshots refuse absent, fractional or out of range gener
 
 TEST_CASE("A published but unflushed generation is refused and never reused", "[host][lineup][generation]")
 {
-    SnapshotFixture fixture;
+    const SnapshotFixture fixture{};
     bool flush_failed = true;
     host::FileLineupPersistence store(fixture.directory, fixture.logger,
         [&](const std::filesystem::path& path, std::string_view bytes) -> std::expected<void, host::SnapshotWriteFailure> {
@@ -661,7 +661,7 @@ TEST_CASE("A description of the most components still restores", "[host][persist
 
     REQUIRE(restored.size() == 1);
     REQUIRE(restored[0].numbered.service.details.components.has_value());
-    CHECK(restored[0].numbered.service.details.components->size() == 4096);
+    CHECK(restored[0].numbered.service.details.components.value().size() == 4096);
 }
 
 TEST_CASE("A description with more components than the bound is refused before it replaces the snapshot", "[host][persistence][details]")
@@ -718,7 +718,7 @@ namespace {
 host::LineupSnapshotLimits small_limits()
 {
     host::LineupSnapshotLimits limits;
-    limits.bytes = 1024 * 1024;
+    limits.bytes = std::size_t{1024} * 1024;
     limits.channels = 3;
     limits.name = 16;
     limits.components = 2;
@@ -740,7 +740,7 @@ TEST_CASE("The limits of the line-up store are the ones its documentation states
 TEST_CASE("The number of channels holds at its limit and refuses one more", "[host][persistence][bounds]")
 {
     for (const std::uint32_t count : {3u, 4u}) {
-        SnapshotFixture fixture;
+        const SnapshotFixture fixture{};
         host::FileLineupPersistence strict(fixture.directory, fixture.logger, {}, small_limits());
         std::vector<application::Channel> channels;
         const auto carrier = terrestrial();
@@ -754,7 +754,7 @@ TEST_CASE("The number of channels holds at its limit and refuses one more", "[ho
 TEST_CASE("A name and a provider hold at their limit and refuse one more byte", "[host][persistence][bounds]")
 {
     for (const std::size_t length : {std::size_t{16}, std::size_t{17}}) {
-        SnapshotFixture fixture;
+        const SnapshotFixture fixture{};
         auto named = channel(1, 1, terrestrial());
         named.numbered.service.name = std::string(length, 'n');
         named.numbered.service.details.provider = std::string(length, 'p');
@@ -767,7 +767,7 @@ TEST_CASE("A name and a provider hold at their limit and refuse one more byte", 
 TEST_CASE("The streams of a service hold at their limit and refuse one more", "[host][persistence][bounds]")
 {
     for (const int count : {2, 3}) {
-        SnapshotFixture fixture;
+        const SnapshotFixture fixture{};
         auto crowded = channel(1, 1, terrestrial());
         auto& crowd = crowded.numbered.service.details.components.emplace();
         for (int at = 0; at < count; ++at) { crowd.push_back(std::make_shared<const domain::DataComponent>(static_cast<std::uint16_t>(at), 5)); }

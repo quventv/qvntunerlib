@@ -131,11 +131,8 @@ struct Fixture {
         return false;
     }
 
-    /// @brief Waits until the fakes have been asked for a tuner a number of times, for at most two seconds.
-    void until_reserved(unsigned times)
-    {
-        for (int at = 0; at < 400 && record.reserves < times; ++at) { std::this_thread::sleep_for(5ms); }
-    }
+    /// @brief Waits until the job has paused on its clock a number of times in all, for at most five seconds.
+    void until_paused(std::size_t times) { REQUIRE(clock.until_paused(times)); }
 
     /// @brief Waits until a carrier has been started, for at most two seconds.
     void until_started()
@@ -196,7 +193,7 @@ TEST_CASE("A carrier that finds every tuner held is given up after the patience,
     fixture.record.busy = true;
 
     REQUIRE(fixture.job.start());
-    fixture.until_reserved(3);
+    fixture.until_paused(1);
     REQUIRE(fixture.finished());
 
     const auto status = fixture.job.status();
@@ -215,7 +212,7 @@ TEST_CASE("A stop while every tuner is held ends the refresh at once and counts 
     Fixture fixture(3, {30ms, 20s, 5ms});
     fixture.record.busy = true;
     REQUIRE(fixture.job.start());
-    fixture.until_reserved(2);
+    fixture.until_paused(1);
     const auto asked = std::chrono::steady_clock::now();
 
     fixture.job.request_stop();
@@ -393,9 +390,10 @@ TEST_CASE("The patience is measured on the clock the job was given, and a carrie
     Fixture fixture(1, {30ms, 10s, 5ms});
     fixture.record.busy = true;
     REQUIRE(fixture.job.start());
-    fixture.until_reserved(3);
+    fixture.until_paused(1);
 
     CHECK(fixture.job.status().running);
+    CHECK(fixture.record.reserves == 1);
     fixture.clock.advance(10s);
 
     REQUIRE(fixture.finished());
@@ -434,14 +432,14 @@ TEST_CASE("The carriers given up are counted by cause and told once at the end, 
 TEST_CASE("A refresh whose poll is zero is refused as a violated precondition", "[application][guide][refresh][precondition]")
 {
     const qvn::testing::PreconditionTrap trap;
-    FixedCarriers carriers(1);
+    const FixedCarriers carriers(1);
     Record record;
     FakeTuners tuners(record);
     FakeReception reception(record);
     qvn::testing::RecordingTelemetry telemetry;
     qvn::testing::RecordingDiagnostics diagnostics;
-    qvn::testing::ManualSteadyClock clock;
-    GuideStore store(1, telemetry);
+    const qvn::testing::ManualSteadyClock clock;
+    const GuideStore store(1, telemetry);
 
     CHECK_THROWS_AS(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 0ms}), qvn::testing::PreconditionViolation);
     CHECK_NOTHROW(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 1ms}));

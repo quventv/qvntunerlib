@@ -31,7 +31,7 @@ TEST_CASE("Each service type the library classifies names its kind and, when it 
             continue;
         }
         REQUIRE(meaning.has_value());
-        CHECK(meaning->kind == expected->second.kind);
-        CHECK(meaning->high_definition == expected->second.high_definition);
+        CHECK(meaning.value().kind == expected->second.kind);
+        CHECK(meaning.value().high_definition == expected->second.high_definition);
     }
 }

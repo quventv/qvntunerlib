@@ -22,14 +22,14 @@ httplib::Request request_for(const char* path)
 
 TEST_CASE("The channel routes need a logger", "[delivery][routes]")
 {
-    qvn::testing::SettableLineup lineup;
+    const qvn::testing::SettableLineup lineup{};
 
     CHECK_THROWS_AS(delivery::ServiceRoutes(lineup, nullptr), std::invalid_argument);
 }
 
 TEST_CASE("The channel routes are logged by one name that carries no number", "[delivery][routes]")
 {
-    qvn::testing::SettableLineup lineup;
+    const qvn::testing::SettableLineup lineup{};
     const delivery::ServiceRoutes routes(lineup, std::make_shared<spdlog::logger>("test"));
 
     CHECK(routes.log_route(request_for("/api/v1/channels/7")) == "/api/v1/channels/<number>");

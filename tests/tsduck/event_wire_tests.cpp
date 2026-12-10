@@ -10,6 +10,7 @@
 
 using namespace qvn;
 using adapters::EventDetailsWire;
+using adapters::EventWireRefusal;
 
 namespace {
 
@@ -123,30 +124,32 @@ TEST_CASE("Ratings and components are read by the stride the bridge declares", "
     CHECK((read->details.components == everything().components));
 }
 
-TEST_CASE("Details outside the contract are refused whole", "[tsduck][wire][event]")
+TEST_CASE("Details outside the contract are refused whole, each for its own reason", "[tsduck][wire][event]")
 {
     REQUIRE(EventDetailsWire().read(write(event_with(everything())).wire));
     struct Case {
         const char* what;
+        EventWireRefusal reason;
         void (*spoil)(Written&);
     };
     const Case cases[]{
-        {"structure smaller than the contract", [](Written& w) { w.wire.size = sizeof(qvn_td_event_details) - 1; }},
-        {"rating stride smaller than the contract", [](Written& w) { w.wire.rating_size = sizeof(qvn_td_rating) - 1; }},
-        {"component stride smaller than the contract", [](Written& w) { w.wire.component_size = sizeof(qvn_td_event_component) - 1; }},
-        {"too many genres", [](Written& w) { w.wire.content_count = EventDetailsWire::most_entries + 1; }},
-        {"too many ratings", [](Written& w) { w.wire.rating_count = EventDetailsWire::most_entries + 1; }},
-        {"too many components", [](Written& w) { w.wire.component_count = EventDetailsWire::most_entries + 1; }},
-        {"genres counted but absent", [](Written& w) { w.wire.content = nullptr; }},
-        {"ratings counted but absent", [](Written& w) { w.wire.ratings = nullptr; }},
-        {"components counted but absent", [](Written& w) { w.wire.components = nullptr; }},
-        {"text counted but absent", [](Written& w) { w.wire.extended_description = {nullptr, 3}; }},
-        {"text beyond its bound", [](Written& w) { w.wire.extended_description = {w.description.data(), 1024 * 1024 + 1}; }},
-        {"a country in lower case", [](Written& w) { w.ratings[0].country[0] = 'i'; w.wire.ratings = w.ratings.data(); }},
-        {"a country of two letters", [](Written& w) { w.ratings[0].country[2] = '\0'; w.wire.ratings = w.ratings.data(); }},
-        {"a country that does not end", [](Written& w) { w.ratings[0].country[3] = 'X'; w.wire.ratings = w.ratings.data(); }},
-        {"a language in upper case", [](Written& w) { w.components[0].language[0] = 'I'; w.wire.components = w.components.data(); }},
-        {"a language of one letter", [](Written& w) { w.components[0].language[1] = '\0'; w.wire.components = w.components.data(); }},
+        {"structure smaller than the contract", EventWireRefusal::structure_size, [](Written& w) { w.wire.size = sizeof(qvn_td_event_details) - 1; }},
+        {"rating stride smaller than the contract", EventWireRefusal::entry_size, [](Written& w) { w.wire.rating_size = sizeof(qvn_td_rating) - 1; }},
+        {"component stride smaller than the contract", EventWireRefusal::entry_size,
+            [](Written& w) { w.wire.component_size = sizeof(qvn_td_event_component) - 1; }},
+        {"too many genres", EventWireRefusal::count, [](Written& w) { w.wire.content_count = EventDetailsWire::most_entries + 1; }},
+        {"too many ratings", EventWireRefusal::count, [](Written& w) { w.wire.rating_count = EventDetailsWire::most_entries + 1; }},
+        {"too many components", EventWireRefusal::count, [](Written& w) { w.wire.component_count = EventDetailsWire::most_entries + 1; }},
+        {"genres counted but absent", EventWireRefusal::pointer, [](Written& w) { w.wire.content = nullptr; }},
+        {"ratings counted but absent", EventWireRefusal::pointer, [](Written& w) { w.wire.ratings = nullptr; }},
+        {"components counted but absent", EventWireRefusal::pointer, [](Written& w) { w.wire.components = nullptr; }},
+        {"text counted but absent", EventWireRefusal::text, [](Written& w) { w.wire.extended_description = {nullptr, 3}; }},
+        {"text beyond its bound", EventWireRefusal::text, [](Written& w) { w.wire.extended_description = {w.description.data(), 1024 * 1024 + 1}; }},
+        {"a country in lower case", EventWireRefusal::country, [](Written& w) { w.ratings[0].country[0] = 'i'; w.wire.ratings = w.ratings.data(); }},
+        {"a country of two letters", EventWireRefusal::country, [](Written& w) { w.ratings[0].country[2] = '\0'; w.wire.ratings = w.ratings.data(); }},
+        {"a country that does not end", EventWireRefusal::country, [](Written& w) { w.ratings[0].country[3] = 'X'; w.wire.ratings = w.ratings.data(); }},
+        {"a language in upper case", EventWireRefusal::language, [](Written& w) { w.components[0].language[0] = 'I'; w.wire.components = w.components.data(); }},
+        {"a language of one letter", EventWireRefusal::language, [](Written& w) { w.components[0].language[1] = '\0'; w.wire.components = w.components.data(); }},
     };
     for (const auto& each : cases) {
         CAPTURE(each.what);
@@ -156,6 +159,21 @@ TEST_CASE("Details outside the contract are refused whole", "[tsduck][wire][even
         spoiled.wire.extended_description = {spoiled.description.data(), spoiled.description.size()};
         each.spoil(spoiled);
 
-        CHECK_FALSE(EventDetailsWire().read(spoiled.wire).has_value());
+        const auto read = EventDetailsWire().read(spoiled.wire);
+
+        REQUIRE_FALSE(read.has_value());
+        CHECK(read.error() == each.reason);
     }
+}
+
+TEST_CASE("Every refusal of details has its own stable name", "[tsduck][wire][event]")
+{
+    CHECK(code_of(EventWireRefusal::absent) == "absent");
+    CHECK(code_of(EventWireRefusal::structure_size) == "structure_size");
+    CHECK(code_of(EventWireRefusal::entry_size) == "entry_size");
+    CHECK(code_of(EventWireRefusal::count) == "count");
+    CHECK(code_of(EventWireRefusal::pointer) == "pointer");
+    CHECK(code_of(EventWireRefusal::text) == "text");
+    CHECK(code_of(EventWireRefusal::country) == "country");
+    CHECK(code_of(EventWireRefusal::language) == "language");
 }

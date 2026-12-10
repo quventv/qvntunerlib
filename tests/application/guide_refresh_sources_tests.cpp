@@ -69,7 +69,7 @@ TEST_CASE("A recording that takes the tuner of a refresh makes its lease revoked
     auto taken = tuners.reserve();
     REQUIRE(taken);
     const auto multiplex = MultiplexKeyReader().read(*terrestrial(474'000'000));
-    std::thread recording([&] { static_cast<void>(sharing.lease<RecordingClaim>(multiplex)); });
+    std::thread recording([&] { [[maybe_unused]] const auto held = sharing.lease<RecordingClaim>(multiplex); });
 
     for (int at = 0; at < 400 && !(*taken)->revoked(); ++at) { std::this_thread::sleep_for(5ms); }
     const bool revoked = (*taken)->revoked();
@@ -86,7 +86,7 @@ TEST_CASE("A viewer that takes the tuner of a refresh makes its lease revoked", 
     auto taken = tuners.reserve();
     REQUIRE(taken);
     const auto multiplex = MultiplexKeyReader().read(*terrestrial(474'000'000));
-    std::thread viewer([&] { static_cast<void>(sharing.lease<ViewerClaim>(multiplex)); });
+    std::thread viewer([&] { [[maybe_unused]] const auto held = sharing.lease<ViewerClaim>(multiplex); });
 
     for (int at = 0; at < 400 && !(*taken)->revoked(); ++at) { std::this_thread::sleep_for(5ms); }
     const bool revoked = (*taken)->revoked();

@@ -25,7 +25,7 @@ void round_trip(Value last, Name name, Read read)
         CHECK(seen.insert(text).second);
         const auto back = read(text);
         REQUIRE(back.has_value());
-        CHECK(*back == value);
+        CHECK(back.value() == value);
     }
     CHECK_FALSE(read("").has_value());
     CHECK_FALSE(read("no such name").has_value());

@@ -17,7 +17,7 @@ using qvn::domain::ServiceId;
 
 namespace {
 
-const DeviceIdentity device{"10AB12CD", "Quven tuner", "http://127.0.0.1:5004", 1};
+DeviceIdentity device() { return {"10AB12CD", "Quven tuner", "http://127.0.0.1:5004", 1}; }
 
 NumberedService numbered(std::uint32_t number, std::string name)
 {
@@ -28,7 +28,7 @@ NumberedService numbered(std::uint32_t number, std::string name)
 
 TEST_CASE("The discovery document names the device, its tuners and its line-up", "[delivery][hdhomerun]")
 {
-    CHECK(HdHomeRunDocuments().discover(device)
+    CHECK(HdHomeRunDocuments().discover(device())
         == R"({"FriendlyName":"Quven tuner","ModelNumber":"QVNTUNER","FirmwareName":"qvntuner","FirmwareVersion":")" QVN_VERSION
            R"(","DeviceID":"10AB12CD",)"
            R"("TunerCount":1,"BaseURL":"http://127.0.0.1:5004","LineupURL":"http://127.0.0.1:5004/lineup.json"})");
@@ -70,7 +70,7 @@ TEST_CASE("The line-up lists each service under its number with its stream addre
 {
     const std::vector services{numbered(1, "Rai 1"), numbered(2, "Rai 2")};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == R"([{"GuideNumber":"1","GuideName":"Rai 1","URL":"http://127.0.0.1:5004/auto/v1"},)"
            R"({"GuideNumber":"2","GuideName":"Rai 2","URL":"http://127.0.0.1:5004/auto/v2"}])");
 }
@@ -79,7 +79,7 @@ TEST_CASE("A name with quotes, a backslash or a control character stays one JSON
 {
     const std::vector services{numbered(7, std::string("La \"7\" \\ d\n\x01") + "\xC3\xA8")};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == std::string(R"([{"GuideNumber":"7","GuideName":"La \"7\" \\ d\u000a\u0001)") + "\xC3\xA8"
             + R"(","URL":"http://127.0.0.1:5004/auto/v7"}])");
 }
@@ -87,7 +87,7 @@ TEST_CASE("A name with quotes, a backslash or a control character stays one JSON
 TEST_CASE("A channel name with legacy encoding remains readable as JSON", "[delivery][hdhomerun]")
 {
     const std::vector services{numbered(7, "Caff\xE8 " "Sport \xF0\x9F\x8E\xAC")};
-    const auto lineup = nlohmann::json::parse(HdHomeRunDocuments().lineup(device, services));
+    const auto lineup = nlohmann::json::parse(HdHomeRunDocuments().lineup(device(), services));
     REQUIRE(lineup.is_array());
     REQUIRE(lineup.size() == 1);
     CHECK(lineup[0]["GuideName"] == "Caff\xEF\xBF\xBD " "Sport \xF0\x9F\x8E\xAC");
@@ -97,13 +97,13 @@ TEST_CASE("A service that announces no name is listed by its identifiers", "[del
 {
     const std::vector services{numbered(40, "")};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == R"([{"GuideNumber":"40","GuideName":"8572.203.1551","URL":"http://127.0.0.1:5004/auto/v40"}])");
 }
 
 TEST_CASE("No service is an empty list, never a missing document", "[delivery][hdhomerun]")
 {
-    CHECK(HdHomeRunDocuments().lineup(device, {}) == "[]");
+    CHECK(HdHomeRunDocuments().lineup(device(), {}) == "[]");
 }
 
 namespace {
@@ -129,7 +129,7 @@ TEST_CASE("A high definition scrambled service says so, with the codecs of its f
     components.push_back(std::make_shared<const AudioComponent>(259, AudioCodec::ac3, "eng", AudioPurpose::unspecified));
     const std::vector services{described(1, std::move(details))};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == R"([{"GuideNumber":"1","GuideName":"Rai 1","VideoCodec":"H264","AudioCodec":"AAC","HD":1,"DRM":1,"URL":"http://127.0.0.1:5004/auto/v1"}])");
 }
 
@@ -141,7 +141,7 @@ TEST_CASE("A radio service has an audio codec and no picture", "[delivery][hdhom
     details.components.emplace().push_back(std::make_shared<const AudioComponent>(513, AudioCodec::mpeg, "", AudioPurpose::unspecified));
     const std::vector services{described(2, std::move(details))};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == R"([{"GuideNumber":"2","GuideName":"Rai 1","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v2"}])");
 }
 
@@ -153,7 +153,7 @@ TEST_CASE("A service known to be standard definition and free says nothing more 
     known.components.emplace();
     const std::vector services{described(3, std::move(known)), described(4, {})};
 
-    CHECK(HdHomeRunDocuments().lineup(device, services)
+    CHECK(HdHomeRunDocuments().lineup(device(), services)
         == R"([{"GuideNumber":"3","GuideName":"Rai 1","URL":"http://127.0.0.1:5004/auto/v3"},)"
            R"({"GuideNumber":"4","GuideName":"Rai 1","URL":"http://127.0.0.1:5004/auto/v4"}])");
 }
@@ -166,7 +166,7 @@ TEST_CASE("Every codec the library names has an HDHomeRun name, and an unrecogni
              Video{VideoCodec::unrecognised, nullptr}}) {
         ServiceDetails details;
         details.components.emplace().push_back(std::make_shared<const VideoComponent>(256, row.codec));
-        const auto text = HdHomeRunDocuments().lineup(device, std::vector{described(1, std::move(details))});
+        const auto text = HdHomeRunDocuments().lineup(device(), std::vector{described(1, std::move(details))});
         const auto entry = nlohmann::json::parse(text).at(0);
         if (row.named) { CHECK(entry.at("VideoCodec") == row.named); } else { CHECK_FALSE(entry.contains("VideoCodec")); }
     }
@@ -175,7 +175,7 @@ TEST_CASE("Every codec the library names has an HDHomeRun name, and an unrecogni
              Audio{AudioCodec::ac4, "AC4"}, Audio{AudioCodec::dts, "DTS"}, Audio{AudioCodec::unrecognised, nullptr}}) {
         ServiceDetails details;
         details.components.emplace().push_back(std::make_shared<const AudioComponent>(257, row.codec, "", AudioPurpose::unspecified));
-        const auto text = HdHomeRunDocuments().lineup(device, std::vector{described(1, std::move(details))});
+        const auto text = HdHomeRunDocuments().lineup(device(), std::vector{described(1, std::move(details))});
         const auto entry = nlohmann::json::parse(text).at(0);
         if (row.named) { CHECK(entry.at("AudioCodec") == row.named); } else { CHECK_FALSE(entry.contains("AudioCodec")); }
     }

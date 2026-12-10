@@ -13,7 +13,7 @@ using qvn::domain::ServiceId;
 
 namespace {
 
-const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title)
 {
@@ -36,9 +36,9 @@ TEST_CASE("A channel shows the event on the air and the one that starts next", "
 
     REQUIRE(answers.size() == 1);
     REQUIRE(answers[0].now);
-    CHECK(answers[0].now->title == "On");
+    CHECK(answers[0].now.value().title == "On");
     REQUIRE(answers[0].next);
-    CHECK(answers[0].next->title == "Next");
+    CHECK(answers[0].next.value().title == "Next");
 }
 
 TEST_CASE("An event is on the air from its first second to the one before its end", "[application][guide][now]")
@@ -51,12 +51,12 @@ TEST_CASE("An event is on the air from its first second to the one before its en
     const auto before = GuideNowReader().read(lineup, events, noon - 1s);
     const auto after = GuideNowReader().read(lineup, events, noon + 2h);
 
-    CHECK(at_start[0].now->title == "First");
-    CHECK(at_start[0].next->title == "Second");
-    CHECK(at_end[0].now->title == "Second");
+    CHECK(at_start[0].now.value().title == "First");
+    CHECK(at_start[0].next.value().title == "Second");
+    CHECK(at_end[0].now.value().title == "Second");
     CHECK_FALSE(at_end[0].next.has_value());
     CHECK_FALSE(before[0].now.has_value());
-    CHECK(before[0].next->title == "First");
+    CHECK(before[0].next.value().title == "First");
     CHECK_FALSE(after[0].now.has_value());
     CHECK_FALSE(after[0].next.has_value());
 }
@@ -68,7 +68,7 @@ TEST_CASE("Of events that overlap the one that started last is on the air", "[ap
 
     const auto answers = GuideNowReader().read(lineup, events, noon);
 
-    CHECK(answers[0].now->title == "Recent");
+    CHECK(answers[0].now.value().title == "Recent");
 }
 
 TEST_CASE("Each channel has its own events, and one without any answers with none", "[application][guide][now]")
@@ -80,8 +80,8 @@ TEST_CASE("Each channel has its own events, and one without any answers with non
 
     REQUIRE(answers.size() == 4);
     CHECK(answers[0].channel.number == 1);
-    CHECK(answers[0].now->title == "One");
-    CHECK(answers[1].now->title == "Two");
+    CHECK(answers[0].now.value().title == "One");
+    CHECK(answers[1].now.value().title == "Two");
     CHECK_FALSE(answers[2].now.has_value());
     CHECK_FALSE(answers[2].next.has_value());
     CHECK_FALSE(answers[3].now.has_value());
@@ -113,14 +113,14 @@ TEST_CASE("No channel is no answer, and the answers keep the order of the line-u
 TEST_CASE("An event of the same service number on another network or stream is not the service's", "[application][guide][now]")
 {
     const std::vector lineup{channel(1, 1)};
-    GuideEvent other_network{1, 203, ServiceId(1), 1, noon - 1h, 2h, "Other network", ""};
-    GuideEvent other_stream{8572, 204, ServiceId(1), 2, noon - 1h, 2h, "Other stream", ""};
+    const GuideEvent other_network{1, 203, ServiceId(1), 1, noon - 1h, 2h, "Other network", ""};
+    const GuideEvent other_stream{8572, 204, ServiceId(1), 2, noon - 1h, 2h, "Other stream", ""};
     const std::vector events{other_network, other_stream, event(1, 3, noon - 1h, 2h, "Own")};
 
     const auto answers = GuideNowReader().read(lineup, events, noon);
 
     REQUIRE(answers[0].now);
-    CHECK(answers[0].now->title == "Own");
+    CHECK(answers[0].now.value().title == "Own");
     CHECK_FALSE(answers[0].next);
 }
 
@@ -134,8 +134,8 @@ TEST_CASE("A service listed under two numbers answers under both with the same e
     REQUIRE(answers.size() == 2);
     REQUIRE(answers[0].now);
     REQUIRE(answers[1].now);
-    CHECK(answers[0].now->title == "On");
-    CHECK(answers[1].now->title == "On");
+    CHECK(answers[0].now.value().title == "On");
+    CHECK(answers[1].now.value().title == "On");
     CHECK(answers[0].channel.number == 1);
     CHECK(answers[1].channel.number == 2);
 }
@@ -152,7 +152,7 @@ TEST_CASE("An event that ends at the instant is neither on the air nor next, and
     CHECK_FALSE(after[0].now);
     CHECK_FALSE(after[0].next);
     REQUIRE(at[0].now);
-    CHECK(at[0].now->title == "Starting");
+    CHECK(at[0].now.value().title == "Starting");
     CHECK_FALSE(at[0].next);
 }
 
@@ -165,5 +165,5 @@ TEST_CASE("Of many events after the instant the one that starts first is next, w
 
     CHECK_FALSE(answers[0].now);
     REQUIRE(answers[0].next);
-    CHECK(answers[0].next->title == "First");
+    CHECK(answers[0].next.value().title == "First");
 }

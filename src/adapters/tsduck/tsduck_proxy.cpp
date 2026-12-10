@@ -114,6 +114,7 @@ public:
         });
     }
 
+// NOLINTNEXTLINE(bugprone-macro-parentheses): the name is pasted into an identifier and declared.
 #define QVN_DECLARE(name) decltype(&qvn_td_##name) name = nullptr;
     QVN_DECLARE(version)
     QVN_TD_PROCEDURES(QVN_DECLARE)
@@ -261,30 +262,33 @@ std::expected<std::vector<ScannedService>, TunerError> services_of(Services outp
     return std::move(output.value);
 }
 
+/// @brief Says whether a callback of the bridge could keep what it was given.
+enum class CallbackState { running, failed };
+
 /// @brief What the callback of the descriptions gathered while the bridge called it.
 struct Descriptions {
     std::vector<ServiceDetailsWire::Described> read;
     std::size_t refused = 0;
     std::optional<ServiceWireRefusal> last_refusal;
-    bool failed = false;
+    CallbackState state = CallbackState::running;
 };
 
 void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) noexcept
 {
     auto& output = *static_cast<Descriptions*>(context);
-    if (output.failed) { return; }
-    if (!each) { output.failed = true; return; }
+    if (output.state == CallbackState::failed) { return; }
+    if (!each) { output.state = CallbackState::failed; return; }
     try {
         auto described = ServiceDetailsWire().read(*each);
         if (described) { output.read.push_back(std::move(*described)); }
         else { ++output.refused; output.last_refusal = described.error(); }
-    } catch (...) { output.failed = true; }
+    } catch (...) { output.state = CallbackState::failed; }
 }
 
 /// @brief Names a call that asks the bridge for descriptions and hands each one to a callback.
 template <typename Call>
-concept DescriptionCall = std::invocable<Call&, void*, qvn_td_service_details_cb> &&
-    std::convertible_to<std::invoke_result_t<Call&, void*, qvn_td_service_details_cb>, int32_t>;
+concept DescriptionCall = std::invocable<const Call&, void*, qvn_td_service_details_cb> &&
+    std::convertible_to<std::invoke_result_t<const Call&, void*, qvn_td_service_details_cb>, int32_t>;
 
 /// @brief Names why descriptions could not be read.
 enum class DescriptionsFailure { bridge_refused, callback_failed };
@@ -293,11 +297,11 @@ enum class DescriptionsFailure { bridge_refused, callback_failed };
 /// @param call The call that asks it.
 /// @return What the callback gathered, or why the bridge gave nothing usable.
 template <DescriptionCall Call>
-[[nodiscard]] std::expected<Descriptions, DescriptionsFailure> read_descriptions(Call& call)
+[[nodiscard]] std::expected<Descriptions, DescriptionsFailure> read_descriptions(const Call& call)
 {
     Descriptions output{};
     const auto status = call(&output, on_details);
-    if (output.failed) { return std::unexpected(DescriptionsFailure::callback_failed); }
+    if (output.state == CallbackState::failed) { return std::unexpected(DescriptionsFailure::callback_failed); }
     if (status != QVN_TD_OK) { return std::unexpected(DescriptionsFailure::bridge_refused); }
     return output;
 }
@@ -343,7 +347,7 @@ void report_attached(std::size_t services, const Attached& attached, const Descr
 
 // A refused description leaves the plain service list.
 template <DescriptionCall Call>
-void attach_descriptions(std::vector<ScannedService>& services, Call&& call, const std::function<std::string()>& diagnostic)
+void attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
 {
     auto output = read_descriptions(call);
     if (!output) {
@@ -368,15 +372,19 @@ void observe_time(TimeObserver& time, const qvn_td_network_time* wire) noexcept
     time.observe(std::chrono::sys_seconds(std::chrono::seconds(wire->utc)));
 }
 
+/// @brief Names the handles of the bridge a receiver can be set on.
+template <typename Handle>
+concept ReceiverHandle = std::same_as<Handle, qvn_td_stream> || std::same_as<Handle, qvn_td_event_reader>;
+
 /// @brief Sets a receiver the reception can do without; a refusal is a warning, and the reception goes on without it.
 /// @tparam Handle The handle the receiver is set on.
 /// @param what Names the receiver in the line.
 /// @param handle The handle, for the text of the refusal.
 /// @param set Sets the receiver and answers the status of the call.
-template <typename Handle, std::invocable Set>
+template <ReceiverHandle Handle, std::invocable Set>
 void set_optional_receiver(std::string_view what, Handle* handle, Set&& set)
 {
-    if (set() == QVN_TD_OK) { return; }
+    if (std::forward<Set>(set)() == QVN_TD_OK) { return; }
     bridge().report([&](spdlog::logger& logger) {
         SPDLOG_LOGGER_WARN(&logger, "TSDuck {} receiver refused: {}; the reception goes on without it.", what, bridge().diagnostic(handle));
     });
@@ -386,8 +394,12 @@ void set_optional_receiver(std::string_view what, Handle* handle, Set&& set)
 /// @param pending The holder of the details.
 void report_refused_details(PendingDetails& pending)
 {
+    const auto last = pending.last_refusal();
     if (const auto refused = pending.take_refused()) {
-        bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} sets of event details outside the contract.", refused); });
+        bridge().report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} sets of event details outside the contract.", refused);
+            if (last) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused set of event details failed on its {}.", code_of(*last)); }
+        });
     }
 }
 
@@ -575,7 +587,9 @@ public:
                 observe_time(static_cast<EventProxy*>(context)->parts_.time, time);
             });
         });
-    }    ~EventProxy() override = default;
+    }
+
+    ~EventProxy() override = default;
 
     void read(std::span<const uint8_t> packets) override
     {

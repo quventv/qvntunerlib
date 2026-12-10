@@ -101,6 +101,19 @@ TEST_CASE("Refused details leave their event with none, drop the ones held and a
         CHECK_FALSE(pending.hold(&spoiled));
     });
     CHECK(pending.take(wire_of(event)).empty());
+    CHECK(pending.last_refusal() == adapters::EventWireRefusal::structure_size);
     CHECK(pending.take_refused() == 2);
     CHECK(pending.take_refused() == 0);
+    CHECK_FALSE(pending.last_refusal().has_value());
+}
+
+TEST_CASE("A set that is not there is refused as absent and the reason is forgotten once taken", "[tsduck][pending]")
+{
+    PendingDetails pending;
+
+    CHECK_FALSE(pending.hold(nullptr));
+
+    CHECK(pending.last_refusal() == adapters::EventWireRefusal::absent);
+    CHECK(pending.take_refused() == 1);
+    CHECK_FALSE(pending.last_refusal().has_value());
 }

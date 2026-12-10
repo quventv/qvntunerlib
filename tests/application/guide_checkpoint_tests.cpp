@@ -15,7 +15,7 @@ using qvn::testing::RecordingDiagnostics;
 
 namespace {
 
-std::chrono::sys_seconds now = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds now = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 GuideEvent event(std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title = "t")
 {
@@ -89,7 +89,7 @@ TEST_CASE("A store with room for one takes one of three and the count is the one
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store(1, telemetry);
     MemoryPersistence persistence;
-    SetClock clock;
+    const SetClock clock{};
     RecordingDiagnostics diagnostics;
     GuideCheckpoint checkpoint(store, persistence, clock, diagnostics);
     persistence.loaded = {event(1, now, 1h), event(2, now, 1h), event(3, now, 1h)};

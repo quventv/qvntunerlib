@@ -1,7 +1,6 @@
 #include "application/guide_refresh_job.hpp"
 
 #include <algorithm>
-#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -18,21 +17,6 @@ namespace {
 /// the reader the stream owns, so the fan-out holds nothing and the figure is never reached.
 constexpr std::size_t no_reader_capacity = 0;
 
-/// @brief Sleeps for at most a step, and not at all once a stop is requested; a request made meanwhile ends the sleep.
-/// @param stop The request to stop.
-/// @param step The longest sleep.
-void sleep_unless_stopped(const std::stop_token& stop, std::chrono::milliseconds step)
-{
-    std::mutex gate;
-    std::condition_variable woken;
-    const std::stop_callback wake(stop, [&] {
-        // Taking the gate orders the wake after the check below.
-        { const std::scoped_lock lock(gate); }
-        woken.notify_all();
-    });
-    std::unique_lock lock(gate);
-    if (!stop.stop_requested()) { woken.wait_for(lock, step); }
-}
 
 } // namespace
 
@@ -56,7 +40,7 @@ GuideRefreshJob::~GuideRefreshJob()
 
 std::expected<void, GuideRefreshStartError> GuideRefreshJob::start()
 {
-    std::unique_lock lock(mutex_);
+    const std::unique_lock lock(mutex_);
     const auto refuse = [this](GuideRefreshStartError error) {
         status_.start_refusal = error;
         diagnostics_.info("guide.refresh_refused", "A guide refresh was not started: {}.", code_of(error));
@@ -73,7 +57,7 @@ std::expected<void, GuideRefreshStartError> GuideRefreshJob::start()
     status_.outcome = previous;
     given_up_ = GivenUp{};
     try {
-        worker_ = std::jthread([this, carriers = std::move(carriers)](std::stop_token stop) mutable { run(stop, std::move(carriers)); });
+        worker_ = std::jthread([this, carriers = std::move(carriers)](const std::stop_token& stop) { run(stop, carriers); });
     } catch (...) {
         status_.running = false;
         diagnostics_.error("guide.refresh_worker", "The worker of a guide refresh could not be created: {}.", HandledException().text());
@@ -97,7 +81,7 @@ GuideRefreshStatus GuideRefreshJob::status() const
     return current;
 }
 
-void GuideRefreshJob::run(std::stop_token stop, std::vector<std::shared_ptr<const domain::Multiplex>> carriers)
+void GuideRefreshJob::run(const std::stop_token& stop, const std::vector<std::shared_ptr<const domain::Multiplex>>& carriers)
 {
     diagnostics_.info("guide.refresh", "A guide refresh of {} carriers began.", carriers.size());
     auto outcome = GuideRefreshOutcome::completed;
@@ -115,7 +99,7 @@ void GuideRefreshJob::run(std::stop_token stop, std::vector<std::shared_ptr<cons
     summarize(outcome);
 }
 
-GuideRefreshJob::Visit GuideRefreshJob::visit(std::stop_token stop, const domain::Multiplex& carrier)
+GuideRefreshJob::Visit GuideRefreshJob::visit(const std::stop_token& stop, const domain::Multiplex& carrier)
 {
     const auto lease = reserved(stop);
     if (lease) { return read(stop, carrier, **lease); }
@@ -126,7 +110,7 @@ GuideRefreshJob::Visit GuideRefreshJob::visit(std::stop_token stop, const domain
     std::unreachable();
 }
 
-std::expected<std::unique_ptr<GuideTunerLease>, GuideRefreshJob::NoTuner> GuideRefreshJob::reserved(std::stop_token stop)
+std::expected<std::unique_ptr<GuideTunerLease>, GuideRefreshJob::NoTuner> GuideRefreshJob::reserved(const std::stop_token& stop)
 {
     const auto deadline = clock_.now() + timing_.patience;
     for (;;) {
@@ -145,7 +129,7 @@ std::expected<std::unique_ptr<GuideTunerLease>, GuideRefreshJob::NoTuner> GuideR
     }
 }
 
-GuideRefreshJob::Visit GuideRefreshJob::read(std::stop_token stop, const domain::Multiplex& carrier, const GuideTunerLease& lease)
+GuideRefreshJob::Visit GuideRefreshJob::read(const std::stop_token& stop, const domain::Multiplex& carrier, const GuideTunerLease& lease)
 {
     try {
         PacketFanOut packets(no_reader_capacity);
@@ -170,7 +154,7 @@ GuideRefreshJob::Visit GuideRefreshJob::read(std::stop_token stop, const domain:
     }
 }
 
-GuideRefreshJob::Waited GuideRefreshJob::wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const
+GuideRefreshJob::Waited GuideRefreshJob::wait(const std::stop_token& stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const
 {
     const auto until = clock_.now() + time;
     for (;;) {
@@ -179,7 +163,7 @@ GuideRefreshJob::Waited GuideRefreshJob::wait(std::stop_token stop, std::chrono:
         const auto now = clock_.now();
         if (now >= until) { return Waited::elapsed; }
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - now) + std::chrono::milliseconds(1);
-        sleep_unless_stopped(stop, (std::min)(timing_.poll, left));
+        clock_.pause(now, (std::min)(timing_.poll, left), stop);
     }
 }
 

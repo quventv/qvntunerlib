@@ -54,7 +54,8 @@ public:
     void stop() noexcept override
     {
         if (hertz_) {
-            tuners_.stopped.push_back(*std::exchange(hertz_, std::nullopt));
+            tuners_.stopped.push_back(hertz_.value());
+            hertz_.reset();
             packets_.close();
         }
     }
@@ -276,7 +277,7 @@ TEST_CASE("A line-up leaves out a channel without a carrier and the second of tw
     rig.lineup.replace({channel(5, 1, rig.first), channel(5, 2, rig.second), channel(6, 3, nullptr)});
 
     REQUIRE(rig.lineup.services().size() == 1);
-    CHECK(rig.lineup.channel(5)->numbered.service.service == ServiceId(1));
+    CHECK(rig.lineup.channel(5).value().numbered.service.service == ServiceId(1));
     CHECK_FALSE(rig.lineup.channel(6).has_value());
 }
 TEST_CASE("A recording lease holds its multiplex and keeps same-multiplex viewers", "[application][recordings]")
@@ -520,13 +521,13 @@ TEST_CASE("An absent or throwing service filter stops only the reception it star
     CHECK_FALSE(rig.sharing.locked_to(0));
     rig.tuners.no_filter = false;
     rig.tuners.filter_throws = true;
-    CHECK_THROWS_AS(rig.streams.open(1), std::logic_error);
+    CHECK_THROWS_AS(rig.streams.open(1).has_value(), std::logic_error);
     CHECK(rig.tuners.stopped.size() == 2);
     CHECK_FALSE(rig.sharing.locked_to(0));
 
     const auto taken = rig.streams.take(1);
     REQUIRE(taken);
-    CHECK_THROWS_AS(rig.streams.open(1, taken->id), std::logic_error);
+    CHECK_THROWS_AS(rig.streams.open(1, taken->id).has_value(), std::logic_error);
     CHECK(rig.tuners.stopped.size() == 3);
     rig.tuners.filter_throws = false;
     rig.tuners.no_filter = true;
@@ -544,7 +545,7 @@ TEST_CASE("An absent or throwing service filter stops only the reception it star
     CHECK(refusal_of(rig.streams.open(2)) == ChannelOpenError::failed);
     rig.tuners.no_filter = false;
     rig.tuners.filter_throws = true;
-    CHECK_THROWS_AS(rig.streams.open(2), std::logic_error);
+    CHECK_THROWS_AS(rig.streams.open(2).has_value(), std::logic_error);
     CHECK(rig.tuners.started.size() == 5);
     CHECK(rig.tuners.stopped.size() == 4);
     rig.publish({1, 2, 1});

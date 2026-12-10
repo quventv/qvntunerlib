@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstring>
 #include <condition_variable>
@@ -201,20 +202,25 @@ struct BridgeComposition {
     adapters::BdaVendorExtensions registry;
     std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
 
-    /// @brief Sends the vendor drivers' notices to the diagnostic, or stops them.
-    void route_vendor_notices(bool wanted)
+    /// @brief Sends the vendor drivers' notices to the diagnostic.
+    void route_vendor_notices()
     {
-        if (!wanted) { registry.set_notice({}); return; }
         registry.set_notice([sink = diagnostic](adapters::BdaNotice notice) {
             const auto wire = adapters::TsduckStatus().notice(notice, [](adapters::BdaNotice) {});
             sink->publish(wire);
         });
     }
+
+    /// @brief Stops sending the vendor drivers' notices.
+    void stop_vendor_notices() { registry.set_notice({}); }
 #else
     std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
 
     /// @brief Has no vendor driver to route outside Windows.
-    void route_vendor_notices(bool) const noexcept {}
+    void route_vendor_notices() const noexcept {}
+
+    /// @brief Has no vendor driver to stop outside Windows.
+    void stop_vendor_notices() const noexcept {}
 #endif
 };
 BridgeComposition bridge_composition;
@@ -228,7 +234,23 @@ std::string_view status_text(int32_t result) noexcept
     return unknown ? "tuner.unknown" : application::code_of(error);
 }
 
-template<typename Held, typename F>
+/// @brief Names where the text of a failure is kept between a call and the question that asks for it.
+template <typename Held>
+concept FailureHolder = requires(Held& held, std::string_view text) {
+    held.clear();
+    held.set(text);
+    { held.view() } -> std::convertible_to<std::string_view>;
+};
+
+/// @brief Names a handle of the bridge: a structure that holds the text of its last failure.
+template <typename Handle>
+concept DiagnosedHandle = requires(Handle& handle) { requires FailureHolder<decltype(handle.diagnostic)>; };
+
+/// @brief Names what the bridge runs inside a guard: a call with no arguments that answers a status.
+template <typename Operation>
+concept BridgeOperation = std::invocable<Operation&> && std::convertible_to<std::invoke_result_t<Operation&>, int32_t>;
+
+template <FailureHolder Held, BridgeOperation F>
 int32_t call(Held& diagnostic, F&& operation) noexcept
 {
     diagnostic.clear();
@@ -250,13 +272,13 @@ int32_t call(Held& diagnostic, F&& operation) noexcept
     }
 }
 
-template<typename F>
+template <BridgeOperation F>
 int32_t call(F&& operation) noexcept
 {
     return call(create_error, std::forward<F>(operation));
 }
 
-template<typename T, typename F>
+template <DiagnosedHandle T, BridgeOperation F>
 int32_t call(T* handle, F&& operation) noexcept
 {
     if (!handle) {
@@ -266,7 +288,7 @@ int32_t call(T* handle, F&& operation) noexcept
     return call(handle->diagnostic, std::forward<F>(operation));
 }
 
-template<typename F>
+template <BridgeOperation F>
 int32_t call_tuner(qvn_td_tuner* handle, F&& operation) noexcept
 {
     return call(handle, [&] {
@@ -278,7 +300,8 @@ int32_t call_tuner(qvn_td_tuner* handle, F&& operation) noexcept
     });
 }
 
-template<typename T, typename F>
+template <DiagnosedHandle T, typename F>
+    requires std::invocable<F&> && std::convertible_to<std::invoke_result_t<F&>, T*>
 T* create(F&& operation) noexcept
 {
     // Nested call wrappers trigger an MSVC internal compiler error.
@@ -388,10 +411,12 @@ int32_t QVN_TD_CALL qvn_td_set_notice_cb(void* context, qvn_td_notice_cb callbac
 {
     return call([&]() -> int32_t {
         bridge_composition.diagnostic->set(context, callback);
-        bridge_composition.route_vendor_notices(callback != nullptr);
         if (callback) {
+            bridge_composition.route_vendor_notices();
             bridge_composition.diagnostic->publish(bridge_composition.platform->supports_quality() ? QVN_TD_NOTICE_QUALITY_AVAILABLE
                 : QVN_TD_NOTICE_QUALITY_UNAVAILABLE);
+        } else {
+            bridge_composition.stop_vendor_notices();
         }
         return QVN_TD_OK;
     });

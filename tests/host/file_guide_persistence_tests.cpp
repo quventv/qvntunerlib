@@ -20,7 +20,7 @@ namespace fs = std::filesystem;
 using application::GuideEvent;
 using domain::ServiceId;
 
-const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 class Fixture final {
 public:
@@ -214,7 +214,7 @@ TEST_CASE("A refused write names its reason, leaves the earlier snapshot and war
 
 TEST_CASE("A write whose replacement took effect but could not be flushed says so", "[host][guide][persistence]")
 {
-    Fixture fixture;
+    const Fixture fixture{};
     host::FileGuidePersistence flushing(fixture.directory, fixture.logger,
         [](const fs::path&, std::string_view) -> std::expected<void, host::SnapshotWriteFailure> { return std::unexpected(host::SnapshotWriteFailure{"fixture flush", true}); });
 
@@ -225,7 +225,7 @@ TEST_CASE("A write whose replacement took effect but could not be flushed says s
 
 TEST_CASE("A writer that throws leaves a named refusal and no exception", "[host][guide][persistence]")
 {
-    Fixture fixture;
+    const Fixture fixture{};
     host::FileGuidePersistence throwing(fixture.directory, fixture.logger,
         [](const fs::path&, std::string_view) -> std::expected<void, host::SnapshotWriteFailure> { throw std::runtime_error("fixture failure"); });
 
@@ -254,7 +254,7 @@ TEST_CASE("The store needs a logger", "[host][guide][persistence]")
 
 TEST_CASE("A snapshot file is read whole, or says why not", "[host][guide][persistence][files]")
 {
-    Fixture fixture;
+    const Fixture fixture{};
     const host::SnapshotFiles files;
     fixture.write("abcdef");
 
@@ -264,9 +264,9 @@ TEST_CASE("A snapshot file is read whole, or says why not", "[host][guide][persi
     const auto directory = files.read(fixture.directory, 100);
 
     REQUIRE(whole);
-    CHECK(**whole == "abcdef");
+    CHECK(whole.value().value() == "abcdef");
     REQUIRE(cut);
-    CHECK((*cut)->size() == 4);
+    CHECK(cut.value().value().size() == 4);
     REQUIRE(absent);
     CHECK_FALSE(absent->has_value());
     REQUIRE_FALSE(directory);
@@ -275,7 +275,7 @@ TEST_CASE("A snapshot file is read whole, or says why not", "[host][guide][persi
 
 TEST_CASE("A refused snapshot is renamed with a growing suffix and a missing one is not", "[host][guide][persistence][files]")
 {
-    Fixture fixture;
+    const Fixture fixture{};
     const host::SnapshotFiles files;
 
     CHECK_FALSE(files.set_aside(fixture.file()));
@@ -343,7 +343,7 @@ namespace {
 host::GuideSnapshotLimits small_limits()
 {
     host::GuideSnapshotLimits limits;
-    limits.bytes = 1024 * 1024;
+    limits.bytes = std::size_t{1024} * 1024;
     limits.events = 4;
     limits.text = 64;
     limits.entries = 3;
@@ -368,6 +368,7 @@ TEST_CASE("The number of events holds at its limit and refuses one more, on savi
         Fixture fixture;
         host::FileGuidePersistence strict(fixture.directory, fixture.logger, {}, small_limits());
         std::vector<GuideEvent> events;
+        events.reserve(count);
         for (std::size_t at = 0; at < count; ++at) { events.push_back(event(static_cast<std::uint16_t>(at))); }
 
         const auto saved = strict.save(events, noon);

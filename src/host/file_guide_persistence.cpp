@@ -119,16 +119,16 @@ private:
         return text;
     }
 
-    [[nodiscard]] const Json& bounded_array(const Json& value) const
+    void require_bounded_array(const Json& value) const
     {
         if (!value.is_array() || value.size() > limits_.entries) { throw std::invalid_argument("list outside snapshot bound"); }
-        return value;
     }
 
     [[nodiscard]] std::vector<domain::ContentNibble> read_genres(const Json& list) const
     {
         std::vector<domain::ContentNibble> genres;
-        for (const auto& each : bounded_array(list)) {
+        require_bounded_array(list);
+        for (const auto& each : list) {
             if (!each.is_array() || each.size() != 3) { throw std::invalid_argument("genre outside snapshot range"); }
             genres.push_back({byte_of(each[0], largest_nibble), byte_of(each[1], largest_nibble), byte_of(each[2], largest_byte)});
         }
@@ -138,14 +138,16 @@ private:
     [[nodiscard]] std::vector<domain::ParentalRating> read_ratings(const Json& list) const
     {
         std::vector<domain::ParentalRating> ratings;
-        for (const auto& each : bounded_array(list)) { ratings.push_back({stored_code<domain::CountryCode>(each.at("country")), byte_of(each.at("rating"), largest_byte)}); }
+        require_bounded_array(list);
+        for (const auto& each : list) { ratings.push_back({stored_code<domain::CountryCode>(each.at("country")), byte_of(each.at("rating"), largest_byte)}); }
         return ratings;
     }
 
     [[nodiscard]] std::vector<domain::EventComponent> read_components(const Json& list) const
     {
         std::vector<domain::EventComponent> components;
-        for (const auto& each : bounded_array(list)) {
+        require_bounded_array(list);
+        for (const auto& each : list) {
             components.push_back({byte_of(each.at("streamContent"), largest_nibble), byte_of(each.at("componentType"), largest_byte),
                 byte_of(each.at("tag"), largest_byte), stored_code<domain::LanguageCode>(each.at("language"))});
         }

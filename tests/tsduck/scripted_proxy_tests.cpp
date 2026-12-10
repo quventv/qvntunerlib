@@ -154,7 +154,7 @@ TEST_CASE("A refused tune keeps its meaning, and only a silent or cancelled one 
         CHECK(tuned.error() == each.reason);
         REQUIRE(readings.seen.size() == 1);
         CHECK_FALSE(readings.seen.front().locked);
-        CHECK((scripted.log().find("warning TSDuck tune refused") != std::string::npos) == each.warned);
+        CHECK(scripted.log().contains("warning TSDuck tune refused") == each.warned);
         CHECK(scripted.log().find("TSDuck tune refused (" + std::string(application::code_of(each.reason)) + ")") != std::string::npos);
         const auto services = scripted.tuner->read_services();
         REQUIRE_FALSE(services);
@@ -193,7 +193,7 @@ TEST_CASE("A service the bridge hands over as null refuses the whole read", "[ts
 
 TEST_CASE("A device name no script knows is refused at creation with a warning", "[tsduck][proxy][scripted]")
 {
-    ScriptedTuner scripted("locked");
+    const ScriptedTuner scripted("locked");
 
     CHECK_THROWS_AS(adapters::TsduckBridgeBackend({"no such tuner", 2s}).tuner(0), std::runtime_error);
 
@@ -203,7 +203,7 @@ TEST_CASE("A device name no script knows is refused at creation with a warning",
 
 TEST_CASE("The inventory keeps the identifiers a device has and leaves out the ones it lacks", "[tsduck][proxy][scripted]")
 {
-    ScriptedTuner scripted("locked");
+    const ScriptedTuner scripted("locked");
 
     const auto devices = scripted.backend().inventory()->list();
 

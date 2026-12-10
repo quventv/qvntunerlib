@@ -19,14 +19,15 @@ class PendingDetails final {
 public:
     /// @brief Keeps the details of the next event.
     /// @param wire The details as the bridge wrote them; null or outside the contract keeps nothing.
-    /// @return False when the details were null or refused; the refusal is counted.
+    /// @return False when the details were null or refused; the refusal is counted and its reason kept.
     [[nodiscard]] bool hold(const qvn_td_event_details* wire)
     {
         held_.reset();
-        if (wire) { held_ = EventDetailsWire().read(*wire); }
-        if (held_) { return true; }
-        ++refused_;
-        return false;
+        if (!wire) { return refuse(EventWireRefusal::absent); }
+        auto read = EventDetailsWire().read(*wire);
+        if (!read) { return refuse(read.error()); }
+        held_ = std::move(*read);
+        return true;
     }
 
     /// @brief Gives the details of an event and forgets them.
@@ -43,13 +44,29 @@ public:
         return details;
     }
 
-    /// @brief Gives the number of sets refused since the last call and starts again from zero.
+    /// @brief Gives the reason of the last refusal since the counter was last taken.
+    /// @return The reason, or nothing when no set was refused.
+    [[nodiscard]] std::optional<EventWireRefusal> last_refusal() const noexcept { return last_refusal_; }
+
+    /// @brief Gives the number of sets refused since the last call and starts again from zero, forgetting the reason of the last.
     /// @return The count.
-    [[nodiscard]] std::size_t take_refused() noexcept { return std::exchange(refused_, std::size_t{0}); }
+    [[nodiscard]] std::size_t take_refused() noexcept
+    {
+        last_refusal_.reset();
+        return std::exchange(refused_, std::size_t{0});
+    }
 
 private:
+    bool refuse(EventWireRefusal reason) noexcept
+    {
+        ++refused_;
+        last_refusal_ = reason;
+        return false;
+    }
+
     std::optional<EventDetailsWire::Described> held_;
     std::size_t refused_ = 0;
+    std::optional<EventWireRefusal> last_refusal_;
 };
 
 } // namespace qvn::adapters

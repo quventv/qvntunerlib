@@ -30,7 +30,8 @@ public:
         /// @brief How long a carrier waits for a free tuner before it is given up.
         std::chrono::milliseconds patience{30'000};
         /// @brief How often a wait looks at the lease and at the clock; a lease is revoked by a flag the sharing sets
-        /// without calling out, so a wait polls. A request to stop wakes a wait at once, whatever this is.
+        /// without calling out, so a wait polls. A request to stop wakes a wait at once, whatever this is, and a clock moved
+        /// by hand wakes it when it moves.
         std::chrono::milliseconds poll{100};
     };
 
@@ -105,11 +106,11 @@ private:
         std::size_t faulted = 0;
     };
 
-    void run(std::stop_token stop, std::vector<std::shared_ptr<const domain::Multiplex>> carriers);
-    [[nodiscard]] Visit visit(std::stop_token stop, const domain::Multiplex& carrier);
-    [[nodiscard]] std::expected<std::unique_ptr<GuideTunerLease>, NoTuner> reserved(std::stop_token stop);
-    [[nodiscard]] Visit read(std::stop_token stop, const domain::Multiplex& carrier, const GuideTunerLease& lease);
-    [[nodiscard]] Waited wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const;
+    void run(const std::stop_token& stop, const std::vector<std::shared_ptr<const domain::Multiplex>>& carriers);
+    [[nodiscard]] Visit visit(const std::stop_token& stop, const domain::Multiplex& carrier);
+    [[nodiscard]] std::expected<std::unique_ptr<GuideTunerLease>, NoTuner> reserved(const std::stop_token& stop);
+    [[nodiscard]] Visit read(const std::stop_token& stop, const domain::Multiplex& carrier, const GuideTunerLease& lease);
+    [[nodiscard]] Waited wait(const std::stop_token& stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const;
     void count(Visit how);
     void finish(GuideRefreshOutcome outcome);
     void summarize(GuideRefreshOutcome outcome);

@@ -17,6 +17,11 @@ namespace qvn::host {
 /// @brief Writes what a snapshot store has to say about its file, and warns once for each reason.
 /// @details A line never names a path or a title: the caller passes a reason from a closed set of words, and the text of
 /// an exception only at debug level. A logger that fails is counted, not reported, since a failed log has nowhere to go.
+///
+/// The log writes to the logger of the host and not to the Diagnostics port: its policy is to warn once for each reason,
+/// for the life of the store and within a closed set, which the repeat cap of a sink by site (a count in a window) cannot
+/// say, and its stores are built from the logger the host already owns. A warning written here reaches the sinks of that
+/// logger and not the telemetry that the port feeds.
 class SnapshotLog final {
 public:
     /// @brief The most distinct reasons that are warned about; a later reason is counted as lost.

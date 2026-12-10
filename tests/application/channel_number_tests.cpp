@@ -23,7 +23,7 @@ TEST_CASE("A channel number is read from digits alone, within ten characters and
 
 TEST_CASE("A text that is no channel number says whether its digits or its range are wrong", "[application][channel-number]")
 {
-    const auto refusal = [](std::string text) { return ChannelNumber::from_text(text).error(); };
+    const auto refusal = [](const std::string& text) { return ChannelNumber::from_text(text).error(); };
 
     CHECK(refusal("0") == ChannelNumberError::range);
     CHECK(refusal("0000000000") == ChannelNumberError::range);

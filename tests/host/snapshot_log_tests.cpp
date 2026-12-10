@@ -52,7 +52,7 @@ TEST_CASE("A log needs a logger", "[host][snapshot][log]")
 
 TEST_CASE("A reason is warned about once, under the subject of the log", "[host][snapshot][log]")
 {
-    Written written;
+    const Written written{};
     SnapshotLog log(written.logger, "Guide");
 
     log.warn_once("could not be written");
@@ -66,7 +66,7 @@ TEST_CASE("A reason is warned about once, under the subject of the log", "[host]
 
 TEST_CASE("Two logs of different subjects warn about the same reason each", "[host][snapshot][log]")
 {
-    Written written;
+    const Written written{};
     SnapshotLog guide(written.logger, "Guide");
     SnapshotLog lineup(written.logger, "Lineup");
 
@@ -79,7 +79,7 @@ TEST_CASE("Two logs of different subjects warn about the same reason each", "[ho
 
 TEST_CASE("The reasons that are warned about are bounded, and the ones past the bound are counted", "[host][snapshot][log]")
 {
-    Written written;
+    const Written written{};
     SnapshotLog log(written.logger, "Guide");
     for (std::size_t each = 0; each < SnapshotLog::most_reasons; ++each) { log.warn_once("reason " + std::to_string(each)); }
     REQUIRE(log.lost() == 0);
@@ -94,7 +94,7 @@ TEST_CASE("The reasons that are warned about are bounded, and the ones past the 
 
 TEST_CASE("A cause and a plain line are written at debug and information level", "[host][snapshot][log]")
 {
-    Written written;
+    const Written written{};
     SnapshotLog log(written.logger, "Lineup");
 
     log.note_cause("malformed JSON");
@@ -108,7 +108,7 @@ TEST_CASE("A cause and a plain line are written at debug and information level",
 
 TEST_CASE("The exception being handled is written, and one that names a folder is withheld", "[host][snapshot][log]")
 {
-    Written written;
+    const Written written{};
     SnapshotLog log(written.logger, "Guide");
 
     try { throw std::runtime_error("number outside range"); } catch (...) { log.note_handled(); }

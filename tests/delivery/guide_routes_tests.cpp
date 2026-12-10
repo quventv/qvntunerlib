@@ -25,7 +25,7 @@ using domain::ServiceId;
 
 namespace {
 
-const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 /// @brief Serves the events a case sets.
 class SettableEvents final : public application::GuideEventSource {
@@ -146,9 +146,9 @@ TEST_CASE("An empty line-up answers an empty list", "[delivery][guide][now]")
 TEST_CASE("The guide routes need a logger, and refuse its absence as a violated precondition", "[delivery][guide][now][precondition]")
 {
     const qvn::testing::PreconditionTrap trap;
-    testing::SettableLineup lineup;
-    SettableEvents events;
-    SetWallClock wall;
+    const testing::SettableLineup lineup{};
+    const SettableEvents events{};
+    const SetWallClock wall{};
     testing::RecordingDiagnostics diagnostics;
     const application::NetworkClock network(wall, diagnostics);
 
@@ -157,9 +157,9 @@ TEST_CASE("The guide routes need a logger, and refuse its absence as a violated 
 
 TEST_CASE("The guide route is logged by its own name and no other path is its", "[delivery][guide][now]")
 {
-    testing::SettableLineup lineup;
-    SettableEvents events;
-    SetWallClock wall;
+    const testing::SettableLineup lineup{};
+    const SettableEvents events{};
+    const SetWallClock wall{};
     testing::RecordingDiagnostics diagnostics;
     const application::NetworkClock network(wall, diagnostics);
     const delivery::GuideRoutes routes(lineup, events, network, wall, std::make_shared<spdlog::logger>("test"));
@@ -178,7 +178,7 @@ TEST_CASE("The guide route is logged by its own name and no other path is its", 
 
 TEST_CASE("The clock comparison says nothing known before a time table was read", "[delivery][guide][clock]")
 {
-    Served served;
+    const Served served{};
 
     const auto reply = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide/clock");
 
