@@ -1,6 +1,7 @@
 #include "delivery/satip_announcement.hpp"
 
 #include "application/xml_text.hpp"
+#include "domain/contract.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,7 +14,6 @@ namespace qvn::delivery {
 namespace {
 
 constexpr std::string_view device_type = "urn:ses-com:device:SatIPServer:1";
-constexpr auto multicast = "239.255.255.250";
 
 } // namespace
 
@@ -68,7 +68,7 @@ std::string SatIpDeviceDescription::notification(std::string_view location, Pres
     const bool alive = presence == Presence::alive;
     const auto present = alive ? std::format("CACHE-CONTROL: max-age=60\r\nLOCATION: {}\r\nSERVER: qvntuner UPnP/1.0 SATIP/1.2\r\n", location) : "";
     return std::format("NOTIFY * HTTP/1.1\r\nHOST: {}:1900\r\nNT: {}\r\nNTS: ssdp:{}\r\nUSN: {}::{}\r\n{}\r\n",
-        multicast, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
+        ssdp_address, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
 }
 
 std::optional<std::string> SatIpDeviceDescription::searched(std::string_view datagram) const
@@ -116,11 +116,13 @@ std::string SatIpDeviceDescription::search_response(std::string_view location, s
         location, answered, usn);
 }
 
-SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port)
-    : device_(std::move(device))
+SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port,
+    std::shared_ptr<application::Diagnostics> diagnostics, SsdpGroup group)
+    : diagnostics_(std::move(diagnostics)), device_(std::move(device))
 {
-    const auto peer = UdpAddresses().address(multicast, 1900);
-    if (!peer || !socket_.valid() || host.starts_with("127.")) {
+    QVN_EXPECTS(diagnostics_ != nullptr);
+    const auto peer = UdpAddresses().address(group.address, group.port);
+    if (!peer || !socket_.valid() || (host.starts_with("127.") && !group.on_loopback)) {
         return;
     }
     peer_ = *peer;
@@ -128,11 +130,19 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     if (!local || !socket_.bind(*local, 0)) {
         return;
     }
+    // Without the setting, the system route decides.
+    static_cast<void>(socket_.send_multicast_from(*local));
     location_ = std::format("http://{}:{}/satip.xml", *local, http_port);
     alive_ = device_.notification(location_, Presence::alive);
     byebye_ = device_.notification(location_, Presence::byebye);
     // Without the group, announcements alone find the device.
-    searching_ = search_socket_.bind_shared("0.0.0.0", 1900).has_value() && search_socket_.join_group(multicast, *local);
+    const bool bound = search_socket_.bind_shared("0.0.0.0", group.port).has_value();
+    const auto joined = search_socket_.join_group(group.address, *local);
+    if (!joined) {
+        diagnostics_->warning("satip.announcement", "The SSDP group {} was not joined (system error {}).",
+            group.address, joined.error());
+    }
+    searching_ = bound && (joined.has_value() || group.serve_without_membership);
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
     if (started_) {
         try {

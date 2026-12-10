@@ -13,6 +13,7 @@
 #endif
 
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -53,8 +54,13 @@ public:
     /// @brief Joins a multicast group so that its datagrams reach the socket.
     /// @param group The group address in dotted form.
     /// @param interface_address The address of the local interface to join on, in dotted form.
-    /// @return `true` if the system took the membership; otherwise, `false`.
-    [[nodiscard]] bool join_group(const std::string& group, const std::string& interface_address) noexcept;
+    /// @return Nothing when joined; otherwise the error number, or zero for an invalid address.
+    [[nodiscard]] std::expected<void, int> join_group(const std::string& group, const std::string& interface_address) noexcept;
+
+    /// @brief Sends multicast out of one interface and back to this machine.
+    /// @param interface_address The address of the local interface, in dotted form.
+    /// @return `true` if the system took both settings; otherwise, `false`.
+    [[nodiscard]] bool send_multicast_from(const std::string& interface_address) noexcept;
 
     /// @brief Waits for one datagram.
     /// @param wait_milliseconds The longest wait.

@@ -36,7 +36,7 @@ private:
     void announce(const qvn::session::Roles& roles, const ServerOptions& options, const qvn::delivery::SatIpDeviceDescription& description,
         std::uint16_t http_port)
     {
-        announcement_.emplace(description, options.listen, http_port);
+        announcement_.emplace(description, options.listen, http_port, roles.diagnostics);
         if (!announcement_->started()) { roles.diagnostics->warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
     }
 

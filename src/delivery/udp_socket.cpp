@@ -1,5 +1,7 @@
 #include "delivery/udp_socket.hpp"
 
+#include <cerrno>
+
 namespace qvn::delivery {
 
 namespace {
@@ -22,11 +24,21 @@ void close_handle(SOCKET handle) noexcept
 {
     closesocket(handle);
 }
+
+int last_error() noexcept
+{
+    return WSAGetLastError();
+}
 using Length = int;
 #else
 void close_handle(int handle) noexcept
 {
     close(handle);
+}
+
+int last_error() noexcept
+{
+    return errno;
 }
 using Length = socklen_t;
 #endif
@@ -64,17 +76,31 @@ std::optional<std::uint16_t> UdpSocket::bind_shared(const std::string& host, std
     return port == 0 ? std::nullopt : bind_as(host, port, Ownership::shared);
 }
 
-bool UdpSocket::join_group(const std::string& group, const std::string& interface_address) noexcept
+std::expected<void, int> UdpSocket::join_group(const std::string& group, const std::string& interface_address) noexcept
 {
     const auto group_address = UdpAddresses().address(group, 0);
     const auto local = UdpAddresses().address(interface_address, 0);
     if (!valid() || !group_address || !local) {
-        return false;
+        return std::unexpected(0);
     }
     ip_mreq request{};
     request.imr_multiaddr = group_address->sin_addr;
     request.imr_interface = local->sin_addr;
-    return setsockopt(handle_, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&request), sizeof(request)) == 0;
+    if (setsockopt(handle_, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&request), sizeof(request)) != 0) {
+        return std::unexpected(last_error());
+    }
+    return {};
+}
+
+bool UdpSocket::send_multicast_from(const std::string& interface_address) noexcept
+{
+    const auto local = UdpAddresses().address(interface_address, 0);
+    if (!valid() || !local) {
+        return false;
+    }
+    const unsigned char looped = 1;
+    return setsockopt(handle_, IPPROTO_IP, IP_MULTICAST_IF, reinterpret_cast<const char*>(&local->sin_addr), sizeof(local->sin_addr)) == 0 &&
+        setsockopt(handle_, IPPROTO_IP, IP_MULTICAST_LOOP, reinterpret_cast<const char*>(&looped), sizeof(looped)) == 0;
 }
 
 std::optional<std::uint16_t> UdpSocket::bind_as(const std::string& host, std::uint16_t port, Ownership ownership) noexcept

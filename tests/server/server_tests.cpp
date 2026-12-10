@@ -241,3 +241,62 @@ TEST_CASE("A server keeps serving after the session it was made over is destroye
     REQUIRE(lineup);
     CHECK(lineup->body.find(R"("number":5)") != std::string::npos);
 }
+
+TEST_CASE("The SAT>IP frontend is served on the ports it was given and says when discovery is off", "[server][satip]")
+{
+#if !defined(QVN_HAS_SATIP_FRONTEND)
+    SKIP("This build has no SAT>IP frontend.");
+#endif
+    using qvn::application::DiagnosticLevel;
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto options = loopback();
+    options.satip = qvntuner::SatIpOptions{0, 0};
+    options.discovery = qvntuner::DiscoveryOptions{"127.0.0.1"};
+
+    const auto started = Server::start(session, options);
+
+    REQUIRE(started);
+    CHECK(state->diagnostics->count(DiagnosticLevel::warning, "server.satip") == 1);
+}
+
+TEST_CASE("A SAT>IP port that is taken refuses the server, the RTSP port and the description port alike", "[server][satip]")
+{
+#if !defined(QVN_HAS_SATIP_FRONTEND)
+    SKIP("This build has no SAT>IP frontend.");
+#endif
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto first = Server::start(session, loopback());
+    REQUIRE(first);
+    auto rtsp_taken = loopback();
+    rtsp_taken.satip = qvntuner::SatIpOptions{first->api_port(), 0};
+    auto description_taken = loopback();
+    description_taken.satip = qvntuner::SatIpOptions{0, first->api_port()};
+
+    const auto rtsp = Server::start(session, rtsp_taken);
+    const auto description = Server::start(session, description_taken);
+
+    REQUIRE_FALSE(rtsp);
+    CHECK(rtsp.error() == Error::listen_failed);
+    REQUIRE_FALSE(description);
+    CHECK(description.error() == Error::listen_failed);
+    CHECK(httplib::Client("127.0.0.1", first->api_port()).Get("/api/v1/health"));
+}
+
+TEST_CASE("A SAT>IP frontend over a plan with no terrestrial or cable carrier is an invalid option", "[server][satip]")
+{
+#if !defined(QVN_HAS_SATIP_FRONTEND)
+    SKIP("This build has no SAT>IP frontend.");
+#endif
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {}, 1, "usa atsc 57000000/6000000*3\n"));
+    auto options = loopback();
+    options.satip = qvntuner::SatIpOptions{0, 0};
+
+    const auto started = Server::start(session, options);
+
+    REQUIRE_FALSE(started);
+    CHECK(started.error() == Error::invalid_option);
+    CHECK(state->diagnostics->count(qvn::application::DiagnosticLevel::error, "server.satip") == 1);
+}
