@@ -5,6 +5,7 @@
 #include "domain/contract.hpp"
 #include "host/built_in_backends.hpp"
 #include "host/session_opener.hpp"
+#include "session/session_access.hpp"
 
 namespace qvntuner {
 
@@ -44,7 +45,11 @@ bool BackendCatalog::holds(std::string_view name) const
 std::expected<Session, Error> BackendCatalog::open(const Options& options) const
 {
     QVN_EXPECTS(state_ != nullptr);
-    if (!state_->composed) { return std::unexpected(Error::backend_unavailable); }
+    if (!state_->composed) {
+        // Options and names answer as in a whole catalog.
+        if (const auto valid = SessionAccess().validate(options); !valid) { return std::unexpected(valid.error()); }
+        return std::unexpected(holds(options.backend) ? Error::backend_unavailable : Error::unknown_backend);
+    }
     return state_->opener.open(options);
 }
 
