@@ -56,15 +56,46 @@ bool UdpSocket::valid() const noexcept
 
 std::optional<std::uint16_t> UdpSocket::bind(const std::string& host, std::uint16_t port) noexcept
 {
+    return bind_as(host, port, Ownership::exclusive);
+}
+
+std::optional<std::uint16_t> UdpSocket::bind_shared(const std::string& host, std::uint16_t port) noexcept
+{
+    return port == 0 ? std::nullopt : bind_as(host, port, Ownership::shared);
+}
+
+bool UdpSocket::join_group(const std::string& group, const std::string& interface_address) noexcept
+{
+    const auto group_address = address(group, 0);
+    const auto local = address(interface_address, 0);
+    if (!valid() || !group_address || !local) {
+        return false;
+    }
+    ip_mreq request{};
+    request.imr_multiaddr = group_address->sin_addr;
+    request.imr_interface = local->sin_addr;
+    return setsockopt(handle_, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&request), sizeof(request)) == 0;
+}
+
+std::optional<std::uint16_t> UdpSocket::bind_as(const std::string& host, std::uint16_t port, Ownership ownership) noexcept
+{
     const auto local = address(host, port);
     if (!valid() || !local) {
         return std::nullopt;
     }
+    if (ownership == Ownership::shared) {
+        const int shared = 1;
+        if (setsockopt(handle_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&shared), sizeof(shared)) != 0) {
+            return std::nullopt;
+        }
+    }
 #if defined(_WIN32)
-    // Require exclusive UDP port ownership on Windows.
-    const BOOL exclusive = TRUE;
-    if (setsockopt(handle_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0) {
-        return std::nullopt;
+    else {
+        // Require exclusive UDP port ownership on Windows.
+        const BOOL exclusive = TRUE;
+        if (setsockopt(handle_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0) {
+            return std::nullopt;
+        }
     }
 #endif
     if (::bind(handle_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) != 0) {

@@ -10,6 +10,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Name the product version as `FirmwareVersion` in `discover.json`.
 - Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 - Declare the C++ interface of the library in `include/qvntuner`: a session over a tuner with its line-up, scans, channel streams, recordings, guide and signal, and a server over a session. [docs/sdk.md](docs/sdk.md) states what the headers promise; the library behind them follows.
+- Answer the SSDP searches of SAT>IP clients, so that a client that searches finds the device at once instead of at its next announcement.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
 

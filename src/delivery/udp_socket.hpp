@@ -41,6 +41,19 @@ public:
     /// @return The port bound, or nothing when the address is malformed or the port is taken.
     [[nodiscard]] std::optional<std::uint16_t> bind(const std::string& host, std::uint16_t port) noexcept;
 
+    /// @brief Binds the socket so that other sockets of the machine may bind the same port, as every listener of a multicast
+    /// group does.
+    /// @param host The IPv4 address in dotted form.
+    /// @param port The port; zero is refused, since there is nothing to share.
+    /// @return The port bound, or nothing when the address is malformed, the port is zero or it cannot be shared.
+    [[nodiscard]] std::optional<std::uint16_t> bind_shared(const std::string& host, std::uint16_t port) noexcept;
+
+    /// @brief Joins a multicast group so that its datagrams reach the socket.
+    /// @param group The group address in dotted form.
+    /// @param interface_address The address of the local interface to join on, in dotted form.
+    /// @return `true` if the system took the membership; otherwise, `false`.
+    [[nodiscard]] bool join_group(const std::string& group, const std::string& interface_address) noexcept;
+
     /// @brief Waits for one datagram.
     /// @param wait_milliseconds The longest wait.
     /// @param sender Receives the address the datagram came from.
@@ -65,6 +78,16 @@ public:
     [[nodiscard]] static std::optional<sockaddr_in> address(const std::string& host, std::uint16_t port) noexcept;
 
 private:
+    /// @brief Names who else may bind the port of a socket.
+    enum class Ownership {
+        /// @brief No other socket may.
+        exclusive,
+        /// @brief Other sockets of the machine may, too.
+        shared,
+    };
+
+    [[nodiscard]] std::optional<std::uint16_t> bind_as(const std::string& host, std::uint16_t port, Ownership ownership) noexcept;
+
 #if defined(_WIN32)
     using Handle = SOCKET;
     static constexpr Handle none = INVALID_SOCKET;

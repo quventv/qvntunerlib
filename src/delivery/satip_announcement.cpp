@@ -2,9 +2,12 @@
 
 #include "application/xml_text.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <format>
 #include <set>
+#include <vector>
 
 namespace qvn::delivery {
 namespace {
@@ -67,7 +70,53 @@ std::string SatIpDeviceDescription::notification(std::string_view location, bool
         multicast, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
 }
 
+std::optional<std::string> SatIpDeviceDescription::searched(std::string_view datagram) const
+{
+    using namespace std::literals;
+    const auto lower = [](std::string_view text) {
+        std::string made(text);
+        std::ranges::transform(made, made.begin(), [](unsigned char each) { return static_cast<char>(std::tolower(each)); });
+        return made;
+    };
+    const auto trimmed = [](std::string_view text) {
+        while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) { text.remove_prefix(1); }
+        while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) { text.remove_suffix(1); }
+        return text;
+    };
+    bool first = true;
+    bool discover = false;
+    std::optional<std::string> target;
+    while (!datagram.empty()) {
+        const auto end = datagram.find("\r\n");
+        const auto line = datagram.substr(0, end);
+        datagram.remove_prefix(end == std::string_view::npos ? datagram.size() : end + 2);
+        if (first) {
+            if (line != "M-SEARCH * HTTP/1.1"sv) { return std::nullopt; }
+            first = false;
+            continue;
+        }
+        const auto colon = line.find(':');
+        if (colon == std::string_view::npos) { continue; }
+        const auto name = lower(trimmed(line.substr(0, colon)));
+        const auto value = trimmed(line.substr(colon + 1));
+        if (name == "man") { discover = value == "\"ssdp:discover\""sv; }
+        else if (name == "st") { target = std::string(value); }
+    }
+    if (first || !discover || !target) { return std::nullopt; }
+    if (*target == "ssdp:all" || *target == "upnp:rootdevice" || *target == device_type || *target == uuid_) { return target; }
+    return std::nullopt;
+}
+
+std::string SatIpDeviceDescription::search_response(std::string_view location, std::string_view target) const
+{
+    const std::string_view answered = target == "ssdp:all" ? device_type : target;
+    const auto usn = target == uuid_ ? uuid_ : std::format("{}::{}", uuid_, answered);
+    return std::format("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=60\r\nEXT:\r\nLOCATION: {}\r\nSERVER: qvntuner UPnP/1.0 SATIP/1.2\r\nST: {}\r\nUSN: {}\r\n\r\n",
+        location, answered, usn);
+}
+
 SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port)
+    : device_(std::move(device))
 {
     const auto peer = UdpSocket::address(multicast, 1900);
     if (!peer || !socket_.valid() || host.starts_with("127.")) {
@@ -78,28 +127,46 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     if (!local || !socket_.bind(*local, 0)) {
         return;
     }
-    const auto location = std::format("http://{}:{}/satip.xml", *local, http_port);
-    alive_ = device.notification(location, true);
-    byebye_ = device.notification(location, false);
+    location_ = std::format("http://{}:{}/satip.xml", *local, http_port);
+    alive_ = device_.notification(location_, true);
+    byebye_ = device_.notification(location_, false);
+    // A client that searches is answered at once; without the group the device is found at the next announcement.
+    searching_ = search_socket_.bind_shared("0.0.0.0", 1900).has_value() && search_socket_.join_group(multicast, *local);
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
     if (started_) {
         try {
-            worker_ = std::jthread([this](std::stop_token stop) {
-                using namespace std::chrono_literals;
-                auto next = std::chrono::steady_clock::now() + 30s;
-                while (!stop.stop_requested()) {
-                    std::this_thread::sleep_for(100ms);
-                    if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
-                        socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
-                        next = std::chrono::steady_clock::now() + 30s;
-                    }
-                }
-            });
+            worker_ = std::jthread([this](std::stop_token stop) { listen_and_announce(stop); });
         } catch (...) {
             socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
             started_ = false;
         }
     }
+}
+
+void SatIpAnnouncement::listen_and_announce(std::stop_token stop)
+{
+    using namespace std::chrono_literals;
+    auto next = std::chrono::steady_clock::now() + 30s;
+    while (!stop.stop_requested()) {
+        sockaddr_in sender{};
+        if (!searching_) {
+            std::this_thread::sleep_for(100ms);
+        } else if (const auto datagram = search_socket_.receive(100, sender)) {
+            answer(*datagram, sender);
+        }
+        if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
+            socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
+            next = std::chrono::steady_clock::now() + 30s;
+        }
+    }
+}
+
+void SatIpAnnouncement::answer(const std::vector<std::uint8_t>& datagram, const sockaddr_in& sender)
+{
+    const auto target = device_.searched(std::string_view(reinterpret_cast<const char*>(datagram.data()), datagram.size()));
+    if (!target || !answers_.admit(application::RateWindow::Clock::now())) { return; }
+    const auto response = device_.search_response(location_, *target);
+    socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(response.data()), response.size()), sender);
 }
 
 SatIpAnnouncement::~SatIpAnnouncement()

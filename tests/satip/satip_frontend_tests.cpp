@@ -3,9 +3,12 @@
 #include <chrono>
 #include <format>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <spdlog/sinks/ostream_sink.h>
 #include <thread>
 
@@ -13,6 +16,7 @@
 #include <spdlog/spdlog.h>
 
 #include "adapters/satip/satip_session.hpp"
+#include "application/band_plan_registry.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
 #include "application/tuned_channel_streams.hpp"
@@ -672,4 +676,86 @@ TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[
     auto invalid = tuning->report;
     invalid.fields = std::string(1025, '0');
     CHECK_THROWS_AS(report.packet(0, std::nullopt, 0, invalid), std::invalid_argument);
+}
+
+namespace {
+
+/// @brief Makes the description of a device with two systems, as the compiled `uk` plan holds.
+delivery::SatIpDeviceDescription uk_device()
+{
+    const auto plan = application::BandPlanRegistry::embedded().make("uk");
+    REQUIRE(plan);
+    auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, **plan, 1);
+    REQUIRE(device);
+    return std::move(*device);
+}
+
+constexpr std::string_view satip_type = "urn:ses-com:device:SatIPServer:1";
+constexpr std::string_view device_uuid = "uuid:3c696e70-0000-4000-8000-000010ab12cd";
+
+std::string search(std::string_view target, std::string_view manager = "\"ssdp:discover\"")
+{
+    return std::format("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: {}\r\nMX: 2\r\nST: {}\r\n\r\n", manager, target);
+}
+
+} // namespace
+
+TEST_CASE("A search for everything, for root devices, for the SAT>IP type or for this device is answered with its target", "[satip][ssdp]")
+{
+    const auto device = uk_device();
+
+    for (const std::string_view target : std::array<std::string_view, 4>{"ssdp:all", "upnp:rootdevice", satip_type, device_uuid}) {
+        INFO(target);
+        CHECK(device.searched(search(target)) == std::optional<std::string>(std::string(target)));
+    }
+    CHECK(device.searched("M-SEARCH * HTTP/1.1\r\nman:  \"ssdp:discover\" \r\nst:ssdp:all\r\n\r\n") == std::optional<std::string>("ssdp:all"));
+}
+
+TEST_CASE("A datagram that is not a search for this device is not answered", "[satip][ssdp]")
+{
+    const auto device = uk_device();
+
+    CHECK_FALSE(device.searched(""));
+    CHECK_FALSE(device.searched("M-SEARCH * HTTP/1.1"));
+    CHECK_FALSE(device.searched("NOTIFY * HTTP/1.1\r\nNT: ssdp:all\r\nNTS: ssdp:alive\r\n\r\n"));
+    CHECK_FALSE(device.searched("M-SEARCH * HTTP/1.0\r\nMAN: \"ssdp:discover\"\r\nST: ssdp:all\r\n\r\n"));
+    CHECK_FALSE(device.searched(search("ssdp:all", "ssdp:discover")));
+    CHECK_FALSE(device.searched(search("ssdp:all", "\"ssdp:other\"")));
+    CHECK_FALSE(device.searched("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"));
+    CHECK_FALSE(device.searched("M-SEARCH * HTTP/1.1\r\nMAN: \"ssdp:discover\"\r\n\r\n"));
+    CHECK_FALSE(device.searched(search("urn:schemas-upnp-org:device:MediaServer:1")));
+    CHECK_FALSE(device.searched(search("uuid:3c696e70-0000-4000-8000-000000000001")));
+    CHECK_FALSE(device.searched(search("")));
+    CHECK_FALSE(device.searched(std::string("\x00\xFF\x01 binary", 10)));
+}
+
+TEST_CASE("The answer to a search names the target, the description and the device", "[satip][ssdp]")
+{
+    const auto device = uk_device();
+    const std::string location = "http://192.0.2.1:8555/satip.xml";
+
+    const auto root = device.search_response(location, "upnp:rootdevice");
+    const auto all = device.search_response(location, "ssdp:all");
+    const auto self = device.search_response(location, device_uuid);
+
+    CHECK(root.starts_with("HTTP/1.1 200 OK\r\n"));
+    CHECK(root.ends_with("\r\n\r\n"));
+    CHECK(root.find("LOCATION: http://192.0.2.1:8555/satip.xml\r\n") != root.npos);
+    CHECK(root.find("ST: upnp:rootdevice\r\n") != root.npos);
+    CHECK(root.find(std::format("USN: {}::upnp:rootdevice\r\n", device_uuid)) != root.npos);
+    CHECK(all.find(std::format("ST: {}\r\n", satip_type)) != all.npos);
+    CHECK(all.find(std::format("USN: {}::{}\r\n", device_uuid, satip_type)) != all.npos);
+    CHECK(self.find(std::format("ST: {}\r\n", device_uuid)) != self.npos);
+    CHECK(self.find(std::format("USN: {}\r\n", device_uuid)) != self.npos);
+}
+
+TEST_CASE("A port is shared only on request, never on port zero, and a group needs two addresses", "[satip][ssdp]")
+{
+    delivery::UdpSocket socket;
+    REQUIRE(socket.valid());
+
+    CHECK_FALSE(socket.bind_shared("127.0.0.1", 0));
+    CHECK_FALSE(socket.bind_shared("not an address", 1900));
+    CHECK_FALSE(socket.join_group("not an address", "127.0.0.1"));
+    CHECK_FALSE(socket.join_group("239.255.255.250", "not an address"));
 }
