@@ -12,6 +12,7 @@
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
 #include "delivery/recording_lease_documents.hpp"
+#include "delivery/service_documents.hpp"
 #include "delivery/usb_identifier_text.hpp"
 
 namespace qvn::delivery {
@@ -125,9 +126,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
             if (document.size() > 1) {
                 document += ',';
             }
-            document += std::format(R"({{"number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{}}})",
-                listed.number, JsonText().quoted(listed.service.name), listed.service.original_network,
-                listed.service.transport_stream, listed.service.service.value());
+            document += ServiceDocuments().entry(listed);
         }
         document += ']';
         response.set_content(document, json);

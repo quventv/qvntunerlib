@@ -1,4 +1,5 @@
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -7,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "delivery/hdhomerun_documents.hpp"
+#include "domain/service_details.hpp"
 
 using namespace qvn::delivery;
 using qvn::application::NumberedService;
@@ -102,4 +104,79 @@ TEST_CASE("A service that announces no name is listed by its identifiers", "[del
 TEST_CASE("No service is an empty list, never a missing document", "[delivery][hdhomerun]")
 {
     CHECK(HdHomeRunDocuments().lineup(device, {}) == "[]");
+}
+
+namespace {
+
+NumberedService described(std::uint32_t number, qvn::domain::ServiceDetails details)
+{
+    return NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1", std::nullopt, std::move(details)}, number};
+}
+
+} // namespace
+
+TEST_CASE("A high definition scrambled service says so, with the codecs of its first video and audio streams", "[delivery][hdhomerun][details]")
+{
+    using namespace qvn::domain;
+    ServiceDetails details;
+    details.scrambled = true;
+    details.high_definition = true;
+    auto& components = details.components.emplace();
+    components.push_back(std::make_shared<const DataComponent>(300, 5));
+    components.push_back(std::make_shared<const VideoComponent>(256, VideoCodec::h264));
+    components.push_back(std::make_shared<const AudioComponent>(257, AudioCodec::aac, "ita", AudioPurpose::unspecified));
+    components.push_back(std::make_shared<const VideoComponent>(258, VideoCodec::hevc));
+    components.push_back(std::make_shared<const AudioComponent>(259, AudioCodec::ac3, "eng", AudioPurpose::unspecified));
+    const std::vector services{described(1, std::move(details))};
+
+    CHECK(HdHomeRunDocuments().lineup(device, services)
+        == R"([{"GuideNumber":"1","GuideName":"Rai 1","VideoCodec":"H264","AudioCodec":"AAC","HD":1,"DRM":1,"URL":"http://127.0.0.1:5004/auto/v1"}])");
+}
+
+TEST_CASE("A radio service has an audio codec and no picture", "[delivery][hdhomerun][details]")
+{
+    using namespace qvn::domain;
+    ServiceDetails details;
+    details.kind = ServiceKind::radio;
+    details.components.emplace().push_back(std::make_shared<const AudioComponent>(513, AudioCodec::mpeg, "", AudioPurpose::unspecified));
+    const std::vector services{described(2, std::move(details))};
+
+    CHECK(HdHomeRunDocuments().lineup(device, services)
+        == R"([{"GuideNumber":"2","GuideName":"Rai 1","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v2"}])");
+}
+
+TEST_CASE("A service known to be standard definition and free says nothing more than a service about which nothing is known", "[delivery][hdhomerun][details]")
+{
+    qvn::domain::ServiceDetails known;
+    known.scrambled = false;
+    known.high_definition = false;
+    known.components.emplace();
+    const std::vector services{described(3, std::move(known)), described(4, {})};
+
+    CHECK(HdHomeRunDocuments().lineup(device, services)
+        == R"([{"GuideNumber":"3","GuideName":"Rai 1","URL":"http://127.0.0.1:5004/auto/v3"},)"
+           R"({"GuideNumber":"4","GuideName":"Rai 1","URL":"http://127.0.0.1:5004/auto/v4"}])");
+}
+
+TEST_CASE("Every codec the library names has an HDHomeRun name, and an unrecognised one is left out", "[delivery][hdhomerun][details]")
+{
+    using namespace qvn::domain;
+    struct Video { VideoCodec codec; const char* named; };
+    for (const auto& row : {Video{VideoCodec::mpeg2, "MPEG2"}, Video{VideoCodec::h264, "H264"}, Video{VideoCodec::hevc, "HEVC"}, Video{VideoCodec::vvc, "VVC"},
+             Video{VideoCodec::unrecognised, nullptr}}) {
+        ServiceDetails details;
+        details.components.emplace().push_back(std::make_shared<const VideoComponent>(256, row.codec));
+        const auto text = HdHomeRunDocuments().lineup(device, std::vector{described(1, std::move(details))});
+        const auto entry = nlohmann::json::parse(text).at(0);
+        if (row.named) { CHECK(entry.at("VideoCodec") == row.named); } else { CHECK_FALSE(entry.contains("VideoCodec")); }
+    }
+    struct Audio { AudioCodec codec; const char* named; };
+    for (const auto& row : {Audio{AudioCodec::mpeg, "MPEG"}, Audio{AudioCodec::aac, "AAC"}, Audio{AudioCodec::ac3, "AC3"}, Audio{AudioCodec::eac3, "EAC3"},
+             Audio{AudioCodec::ac4, "AC4"}, Audio{AudioCodec::dts, "DTS"}, Audio{AudioCodec::unrecognised, nullptr}}) {
+        ServiceDetails details;
+        details.components.emplace().push_back(std::make_shared<const AudioComponent>(257, row.codec, "", AudioPurpose::unspecified));
+        const auto text = HdHomeRunDocuments().lineup(device, std::vector{described(1, std::move(details))});
+        const auto entry = nlohmann::json::parse(text).at(0);
+        if (row.named) { CHECK(entry.at("AudioCodec") == row.named); } else { CHECK_FALSE(entry.contains("AudioCodec")); }
+    }
 }

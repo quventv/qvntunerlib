@@ -14,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #include "delivery/native_api_frontend.hpp"
+#include "delivery/service_routes.hpp"
+#include "domain/service_vocabulary.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
@@ -31,7 +33,8 @@ nlohmann::json cases()
 // One served interface over what a case sets.
 struct Served {
     Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {})
-        : signal(tuners), api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"), NativeApiFrontend::default_signal_pace, std::move(failures))
+        : signal(tuners), api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"), NativeApiFrontend::default_signal_pace, std::move(failures),
+              NativeApiFrontend::RouteGroups{std::make_shared<qvn::delivery::ServiceRoutes>(lineup, std::make_shared<spdlog::logger>("test"))})
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -42,6 +45,14 @@ struct Served {
         REQUIRE(answer);
         REQUIRE(answer->status == 200);
         return answer->body;
+    }
+
+    /// @brief Gets a path and returns its status with its body, whatever the status.
+    std::pair<int, std::string> answer(const std::string& path)
+    {
+        const auto reply = httplib::Client("127.0.0.1", port).Get(path);
+        REQUIRE(reply);
+        return {reply->status, reply->body};
     }
 
     qvn::testing::SettableGuide guide;
@@ -78,9 +89,61 @@ std::optional<SignalMeasure> measure_of(const nlohmann::json& stated)
     throw std::invalid_argument("the cases name a unit this build does not know: " + unit);
 }
 
+/// @brief Reads the description a case states for a channel.
+qvn::domain::ServiceDetails details_of(const nlohmann::json& channel)
+{
+    using namespace qvn::domain;
+    ServiceDetails details;
+    if (!channel.contains("details")) { return details; }
+    const auto& stated = channel.at("details");
+    const ServiceVocabulary names;
+    const auto flag = [](const nlohmann::json& value) { return value.is_null() ? std::optional<bool>{} : std::optional<bool>(value.get<bool>()); };
+    if (!stated.at("serviceType").is_null()) { details.service_type = stated.at("serviceType").get<std::uint8_t>(); }
+    details.kind = names.service_kind(stated.at("kind").get<std::string>()).value();
+    details.provider = stated.at("provider").get<std::string>();
+    details.scrambled = flag(stated.at("scrambled"));
+    details.high_definition = flag(stated.at("highDefinition"));
+    if (stated.at("components").is_null()) { return details; }
+    auto& components = details.components.emplace();
+    for (const auto& each : stated.at("components")) {
+        const auto pid = each.at("pid").get<std::uint16_t>();
+        const auto kind = each.at("kind").get<std::string>();
+        if (kind == "video") {
+            components.push_back(std::make_shared<const VideoComponent>(pid, names.video_codec(each.at("codec").get<std::string>()).value()));
+        } else if (kind == "audio") {
+            components.push_back(std::make_shared<const AudioComponent>(pid, names.audio_codec(each.at("codec").get<std::string>()).value(),
+                each.at("language").get<std::string>(), names.audio_purpose(each.at("purpose").get<std::string>()).value()));
+        } else if (kind == "subtitle") {
+            components.push_back(std::make_shared<const SubtitleComponent>(pid, each.at("language").get<std::string>(),
+                names.subtitle_style(each.at("style").get<std::string>()).value(), each.at("compositionPage").get<std::uint16_t>(),
+                each.at("ancillaryPage").get<std::uint16_t>()));
+        } else if (kind == "teletext") {
+            components.push_back(std::make_shared<const TeletextComponent>(pid, each.at("language").get<std::string>(),
+                names.teletext_purpose(each.at("purpose").get<std::string>()).value(), each.at("page").get<std::uint16_t>()));
+        } else if (kind == "data") {
+            components.push_back(std::make_shared<const DataComponent>(pid, each.at("streamType").get<std::uint8_t>()));
+        } else {
+            throw std::invalid_argument("the cases name a component this build does not know: " + kind);
+        }
+    }
+    return details;
+}
+
+/// @brief Reads the channels a case states.
+std::vector<NumberedService> channels_of(const nlohmann::json& stated)
+{
+    std::vector<NumberedService> listed;
+    for (const auto& channel : stated) {
+        listed.push_back(NumberedService{ScannedService{channel.at("originalNetwork"), channel.at("transportStream"),
+            qvn::domain::ServiceId(channel.at("service").get<std::uint16_t>()), std::nullopt, channel.at("name"), std::nullopt, details_of(channel)},
+            channel.at("number")});
+    }
+    return listed;
+}
+
 } // namespace
 
-TEST_CASE("The shared cases state this build's version of the interface and its health", "[delivery][api][contract]")
+TEST_CASE("The shared cases state this build's version this build's version of the interface and its health", "[delivery][api][contract]")
 {
     const auto shared = cases();
     std::atomic<std::uint64_t> log_failures{0};
@@ -256,13 +319,29 @@ TEST_CASE("Every device list and line-up of the shared cases is written byte for
     }
     for (const auto& entry : shared.at("lineup")) {
         INFO(entry.at("name").get<std::string>());
-        std::vector<NumberedService> listed;
-        for (const auto& channel : entry.at("channels")) {
-            listed.push_back(NumberedService{ScannedService{channel.at("originalNetwork"), channel.at("transportStream"),
-                qvn::domain::ServiceId(channel.at("service").get<std::uint16_t>()), std::nullopt, channel.at("name")}, channel.at("number")});
-        }
+        auto listed = channels_of(entry.at("channels"));
         { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = std::move(listed); }
         CHECK(served.get("/api/v1/lineup") == entry.at("body").get<std::string>());
+    }
+}
+
+TEST_CASE("The shared cases state each channel with its type and streams, and the refusals of a bad request", "[delivery][api][contract]")
+{
+    const auto shared = cases().at("channels");
+    Served served("", 1);
+    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = channels_of(shared.at("line-up")); }
+
+    for (const auto& entry : shared.at("found")) {
+        INFO(entry.at("path").get<std::string>());
+        const auto [status, body] = served.answer(entry.at("path"));
+        CHECK(status == entry.at("status").get<int>());
+        CHECK(body == entry.at("body").get<std::string>());
+    }
+    for (const auto& entry : shared.at("refused")) {
+        INFO(entry.at("path").get<std::string>());
+        const auto [status, body] = served.answer(entry.at("path"));
+        CHECK(status == entry.at("status").get<int>());
+        CHECK(body == entry.at("body").get<std::string>());
     }
 }
 

@@ -67,9 +67,9 @@ public:
     /// @return The service and its description, or nothing when a size, count, kind or value is outside the contract.
     [[nodiscard]] std::optional<Described> read(const qvn_td_service_details& wire) const
     {
-        const bool read = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
+        const bool mapped = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
         if (wire.size < sizeof(wire) || wire.component_size < sizeof(qvn_td_component) || wire.component_count > most_components ||
-            (wire.component_count != 0 && (!wire.components || !read)) || !text_fits(wire.provider)) {
+            (wire.component_count != 0 && (!wire.components || !mapped)) || !text_fits(wire.provider)) {
             return std::nullopt;
         }
         const auto kind = read_kind(wire.kind);
@@ -81,7 +81,7 @@ public:
         if ((wire.flags & QVN_TD_SERVICE_SCRAMBLED_KNOWN) != 0) { details.scrambled = (wire.flags & QVN_TD_SERVICE_SCRAMBLED) != 0; }
         if ((wire.flags & QVN_TD_SERVICE_HD_KNOWN) != 0) { details.high_definition = (wire.flags & QVN_TD_SERVICE_HD) != 0; }
         details.provider = copy_of(wire.provider);
-        if (read) { details.components.emplace(); }
+        if (mapped) { details.components.emplace(); }
         const auto* bytes = reinterpret_cast<const std::byte*>(wire.components);
         for (std::uint64_t at = 0; at < wire.component_count; ++at) {
             const auto& component = *reinterpret_cast<const qvn_td_component*>(bytes + at * wire.component_size);
