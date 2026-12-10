@@ -361,9 +361,10 @@ TEST_CASE("A bridge that never locks ends the start with no signal after the loc
         fake.send(control, greeting);
         static_cast<void>(fake.line(control));
         fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        // Each reply carries the id of its request.
         for (int at = 0; at < 100; ++at) {
             if (fake.line(control).empty()) { break; }
-            fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"no_signal\"}\n");
+            fake.send(control, "{\"id\":" + std::to_string(at + 2) + ",\"ok\":true,\"state\":\"no_signal\"}\n");
         }
         fake.close(control);
     });
