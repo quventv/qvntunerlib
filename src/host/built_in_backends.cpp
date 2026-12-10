@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <spdlog/spdlog.h>
 
-#include "adapters/failure_log_level.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "host/native_stream_diagnostic.hpp"
 
 #if defined(QVN_HAS_TSDUCK)
 #include "adapters/tsduck/tsduck_backend.hpp"
@@ -40,32 +40,6 @@
 namespace qvn::host {
 
 namespace {
-
-/// @brief Reports reception outcomes without allowing logger failures to cross a worker boundary.
-class NativeStreamDiagnostic final : public application::StreamDiagnostic {
-public:
-    NativeStreamDiagnostic(std::string_view backend, std::shared_ptr<spdlog::logger> logger,
-        std::shared_ptr<application::LogFailureReporter> failures)
-        : backend_(backend), logger_(std::move(logger)), failures_(std::move(failures)) {}
-
-    void ended() noexcept override { report(spdlog::level::debug, "stream ended"); }
-
-    void failed(application::TunerError reason) noexcept override
-    {
-        report(adapters::FailureLogLevel().of(reason), application::code_of(reason));
-    }
-private:
-    void report(spdlog::level::level_enum level, std::string_view outcome) noexcept
-    {
-        try {
-            if (logger_) { logger_->log(spdlog::source_loc{"reception.stream", 1, "Reception"}, level, "{} reception: {}.", backend_, outcome); return; }
-        } catch (...) { /* A failed logger must not interrupt cleanup. */ }
-        if (failures_) { failures_->record(); }
-    }
-    std::string_view backend_;
-    std::shared_ptr<spdlog::logger> logger_;
-    std::shared_ptr<application::LogFailureReporter> failures_;
-};
 
 template <typename Backend>
     requires std::derived_from<Backend, application::TunerBackend> && std::constructible_from<Backend, application::BackendRequest>

@@ -1,0 +1,93 @@
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+#include <catch2/catch_test_macros.hpp>
+#include <spdlog/logger.h>
+#include <spdlog/pattern_formatter.h>
+#include <spdlog/sinks/ostream_sink.h>
+
+#include "../support/rejecting_log_sink.hpp"
+#include "application/log_failure_reporter.hpp"
+#include "application/tuner.hpp"
+#include "host/native_stream_diagnostic.hpp"
+
+using namespace qvn;
+
+namespace {
+
+/// @brief Counts the failures it is told of.
+class Failures final : public application::LogFailureReporter {
+public:
+    void record() noexcept override { ++count; }
+    unsigned count = 0;
+};
+
+/// @brief Wires a logger to a text stream, so a case reads what was written.
+struct Written {
+    Written() : sink(std::make_shared<spdlog::sinks::ostream_sink_mt>(output)), logger(std::make_shared<spdlog::logger>("fixture", sink))
+    {
+        logger->set_formatter(std::make_unique<spdlog::pattern_formatter>("%l|%v", spdlog::pattern_time_type::local, "\n"));
+        logger->set_level(spdlog::level::trace);
+    }
+
+    std::ostringstream output;
+    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink;
+    std::shared_ptr<spdlog::logger> logger;
+};
+
+std::string line(std::string_view level, std::string_view backend, std::string_view outcome)
+{
+    return std::string(level) + "|" + std::string(backend) + " reception: " + std::string(outcome) + ".\n";
+}
+
+} // namespace
+
+TEST_CASE("A stream that ended is written at debug level under the name of its backend", "[host][diagnostics]")
+{
+    const Written written;
+    const auto failures = std::make_shared<Failures>();
+    host::NativeStreamDiagnostic diagnostic("TSDuck", written.logger, failures);
+    diagnostic.ended();
+    CHECK(written.output.str() == line("debug", "TSDuck", "stream ended"));
+    CHECK(failures->count == 0);
+}
+
+TEST_CASE("A failure is written at the level its reason has", "[host][diagnostics]")
+{
+    const Written written;
+    host::NativeStreamDiagnostic diagnostic("SAT>IP", written.logger, std::make_shared<Failures>());
+    diagnostic.failed(application::TunerError::cancelled);
+    diagnostic.failed(application::TunerError::no_signal);
+    diagnostic.failed(application::TunerError::failed);
+    CHECK(written.output.str() == line("debug", "SAT>IP", application::code_of(application::TunerError::cancelled))
+        + line("warning", "SAT>IP", application::code_of(application::TunerError::no_signal))
+        + line("error", "SAT>IP", application::code_of(application::TunerError::failed)));
+}
+
+TEST_CASE("A line the logger cannot write is counted and never thrown", "[host][diagnostics]")
+{
+    const auto rejecting = std::make_shared<qvn::testing::RejectingLogSink>();
+    const auto logger = std::make_shared<spdlog::logger>("rejecting", rejecting);
+    logger->set_level(spdlog::level::trace);
+    logger->set_error_handler([](const std::string&) { throw std::runtime_error("the handler failed too"); });
+    const auto failures = std::make_shared<Failures>();
+    host::NativeStreamDiagnostic diagnostic("USB", logger, failures);
+    CHECK_NOTHROW(diagnostic.ended());
+    CHECK_NOTHROW(diagnostic.failed(application::TunerError::gone));
+    CHECK(rejecting->attempts() == 2);
+    CHECK(failures->count == 2);
+}
+
+TEST_CASE("A diagnostic with no logger counts each line as a failure, and with no reporter stays silent", "[host][diagnostics]")
+{
+    const auto failures = std::make_shared<Failures>();
+    host::NativeStreamDiagnostic without_logger("HDHomeRun", nullptr, failures);
+    without_logger.ended();
+    without_logger.failed(application::TunerError::busy);
+    CHECK(failures->count == 2);
+    host::NativeStreamDiagnostic alone("HDHomeRun", nullptr, nullptr);
+    CHECK_NOTHROW(alone.ended());
+    CHECK_NOTHROW(alone.failed(application::TunerError::busy));
+}

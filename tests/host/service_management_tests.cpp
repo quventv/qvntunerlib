@@ -128,6 +128,21 @@ TEST_CASE("Service argument quoting handles literal quotes, backslashes and mana
     CHECK_FALSE(ServiceDefinition::make(executable, "relative.ini").has_value());
 }
 
+#if defined(__APPLE__)
+TEST_CASE("A service cannot be registered, checked or removed on macOS", "[host][services]")
+{
+    const auto definition = ServiceDefinition::make("/usr/bin/qvntuner", "/usr/local/etc/qvntuner.ini");
+    REQUIRE(definition.has_value());
+    const qvn::host::PlatformService manager;
+    CHECK_THAT(manager.executable_path().error(), ContainsSubstring("unsupported on macOS"));
+    for (const auto scope : {ServiceScope::user, ServiceScope::system}) {
+        CHECK_THAT(manager.install(*definition, scope).error(), ContainsSubstring("unsupported on macOS"));
+        CHECK_THAT(manager.validate_environment(*definition, scope).error(), ContainsSubstring("unsupported on macOS"));
+        CHECK_THAT(manager.remove(scope).error(), ContainsSubstring("unsupported on macOS"));
+    }
+}
+#endif
+
 #if defined(__linux__)
 TEST_CASE("A systemd environment file must be private without changing its mode", "[host][services]")
 {
