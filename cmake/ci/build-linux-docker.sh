@@ -22,6 +22,8 @@ revision=${3:?Full source revision}
 src=$(cd "$(dirname "$0")/../.." && pwd)
 . "$src/cmake/ci/jammy-build-contract.sh"
 . "$src/cmake/ci/linux-presets.sh"
+. "$src/cmake/ci/version-suffix.sh"
+suffix=$(qvn_version_suffix) || exit 64
 preset=${QVN_PRESET:-gcc}
 qvn_preset_plan "$preset"
 qvn_assert_clean_checkout "$src" "$revision"
@@ -64,7 +66,7 @@ fi
 capabilities=()
 [[ "$preset" != gcc-asan ]] || capabilities=(--cap-add SYS_PTRACE)
 status=0
-docker run --rm --platform "$platform" --user "$(id -u):$(id -g)" -e QVN_CONTAINER_IMAGE_ID="$image_id" -e QVN_PRESET="$preset" -e QVN_INCREMENTAL="$incremental" -e QVN_PARALLEL_RUNS="${QVN_PARALLEL_RUNS:-1}" \
+docker run --rm --platform "$platform" --user "$(id -u):$(id -g)" -e QVN_CONTAINER_IMAGE_ID="$image_id" -e QVN_PRESET="$preset" -e QVN_INCREMENTAL="$incremental" -e QVN_PARALLEL_RUNS="${QVN_PARALLEL_RUNS:-1}" -e QVN_VERSION_SUFFIX="$suffix" \
     ${capabilities[@]+"${capabilities[@]}"} -v "$source_tree:/src:ro" -v "$work:/work" ${cache[@]+"${cache[@]}"} "$tag" \
     bash /src/cmake/ci/build-linux-jammy.sh "$revision" || status=$?
 # A build that failed says so and leaves with its own status, whatever reads the output.

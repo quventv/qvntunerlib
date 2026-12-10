@@ -183,6 +183,9 @@ try {
     $cache[1] += 'extra'; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Refuses {Read-NativeBuildMetadata $build} 'cache revision prefix'
 
+    Require ((Get-VersionSuffix '') -ceq '' -and (Get-VersionSuffix '-rc07') -ceq '-rc07') 'Version suffix not kept'; $cases++
+    foreach ($bad in '-rc7', '-rc007', 'rc07', '-beta', '-RC07', '-rc07 ', '+rc07') { Refuses {Get-VersionSuffix $bad} "version suffix $bad" }
+
     $tsduckRevision = '9c599d7672e22e89954a37295a604e49efea3b52'
     $revisionFile = Join-Path $fixture 'tsduck-revision'
     Refuses {Read-TsduckProducerRevision '' $tsduckRevision} 'no producer revision' 'revision file is required'
