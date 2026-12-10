@@ -18,10 +18,10 @@ const Clock::time_point start{std::chrono::seconds(1000)};
 
 TEST_CASE("An object starts with its creator counted and cannot retire while it has a user", "[teletext][usecount]")
 {
-    const UseCount use(start);
+    UseCount use(start);
 
     CHECK(use.users() == 1);
-    CHECK_FALSE(const_cast<UseCount&>(use).retire_if_unused(start + 1h, 1s));
+    CHECK_FALSE(use.retire_if_unused(start + 1h, 1s));
     CHECK_FALSE(use.retired_for_good());
 }
 
@@ -66,7 +66,7 @@ TEST_CASE("A retired object counts no user and says so", "[teletext][usecount]")
 
     CHECK_FALSE(use.try_acquire(start + 2h));
     CHECK_FALSE(use.try_acquire(start + 2h));
-    CHECK_FALSE(use.retire_if_unused(start + 3h, 1s) == false);
+    CHECK_FALSE(use.retire_if_unused(start + 3h, 1s));
 }
 
 TEST_CASE("An object with a user does not retire however long it waits", "[teletext][usecount]")
