@@ -21,7 +21,9 @@
 namespace qvn::adapters {
 
 #if defined(_WIN32)
-/// @brief Owns a DLL loaded from the folder of the module that holds this code.
+/// @brief Owns a DLL loaded from the folder of the module that holds this code, which stays loaded until the process ends.
+/// @details The DLL is pinned once it is loaded, since a bridge built by another compiler keeps threads and static state that an
+/// unload would pull from under them; releasing this object only gives up the reference.
 class NativeModule final {
 public:
     /// @brief Gets the file name of a bridge on this platform.
@@ -50,6 +52,11 @@ public:
         }
         if (!module_) {
             return std::unexpected(unavailable + "; Win32 error " + std::to_string(error));
+        }
+        // A bridge keeps threads and state; it stays loaded.
+        HMODULE pinned = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(module_.get()), &pinned) == 0) {
+            return std::unexpected(unavailable + "; it could not be kept loaded, Win32 error " + std::to_string(GetLastError()));
         }
         return {};
     }

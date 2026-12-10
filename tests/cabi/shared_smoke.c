@@ -1,8 +1,28 @@
 /* Loads the shared library and calls it through the C interface alone. */
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdio.h>
 #include <string.h>
 
 #include "qvntuner/qvntuner.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <time.h>
+#endif
+
+/* Gives the threads of a bridge time to act before the next round. */
+static void pause_briefly(void)
+{
+#if defined(_WIN32)
+    Sleep(20);
+#else
+    const struct timespec step = {0, 20L * 1000 * 1000};
+    nanosleep(&step, nullptr);
+#endif
+}
 
 static int failures = 0;
 
@@ -46,6 +66,17 @@ static void check_refusals(const qvn_catalog* catalog)
     check(qvn_catalog_open(nullptr, &options, &session) == QVN_STATUS_INVALID_ARGUMENT, "a null catalog is refused");
 }
 
+/* A catalog is made and destroyed many times in one process, which unloads and loads its bridges. */
+static void check_repeated_catalogs(void)
+{
+    for (int round = 0; round < 50; ++round) {
+        qvn_catalog* again = nullptr;
+        check(qvn_catalog_create(&again) == QVN_STATUS_OK && again != nullptr, "a catalog is made again");
+        qvn_catalog_destroy(again);
+        pause_briefly();
+    }
+}
+
 int main(void)
 {
     qvn_catalog* catalog = nullptr;
@@ -58,5 +89,6 @@ int main(void)
         check_refusals(catalog);
     }
     qvn_catalog_destroy(catalog);
+    check_repeated_catalogs();
     return failures == 0 ? 0 : 1;
 }
