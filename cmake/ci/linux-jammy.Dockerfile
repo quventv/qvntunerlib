@@ -39,7 +39,7 @@ RUN set -eux; \
 # replaces this stage with `--build-context tsduck-source=<folder>`, which spares the network.
 FROM scratch AS tsduck-source
 
-FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS release
 
 ARG TARGETARCH
 ARG DEBIAN_FRONTEND=noninteractive
@@ -84,7 +84,14 @@ RUN --mount=type=bind,from=tsduck-source,target=/mnt/tsduck set -eux; \
     bash /opt/qvn-ci/build-tsduck-fork.sh /tmp/tsduck /opt/tsduck-pinned-revision; \
     git -C /tmp/tsduck rev-parse HEAD > /opt/tsduck-revision; \
     rm -rf /tmp/tsduck
-
-# After the TSDuck layer, so that a change here leaves it as it is: the coverage of the gcc-coverage preset is read with gcovr.
-RUN apt-get update && apt-get install -y --no-install-recommends gcovr && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+
+# The image of the gcc-coverage preset: the release image and gcovr, which no other preset builds or runs. The release image
+# above is the stage every other preset selects with --target release, so nothing here reaches it.
+FROM release AS coverage
+COPY gcovr-requirements.txt /opt/qvn-ci/gcovr-requirements.txt
+RUN set -eux; \
+    apt-get update && apt-get install -y --no-install-recommends python3-pip && rm -rf /var/lib/apt/lists/*; \
+    python3 -m pip install --no-cache-dir --require-hashes --only-binary=:all: --no-deps --target /opt/gcovr \
+        -r /opt/qvn-ci/gcovr-requirements.txt
+ENV PYTHONPATH=/opt/gcovr

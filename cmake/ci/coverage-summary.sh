@@ -10,12 +10,12 @@ output=${3:?Output file}
 shift 3
 (( $# > 0 )) || { echo "No layer was named" >&2; exit 64; }
 trace="$build/coverage.json"
-gcovr --root "$source_root" --object-directory "$build" --gcov-executable gcov-16 --exclude-throw-branches \
+python3 -m gcovr --root "$source_root" --object-directory "$build" --gcov-executable gcov-16 --exclude-throw-branches \
     --filter "$source_root/src/" --json "$trace"
 {
     printf 'Coverage of the tests by layer, from the sources under src.\n'
     for layer in "$@"; do
         printf '\n%s\n' "$layer"
-        gcovr --root "$source_root" --add-tracefile "$trace" --filter "$source_root/src/$layer/" --print-summary --output /dev/null
+        python3 -m gcovr --root "$source_root" --add-tracefile "$trace" --filter "$source_root/src/$layer/" --print-summary --output /dev/null
     done
 } | tee "$output"

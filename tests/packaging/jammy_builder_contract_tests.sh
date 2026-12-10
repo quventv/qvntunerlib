@@ -64,4 +64,12 @@ if qvn_preset_environment msan >/dev/null 2>&1; then exit 1; fi
 if qvn_prepare_preset_work "$fixture/work" '../escape' >/dev/null 2>&1; then exit 1; fi
 [[ "${#qvn_coverage_layers[@]}" == 8 ]]
 for layer in "${qvn_coverage_layers[@]}"; do [[ -d "$(dirname "$1")/../../src/$layer" ]]; done
-echo 'Jammy builder contracts: 23 cases passed'
+pins="$(dirname "$1")/gcovr-requirements.txt"
+[[ "$(grep -c -E '^[a-z][a-z0-9_-]*==[0-9][0-9.]* \\$' "$pins")" == 8 ]]
+[[ "$(grep -c -E '^    --hash=sha256:[0-9a-f]{64}( \\)?$' "$pins")" -ge 8 ]]
+dockerfile="$(dirname "$1")/linux-jammy.Dockerfile"
+release_line=$(grep -n -E '^FROM .* AS release$' "$dockerfile" | cut -d: -f1)
+coverage_line=$(grep -n -E '^FROM release AS coverage$' "$dockerfile" | cut -d: -f1)
+[[ -n "$release_line" && -n "$coverage_line" && "$release_line" -lt "$coverage_line" ]]
+[[ "$(grep -c 'gcovr' "$dockerfile")" -ge 1 && -z "$(sed -n "1,$((coverage_line - 1))p" "$dockerfile" | grep -i 'gcovr' | grep -v '^#')" ]]
+echo 'Jammy builder contracts: 27 cases passed'

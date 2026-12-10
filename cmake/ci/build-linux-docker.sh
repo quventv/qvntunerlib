@@ -17,7 +17,13 @@ src=$(cd "$(dirname "$0")/../.." && pwd)
 preset=${QVN_PRESET:-gcc}
 qvn_preset_plan "$preset"
 qvn_assert_clean_checkout "$src" "$revision"
+# gcc-coverage adds gcovr in a stage of its own; every other preset takes the release stage, as before.
+target=release
 tag="qvntuner-jammy:${platform//\//-}"
+if [[ "$preset" == gcc-coverage ]]; then
+    target=coverage
+    tag="qvntuner-jammy-coverage:${platform//\//-}"
+fi
 tsduck_source=()
 if [[ -n "${QVN_TSDUCK_SOURCE:-}" ]]; then
     pinned=$(tr -d '[:space:]' < "$src/cmake/ci/tsduck-revision")
@@ -25,7 +31,7 @@ if [[ -n "${QVN_TSDUCK_SOURCE:-}" ]]; then
     [[ -z "$(git -C "$QVN_TSDUCK_SOURCE" status --porcelain)" ]] || { echo "QVN_TSDUCK_SOURCE has changes that are not committed" >&2; exit 2; }
     tsduck_source=(--build-context "tsduck-source=$QVN_TSDUCK_SOURCE")
 fi
-docker build --platform "$platform" -f "$src/cmake/ci/linux-jammy.Dockerfile" ${tsduck_source[@]+"${tsduck_source[@]}"} -t "$tag" "$src/cmake/ci"
+docker build --platform "$platform" --target "$target" -f "$src/cmake/ci/linux-jammy.Dockerfile" ${tsduck_source[@]+"${tsduck_source[@]}"} -t "$tag" "$src/cmake/ci"
 image_id=$(docker image inspect --format '{{.Id}}' "$tag")
 mkdir -p "$work"
 cache=()
