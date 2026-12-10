@@ -41,3 +41,16 @@ qvn_prepare_revision_work() {
     }
     printf '%s\n' "$work"
 }
+
+# The work folder of a run that packages nothing, which may be made again for the same revision: a sanitizer or coverage
+# run leaves no payload that a second run could mix with its own.
+qvn_prepare_preset_work() {
+    local root=$1 revision=$2
+    [[ -d "$root" && "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+    local work="$root/$revision"
+    mkdir -p -- "$work" || {
+        echo "Revision work directory cannot be created" >&2
+        return 1
+    }
+    printf '%s\n' "$work"
+}
