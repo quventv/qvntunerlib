@@ -4,6 +4,16 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-10
+
+### Fixed
+- Keep the DLL of a bridge loaded on Windows after it is loaded, so that destroying a catalog no longer unloads code whose threads are still running; the C consumer of the package crashed at times a few hundredths of a second after the destruction.
+- Never destroy the bridge object of the host at process exit, so that the host makes no call into the bridge while the process unloads; the consumer of the C interface hung once in twenty-one runs.
+- Wait for the notices in flight with an atomic count that every way out of a dispatch lowers; a callback that threw between the count and its decrement left a call that clears the notice recipient waiting for good.
+
+### Added
+- Make and destroy the catalog fifty times in one process in the smoke test of the shared library and in the consumer of the package.
+
 ## [0.9.5] - 2026-12-10
 
 ### Fixed
