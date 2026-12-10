@@ -3,6 +3,9 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+
+#include "application/diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include <vector>
 
 #include "application/tuner.hpp"
@@ -28,6 +31,16 @@ struct NitCarriers {
 /// @brief Reads delivery descriptors, excluding invalid frequencies and unknown modulation parameters.
 class NitCarrierReader final {
 public:
+    /// @brief Makes a reader whose live reading writes no line.
+    NitCarrierReader() noexcept : diagnostics_(quiet_) {}
+
+    /// @brief Makes a reader whose live reading writes its lines to a sink.
+    /// @param diagnostics Takes the lines; it outlives the reader.
+    explicit NitCarrierReader(application::Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
+
+    NitCarrierReader(const NitCarrierReader&) = delete;
+    NitCarrierReader& operator=(const NitCarrierReader&) = delete;
+
     /// @brief Decodes a valid NIT using the requested carrier as fallback.
     /// @param duck The decoder context.
     /// @param nit The network table.
@@ -45,6 +58,10 @@ public:
     /// @return The network evidence, cancellation, or a timeout configuration or restoration failure.
     [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
         const domain::Multiplex& current, std::chrono::milliseconds timeout, const ts::AbortInterface* abort = nullptr) const;
+
+private:
+    application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
 };
 
 /// @brief Verifies a requested pipe against the announced actual transport.

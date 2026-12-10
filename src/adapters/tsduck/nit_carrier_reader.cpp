@@ -270,7 +270,10 @@ std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(
     std::chrono::milliseconds timeout, const ts::AbortInterface* abort) const
 {
     LiveNetworkTables tables(duck);
-    if (const auto acquired = acquire_live(tuner, tables, timeout, abort); !acquired) { return std::unexpected(acquired.error()); }
+    const NoAbort never;
+    if (const auto acquired = LiveAcquisition(tuner, timeout, diagnostics_, abort ? *abort : never).run(tables); !acquired) {
+        return std::unexpected(acquired.error());
+    }
     if (!tables.complete()) { return NitCarriers{}; }
     return read(duck, *tables.nit, current, ts::TransportStreamId(tables.sdt->ts_id, tables.sdt->onetw_id));
 }

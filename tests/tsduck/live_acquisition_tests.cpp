@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/live_acquisition.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "table_fixtures.hpp"
@@ -48,6 +51,7 @@ public:
     bool setReceiveTimeout(std::chrono::milliseconds timeout) override
     {
         if (refuse_timeouts) { return false; }
+        if (throw_on_restore && timeout == 1000ms) { throw std::runtime_error("restore"); }
         timeout_ = timeout;
         return true;
     }
@@ -74,6 +78,7 @@ public:
     [[nodiscard]] std::size_t delivered() const noexcept { return next_; }
 
     bool refuse_timeouts = false;
+    bool throw_on_restore = false;
     bool silent_after_end = true;
 
 private:
@@ -119,6 +124,8 @@ ts::TSPacketVector stream_of(unsigned listed, unsigned mapped)
 TEST_CASE("The collection stops at the packet that completes it, not at the end of the time", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     auto packets = stream_of(4, 4);
     const auto last_needed = packets.size();
     // Later packets repeat a map; none should be read.
@@ -127,7 +134,7 @@ TEST_CASE("The collection stops at the packet that completes it, not at the end 
     adapters::ServiceProgrammes programmes(duck);
     const auto started = std::chrono::steady_clock::now();
 
-    const auto acquired = adapters::acquire_live(tuner, programmes, 5s);
+    const auto acquired = adapters::LiveAcquisition(tuner, 5s, diagnostics, none).run(programmes);
 
     REQUIRE(acquired);
     CHECK(programmes.complete());
@@ -139,11 +146,13 @@ TEST_CASE("The collection stops at the packet that completes it, not at the end 
 TEST_CASE("A multiplex that omits a programme map is read until the time is spent and keeps the maps read", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     ScriptedTuner tuner(duck, stream_of(3, 2), 64);
     adapters::ServiceProgrammes programmes(duck);
     const auto started = std::chrono::steady_clock::now();
 
-    const auto acquired = adapters::acquire_live(tuner, programmes, 400ms);
+    const auto acquired = adapters::LiveAcquisition(tuner, 400ms, diagnostics, none).run(programmes);
     const auto elapsed = std::chrono::steady_clock::now() - started;
 
     REQUIRE(acquired);
@@ -157,14 +166,16 @@ TEST_CASE("A multiplex that omits a programme map is read until the time is spen
 TEST_CASE("The receive timeout is put back whatever ends the collection", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     ScriptedTuner complete(duck, stream_of(1, 1), 64);
     ScriptedTuner cancelled(duck, stream_of(1, 1), 64);
     adapters::ServiceProgrammes first(duck);
     adapters::ServiceProgrammes second(duck);
     const AbortNow abort;
 
-    REQUIRE(adapters::acquire_live(complete, first, 2s));
-    const auto refused = adapters::acquire_live(cancelled, second, 2s, &abort);
+    REQUIRE(adapters::LiveAcquisition(complete, 2s, diagnostics, none).run(first));
+    const auto refused = adapters::LiveAcquisition(cancelled, 2s, diagnostics, abort).run(second);
 
     CHECK(complete.receiveTimeout() == 1000ms);
     CHECK(cancelled.receiveTimeout() == 1000ms);
@@ -175,14 +186,16 @@ TEST_CASE("The receive timeout is put back whatever ends the collection", "[tsdu
 TEST_CASE("A tuner that refuses the timeout, and a time of nothing, fail the collection", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     ScriptedTuner stubborn(duck, stream_of(1, 1), 64);
     stubborn.refuse_timeouts = true;
     ScriptedTuner idle(duck, stream_of(1, 1), 64);
     adapters::ServiceProgrammes first(duck);
     adapters::ServiceProgrammes second(duck);
 
-    const auto refused = adapters::acquire_live(stubborn, first, 1s);
-    const auto nothing = adapters::acquire_live(idle, second, 0ms);
+    const auto refused = adapters::LiveAcquisition(stubborn, 1s, diagnostics, none).run(first);
+    const auto nothing = adapters::LiveAcquisition(idle, 0ms, diagnostics, none).run(second);
 
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == TunerError::failed);
@@ -193,12 +206,14 @@ TEST_CASE("A tuner that refuses the timeout, and a time of nothing, fail the col
 TEST_CASE("A tuner that closes in the middle ends the collection at once with what it has", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     ScriptedTuner tuner(duck, stream_of(2, 1), 64);
     tuner.silent_after_end = false;
     adapters::ServiceProgrammes programmes(duck);
     const auto started = std::chrono::steady_clock::now();
 
-    const auto acquired = adapters::acquire_live(tuner, programmes, 5s);
+    const auto acquired = adapters::LiveAcquisition(tuner, 5s, diagnostics, none).run(programmes);
 
     REQUIRE(acquired);
     CHECK_FALSE(programmes.complete());
@@ -209,11 +224,13 @@ TEST_CASE("A tuner that closes in the middle ends the collection at once with wh
 TEST_CASE("A tuner that starts and delivers nothing is read to the cap and gives no map and no failure", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     ScriptedTuner tuner(duck, {}, 64);
     adapters::ServiceProgrammes programmes(duck);
     const auto started = std::chrono::steady_clock::now();
 
-    const auto acquired = adapters::acquire_live(tuner, programmes, 300ms);
+    const auto acquired = adapters::LiveAcquisition(tuner, 300ms, diagnostics, none).run(programmes);
     const auto elapsed = std::chrono::steady_clock::now() - started;
 
     REQUIRE(acquired);
@@ -227,6 +244,8 @@ TEST_CASE("A tuner that starts and delivers nothing is read to the cap and gives
 TEST_CASE("Maps seen in pieces while a scanner reads other tables come out whole", "[tsduck][live]")
 {
     ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
     auto packets = stream_of(3, 3);
     adapters::ServiceProgrammes programmes(duck);
 
@@ -236,4 +255,58 @@ TEST_CASE("Maps seen in pieces while a scanner reads other tables come out whole
     }
 
     CHECK(programmes.programmes().size() == 3);
+}
+TEST_CASE("An acquisition says why it ended, and writes a line for each empty receive", "[tsduck][live][log]")
+{
+    ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
+    const AbortNow stop;
+    ScriptedTuner idle(duck, {}, 64);
+    ScriptedTuner finished(duck, stream_of(1, 1), 64);
+    ScriptedTuner stopped(duck, stream_of(1, 1), 64);
+    ScriptedTuner closed(duck, stream_of(2, 1), 64);
+    closed.silent_after_end = false;
+    adapters::ServiceProgrammes first(duck);
+    adapters::ServiceProgrammes second(duck);
+    adapters::ServiceProgrammes third(duck);
+    adapters::ServiceProgrammes fourth(duck);
+
+    REQUIRE(adapters::LiveAcquisition(idle, 120ms, diagnostics, none).run(first));
+    REQUIRE(adapters::LiveAcquisition(finished, 2s, diagnostics, none).run(second));
+    REQUIRE_FALSE(adapters::LiveAcquisition(stopped, 2s, diagnostics, stop).run(third));
+    REQUIRE(adapters::LiveAcquisition(closed, 2s, diagnostics, none).run(fourth));
+
+    const auto lines = diagnostics.lines();
+    std::vector<std::string> endings;
+    for (const auto& line : lines) { if (line.site == "live.end") { endings.push_back(line.message); } }
+    REQUIRE(endings.size() == 4);
+    CHECK(endings[0] == "A live acquisition ended: timed_out.");
+    CHECK(endings[1] == "A live acquisition ended: complete.");
+    CHECK(endings[2] == "A live acquisition ended: aborted.");
+    CHECK(endings[3] == "A live acquisition ended: tuner_ended.");
+    CHECK(diagnostics.count(application::DiagnosticLevel::trace, "live.empty") > 0);
+}
+
+TEST_CASE("A refused timeout and a restoration that throws each leave their line and the failure", "[tsduck][live][log]")
+{
+    ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
+    ScriptedTuner stubborn(duck, stream_of(1, 1), 64);
+    stubborn.refuse_timeouts = true;
+    ScriptedTuner careless(duck, stream_of(1, 1), 64);
+    careless.throw_on_restore = true;
+    adapters::ServiceProgrammes first(duck);
+    adapters::ServiceProgrammes second(duck);
+
+    const auto refused = adapters::LiveAcquisition(stubborn, 1s, diagnostics, none).run(first);
+    const auto unrestored = adapters::LiveAcquisition(careless, 2s, diagnostics, none).run(second);
+
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "live.refused") == 1);
+    REQUIRE_FALSE(unrestored);
+    CHECK(unrestored.error() == TunerError::failed);
+    CHECK(diagnostics.last_message("live.restore") == "The receive timeout could not be put back: restore.");
 }
