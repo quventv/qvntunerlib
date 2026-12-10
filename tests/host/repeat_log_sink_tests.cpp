@@ -16,6 +16,7 @@
 #include <spdlog/sinks/base_sink.h>
 #include <spdlog/sinks/rotating_file_sink.h>
 
+#include "scratch_path.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/logger_telemetry.hpp"
 #include "host/log_failure_counter.hpp"
@@ -116,7 +117,7 @@ TEST_CASE("Log truncation preserves complete Unicode characters at the exact byt
 TEST_CASE("Rotating file output is bounded even if producers supply oversized log messages", "[host][logging]")
 {
     namespace fs = std::filesystem;
-    const auto folder = fs::temp_directory_path() / ("qvn-log-" + std::to_string(RepeatGate::Clock::now().time_since_epoch().count()));
+    const auto folder = qvn::testing::ScratchPath("qvn-log").path();
     REQUIRE(fs::create_directory(folder));
     constexpr std::size_t size = 5 * 1024 * 1024;
     constexpr std::size_t archives = 3;

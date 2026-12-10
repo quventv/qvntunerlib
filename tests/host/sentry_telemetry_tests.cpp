@@ -8,6 +8,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/logger.h>
 
+#include "scratch_path.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/sentry_telemetry.hpp"
 
@@ -41,7 +42,7 @@ TEST_CASE("Without an explicit DSN no telemetry session is initialized", "[host]
 TEST_CASE("Actual SDK log and event envelopes contain only sanitized condition IDs", "[host][sentry]")
 {
     namespace fs = std::filesystem;
-    auto folder = fs::temp_directory_path() / ("qvn-sentry-fixture-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    auto folder = qvn::testing::ScratchPath("qvn-sentry-fixture").path();
     REQUIRE(fs::create_directory(folder));
     CapturedEnvelopes captured;
     auto* transport = sentry_transport_new(&capture);
