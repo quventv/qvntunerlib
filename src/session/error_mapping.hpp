@@ -5,6 +5,7 @@
 #include "application/multiplex_sharing.hpp"
 #include "application/scan_control.hpp"
 #include "application/tuner.hpp"
+#include "session/backend_catalogue.hpp"
 #include "qvntuner/error.hpp"
 
 namespace qvn::session {
@@ -33,6 +34,11 @@ public:
     /// @param error The refusal.
     /// @return The public error with the same code.
     [[nodiscard]] qvntuner::Error of(application::LeaseError error) const noexcept;
+
+    /// @brief Maps the refusal to make a backend.
+    /// @param refusal The refusal.
+    /// @return `Error::unknown_backend` for a name that is not held, `Error::backend_unavailable` for a backend that was not made.
+    [[nodiscard]] qvntuner::Error of(BackendRefusal refusal) const noexcept;
 
     /// @brief Maps the refusal of a plan or a plan table.
     /// @param error The refusal.

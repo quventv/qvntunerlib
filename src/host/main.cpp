@@ -40,7 +40,7 @@
 #include "delivery/satip_description_frontend.hpp"
 #endif
 #include "delivery/system_recording_lease_ids.hpp"
-#include "host/backend_catalogue.hpp"
+#include "host/built_in_backends.hpp"
 #include "host/file_lineup_persistence.hpp"
 #include "host/first_guide_refresh.hpp"
 #include "host/guide_services.hpp"
@@ -213,7 +213,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
 
     host::LoggerTelemetry telemetry(log, log_failures);
     const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
-    host::BackendCatalogue catalogue;
+    session::BackendCatalogue catalogue;
     const auto composed = host::BuiltInBackends().add_to(catalogue, log_failures);
     if (!composed) {
         SPDLOG_LOGGER_ERROR(log, "{}", composed.error());
@@ -224,7 +224,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
     const auto made = catalogue.make(options->backend, application::BackendRequest{diagnostics, options->device, options->lock_wait});
     if (!made) {
-        SPDLOG_LOGGER_ERROR(log, "{}", made.error());
+        SPDLOG_LOGGER_ERROR(log, "{}: {} (this build holds: {})", session::code_of(made.error()), options->backend, catalogue.listing());
         return 2;
     }
     const application::TunerBackend& backend = **made;

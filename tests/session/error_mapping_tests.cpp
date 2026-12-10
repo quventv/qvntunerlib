@@ -43,6 +43,18 @@ TEST_CASE("A code the public interface writes is a code the interfaces already w
     CHECK(qvntuner::code_of(Error::unknown_channel) == "channel.unknown");
 }
 
+TEST_CASE("A refusal to make a backend keeps its code through the mapping", "[session][error]")
+{
+    using session::BackendRefusal;
+    constexpr std::array all{BackendRefusal::unknown, BackendRefusal::not_made};
+    for (const BackendRefusal refusal : all) {
+        INFO(session::code_of(refusal));
+        CHECK(qvntuner::code_of(ErrorMapping().of(refusal)) == session::code_of(refusal));
+    }
+    CHECK(ErrorMapping().of(BackendRefusal::unknown) == Error::unknown_backend);
+    CHECK(ErrorMapping().of(BackendRefusal::not_made) == Error::backend_unavailable);
+}
+
 TEST_CASE("A failure of a tuner keeps its code through the mapping", "[session][error]")
 {
     using application::TunerError;

@@ -2,7 +2,7 @@
 #define NOMINMAX
 #endif
 
-#include "host/backend_catalogue.hpp"
+#include "host/built_in_backends.hpp"
 
 #include <utility>
 #include <exception>
@@ -66,7 +66,7 @@ private:
 };
 
 template <typename Backend>
-bool add(BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
+bool add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
     std::shared_ptr<application::StreamDiagnostic> diagnostic = {})
 {
     return catalogue.add(name, [decoding = std::move(decoding), diagnostic = std::move(diagnostic)](application::BackendRequest request) {
@@ -78,7 +78,7 @@ bool add(BackendCatalogue& catalogue, const char* name, std::shared_ptr<const ap
 
 } // namespace
 
-std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] BackendCatalogue& catalogue,
+std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] session::BackendCatalogue& catalogue,
     [[maybe_unused]] std::shared_ptr<application::LogFailureReporter> failures) const
 {
     std::shared_ptr<const application::MultiplexDecoding> decoding;
@@ -128,7 +128,7 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] Backen
 
 std::expected<void, std::string> BuiltInBackends::verify_runtime([[maybe_unused]] std::string_view revision) const
 {
-    BackendCatalogue catalogue;
+    session::BackendCatalogue catalogue;
     const auto composed = add_to(catalogue);
     if (!composed) {
         return std::unexpected(composed.error());

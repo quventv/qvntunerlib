@@ -6,7 +6,7 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "application/silent_diagnostics.hpp"
-#include "host/backend_catalogue.hpp"
+#include "session/backend_catalogue.hpp"
 #if defined(_WIN32)
 #include "adapters/bda/bda_vendor_extensions.hpp"
 #endif
@@ -48,7 +48,7 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
     std::weak_ptr<const adapters::TsduckPlatform> observer = platform;
     std::unique_ptr<application::TunerBackend> backend;
     {
-        host::BackendCatalogue catalogue;
+        session::BackendCatalogue catalogue;
         REQUIRE(catalogue.add("tsduck", [platform](application::BackendRequest request) {
             return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
         }));

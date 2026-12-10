@@ -39,6 +39,15 @@ Error ErrorMapping::of(application::ChannelOpenError error) const noexcept
     std::unreachable();
 }
 
+Error ErrorMapping::of(BackendRefusal refusal) const noexcept
+{
+    switch (refusal) {
+    case BackendRefusal::unknown: return Error::unknown_backend;
+    case BackendRefusal::not_made: return Error::backend_unavailable;
+    }
+    std::unreachable();
+}
+
 Error ErrorMapping::of(application::ScanStartError error) const noexcept
 {
     using application::ScanStartError;

@@ -2,7 +2,7 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
-#include "host/backend_catalogue.hpp"
+#include "session/backend_catalogue.hpp"
 #include "tsSignalState.h"
 #include "tsjsonObject.h"
 #if defined(_WIN32)
@@ -31,7 +31,7 @@ TEST_CASE("A tuner and inventory retain the platform after their backend and cat
     std::weak_ptr<const adapters::TsduckPlatform> observer = platform;
     std::unique_ptr<application::TunerBackend> backend;
     {
-        host::BackendCatalogue catalogue;
+        session::BackendCatalogue catalogue;
         REQUIRE(catalogue.add("tsduck", [platform](application::BackendRequest request) {
             return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
         }));

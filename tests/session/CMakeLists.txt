@@ -1,5 +1,6 @@
 qvn_add_tests(qvn_session_tests
     SOURCES
+        backend_catalogue_tests.cpp
         error_mapping_tests.cpp
         fault_boundary_tests.cpp
         scan_pause_tests.cpp
