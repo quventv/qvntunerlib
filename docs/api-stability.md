@@ -32,6 +32,10 @@ A function, constant or field is deprecated in a minor release: the header marks
 
 Recordings, the list of devices, the passport of a device and the server are in the C++ interface and not yet in the C one. Their statuses exist in the table, so the table stays one list, and no function of the C interface returns them yet. They join in a minor release.
 
+## Known limits
+
+A text ends at its first zero byte, so a name or a title that a broadcaster wrote with a zero byte inside reads shorter in C, and never longer. `qvn_text_size` counts every byte of a document the library writes, which holds no zero byte.
+
 ## How it is checked
 
 The export list is versioned in `src/cabi/exports.txt`. One test compares it with the functions the header declares and another with what the built library exports, so a function cannot be added or leaked without a change to the list. The layout assertions run whenever the header is compiled, as C11, as C23 and as C++. A test names every `qvntuner::Error` and its status, and fails when the C++ interface gains a value the C one lacks. The checks do not compare two builds of the library with each other; no ABI diff tool is pinned yet.
