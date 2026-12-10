@@ -34,6 +34,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
+- Ask an HDHomeRun how many tuners it has up to three times, half a second apart, before taking it for one; a device slow to answer kept a single tuner for as long as the host ran. The host says so in its log when the device never answers.
 - Go on when a signal interrupts a wait on the socket of the USB bridge, where the exchange ended as if the bridge had failed or left.
 - Serve at most eight signal event streams at once and refuse the next with `signal.busy`, so that readers who never leave cannot take every worker of the native interface from its other routes.
 - Remove at start the unfinished snapshot files that an interrupted run left beside the line-up, which stayed there for good.

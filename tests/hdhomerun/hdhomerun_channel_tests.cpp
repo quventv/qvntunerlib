@@ -42,17 +42,27 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
     REQUIRE((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000"));
 }
 
+#include <chrono>
+
 #include "adapters/hdhomerun/hdhomerun_backend.hpp"
 
 TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 {
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
+    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
     const auto devices = backend.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     CHECK(tuner->tune(carrier, nullptr).error() == application::TunerError::failed);
+}
+
+TEST_CASE("A device that does not say how many tuners it has is taken for one, after the tries the backend allows")
+{
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
+
+    CHECK(backend.tuners() == 1);
+    CHECK(adapters::HdHomeRunBackend::count_attempts == 3);
 }
 
 TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency")
@@ -84,7 +94,7 @@ TEST_CASE("A missing decoder warning goes once to the host-installed default log
     auto log = std::make_shared<spdlog::logger>("captured", std::make_shared<spdlog::sinks::ostream_sink_mt>(output));
     log->set_level(spdlog::level::debug);
     spdlog::set_default_logger(log);
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')});
+    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
@@ -103,6 +113,7 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     qvn::testing::FakeHdHomeRun fake;
     REQUIRE(fake.ready());
     CHECK((adapters::HdHomeRunSession::count(qvn::testing::FakeHdHomeRun::address) == 2));
+    CHECK(adapters::HdHomeRunBackend(application::BackendRequest{std::string(qvn::testing::FakeHdHomeRun::address)}, 0ms).tuners() == 2);
     adapters::HdHomeRunSession session(qvn::testing::FakeHdHomeRun::address, 0, 500ms);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
     fake.busy(true);
