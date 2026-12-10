@@ -4,8 +4,11 @@ qvn_add_tests(qvn_delivery_tests
     SOURCES
         deadline_stream_tests.cpp
         diagnostic_channel_tests.cpp
+        guide_documents_tests.cpp
+        guide_refresh_routes_tests.cpp
         json_reply_tests.cpp
         token_gate_tests.cpp
+        guide_routes_tests.cpp
         device_passport_cases_tests.cpp
         device_passport_documents_tests.cpp
         server_sent_events_tests.cpp
@@ -24,6 +27,8 @@ qvn_add_tests(qvn_delivery_tests
         teletext_documents_tests.cpp
         teletext_feeds_tests.cpp
         teletext_routes_tests.cpp
+        service_documents_tests.cpp
+        service_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
 target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
 

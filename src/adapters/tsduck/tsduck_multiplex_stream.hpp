@@ -2,17 +2,21 @@
 
 #include <chrono>
 #include <expected>
+#include <future>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <thread>
 
 #include "adapters/tsduck/stream_output.hpp"
 #include "application/reception.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 
 namespace qvn::adapters {
 
 class TsduckPlatform;
+class TsduckSession;
 
 /// @brief Reads and publishes a tuner multiplex on a dedicated thread.
 /// @details The reception ends once it is silent or without its lock for longer than the lock wait.
@@ -22,13 +26,12 @@ public:
     /// @param device TSDuck device name, such as ":0".
     /// @param lock_wait The longest wait for a lock, and for packets or the lock to return afterwards.
     /// @param packets Packet fan-out; closed when the stream ends.
-    /// @param events Event store; must outlive this object.
-    /// @param signal Signal board, updated about once a second; must outlive this object.
+    /// @param parts What the stream feeds, the signal board updated about once a second among them; each member must outlive this object.
     /// @param tuner Signal board tuner index.
     /// @param platform The shared platform; null is refused.
     /// @param diagnostic The optional stream outcome sink.
     TsduckMultiplexStream(std::string device, std::chrono::milliseconds lock_wait, application::PacketFanOut& packets,
-        application::GuideStore& events, application::SignalBoard& signal, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
+        const application::ReceptionParts& parts, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes a stream with callbacks that receive its output.
@@ -52,6 +55,32 @@ public:
     void stop() noexcept override;
 
 private:
+    /// @brief Says how the reading ended.
+    struct Ending;
+
+    /// @brief Runs on the reading thread from the opening to the end.
+    /// @param stop The request to stop.
+    /// @param multiplex The multiplex to read.
+    /// @param tuned Receives whether the tuner locked.
+    void run(std::stop_token stop, const domain::Multiplex& multiplex, std::promise<std::expected<void, application::TunerError>>& tuned);
+
+    /// @brief Tunes, confirms the reception and sets the read timeout.
+    /// @param session The open session.
+    /// @param multiplex The multiplex.
+    /// @return Nothing once the multiplex is locked, or why not.
+    [[nodiscard]] std::expected<void, application::TunerError> lock(TsduckSession& session, const domain::Multiplex& multiplex) const;
+
+    /// @brief Reads and publishes packets until a stop, a loss of the signal or a fault.
+    /// @param stop The request to stop.
+    /// @param session The locked session.
+    /// @return How the reading ended; a fault is a failed ending, not an exception.
+    [[nodiscard]] Ending read(const std::stop_token& stop, TsduckSession& session);
+
+    /// @brief Tells the consumers that the stream ended and says how.
+    /// @param stop The request to stop.
+    /// @param ending How the reading ended.
+    void finish(const std::stop_token& stop, Ending ending);
+
     std::string device_;
     std::chrono::milliseconds lock_wait_;
     StreamOutput output_;

@@ -11,13 +11,14 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <utility>
 
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 4);
+    CHECK(qvn_td_minor_version() >= 6);
     const auto revision = qvn_td_source_commit();
     REQUIRE(revision.data);
     CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);
@@ -623,4 +624,251 @@ TEST_CASE("Tuner and stream creation enforce the inclusive lock wait bounds", "[
         }
         qvn_td_stream_destroy(stream);
     }
+}
+
+TEST_CASE("Service descriptions cross the C interface sized, borrowed and bounded", "[tsduck][abi]")
+{
+    struct Seen {
+        int calls{};
+        uint32_t size{};
+        uint32_t flags{};
+        uint8_t kind{};
+        uint8_t service_type{};
+        std::string provider;
+        uint64_t components{};
+    } seen;
+    const auto callback = [](void* raw, const qvn_td_service_details* details) noexcept {
+        auto& out = *static_cast<Seen*>(raw);
+        try {
+            ++out.calls;
+            out.size = details->size;
+            out.flags = details->flags;
+            out.kind = details->kind;
+            out.service_type = details->service_type;
+            out.provider.assign(details->provider.data, static_cast<std::size_t>(details->provider.size));
+            out.components = details->component_count;
+        } catch (...) {}
+    };
+    const std::array<uint8_t, 188> garbage{};
+    CHECK(qvn_td_describe_services_read(garbage.data(), garbage.size(), &seen, callback) == QVN_TD_NO_SIGNAL);
+    CHECK(qvn_td_describe_services_read(nullptr, 1, &seen, callback) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services_read(garbage.data(), UINT64_MAX, &seen, callback) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services_read(garbage.data(), garbage.size(), &seen, nullptr) == QVN_TD_INVALID_REQUEST);
+    CHECK(seen.calls == 0);
+
+    const auto valid = described_service({'T', 'V'});
+    CHECK(qvn_td_describe_services_read(valid.data(), valid.size(), &seen, callback) == QVN_TD_OK);
+
+    REQUIRE(seen.calls == 1);
+    CHECK(seen.size == sizeof(qvn_td_service_details));
+    CHECK(seen.service_type == 1);
+    CHECK(seen.kind == QVN_TD_SERVICE_TELEVISION);
+    CHECK(seen.provider == "P");
+    CHECK((seen.flags & QVN_TD_SERVICE_HAS_TYPE) != 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_SCRAMBLED_KNOWN) != 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_SCRAMBLED) == 0);
+    CHECK((seen.flags & QVN_TD_SERVICE_PROGRAMME_READ) == 0);
+    CHECK(seen.components == 0);
+}
+
+TEST_CASE("A tuner that read no services describes none, and its callback is required", "[tsduck][abi]")
+{
+    const char path[] = "qvn-absent-abi-recording.ts";
+    auto* tuner = qvn_td_tuner_create({path, sizeof(path) - 1}, 100, 1);
+    REQUIRE(tuner);
+    int calls = 0;
+    const auto callback = [](void* raw, const qvn_td_service_details*) noexcept { ++*static_cast<int*>(raw); };
+
+    CHECK(qvn_td_describe_services(tuner, &calls, callback) == QVN_TD_OK);
+    CHECK(qvn_td_describe_services(tuner, &calls, nullptr) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_describe_services(nullptr, &calls, callback) == QVN_TD_FAILED);
+    CHECK(calls == 0);
+    qvn_td_tuner_destroy(tuner);
+}
+
+TEST_CASE("The event details receiver is set and cleared on a reader and refused on no handle", "[tsduck][abi]")
+{
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    const auto details = [](void*, const qvn_td_event_details*) noexcept {};
+
+    CHECK(qvn_td_event_reader_set_details_cb(reader, nullptr, details) == QVN_TD_OK);
+    CHECK(qvn_td_event_reader_set_details_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+    CHECK(qvn_td_event_reader_set_details_cb(nullptr, nullptr, details) == QVN_TD_FAILED);
+    CHECK(qvn_td_stream_set_details_cb(nullptr, nullptr, details) == QVN_TD_FAILED);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("The device topology read refuses a missing or short structure and an ordinal past the inventory", "[tsduck][abi]")
+{
+    qvn_td_device_topology topology{};
+    topology.size = sizeof(topology);
+    const auto network = [](void*, qvn_td_text) noexcept {};
+
+    CHECK(qvn_td_device_topology_read(0, nullptr, nullptr, network) == QVN_TD_INVALID_REQUEST);
+    CHECK(qvn_td_device_topology_read(0, &topology, nullptr, nullptr) == QVN_TD_INVALID_REQUEST);
+    topology.size = 8;
+    CHECK(qvn_td_device_topology_read(0, &topology, nullptr, network) == QVN_TD_INVALID_REQUEST);
+    topology.size = sizeof(topology);
+    CHECK(qvn_td_device_topology_read(UINT64_MAX, &topology, nullptr, network) == QVN_TD_GONE);
+}
+
+TEST_CASE("An ordinal no inventory can hold is gone, and one it could hold is asked of the inventory", "[tsduck][abi]")
+{
+    qvn_td_device_topology topology{};
+    topology.size = sizeof(topology);
+    const auto network = [](void*, qvn_td_text) noexcept {};
+
+    CHECK(qvn_td_device_topology_read(256, &topology, nullptr, network) == QVN_TD_GONE);
+    CHECK(qvn_td_device_topology_read(1ULL << 32, &topology, nullptr, network) == QVN_TD_GONE);
+    const auto asked = qvn_td_device_topology_read(255, &topology, nullptr, network);
+    CHECK(asked != QVN_TD_INVALID_REQUEST);
+    CHECK((asked == QVN_TD_GONE || asked == QVN_TD_FAILED || asked == QVN_TD_OK));
+}
+
+TEST_CASE("Event details reach their receiver before the event and carry the long text, genres and ratings", "[tsduck][abi]")
+{
+    struct Seen {
+        std::vector<std::string> order;
+        std::string text;
+        uint64_t genres = 0;
+        std::string country;
+        uint8_t rating = 0;
+        uint16_t event = 0;
+    } seen;
+    auto* reader = qvn_td_event_reader_create(&seen, [](void* raw, const qvn_td_event* event) noexcept {
+        try { static_cast<Seen*>(raw)->order.push_back("event " + std::to_string(event->event)); } catch (...) {}
+    });
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_details_cb(reader, &seen, [](void* raw, const qvn_td_event_details* details) noexcept {
+        auto& out = *static_cast<Seen*>(raw);
+        try {
+            out.order.push_back("details");
+            out.text.assign(details->extended_description.data, static_cast<std::size_t>(details->extended_description.size));
+            out.genres = details->content_count;
+            out.event = details->event;
+            if (details->rating_count != 0) {
+                out.country.assign(details->ratings[0].country);
+                out.rating = details->ratings[0].rating;
+            }
+        } catch (...) {}
+    }) == QVN_TD_OK);
+    const std::vector<uint8_t> descriptors{
+        0x4D, 0x07, 'i', 't', 'a', 0x01, 'T', 0x01, 'D',
+        0x4E, 0x0B, 0x00, 'i', 't', 'a', 0x00, 0x05, 'l', 'u', 'n', 'g', 'o',
+        0x54, 0x02, 0x13, 0x00,
+        0x55, 0x04, 'I', 'T', 'A', 0x05};
+    std::vector<uint8_t> section{0x4E, 0, 0, 0x06, 0x0F, 0xC1, 0, 0, 0, 0xCB, 0x21, 0x7C, 0, 0x4E, 0x12, 0x34, 0x9E, 0x8B,
+        0x01, 0x02, 0x03, 0x01, 0, 0, 0x80, static_cast<uint8_t>(descriptors.size())};
+    section.insert(section.end(), descriptors.begin(), descriptors.end());
+    const auto packet = raw_section(0x12, std::move(section));
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    CHECK(seen.order == std::vector<std::string>{"details", "event 4660"});
+    CHECK(seen.text == "lungo");
+    CHECK(seen.genres == 1);
+    CHECK(seen.country == "ITA");
+    CHECK(seen.rating == 5);
+    CHECK(seen.event == 0x1234);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][abi]")
+{
+    unsigned details = 0;
+    unsigned events = 0;
+    struct Counts {
+        unsigned* details;
+        unsigned* events;
+    } counts{&details, &events};
+    auto* reader = qvn_td_event_reader_create(&counts, [](void* raw, const qvn_td_event*) noexcept { ++*static_cast<Counts*>(raw)->events; });
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_details_cb(reader, &counts, [](void* raw, const qvn_td_event_details*) noexcept { ++*static_cast<Counts*>(raw)->details; }) == QVN_TD_OK);
+    const auto packet = announced_event(1551, {'T', 'V'}, 0);
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    CHECK(events == 1);
+    CHECK(details == 0);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("The instant of a time table reaches its receiver, and a reader with none reads on", "[tsduck][abi]")
+{
+    std::vector<int64_t> instants;
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_time_cb(reader, &instants, [](void* raw, const qvn_td_network_time* time) noexcept {
+        try { static_cast<std::vector<int64_t>*>(raw)->push_back(time->utc); } catch (...) {}
+    }) == QVN_TD_OK);
+    std::array<uint8_t, 188> packet{};
+    packet.fill(0xFF);
+    const std::array<uint8_t, 13> table{0x47, 0x40, 0x14, 0x10, 0x00, 0x70, 0x70, 0x05, 0xEF, 0xC5, 0x12, 0x00, 0x00};
+    std::copy(table.begin(), table.end(), packet.begin());
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+    REQUIRE(qvn_td_event_reader_set_time_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+    packet[3] = 0x11;
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    REQUIRE(instants.size() == 1);
+    CHECK(instants[0] == 1796644800);
+    CHECK(qvn_td_event_reader_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
+    CHECK(qvn_td_stream_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
+    qvn_td_event_reader_destroy(reader);
+}
+namespace {
+
+/// @brief Tells a receiver which registration its context belongs to, so a torn replacement shows.
+struct Registration {
+    unsigned kind;
+    std::atomic<unsigned>* mismatches;
+    std::atomic<unsigned>* calls;
+};
+
+void QVN_TD_CALL count_for(unsigned kind, void* raw) noexcept
+{
+    auto& registration = *static_cast<Registration*>(raw);
+    if (registration.kind != kind) { ++*registration.mismatches; }
+    ++*registration.calls;
+}
+
+} // namespace
+
+TEST_CASE("A receiver replaced while the reader runs is never seen half changed", "[tsduck][abi][threads]")
+{
+    std::atomic<unsigned> mismatches{0};
+    std::atomic<unsigned> first_calls{0};
+    std::atomic<unsigned> second_calls{0};
+    Registration first{1, &mismatches, &first_calls};
+    Registration second{2, &mismatches, &second_calls};
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    std::atomic<bool> done{false};
+    constexpr unsigned reads = 2000;
+    std::thread feeding([&] {
+        std::array<uint8_t, 188> packet{};
+        packet.fill(0xFF);
+        const std::array<uint8_t, 13> table{0x47, 0x40, 0x14, 0x10, 0x00, 0x70, 0x70, 0x05, 0xEF, 0xC5, 0x12, 0x00, 0x00};
+        std::copy(table.begin(), table.end(), packet.begin());
+        for (unsigned each = 0; each < reads; ++each) {
+            packet[3] = static_cast<uint8_t>(0x10 | (each & 0x0F));
+            static_cast<void>(qvn_td_event_reader_read(reader, packet.data(), packet.size()));
+        }
+        done = true;
+    });
+    unsigned replacements = 0;
+    while (!done) {
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, &first, [](void* raw, const qvn_td_network_time*) noexcept { count_for(1, raw); }) == QVN_TD_OK);
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, &second, [](void* raw, const qvn_td_network_time*) noexcept { count_for(2, raw); }) == QVN_TD_OK);
+        REQUIRE(qvn_td_event_reader_set_time_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+        ++replacements;
+    }
+    feeding.join();
+
+    CHECK(replacements > 0);
+    CHECK(mismatches == 0);
+    CHECK(first_calls + second_calls <= reads);
+    qvn_td_event_reader_destroy(reader);
 }

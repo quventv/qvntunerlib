@@ -3,6 +3,7 @@
 #include <utility>
 #include <stdexcept>
 
+#include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
@@ -27,9 +28,11 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
     actual_.reset();
     discoveries_.clear();
     scanned_.reset();
+    programmes_.reset();
     auto scanned = session_->scan(multiplex, observer);
     if (!scanned) { return std::unexpected(scanned.error()); }
-    scanned_ = std::move(*scanned);
+    scanned_ = std::move(scanned->scanner);
+    programmes_ = std::move(scanned->programmes);
     CarrierWireWriter writer;
     actual_ = carrier_from_wire(multiplex.accept(writer));
     return {};
@@ -53,7 +56,7 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
     if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = 1; }
     actual_ = carrier_from_wire(wire);
     const auto selected = wire.plp == -1 ? std::nullopt : std::optional(domain::Plp::from(wire.plp).value());
-    if (const auto verified = verify_pipe(selected, announced, session_->requires_pipe_confirmation()); !verified) {
+    if (const auto verified = verify_pipe(selected, announced, session_->pipe_confirmation()); !verified) {
         return std::unexpected(verified.error());
     }
 
@@ -62,11 +65,19 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
         return std::unexpected(session_->last_failure().empty() ? TunerError::no_signal : session_->failure_reason());
     }
 
+    std::shared_ptr<ts::SDT> sdt;
+    scanner.getSDT(sdt);
+    // Maps that had not arrived leave their streams unknown.
+    const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes_.get());
+
     std::vector<application::ScannedService> services;
     for (const ts::Service& each : listed) {
         const auto lcn = each.hasLCN() ? domain::Lcn::from(each.getLCN()) : std::unexpected(domain::ValueError::below_range);
         services.push_back(application::ScannedService{each.getONId(), each.getTSId(), domain::ServiceId(each.getId()),
             lcn ? std::optional(*lcn) : std::nullopt, each.getName().toUTF8()});
+        if (const auto details = described.find(each.getId()); details != described.end()) {
+            services.back().details = details->second;
+        }
     }
     return services;
 }

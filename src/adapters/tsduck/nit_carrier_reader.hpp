@@ -3,6 +3,10 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+
+#include "adapters/tsduck/pipe_confirmation.hpp"
+#include "application/diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include <vector>
 
 #include "application/tuner.hpp"
@@ -28,6 +32,16 @@ struct NitCarriers {
 /// @brief Reads delivery descriptors, excluding invalid frequencies and unknown modulation parameters.
 class NitCarrierReader final {
 public:
+    /// @brief Makes a reader whose live reading writes no line.
+    NitCarrierReader() noexcept : diagnostics_(quiet_) {}
+
+    /// @brief Makes a reader whose live reading writes its lines to a sink.
+    /// @param diagnostics Takes the lines; it outlives the reader.
+    explicit NitCarrierReader(application::Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
+
+    NitCarrierReader(const NitCarrierReader&) = delete;
+    NitCarrierReader& operator=(const NitCarrierReader&) = delete;
+
     /// @brief Decodes a valid NIT using the requested carrier as fallback.
     /// @param duck The decoder context.
     /// @param nit The network table.
@@ -45,13 +59,17 @@ public:
     /// @return The network evidence, cancellation, or a timeout configuration or restoration failure.
     [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
         const domain::Multiplex& current, std::chrono::milliseconds timeout, const ts::AbortInterface* abort = nullptr) const;
+
+private:
+    application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
 };
 
 /// @brief Verifies a requested pipe against the announced actual transport.
 /// @param selected The requested pipe, if any.
 /// @param announced The network evidence.
-/// @param require_confirmation Whether an unreported selected pipe is a refusal.
+/// @param confirmation Whether an unreported selected pipe is a refusal.
 [[nodiscard]] std::expected<void, application::TunerError> verify_pipe(std::optional<domain::Plp> selected,
-    const NitCarriers& announced, bool require_confirmation);
+    const NitCarriers& announced, PipeConfirmation confirmation);
 
 } // namespace qvn::adapters

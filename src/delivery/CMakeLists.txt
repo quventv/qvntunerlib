@@ -12,6 +12,9 @@ add_library(qvn_delivery STATIC
     delivery_frontend.cpp
     device_passport_documents.cpp
     device_routes.cpp
+    guide_documents.cpp
+    guide_refresh_routes.cpp
+    guide_routes.cpp
     hdhomerun_discovery.cpp
     hdhomerun_discovery_responder.cpp
     hdhomerun_documents.cpp
@@ -22,6 +25,8 @@ add_library(qvn_delivery STATIC
     system_recording_lease_ids.cpp
     recording_lease_documents.cpp
     scan_request_documents.cpp
+    service_documents.cpp
+    service_routes.cpp
     server_sent_events.cpp
     teletext_documents.cpp
     teletext_feeds.cpp

@@ -35,6 +35,7 @@ TEST_CASE("Losses counted from several threads are all counted", "[delivery][dia
 {
     const DiagnosticChannel channel;
     std::vector<std::jthread> workers;
+    workers.reserve(4);
     for (int worker = 0; worker < 4; ++worker) {
         workers.emplace_back([&channel] {
             for (int line = 0; line < 100; ++line) { channel.run([] { throw std::runtime_error("fixture"); }); }

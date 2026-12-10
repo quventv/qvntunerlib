@@ -23,7 +23,7 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 4 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 6 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
 static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
@@ -55,12 +55,75 @@ typedef qvn_native_measure qvn_td_measure;
 /** @brief A signal reading; locked is zero or one, quality is distinct from strength and SNR. */
 typedef qvn_native_signal qvn_td_signal;
 
+/** @brief Component kinds of a service. */
+enum : int32_t { QVN_TD_COMPONENT_VIDEO = 0, QVN_TD_COMPONENT_AUDIO = 1, QVN_TD_COMPONENT_SUBTITLE = 2, QVN_TD_COMPONENT_TELETEXT = 3, QVN_TD_COMPONENT_DATA = 4 };
+/** @brief Video codecs, then audio codecs; each numbering is scoped to its component kind. */
+enum : int32_t { QVN_TD_VIDEO_MPEG2 = 0, QVN_TD_VIDEO_H264 = 1, QVN_TD_VIDEO_HEVC = 2, QVN_TD_VIDEO_VVC = 3, QVN_TD_VIDEO_UNRECOGNISED = 4 };
+enum : int32_t { QVN_TD_AUDIO_MPEG = 0, QVN_TD_AUDIO_AAC = 1, QVN_TD_AUDIO_AC3 = 2, QVN_TD_AUDIO_EAC3 = 3, QVN_TD_AUDIO_AC4 = 4, QVN_TD_AUDIO_DTS = 5, QVN_TD_AUDIO_UNRECOGNISED = 6 };
+/** @brief Audio purposes, subtitle styles and teletext purposes; each numbering is scoped to its component kind. */
+enum : int32_t { QVN_TD_AUDIO_UNSPECIFIED = 0, QVN_TD_AUDIO_CLEAN_EFFECTS = 1, QVN_TD_AUDIO_HEARING_IMPAIRED = 2, QVN_TD_AUDIO_VISUAL_COMMENTARY = 3 };
+enum : int32_t { QVN_TD_SUBTITLE_NORMAL = 0, QVN_TD_SUBTITLE_HARD_OF_HEARING = 1 };
+enum : int32_t { QVN_TD_TELETEXT_INITIAL = 0, QVN_TD_TELETEXT_SUBTITLES = 1, QVN_TD_TELETEXT_INFORMATION = 2, QVN_TD_TELETEXT_SCHEDULE = 3, QVN_TD_TELETEXT_HEARING_IMPAIRED_SUBTITLES = 4 };
+/** @brief What a service broadcasts. */
+enum : int32_t { QVN_TD_SERVICE_TELEVISION = 0, QVN_TD_SERVICE_RADIO = 1, QVN_TD_SERVICE_DATA = 2, QVN_TD_SERVICE_UNCLASSIFIED = 3 };
+/** @brief Bits of the flags of a service description. */
+enum : uint32_t { QVN_TD_SERVICE_HAS_TYPE = 1u << 0, QVN_TD_SERVICE_SCRAMBLED_KNOWN = 1u << 1, QVN_TD_SERVICE_SCRAMBLED = 1u << 2,
+    QVN_TD_SERVICE_HD_KNOWN = 1u << 3, QVN_TD_SERVICE_HD = 1u << 4, QVN_TD_SERVICE_PROGRAMME_READ = 1u << 5 };
+/** @brief Bits of the flags of a device topology. */
+enum : uint32_t { QVN_TD_TOPOLOGY_SIGNAL_STATISTICS = 1u << 0, QVN_TD_TOPOLOGY_VENDOR_EXTENSION = 1u << 1, QVN_TD_TOPOLOGY_SHARED_DEMODULATOR = 1u << 2,
+    QVN_TD_TOPOLOGY_MULTIPLE_PLP = 1u << 3, QVN_TD_TOPOLOGY_READ_WITHOUT_GRAPH = 1u << 4, QVN_TD_TOPOLOGY_IDENTIFIED = 1u << 5 };
+
+/** @brief One elementary stream. Fields a kind does not use are zero or empty.
+ * @details The codec is the video or audio codec of its kind, or the stream type of a data component. The purpose is the
+ * audio purpose, subtitle style or teletext purpose of its kind. The page is the teletext page number a viewer types or
+ * the composition page of a subtitle. */
+typedef struct { uint32_t size; uint16_t pid; uint8_t kind, codec, purpose, reserved; uint16_t page, ancillary_page; uint16_t reserved_end;
+    qvn_td_text language; } qvn_td_component;
+/** @brief What a service is and carries; sent after the service list, one per service.
+ * @details The size is the byte count of the structure as the bridge built it; read no field beyond it. Components are
+ * an array of component_count elements, each component_size bytes apart; the array, the texts and the components are borrowed
+ * during the call. The programme-read flag says whether the programme map was read: without it the array is empty and the
+ * components are unknown, with it an empty array is a service that lists no stream. */
+typedef struct { uint32_t size, flags; uint16_t network, transport, service; uint8_t service_type, kind; qvn_td_text provider;
+    const qvn_td_component* components; uint64_t component_count; uint16_t reserved, reserved_end; uint32_t component_size; } qvn_td_service_details;
+/** @brief One component descriptor of an event: stream content, component type and tag with the language. */
+typedef struct { uint8_t stream_content, component_type, component_tag, reserved; char language[4]; } qvn_td_event_component;
+/** @brief One parental rating of an event: the country code and the rating byte as broadcast. */
+typedef struct { char country[4]; uint8_t rating, reserved[3]; } qvn_td_rating;
+/** @brief What an event carries beyond its title and short description.
+ * @details Content is content_count pairs of bytes: the content nibbles and the user byte. Ratings and components are arrays
+ * of rating_size and component_size byte elements. Everything is borrowed during the call. */
+typedef struct { uint32_t size, flags; uint16_t network, transport, service, event; qvn_td_text extended_description;
+    const uint8_t* content; uint64_t content_count; const qvn_td_rating* ratings; uint64_t rating_count;
+    const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size; } qvn_td_event_details;
+/** @brief The instant a multiplex announces in its time and date table or its time offset table.
+ * @details The utc is Unix seconds in universal time; the flags are zero. */
+typedef struct { uint32_t size, flags; int64_t utc; } qvn_td_network_time;
+/** @brief Topology of one tuner device, read without writing any property.
+ * @details The caller sets size to the byte count of its structure; the bridge writes no byte beyond it and sets it to
+ * the count written. The driver texts are valid until the next call of the reading on the same thread. */
+typedef struct { uint32_t size, flags; uint16_t vendor, product, demodulator_nodes, tuner_group; qvn_td_text driver_name, driver_version; } qvn_td_device_topology;
 static_assert(sizeof(qvn_td_service) == 32 && offsetof(qvn_td_service, network) == 0 && offsetof(qvn_td_service, transport) == 2 &&
     offsetof(qvn_td_service, service) == 4 && offsetof(qvn_td_service, lcn) == 8 && offsetof(qvn_td_service, name) == 16, "service ABI");
 static_assert(sizeof(qvn_td_event) == 56 && offsetof(qvn_td_event, network) == 0 && offsetof(qvn_td_event, transport) == 2 &&
     offsetof(qvn_td_event, service) == 4 && offsetof(qvn_td_event, event) == 6 && offsetof(qvn_td_event, starts) == 8 &&
     offsetof(qvn_td_event, lasts) == 16 && offsetof(qvn_td_event, title) == 24 && offsetof(qvn_td_event, description) == 40, "event ABI");
 
+static_assert(sizeof(qvn_td_component) == 32 && offsetof(qvn_td_component, pid) == 4 && offsetof(qvn_td_component, kind) == 6 &&
+    offsetof(qvn_td_component, codec) == 7 && offsetof(qvn_td_component, purpose) == 8 && offsetof(qvn_td_component, page) == 10 &&
+    offsetof(qvn_td_component, ancillary_page) == 12 && offsetof(qvn_td_component, language) == 16, "component ABI");
+static_assert(sizeof(qvn_td_service_details) == 56 && offsetof(qvn_td_service_details, flags) == 4 && offsetof(qvn_td_service_details, network) == 8 &&
+    offsetof(qvn_td_service_details, service) == 12 && offsetof(qvn_td_service_details, service_type) == 14 && offsetof(qvn_td_service_details, kind) == 15 &&
+    offsetof(qvn_td_service_details, provider) == 16 && offsetof(qvn_td_service_details, components) == 32 &&
+    offsetof(qvn_td_service_details, component_count) == 40 && offsetof(qvn_td_service_details, reserved) == 48 &&
+    offsetof(qvn_td_service_details, component_size) == 52, "service details ABI");
+static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8, "event element ABI");
+static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
+    offsetof(qvn_td_event_details, content) == 32 && offsetof(qvn_td_event_details, ratings) == 48 && offsetof(qvn_td_event_details, components) == 64 &&
+    offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84, "event details ABI");
+static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8, "network time ABI");
+static_assert(sizeof(qvn_td_device_topology) == 48 && offsetof(qvn_td_device_topology, vendor) == 8 && offsetof(qvn_td_device_topology, tuner_group) == 14 &&
+    offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32, "device topology ABI");
 /** @brief Callbacks borrow their arguments only, never throw or reenter the DLL. */
 typedef void (QVN_TD_CALL *qvn_td_services_cb)(void*, const qvn_td_service*);
 typedef void (QVN_TD_CALL *qvn_td_device_cb)(void*, qvn_td_text, qvn_td_text, const qvn_td_text*, uint64_t, int32_t, int32_t);
@@ -70,6 +133,10 @@ typedef void (QVN_TD_CALL *qvn_td_packets_cb)(void*, const uint8_t*, uint64_t);
 typedef void (QVN_TD_CALL *qvn_td_event_cb)(void*, const qvn_td_event*);
 typedef void (QVN_TD_CALL *qvn_td_signal_cb)(void*, const qvn_td_signal*);
 typedef void (QVN_TD_CALL *qvn_td_end_cb)(void*);
+typedef void (QVN_TD_CALL *qvn_td_service_details_cb)(void*, const qvn_td_service_details*);
+typedef void (QVN_TD_CALL *qvn_td_event_details_cb)(void*, const qvn_td_event_details*);
+typedef void (QVN_TD_CALL *qvn_td_text_cb)(void*, qvn_td_text);
+typedef void (QVN_TD_CALL *qvn_td_time_cb)(void*, const qvn_td_network_time*);
 
 /** @brief Gets the ABI version. */
 QVN_TD_API uint32_t QVN_TD_CALL qvn_td_version(void);
@@ -128,6 +195,36 @@ QVN_TD_API qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void*, qv
 QVN_TD_API void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*);
 /** @brief Decodes services from a stretch of transport packets synchronously. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_services_read(const uint8_t*, uint64_t, void*, qvn_td_services_cb);
+/** @brief Emits the description of each service of the last service read, synchronously.
+ * @details Each description follows the service of the same network, transport and service identifiers. A tuner that
+ * never read services emits nothing. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner*, void*, qvn_td_service_details_cb);
+/** @brief Decodes the descriptions of services from a stretch of transport packets synchronously. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t*, uint64_t, void*, qvn_td_service_details_cb);
+/** @brief Sets the receiver of event details for the next reads; a null callback clears it.
+ * @details The details of an event arrive in one call just before the call of the event they belong to, and a receiver
+ * keeps one set at a time: details followed by another event than their own, or by other details, are forgotten.
+ * The receiver is replaced whole. A call that had already started may still reach the previous receiver after this
+ * returns, at most one; no call that starts later does. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb);
+/** @brief Sets the receiver of event details of a stream, called on its reading thread; a null callback clears it.
+ * @details As for the reader: replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream*, void*, qvn_td_event_details_cb);
+/** @brief Sets the receiver of the instants of time tables for the next reads; a null callback clears it.
+ * @details Replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader*, void*, qvn_td_time_cb);
+/** @brief Sets the receiver of the instants of time tables of a stream, called on its reading thread; a null callback clears it.
+ * @details Replaced whole, with at most one call in flight reaching the previous receiver afterwards. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream*, void*, qvn_td_time_cb);
+/** @brief Reads the topology of the device at an ordinal of the inventory without writing a property.
+ * @details The tuner types of the device arrive one per call of the callback, named as the inventory names its systems.
+ * An ordinal of 256 or more answers QVN_TD_GONE without reading the inventory; any other ordinal asks it, and its failure is the answer,
+ * as is QVN_TD_GONE for an ordinal beyond what it lists.
+ * On Windows the structure also holds the demodulator nodes of the filter and QVN_TD_TOPOLOGY_SIGNAL_STATISTICS, the provider and the version
+ * of the driver package as driver_name and driver_version, QVN_TD_TOPOLOGY_VENDOR_EXTENSION for a model with an extension of its own, and a
+ * tuner_group, from 1, shared by the filters that stand on one receiver and zero for a filter on its own. QVN_TD_TOPOLOGY_SHARED_DEMODULATOR
+ * and QVN_TD_TOPOLOGY_MULTIPLE_PLP are never set: nothing the bridge reads tells them, and a caller reads the group instead. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t, qvn_td_device_topology*, void*, qvn_td_text_cb);
 
 #ifdef __cplusplus
 }

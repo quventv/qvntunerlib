@@ -9,6 +9,7 @@
 #include "application/device_inventory.hpp"
 #include "application/guide_store.hpp"
 #include "application/reception.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 
 namespace qvn::adapters {
@@ -22,11 +23,10 @@ public:
     /// @brief Initializes a stream over a file.
     /// @param recording The transport stream of one multiplex.
     /// @param packets The fan-out the packets are published to; it outlives this object.
-    /// @param events Event store; must outlive this object.
-    /// @param signal Signal board; must outlive this object.
+    /// @param parts What the replay feeds; each member must outlive this object.
     /// @param tuner The index the board knows this tuner by.
-    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, application::GuideStore& events,
-        application::SignalBoard& signal, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
+    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, const application::ReceptionParts& parts,
+        std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes a replay with callbacks that receive its output.
     TsFileMultiplexStream(std::filesystem::path recording, StreamOutput output);
@@ -47,6 +47,15 @@ public:
     [[nodiscard]] static std::uint64_t pace_of(std::span<const std::uint8_t> packets);
 
 private:
+    /// @brief Runs on the replay thread: replays, ends the stream and says how it ended.
+    /// @param stop The request to stop.
+    void run(std::stop_token stop);
+
+    /// @brief Reads the recording over and over at its pace until a stop is requested.
+    /// @param stop The request to stop.
+    /// @exception std::exception A consumer or the reading failed.
+    void replay(const std::stop_token& stop);
+
     std::filesystem::path recording_;
     StreamOutput output_;
     std::jthread replaying_;
@@ -57,9 +66,8 @@ class TsFileReception final : public application::ReceptionFactory {
 public:
     /// @brief Initializes the factory.
     /// @param recording The transport stream of one multiplex.
-    /// @param events Event store; must outlive this object.
-    /// @param signal The board of the tuners; it outlives this object.
-    TsFileReception(std::filesystem::path recording, application::GuideStore& events, application::SignalBoard& signal,
+    /// @param parts What the receptions feed; each member must outlive this object.
+    TsFileReception(std::filesystem::path recording, const application::ReceptionParts& parts,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     [[nodiscard]] std::unique_ptr<application::MultiplexStream> stream(std::size_t tuner, application::PacketFanOut& packets) override;
@@ -68,8 +76,7 @@ public:
 
 private:
     std::filesystem::path recording_;
-    application::GuideStore& events_;
-    application::SignalBoard& signal_;
+    application::ReceptionParts parts_;
     std::shared_ptr<application::StreamDiagnostic> diagnostic_;
 };
 

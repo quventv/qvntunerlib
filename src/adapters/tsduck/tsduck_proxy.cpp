@@ -10,6 +10,8 @@
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
+#include "adapters/tsduck/tsduck_event_wire.hpp"
+#include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/failure_log_level.hpp"
 #include "adapters/native_carrier_wire.hpp"
@@ -19,13 +21,20 @@
 #include "adapters/native_diagnostic_text.hpp"
 #include "adapters/tsduck/tsduck_decoding.hpp"
 #include "adapters/tsduck/notice_delivery.hpp"
+#include "adapters/tsduck/pending_details.hpp"
+#include "domain/transport_packet.hpp"
 #include "adapters/tsduck/delivery_guard.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <concepts>
+#include <expected>
 #include <spdlog/spdlog.h>
+#include <functional>
 #include <limits>
+#include <map>
+#include <tuple>
 #include <stdexcept>
 #include <utility>
 
@@ -71,7 +80,8 @@ constexpr std::array notice_logs{
     X(tuner_create) X(tuner_destroy) X(tune) X(tune_observed) X(source_commit) X(services) X(last_failure) X(last_error) \
     X(actual_carrier) X(discoveries) X(set_notice_cb) X(inventory) X(stream_create) X(stream_destroy) X(stream_start) \
     X(stream_stop) X(filter_create) X(filter_destroy) X(filter_read) X(event_reader_create) X(event_reader_read) \
-    X(event_reader_destroy) X(services_read)
+    X(event_reader_destroy) X(services_read) X(describe_services) X(describe_services_read) \
+    X(event_reader_set_details_cb) X(stream_set_details_cb) X(event_reader_set_time_cb) X(stream_set_time_cb) X(device_topology_read)
 
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
@@ -80,6 +90,7 @@ public:
     {
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
+// NOLINTNEXTLINE(bugprone-macro-parentheses): the name is assigned and named in decltype.
 #define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_td_" #name);
         QVN_TD_PROCEDURES(QVN_RESOLVE)
 #undef QVN_RESOLVE
@@ -103,6 +114,7 @@ public:
         });
     }
 
+// NOLINTNEXTLINE(bugprone-macro-parentheses): the name is pasted into an identifier and declared.
 #define QVN_DECLARE(name) decltype(&qvn_td_##name) name = nullptr;
     QVN_DECLARE(version)
     QVN_TD_PROCEDURES(QVN_DECLARE)
@@ -173,11 +185,31 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
     });
 }
 
+/// @brief The longest text a callback may hand over, in bytes.
+constexpr std::uint64_t most_text_bytes = 1024ull * 1024ull;
+/// @brief Names what a handle of the bridge reads: a device or a recording.
+enum class SourceKind { device, recording };
+
+/// @brief Gets the number the bridge gives a kind of source.
+/// @param source The kind.
+/// @return The number of the interface.
+constexpr std::int32_t wire_of(SourceKind source) noexcept
+{
+    switch (source) {
+    case SourceKind::device: return QVN_TD_SOURCE_DEVICE;
+    case SourceKind::recording: return QVN_TD_SOURCE_RECORDING;
+    }
+    std::unreachable();
+}
+
+/// @brief The most bytes of packets one callback may hand over.
+constexpr std::uint64_t most_packet_bytes = 128ull * 1024ull * 1024ull;
+
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
 std::string as_string(qvn_td_text value)
 {
     if (value.size == 0) { return {}; }
-    if (!value.data || value.size > 1024u * 1024u) { throw std::invalid_argument("TSDuck text callback"); }
+    if (!value.data || value.size > most_text_bytes) { throw std::invalid_argument("TSDuck text callback"); }
     return {value.data, static_cast<std::size_t>(value.size)};
 }
 
@@ -230,14 +262,152 @@ std::expected<std::vector<ScannedService>, TunerError> services_of(Services outp
     return std::move(output.value);
 }
 
-void store_event(GuideStore& store, const qvn_td_event& event)
+/// @brief Says whether a callback of the bridge could keep what it was given.
+enum class CallbackState { running, failed };
+
+/// @brief What the callback of the descriptions gathered while the bridge called it.
+struct Descriptions {
+    std::vector<ServiceDetailsWire::Described> read;
+    std::size_t refused = 0;
+    std::optional<ServiceWireRefusal> last_refusal;
+    CallbackState state = CallbackState::running;
+};
+
+void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) noexcept
 {
-    static_cast<void>(store.put(GuideEvent{event.network, event.transport, domain::ServiceId(event.service), event.event,
-        std::chrono::sys_seconds(std::chrono::seconds(event.starts)), std::chrono::seconds(event.lasts),
-        as_string(event.title), as_string(event.description)},
-        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
+    auto& output = *static_cast<Descriptions*>(context);
+    if (output.state == CallbackState::failed) { return; }
+    if (!each) { output.state = CallbackState::failed; return; }
+    try {
+        auto described = ServiceDetailsWire().read(*each);
+        if (described) { output.read.push_back(std::move(*described)); }
+        else { ++output.refused; output.last_refusal = described.error(); }
+    } catch (...) { output.state = CallbackState::failed; }
 }
 
+/// @brief Names a call that asks the bridge for descriptions and hands each one to a callback.
+template <typename Call>
+concept DescriptionCall = std::invocable<const Call&, void*, qvn_td_service_details_cb> &&
+    std::convertible_to<std::invoke_result_t<const Call&, void*, qvn_td_service_details_cb>, int32_t>;
+
+/// @brief Names why descriptions could not be read.
+enum class DescriptionsFailure { bridge_refused, callback_failed };
+
+/// @brief Asks the bridge for the descriptions.
+/// @param call The call that asks it.
+/// @return What the callback gathered, or why the bridge gave nothing usable.
+template <DescriptionCall Call>
+[[nodiscard]] std::expected<Descriptions, DescriptionsFailure> read_descriptions(const Call& call)
+{
+    Descriptions output{};
+    const auto status = call(&output, on_details);
+    if (output.state == CallbackState::failed) { return std::unexpected(DescriptionsFailure::callback_failed); }
+    if (status != QVN_TD_OK) { return std::unexpected(DescriptionsFailure::bridge_refused); }
+    return output;
+}
+
+/// @brief Counts what a set of descriptions was attached to.
+struct Attached {
+    std::size_t described = 0;
+    std::size_t mapped = 0;
+};
+
+/// @brief Gives each service the description that names it; a description that names none is dropped.
+/// @param services The services.
+/// @param read The descriptions, which are moved from.
+/// @return How many services were described, and how many of them with a programme map.
+Attached attach(std::vector<ScannedService>& services, std::vector<ServiceDetailsWire::Described>& read)
+{
+    std::map<domain::ServiceIdentity, ScannedService*> by_identity;
+    for (auto& each : services) { by_identity.try_emplace(each.identity(), &each); }
+    Attached attached;
+    for (auto& each : read) {
+        const auto found = by_identity.find(domain::ServiceIdentity{each.network, each.transport, domain::ServiceId(each.service)});
+        if (found == by_identity.end()) { continue; }
+        ++attached.described;
+        attached.mapped += each.details.components.has_value() ? 1 : 0;
+        found->second->details = std::move(each.details);
+    }
+    return attached;
+}
+
+/// @brief Writes what became of a set of descriptions.
+/// @param services How many services there were.
+/// @param attached What was attached.
+/// @param output What the bridge sent.
+void report_attached(std::size_t services, const Attached& attached, const Descriptions& output)
+{
+    bridge().report([&](spdlog::logger& logger) {
+        SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.", attached.described, services, attached.mapped);
+        if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
+        if (output.last_refusal) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused description failed on its {}.", code_of(*output.last_refusal)); }
+        if (attached.described != 0 && attached.mapped == 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); }
+    });
+}
+
+// A refused description leaves the plain service list.
+template <DescriptionCall Call>
+void attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
+{
+    auto output = read_descriptions(call);
+    if (!output) {
+        bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service descriptions could not be read: {}.", diagnostic()); });
+        return;
+    }
+    report_attached(services.size(), attach(services, output->read), *output);
+}
+void store_event(const ReceptionParts& parts, const qvn_td_event& event, PendingDetails& pending)
+{
+    GuideEvent value{event.network, event.transport, domain::ServiceId(event.service), event.event,
+        std::chrono::sys_seconds(std::chrono::seconds(event.starts)), std::chrono::seconds(event.lasts),
+        as_string(event.title), as_string(event.description)};
+    value.details = pending.take(event);
+    static_cast<void>(parts.events.put(std::move(value), parts.clock.now()));
+}
+
+/// @brief Hands the instant of a time table to its observer.
+void observe_time(TimeObserver& time, const qvn_td_network_time* wire) noexcept
+{
+    if (!wire || wire->size < sizeof(qvn_td_network_time)) { return; }
+    time.observe(std::chrono::sys_seconds(std::chrono::seconds(wire->utc)));
+}
+
+/// @brief Names the handles of the bridge a receiver can be set on.
+template <typename Handle>
+concept ReceiverHandle = std::same_as<Handle, qvn_td_stream> || std::same_as<Handle, qvn_td_event_reader>;
+
+/// @brief Sets a receiver the reception can do without; a refusal is a warning, and the reception goes on without it.
+/// @tparam Handle The handle the receiver is set on.
+/// @param what Names the receiver in the line.
+/// @param handle The handle, for the text of the refusal.
+/// @param set Sets the receiver and answers the status of the call.
+template <ReceiverHandle Handle, std::invocable Set>
+void set_optional_receiver(std::string_view what, Handle* handle, Set&& set)
+{
+    if (std::forward<Set>(set)() == QVN_TD_OK) { return; }
+    bridge().report([&](spdlog::logger& logger) {
+        SPDLOG_LOGGER_WARN(&logger, "TSDuck {} receiver refused: {}; the reception goes on without it.", what, bridge().diagnostic(handle));
+    });
+}
+
+/// @brief Writes how many sets of event details the bridge sent outside the contract since the last summary.
+/// @param pending The holder of the details.
+void report_refused_details(PendingDetails& pending)
+{
+    const auto last = pending.last_refusal();
+    if (const auto refused = pending.take_refused()) {
+        bridge().report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} sets of event details outside the contract.", refused);
+            if (last) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused set of event details failed on its {}.", code_of(*last)); }
+        });
+    }
+}
+
+/// @brief Writes that one set of event details was refused.
+void note_refused_details() noexcept
+{
+    bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_DEBUG(&logger, "A set of event details outside the contract was dropped."); });
+}
 void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexcept
 {
     auto& output = *static_cast<CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>>*>(context);
@@ -248,8 +418,8 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
 }
 class TunerProxy final : public Tuner, public CarrierDiscovery {
 public:
-    TunerProxy(const BackendRequest& request, bool file)
-        : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE))
+    TunerProxy(const BackendRequest& request, SourceKind source)
+        : handle_(bridge(), bridge().tuner_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source)))
     {
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck tuner creation refused: {}.", bridge().diagnostic()); });
@@ -280,10 +450,13 @@ public:
         Services output{};
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
-        if (!services) { report_refusal("service read", services.error()); }
+        if (!services) { report_refusal("service read", services.error()); return services; }
+        attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+            return bridge().describe_services(handle_.get(), context, callback);
+        }, [&] { return bridge().diagnostic(handle_.get()); });
         return services;
     }
-    std::shared_ptr<const domain::Multiplex> actual_carrier() const override
+    [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().actual_carrier(handle_.get(), &output, on_carrier);
@@ -294,7 +467,7 @@ public:
         return output.value.empty() ? nullptr : std::move(output.value.front());
     }
 
-    std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const override
+    [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> discovered_carriers() const override
     {
         CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>> output{};
         const auto status = bridge().discoveries(handle_.get(), &output, on_carrier);
@@ -328,12 +501,12 @@ private:
 
 class InventoryProxy final : public DeviceInventory {
 public:
-    explicit InventoryProxy(bool file) : file_(file) {}
+    explicit InventoryProxy(SourceKind source) : source_(source) {}
 
     std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         CallbackOutput<std::vector<TunerDevice>> output{};
-        const auto status = bridge().inventory(file_ ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE, &output,
+        const auto status = bridge().inventory(wire_of(source_), &output,
             [](void* context, qvn_td_text name, qvn_td_text detail, const qvn_td_text* systems, uint64_t count, int32_t vendor, int32_t product) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
@@ -355,7 +528,7 @@ public:
         return std::move(output.value);
     }
 private:
-    bool file_;
+    SourceKind source_;
 };
 
 class FilterProxy final : public ServiceFilter {
@@ -376,7 +549,7 @@ public:
             [](void* context, const uint8_t* data, uint64_t size) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<uint8_t>*>*>(context);
                 if (out.failed || size == 0) { return; }
-                if (!data || size > 128u * 1024u * 1024u || size % 188u != 0) { out.failed = true; return; }
+                if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
@@ -391,49 +564,65 @@ private:
 
 class EventProxy final : public EventReading {
 public:
-    explicit EventProxy(GuideStore& events) : events_(events),
+    explicit EventProxy(const ReceptionParts& parts) : parts_(parts),
         handle_(bridge(), bridge().event_reader_create(this, [](void* context, const qvn_td_event* event) noexcept {
             auto& self = *static_cast<EventProxy*>(context);
             if (self.failed_) { return; }
             if (!event) { self.failed_ = true; return; }
-            try { store_event(self.events_, *event); } catch (...) { self.failed_ = true; }
+            try { store_event(self.parts_, *event, self.pending_); } catch (...) { self.failed_ = true; }
         }))
     {
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event reader creation refused: {}.", bridge().diagnostic()); });
             throw std::runtime_error("TSDuck event reader creation failed");
         }
+        set_optional_receiver("event details", handle_.get(), [&] {
+            return bridge().event_reader_set_details_cb(handle_.get(), this, [](void* context, const qvn_td_event_details* details) noexcept {
+                auto& self = *static_cast<EventProxy*>(context);
+                try { if (!self.pending_.hold(details)) { note_refused_details(); } } catch (...) { self.failed_ = true; }
+            });
+        });
+        set_optional_receiver("time", handle_.get(), [&] {
+            return bridge().event_reader_set_time_cb(handle_.get(), this, [](void* context, const qvn_td_network_time* time) noexcept {
+                observe_time(static_cast<EventProxy*>(context)->parts_.time, time);
+            });
+        });
     }
+
     ~EventProxy() override = default;
 
     void read(std::span<const uint8_t> packets) override
     {
         failed_ = false;
-        if (bridge().event_reader_read(handle_.get(), packets.data(), packets.size()) != QVN_TD_OK || failed_) {
+        const bool refused = bridge().event_reader_read(handle_.get(), packets.data(), packets.size()) != QVN_TD_OK;
+        report_refused_details(pending_);
+        if (refused || failed_) {
             bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck event read refused: {}.", bridge().diagnostic(handle_.get())); });
             throw std::runtime_error("TSDuck event reading failed");
         }
     }
 
 private:
-    GuideStore& events_;
+    ReceptionParts parts_;
     bool failed_ = false;
+    PendingDetails pending_;
     NativeHandle<qvn_td_event_reader, &Bridge::event_reader_destroy> handle_;
 };
 
 class StreamProxy final : public MultiplexStream {
 public:
-    StreamProxy(const BackendRequest& request, bool file, PacketFanOut& packets, GuideStore& events, SignalBoard& signal, std::size_t tuner)
-        : packets_(packets), events_(events), signal_(signal), tuner_(tuner),
-          handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE,
+    StreamProxy(const BackendRequest& request, SourceKind source, PacketFanOut& packets, const ReceptionParts& parts, std::size_t tuner)
+        : packets_(packets), parts_(parts), tuner_(tuner),
+          handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), wire_of(source),
               this, on_packets, on_event, on_signal, on_end))
     {
         if (!handle_) {
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream creation refused: {}.", bridge().diagnostic()); });
             throw std::runtime_error("TSDuck stream creation failed");
         }
+        set_optional_receiver("stream details", handle_.get(), [&] { return bridge().stream_set_details_cb(handle_.get(), this, on_event_details); });
+        set_optional_receiver("stream time", handle_.get(), [&] { return bridge().stream_set_time_cb(handle_.get(), this, on_network_time); });
     }
-
     ~StreamProxy() override = default;
 
     std::expected<void, TunerError> start(const domain::Multiplex& mux) override
@@ -455,7 +644,7 @@ public:
     void stop() noexcept override { bridge().stream_stop(handle_.get()); }
 
 private:
-    template<typename F>
+    template<std::invocable F>
     void deliver(F&& action) noexcept
     {
         delivery_.run(std::forward<F>(action), [this](std::string_view cause) noexcept {
@@ -469,7 +658,7 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (size == 0) { return; }
-            if (!data || size > 128u * 1024u * 1024u || size % 188u != 0) { throw std::invalid_argument("TSDuck packet callback"); }
+            if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
             self.packets_.publish({data, static_cast<std::size_t>(size)});
         });
     }
@@ -479,8 +668,19 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (!event) { throw std::invalid_argument("TSDuck event callback"); }
-            store_event(self.events_, *event);
+            store_event(self.parts_, *event, self.pending_);
         });
+    }
+
+    static void QVN_TD_CALL on_event_details(void* context, const qvn_td_event_details* details) noexcept
+    {
+        auto& self = *static_cast<StreamProxy*>(context);
+        self.deliver([&] { if (!self.pending_.hold(details)) { note_refused_details(); } });
+    }
+
+    static void QVN_TD_CALL on_network_time(void* context, const qvn_td_network_time* time) noexcept
+    {
+        observe_time(static_cast<StreamProxy*>(context)->parts_.time, time);
     }
 
     static void QVN_TD_CALL on_signal(void* context, const qvn_td_signal* signal) noexcept
@@ -488,14 +688,15 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (!signal) { throw std::invalid_argument("TSDuck signal callback"); }
-            self.signal_.publish(self.tuner_, SignalWire().read(*signal));
+            self.parts_.signal.publish(self.tuner_, SignalWire().read(*signal));
         });
     }
 
     static void QVN_TD_CALL on_end(void* context) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        try { self.signal_.clear(self.tuner_); self.packets_.close(); }
+        report_refused_details(self.pending_);
+        try { self.parts_.signal.clear(self.tuner_); self.packets_.close(); }
         catch (...) {
             self.delivery_.stop();
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck stream could not be closed."); });
@@ -503,22 +704,22 @@ private:
     }
 
     PacketFanOut& packets_;
-    GuideStore& events_;
-    SignalBoard& signal_;
+    ReceptionParts parts_;
     std::size_t tuner_;
+    PendingDetails pending_;
     DeliveryGuard delivery_;
     NativeHandle<qvn_td_stream, &Bridge::stream_destroy> handle_;
 };
 
 class ReceptionProxy final : public ReceptionFactory {
 public:
-    ReceptionProxy(BackendRequest request, bool file, GuideStore& events, SignalBoard& signal)
-        : request_(std::move(request)), file_(file), events_(events), signal_(signal) {}
+    ReceptionProxy(BackendRequest request, SourceKind source, const ReceptionParts& parts)
+        : request_(std::move(request)), source_(source), parts_(parts) {}
 
     std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut& packets) override
     {
         if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
-        return std::make_unique<StreamProxy>(request_, file_, packets, events_, signal_, tuner);
+        return std::make_unique<StreamProxy>(request_, source_, packets, parts_, tuner);
     }
     std::unique_ptr<ServiceFilter> filter(domain::ServiceId service) override
     {
@@ -526,9 +727,8 @@ public:
     }
 private:
     BackendRequest request_;
-    bool file_;
-    GuideStore& events_;
-    SignalBoard& signal_;
+    SourceKind source_;
+    ReceptionParts parts_;
 };
 
 } // namespace
@@ -537,25 +737,25 @@ TsduckBridgeBackend::TsduckBridgeBackend(BackendRequest request) : request_(std:
 std::unique_ptr<Tuner> TsduckBridgeBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TunerProxy>(request_, false);
+    return std::make_unique<TunerProxy>(request_, SourceKind::device);
 }
-std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(GuideStore& events, SignalBoard& signal) const
+std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, false, events, signal);
+    return std::make_unique<ReceptionProxy>(request_, SourceKind::device, parts);
 }
-std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(false); }
+std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::device); }
 
 TsFileBackend::TsFileBackend(BackendRequest request) : request_(std::move(request)) { (void)bridge(); }
 std::unique_ptr<Tuner> TsFileBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TunerProxy>(request_, true);
+    return std::make_unique<TunerProxy>(request_, SourceKind::recording);
 }
-std::unique_ptr<ReceptionFactory> TsFileBackend::reception(GuideStore& events, SignalBoard& signal) const
+std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, true, events, signal);
+    return std::make_unique<ReceptionProxy>(request_, SourceKind::recording, parts);
 }
-std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(true); }
+std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::recording); }
 
 std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures)
 {
@@ -570,15 +770,20 @@ std::unique_ptr<ServiceFilter> TsduckDecoding::filter(domain::ServiceId service)
 {
     return std::make_unique<FilterProxy>(service);
 }
-std::unique_ptr<EventReading> TsduckDecoding::events(GuideStore& events) const
+std::unique_ptr<EventReading> TsduckDecoding::events(const ReceptionParts& parts) const
 {
-    return std::make_unique<EventProxy>(events);
+    return std::make_unique<EventProxy>(parts);
 }
 std::expected<std::vector<ScannedService>, TunerError> TsduckDecoding::services(std::span<const uint8_t> packets) const
 {
     Services output{};
     const auto status = bridge().services_read(packets.data(), packets.size(), &output, on_service);
-    return services_of(std::move(output), status);
+    auto services = services_of(std::move(output), status);
+    if (!services) { return services; }
+    attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        return bridge().describe_services_read(packets.data(), packets.size(), context, callback);
+    }, [] { return bridge().diagnostic(); });
+    return services;
 }
 
 } // namespace qvn::adapters

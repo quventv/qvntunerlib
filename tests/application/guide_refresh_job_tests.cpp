@@ -1,0 +1,468 @@
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "../support/manual_steady_clock.hpp"
+#include "../support/precondition_trap.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "../support/recording_telemetry.hpp"
+#include "application/guide_refresh_job.hpp"
+
+using namespace qvn;
+using namespace qvn::application;
+using namespace std::chrono_literals;
+
+namespace {
+
+/// @brief Names a fixed list of carriers.
+class FixedCarriers final : public CarrierSource {
+public:
+    explicit FixedCarriers(unsigned count)
+    {
+        for (unsigned at = 0; at < count; ++at) {
+            carriers_.push_back(std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(474'000'000 + at * 8'000'000ull).value(), 8'000'000u, std::nullopt));
+        }
+    }
+    [[nodiscard]] std::vector<std::shared_ptr<const domain::Multiplex>> carriers() const override { return {carriers_.begin(), carriers_.end()}; }
+
+private:
+    std::vector<std::shared_ptr<const domain::Multiplex>> carriers_;
+};
+
+/// @brief What the fakes saw, shared between them and the case.
+struct Record {
+    /// @brief Counts the carriers started so far; safe while a refresh runs.
+    [[nodiscard]] std::size_t count()
+    {
+        const std::scoped_lock lock(mutex);
+        return started.size();
+    }
+
+    std::mutex mutex;
+    std::vector<std::uint64_t> started;
+    std::atomic<unsigned> stopped{0};
+    std::atomic<unsigned> live_leases{0};
+    std::atomic<unsigned> reserves{0};
+    std::atomic<bool> busy{false};
+    std::atomic<bool> revoke{false};
+    std::atomic<bool> refuse_start{false};
+    std::atomic<bool> throw_on_stream{false};
+    std::atomic<bool> throw_on_reserve{false};
+    std::atomic<int> throw_at{0};
+    std::atomic<int> streams_made{0};
+};
+
+class FakeLease final : public GuideTunerLease {
+public:
+    explicit FakeLease(Record& record) : record_(record) { ++record_.live_leases; }
+    ~FakeLease() override { --record_.live_leases; }
+    [[nodiscard]] std::size_t tuner() const override { return 0; }
+    [[nodiscard]] bool revoked() const noexcept override { return record_.revoke.load(); }
+
+private:
+    Record& record_;
+};
+
+class FakeTuners final : public GuideTunerSource {
+public:
+    explicit FakeTuners(Record& record) : record_(record) {}
+    std::expected<std::unique_ptr<GuideTunerLease>, LeaseError> reserve() override
+    {
+        ++record_.reserves;
+        if (record_.throw_on_reserve) { throw std::runtime_error("reserve failure"); }
+        if (record_.busy) { return std::unexpected(LeaseError::tuner_busy); }
+        return std::make_unique<FakeLease>(record_);
+    }
+
+private:
+    Record& record_;
+};
+
+class FakeStream final : public MultiplexStream {
+public:
+    explicit FakeStream(Record& record) : record_(record) {}
+    std::expected<void, TunerError> start(const domain::Multiplex& multiplex) override
+    {
+        if (record_.refuse_start) { return std::unexpected(TunerError::no_signal); }
+        const std::scoped_lock lock(record_.mutex);
+        record_.started.push_back(multiplex.frequency().hertz());
+        return {};
+    }
+    void stop() noexcept override { ++record_.stopped; }
+
+private:
+    Record& record_;
+};
+
+class FakeReception final : public ReceptionFactory {
+public:
+    explicit FakeReception(Record& record) : record_(record) {}
+    std::unique_ptr<MultiplexStream> stream(std::size_t, PacketFanOut&) override
+    {
+        const int made = ++record_.streams_made;
+        if (record_.throw_on_stream || made == record_.throw_at.load()) { throw std::runtime_error("fixture failure"); }
+        return std::make_unique<FakeStream>(record_);
+    }
+    std::unique_ptr<ServiceFilter> filter(domain::ServiceId) override { return nullptr; }
+
+private:
+    Record& record_;
+};
+
+struct Fixture {
+    explicit Fixture(unsigned carriers, GuideRefreshJob::Timing timing = {30ms, 100ms, 5ms})
+        : source(carriers), tuners(record), reception(record), store(16, telemetry), job(source, tuners, reception, store, diagnostics, clock, timing) {}
+
+    /// @brief Lets the refresh end, moving its clock on a second at a time, for at most a few seconds of real time.
+    bool finished()
+    {
+        for (int at = 0; at < 600; ++at) {
+            if (!job.status().running) { return true; }
+            clock.advance(1s);
+            std::this_thread::sleep_for(1ms);
+        }
+        return false;
+    }
+
+    /// @brief Waits until the job has paused on its clock a number of times in all, for at most five seconds.
+    void until_paused(std::size_t times) { REQUIRE(clock.until_paused(times)); }
+
+    /// @brief Waits until a carrier has been started, for at most two seconds.
+    void until_started()
+    {
+        for (int at = 0; at < 400 && record.count() == 0; ++at) { std::this_thread::sleep_for(5ms); }
+    }
+
+    Record record;
+    FixedCarriers source;
+    FakeTuners tuners;
+    FakeReception reception;
+    qvn::testing::RecordingTelemetry telemetry;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    qvn::testing::ManualSteadyClock clock;
+    GuideStore store;
+    GuideRefreshJob job;
+};
+
+} // namespace
+
+TEST_CASE("A refresh reads each carrier of the line-up once, in order, and ends completed", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.total == 3);
+    CHECK(status.visited == 3);
+    CHECK(status.skipped == 0);
+    CHECK(status.outcome == GuideRefreshOutcome::completed);
+    CHECK(fixture.record.started == std::vector<std::uint64_t>{474'000'000, 482'000'000, 490'000'000});
+    CHECK(fixture.record.stopped == 3);
+    CHECK(fixture.record.live_leases == 0);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning) == 0);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("A refresh says how it began and how it ended, and a tuner for each carrier", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+    static_cast<void>(fixture.store.put(GuideEvent{1, 1, domain::ServiceId(1), 1, std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 1h, 1h, "t", ""},
+        std::chrono::sys_days(std::chrono::year(2026) / 12 / 7)));
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.diagnostics.last_message("guide.refresh") == "A guide refresh of 3 carriers began.");
+    CHECK(fixture.diagnostics.last_message("guide.refresh_end") == "A guide refresh ended completed: 3 of 3 carriers read, 0 given up, 1 events held.");
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_tuner") == 3);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::info) == 2);
+}
+
+TEST_CASE("A carrier that finds every tuner held is given up after the patience, with a line for each wait", "[application][guide][refresh]")
+{
+    Fixture fixture(2);
+    fixture.record.busy = true;
+
+    REQUIRE(fixture.job.start());
+    fixture.until_paused(1);
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.visited == 0);
+    CHECK(status.skipped == 2);
+    CHECK(status.outcome == GuideRefreshOutcome::completed);
+    CHECK(fixture.record.started.empty());
+    CHECK(fixture.record.reserves > 2);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_patience") == 2);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::trace, "guide.refresh_wait") > 0);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("A stop while every tuner is held ends the refresh at once and counts no carrier", "[application][guide][refresh]")
+{
+    Fixture fixture(3, {30ms, 20s, 5ms});
+    fixture.record.busy = true;
+    REQUIRE(fixture.job.start());
+    fixture.until_paused(1);
+    const auto asked = std::chrono::steady_clock::now();
+
+    fixture.job.request_stop();
+
+    REQUIRE(fixture.finished());
+    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    const auto status = fixture.job.status();
+    CHECK(status.outcome == GuideRefreshOutcome::interrupted);
+    CHECK(status.visited == 0);
+    CHECK(status.skipped == 0);
+}
+
+TEST_CASE("A tuner taken away during the reading is let go at once, the carrier is given up and the line says why", "[application][guide][refresh]")
+{
+    Fixture fixture(1, {5s, 100ms, 5ms});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    const auto taken = std::chrono::steady_clock::now();
+
+    fixture.record.revoke = true;
+
+    REQUIRE(fixture.finished());
+    CHECK(std::chrono::steady_clock::now() - taken < 2s);
+    CHECK(fixture.job.status().skipped == 1);
+    CHECK(fixture.job.status().visited == 0);
+    CHECK(fixture.record.stopped == 1);
+    CHECK(fixture.record.live_leases == 0);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_revoked") == 1);
+}
+
+TEST_CASE("A stop request ends the refresh promptly as interrupted, closes the stream and counts the carrier it cut as neither read nor given up", "[application][guide][refresh]")
+{
+    Fixture fixture(4, {5s, 100ms, 5ms});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    const auto asked = std::chrono::steady_clock::now();
+
+    fixture.job.request_stop();
+
+    REQUIRE(fixture.finished());
+    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    const auto status = fixture.job.status();
+    CHECK(status.outcome == GuideRefreshOutcome::interrupted);
+    CHECK(status.visited == 0);
+    CHECK(status.skipped == 0);
+    CHECK(fixture.record.count() == 1);
+    CHECK(fixture.record.stopped == 1);
+    CHECK(fixture.record.live_leases == 0);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_end") == "A guide refresh ended interrupted: 0 of 4 carriers read, 0 given up, 0 events held.");
+}
+
+TEST_CASE("A refresh cannot start twice or over an empty line-up, and a refusal is remembered until the next start", "[application][guide][refresh]")
+{
+    Fixture running(1, {5s, 100ms, 5ms});
+    Fixture empty(0);
+
+    REQUIRE(running.job.start());
+    const auto again = running.job.start();
+    const auto none = empty.job.start();
+
+    REQUIRE_FALSE(again);
+    CHECK(again.error() == GuideRefreshStartError::already_running);
+    CHECK(running.job.status().start_refusal == GuideRefreshStartError::already_running);
+    REQUIRE_FALSE(none);
+    CHECK(none.error() == GuideRefreshStartError::empty_lineup);
+    CHECK(empty.job.status().start_refusal == GuideRefreshStartError::empty_lineup);
+    CHECK(running.diagnostics.last_message("guide.refresh_refused") == "A guide refresh was not started: guide.refresh_running.");
+    CHECK(empty.diagnostics.last_message("guide.refresh_refused") == "A guide refresh was not started: guide.refresh_empty_lineup.");
+    running.job.request_stop();
+    REQUIRE(running.finished());
+    REQUIRE(running.job.start());
+    CHECK_FALSE(running.job.status().start_refusal.has_value());
+    running.job.request_stop();
+}
+
+TEST_CASE("A refresh runs again after one has ended, with its counts from zero", "[application][guide][refresh]")
+{
+    Fixture fixture(2);
+    fixture.record.refuse_start = true;
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+    REQUIRE(fixture.job.status().skipped == 2);
+    fixture.record.refuse_start = false;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.visited == 2);
+    CHECK(status.skipped == 0);
+    CHECK(fixture.record.count() == 2);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning, "guide.refresh_gave_up") == 1);
+}
+
+TEST_CASE("Carriers that do not lock are given up with one warning for the whole refresh and a line for each", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+    fixture.record.refuse_start = true;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.job.status().skipped == 3);
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::completed);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning) == 1);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_gave_up") == "A guide refresh gave up 3 carriers that did not lock and 0 that failed.");
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_lock") == 3);
+    CHECK(fixture.record.live_leases == 0);
+}
+
+TEST_CASE("A carrier whose reception faults is given up and the refresh goes on with the next", "[application][guide][refresh]")
+{
+    Fixture fixture(5);
+    fixture.record.throw_at = 3;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    const auto status = fixture.job.status();
+    CHECK(status.outcome == GuideRefreshOutcome::completed);
+    CHECK(status.visited == 4);
+    CHECK(status.skipped == 1);
+    CHECK(fixture.record.started == std::vector<std::uint64_t>{474'000'000, 482'000'000, 498'000'000, 506'000'000});
+    CHECK(fixture.record.live_leases == 0);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_carrier") == "A carrier was given up on a fault: fixture failure.");
+    CHECK(fixture.diagnostics.last_message("guide.refresh_gave_up") == "A guide refresh gave up 0 carriers that did not lock and 1 that failed.");
+}
+
+TEST_CASE("A fault outside any carrier ends the refresh as failed and writes an error", "[application][guide][refresh]")
+{
+    Fixture fixture(2);
+    fixture.record.throw_on_reserve = true;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::failed);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::error, "guide.refresh_failed") == 1);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_failed") == "A guide refresh failed: reserve failure.");
+    CHECK(fixture.diagnostics.last_message("guide.refresh_end").starts_with("A guide refresh ended failed:"));
+    CHECK(fixture.record.live_leases == 0);
+}
+
+TEST_CASE("A refresh that failed can be started again and runs", "[application][guide][refresh]")
+{
+    Fixture fixture(2);
+    fixture.record.throw_on_reserve = true;
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+    fixture.record.throw_on_reserve = false;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::completed);
+    CHECK(fixture.job.status().visited == 2);
+}
+
+TEST_CASE("The dwell is measured on the clock the job was given, not on the clock of the system", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {5s, 100ms, 5ms});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    std::this_thread::sleep_for(60ms);
+
+    CHECK(fixture.job.status().running);
+    fixture.clock.advance(5s);
+
+    REQUIRE(fixture.finished());
+    CHECK(fixture.job.status().visited == 1);
+}
+
+TEST_CASE("The patience is measured on the clock the job was given, and a carrier is given up when it runs out", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {30ms, 10s, 5ms});
+    fixture.record.busy = true;
+    REQUIRE(fixture.job.start());
+    fixture.until_paused(1);
+
+    CHECK(fixture.job.status().running);
+    CHECK(fixture.record.reserves == 1);
+    fixture.clock.advance(10s);
+
+    REQUIRE(fixture.finished());
+    CHECK(fixture.job.status().skipped == 1);
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::debug, "guide.refresh_patience") == 1);
+}
+
+TEST_CASE("A request to stop wakes a wait at once, however long the step between looks", "[application][guide][refresh][clock]")
+{
+    Fixture fixture(1, {60s, 100ms, 60s});
+    REQUIRE(fixture.job.start());
+    fixture.until_started();
+    std::this_thread::sleep_for(20ms);
+    const auto asked = std::chrono::steady_clock::now();
+
+    fixture.job.request_stop();
+
+    REQUIRE(fixture.finished());
+    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::interrupted);
+}
+
+TEST_CASE("The carriers given up are counted by cause and told once at the end, a lock failure and a fault apart", "[application][guide][refresh]")
+{
+    Fixture fixture(3);
+    fixture.record.throw_at = 2;
+    fixture.record.refuse_start = true;
+
+    REQUIRE(fixture.job.start());
+    REQUIRE(fixture.finished());
+
+    CHECK(fixture.job.status().skipped == 3);
+    CHECK(fixture.diagnostics.last_message("guide.refresh_gave_up") == "A guide refresh gave up 2 carriers that did not lock and 1 that failed.");
+    CHECK(fixture.diagnostics.count(DiagnosticLevel::warning, "guide.refresh_gave_up") == 1);
+}
+TEST_CASE("A refresh whose poll is zero is refused as a violated precondition", "[application][guide][refresh][precondition]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    const FixedCarriers carriers(1);
+    Record record;
+    FakeTuners tuners(record);
+    FakeReception reception(record);
+    qvn::testing::RecordingTelemetry telemetry;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const qvn::testing::ManualSteadyClock clock;
+    const GuideStore store(1, telemetry);
+
+    CHECK_THROWS_AS(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 0ms}), qvn::testing::PreconditionViolation);
+    CHECK_NOTHROW(GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, {30ms, 100ms, 1ms}));
+}
+
+TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[application][guide][refresh]")
+{
+    {
+        Fixture fixture(2, {10s, 100ms, 5ms});
+        REQUIRE(fixture.job.start());
+        fixture.until_started();
+        CHECK(fixture.record.live_leases == 1);
+    }
+    SUCCEED();
+}
+
+TEST_CASE("Every refusal and outcome has a code", "[application][guide][refresh]")
+{
+    CHECK(code_of(GuideRefreshStartError::already_running) == "guide.refresh_running");
+    CHECK(code_of(GuideRefreshStartError::empty_lineup) == "guide.refresh_empty_lineup");
+    CHECK(code_of(GuideRefreshStartError::worker_unavailable) == "guide.refresh_worker_unavailable");
+    CHECK(code_of(GuideRefreshOutcome::none) == "none");
+    CHECK(code_of(GuideRefreshOutcome::completed) == "completed");
+    CHECK(code_of(GuideRefreshOutcome::interrupted) == "interrupted");
+    CHECK(code_of(GuideRefreshOutcome::failed) == "failed");
+}

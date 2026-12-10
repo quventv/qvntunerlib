@@ -45,7 +45,7 @@ public:
     /// @param on_unknown The unknown-status callback.
     /// @return The application failure.
     template<typename OnUnknown>
-    [[nodiscard]] Error read(std::int32_t status, OnUnknown&& on_unknown) const
+    [[nodiscard]] Error read(std::int32_t status, const OnUnknown& on_unknown) const
     {
         if (status < QVN_TD_BUSY || status > QVN_TD_CANCELLED) {
             on_unknown(status);

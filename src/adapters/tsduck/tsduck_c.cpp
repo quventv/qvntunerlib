@@ -6,7 +6,11 @@
 #include "adapters/bounded_diagnostic.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <concepts>
+#include <cstddef>
+#include <cstring>
 #include <condition_variable>
 #include <filesystem>
 #include <functional>
@@ -24,6 +28,8 @@
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_service_filter.hpp"
+#include "adapters/tsduck/tsduck_event_wire.hpp"
+#include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
 using namespace qvn;
@@ -33,10 +39,71 @@ struct qvn_td_tuner {
     application::CarrierDiscovery* discovery;
     std::function<std::string_view()> failure;
     adapters::BoundedDiagnostic<256> diagnostic;
+    // Services of the last read, described on request.
+    std::vector<application::ScannedService> listed;
+};
+/// @brief Holds where one kind of notice goes, replaced whole so that the reading thread never sees half of a replacement.
+/// @tparam Callback A pointer to the function the caller registered.
+template <typename Callback>
+    requires std::is_pointer_v<Callback> && std::is_function_v<std::remove_pointer_t<Callback>>
+class ReceiverSlot final {
+public:
+    /// @brief The context and the function of one registration; never changed once made.
+    struct Target {
+        void* context;
+        Callback callback;
+    };
+
+    /// @brief Replaces the registration.
+    /// @param context The caller context.
+    /// @param callback The function, or null to clear the registration.
+    void set(void* context, Callback callback)
+    {
+        auto next = callback ? std::make_shared<const Target>(Target{context, callback}) : nullptr;
+        const std::scoped_lock lock(mutex_);
+        target_ = std::move(next);
+    }
+
+    /// @brief Gets the registration a call holds for its whole length.
+    /// @return The registration, or null when none is set.
+    [[nodiscard]] std::shared_ptr<const Target> current() const
+    {
+        const std::scoped_lock lock(mutex_);
+        return target_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::shared_ptr<const Target> target_;
+};
+
+/// @brief Holds where the details of events go; the reading thread and the call that sets it share one.
+using DetailsReceiver = ReceiverSlot<qvn_td_event_details_cb>;
+
+/// @brief Holds where the instants of time tables go, and takes them from the reception as an observer.
+struct TimeReceiver final : application::TimeObserver {
+    ReceiverSlot<qvn_td_time_cb> slot;
+
+    /// @brief Replaces the registration.
+    /// @param context The caller context.
+    /// @param callback The function, or null to clear the registration.
+    void set(void* context, qvn_td_time_cb callback) { slot.set(context, callback); }
+
+    /// @brief Hands the instant to the registered callback, if any.
+    /// @param network The instant a time table announced.
+    void observe(std::chrono::sys_seconds network) noexcept override
+    {
+        const auto target = slot.current();
+        if (!target) { return; }
+        const qvn_td_network_time wire{sizeof(qvn_td_network_time), 0, network.time_since_epoch().count()};
+        target->callback(target->context, &wire);
+    }
 };
 struct qvn_td_stream {
     std::unique_ptr<application::MultiplexStream> value;
     adapters::BoundedDiagnostic<256> diagnostic;
+    std::shared_ptr<DetailsReceiver> details;
+    std::shared_ptr<TimeReceiver> time;
 };
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
@@ -45,12 +112,14 @@ struct qvn_td_filter {
 struct qvn_td_event_reader {
     adapters::TsduckEventReader value;
     adapters::BoundedDiagnostic<256> diagnostic;
+    std::shared_ptr<DetailsReceiver> details;
+    std::shared_ptr<TimeReceiver> time;
 };
 
 namespace {
 
 using Diagnostic = adapters::BoundedDiagnostic<256>;
-// A caller's static destructor still calls the bridge after this thread's locals are destroyed.
+// A late static destructor may call after thread locals die.
 using ThreadDiagnostic = adapters::BoundedDiagnostic<256, adapters::Unshared>;
 static_assert(std::is_trivially_destructible_v<ThreadDiagnostic>);
 thread_local ThreadDiagnostic create_error;
@@ -133,20 +202,25 @@ struct BridgeComposition {
     adapters::BdaVendorExtensions registry;
     std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
 
-    /// @brief Sends the vendor drivers' notices to the diagnostic, or stops them.
-    void route_vendor_notices(bool wanted)
+    /// @brief Sends the vendor drivers' notices to the diagnostic.
+    void route_vendor_notices()
     {
-        if (!wanted) { registry.set_notice({}); return; }
         registry.set_notice([sink = diagnostic](adapters::BdaNotice notice) {
             const auto wire = adapters::TsduckStatus().notice(notice, [](adapters::BdaNotice) {});
             sink->publish(wire);
         });
     }
+
+    /// @brief Stops sending the vendor drivers' notices.
+    void stop_vendor_notices() { registry.set_notice({}); }
 #else
     std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
 
     /// @brief Has no vendor driver to route outside Windows.
-    void route_vendor_notices(bool) const noexcept {}
+    void route_vendor_notices() const noexcept {}
+
+    /// @brief Has no vendor driver to stop outside Windows.
+    void stop_vendor_notices() const noexcept {}
 #endif
 };
 BridgeComposition bridge_composition;
@@ -160,7 +234,23 @@ std::string_view status_text(int32_t result) noexcept
     return unknown ? "tuner.unknown" : application::code_of(error);
 }
 
-template<typename Held, typename F>
+/// @brief Names where the text of a failure is kept between a call and the question that asks for it.
+template <typename Held>
+concept FailureHolder = requires(Held& held, std::string_view text) {
+    held.clear();
+    held.set(text);
+    { held.view() } -> std::convertible_to<std::string_view>;
+};
+
+/// @brief Names a handle of the bridge: a structure that holds the text of its last failure.
+template <typename Handle>
+concept DiagnosedHandle = requires(Handle& handle) { requires FailureHolder<decltype(handle.diagnostic)>; };
+
+/// @brief Names what the bridge runs inside a guard: a call with no arguments that answers a status.
+template <typename Operation>
+concept BridgeOperation = std::invocable<Operation&> && std::convertible_to<std::invoke_result_t<Operation&>, int32_t>;
+
+template <FailureHolder Held, BridgeOperation F>
 int32_t call(Held& diagnostic, F&& operation) noexcept
 {
     diagnostic.clear();
@@ -182,13 +272,13 @@ int32_t call(Held& diagnostic, F&& operation) noexcept
     }
 }
 
-template<typename F>
+template <BridgeOperation F>
 int32_t call(F&& operation) noexcept
 {
     return call(create_error, std::forward<F>(operation));
 }
 
-template<typename T, typename F>
+template <DiagnosedHandle T, BridgeOperation F>
 int32_t call(T* handle, F&& operation) noexcept
 {
     if (!handle) {
@@ -198,7 +288,7 @@ int32_t call(T* handle, F&& operation) noexcept
     return call(handle->diagnostic, std::forward<F>(operation));
 }
 
-template<typename F>
+template <BridgeOperation F>
 int32_t call_tuner(qvn_td_tuner* handle, F&& operation) noexcept
 {
     return call(handle, [&] {
@@ -210,7 +300,8 @@ int32_t call_tuner(qvn_td_tuner* handle, F&& operation) noexcept
     });
 }
 
-template<typename T, typename F>
+template <DiagnosedHandle T, typename F>
+    requires std::invocable<F&> && std::convertible_to<std::invoke_result_t<F&>, T*>
 T* create(F&& operation) noexcept
 {
     // Nested call wrappers trigger an MSVC internal compiler error.
@@ -269,8 +360,38 @@ int32_t services(const std::expected<std::vector<application::ScannedService>, a
     return QVN_TD_OK;
 }
 
-void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback)
+int32_t describe(const std::vector<application::ScannedService>& listed, void* context, qvn_td_service_details_cb callback)
 {
+    const adapters::ServiceDetailsWire wire;
+    for (const auto& each : listed) {
+        wire.write(each, [&](const qvn_td_service_details& described) { callback(context, &described); });
+    }
+    return QVN_TD_OK;
+}
+
+// Details go first, so the receiver holds them.
+/// @brief Replaces the registration held by a handle through the member that names it.
+/// @param handle The handle.
+/// @param receiver The member of the handle that holds the receiver.
+/// @param context The caller context.
+/// @param callback The function, or null to clear the registration.
+/// @return The status of the call.
+template <typename Handle, typename Receiver, typename Callback>
+    requires requires(Receiver& held, void* context, Callback callback) { held.set(context, callback); }
+int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*receiver, void* context, Callback callback)
+{
+    return call(handle, [&]() -> int32_t {
+        ((*handle).*receiver)->set(context, callback);
+        return QVN_TD_OK;
+    });
+}
+
+void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
+{
+    const adapters::EventDetailsWire wire;
+    if (const auto target = details.current(); target && wire.has_details(event)) {
+        wire.write(event, [&](const qvn_td_event_details& described) { target->callback(target->context, &described); });
+    }
     const qvn_td_event value{event.original_network, event.transport_stream, event.service.value(), event.event,
         event.starts.time_since_epoch().count(), event.lasts.count(), text(event.title), text(event.description)};
     callback(context, &value);
@@ -290,10 +411,12 @@ int32_t QVN_TD_CALL qvn_td_set_notice_cb(void* context, qvn_td_notice_cb callbac
 {
     return call([&]() -> int32_t {
         bridge_composition.diagnostic->set(context, callback);
-        bridge_composition.route_vendor_notices(callback != nullptr);
         if (callback) {
+            bridge_composition.route_vendor_notices();
             bridge_composition.diagnostic->publish(bridge_composition.platform->supports_quality() ? QVN_TD_NOTICE_QUALITY_AVAILABLE
                 : QVN_TD_NOTICE_QUALITY_UNAVAILABLE);
+        } else {
+            bridge_composition.stop_vendor_notices();
         }
         return QVN_TD_OK;
     });
@@ -317,7 +440,7 @@ qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uint32_t wait_
         } else {
             return static_cast<qvn_td_tuner*>(nullptr);
         }
-        return new qvn_td_tuner{std::move(tuner), discovery, std::move(failure), {}};
+        return new qvn_td_tuner{std::move(tuner), discovery, std::move(failure), {}, {}};
     });
 }
 
@@ -341,7 +464,17 @@ int32_t QVN_TD_CALL qvn_td_services(qvn_td_tuner* handle, void* context, qvn_td_
 {
     return call_tuner(handle, [&]() -> int32_t {
         if (!callback) { throw std::invalid_argument("callback"); }
-        return services(handle->value->read_services(), context, callback);
+        auto listed = handle->value->read_services();
+        handle->listed = listed ? *listed : std::vector<application::ScannedService>{};
+        return services(listed, context, callback);
+    });
+}
+
+int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* handle, void* context, qvn_td_service_details_cb callback)
+{
+    return call(handle, [&]() -> int32_t {
+        if (!callback) { throw std::invalid_argument("callback"); }
+        return describe(handle->listed, context, callback);
     });
 }
 
@@ -419,14 +552,17 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
     return create<qvn_td_stream>([&] {
         if (wait_ms == 0 || wait_ms > application::maximum_lock_wait_ms) { return static_cast<qvn_td_stream*>(nullptr); }
         if (!packets || !events || !signal || !end) { return static_cast<qvn_td_stream*>(nullptr); }
+        const auto details = std::make_shared<DetailsReceiver>();
+        const auto time = std::make_shared<TimeReceiver>();
         adapters::StreamOutput output{
             [=](std::span<const uint8_t> read) { packets(context, read.data(), read.size()); },
-            [=](application::GuideEvent event) { event_to(event, context, events); },
+            [=](application::GuideEvent event) { event_to(event, context, events, *details); },
             [=](const application::SignalReading& reading) {
                 const qvn_td_signal value = adapters::SignalWire().write(reading);
                 signal(context, &value);
             },
             [=] { end(context); },
+            *time,
             bridge_composition.diagnostic
         };
         auto named = text(source);
@@ -435,7 +571,7 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
         else if (source_kind == QVN_TD_SOURCE_DEVICE) { stream = std::make_unique<adapters::TsduckMultiplexStream>(std::move(named),
             std::chrono::milliseconds(wait_ms), std::move(output), bridge_composition.platform); }
         else { return static_cast<qvn_td_stream*>(nullptr); }
-        return new qvn_td_stream{std::move(stream), {}};
+        return new qvn_td_stream{std::move(stream), {}, details, time};
     });
 }
 
@@ -479,9 +615,11 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void* context, qvn_t
 {
     return create<qvn_td_event_reader>([=] {
         if (!callback) { return static_cast<qvn_td_event_reader*>(nullptr); }
+        const auto details = std::make_shared<DetailsReceiver>();
+        const auto time = std::make_shared<TimeReceiver>();
         return new qvn_td_event_reader{adapters::TsduckEventReader([=](application::GuideEvent event) {
-            event_to(event, context, callback);
-        }), {}};
+            event_to(event, context, callback, *details);
+        }, *time), {}, details, time};
     });
 }
 
@@ -500,5 +638,75 @@ int32_t QVN_TD_CALL qvn_td_services_read(const uint8_t* data, uint64_t size, voi
     return call([&]() -> int32_t {
         if (!callback) { throw std::invalid_argument("callback"); }
         return services(adapters::TsFileTuner::services(packet_span(data, size)), context, callback);
+    });
+}
+
+int32_t QVN_TD_CALL qvn_td_describe_services_read(const uint8_t* data, uint64_t size, void* context, qvn_td_service_details_cb callback)
+{
+    return call([&]() -> int32_t {
+        if (!callback) { throw std::invalid_argument("callback"); }
+        const auto listed = adapters::TsFileTuner::services(packet_span(data, size));
+        if (!listed) { return status(listed.error()); }
+        return describe(*listed, context, callback);
+    });
+}
+
+int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader* handle, void* context, qvn_td_event_details_cb callback)
+{
+    return replace_receiver(handle, &qvn_td_event_reader::details, context, callback);
+}
+
+int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream* handle, void* context, qvn_td_event_details_cb callback)
+{
+    return replace_receiver(handle, &qvn_td_stream::details, context, callback);
+}
+
+int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader* handle, void* context, qvn_td_time_cb callback)
+{
+    return replace_receiver(handle, &qvn_td_event_reader::time, context, callback);
+}
+
+int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream* handle, void* context, qvn_td_time_cb callback)
+{
+    return replace_receiver(handle, &qvn_td_stream::time, context, callback);
+}
+int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_topology* out, void* context, qvn_td_text_cb network_type)
+{
+    return call([&]() -> int32_t {
+        if (!out || !network_type || out->size < offsetof(qvn_td_device_topology, driver_name)) { throw std::invalid_argument("topology request"); }
+        // No inventory holds this ordinal; the platform is not asked.
+        if (ordinal >= adapters::TsduckDeviceInventory::most_devices) { return QVN_TD_GONE; }
+        const auto listed = adapters::TsduckDeviceInventory(bridge_composition.platform).selectable_with_topology();
+        if (!listed) { create_error.set("tuner.inventory_failed"); return status(listed.error()); }
+        if (ordinal >= listed->size()) { return QVN_TD_GONE; }
+        const auto& found = (*listed)[static_cast<std::size_t>(ordinal)];
+        const auto& device = found.device;
+        const auto& topology = found.topology;
+        qvn_td_device_topology wire{};
+        wire.size = sizeof(wire);
+        wire.flags = QVN_TD_TOPOLOGY_READ_WITHOUT_GRAPH;
+        if (device.vendor_id && device.product_id) {
+            wire.flags |= QVN_TD_TOPOLOGY_IDENTIFIED;
+            wire.vendor = *device.vendor_id;
+            wire.product = *device.product_id;
+        }
+        // Driver texts stay valid until the next read here.
+        thread_local std::string driver_provider;
+        thread_local std::string driver_version;
+        if (topology) {
+            wire.demodulator_nodes = topology->demodulator_nodes;
+            wire.tuner_group = topology->group;
+            if (topology->signal_statistics) { wire.flags |= QVN_TD_TOPOLOGY_SIGNAL_STATISTICS; }
+            if (topology->vendor_extension) { wire.flags |= QVN_TD_TOPOLOGY_VENDOR_EXTENSION; }
+            driver_provider = topology->driver_provider;
+            driver_version = topology->driver_version;
+            wire.driver_name = text(driver_provider);
+            wire.driver_version = text(driver_version);
+        }
+        const auto written = (std::min)(static_cast<std::size_t>(out->size), sizeof(wire));
+        wire.size = static_cast<uint32_t>(written);
+        std::memcpy(out, &wire, written);
+        for (const auto& system : device.systems) { network_type(context, text(system)); }
+        return QVN_TD_OK;
     });
 }

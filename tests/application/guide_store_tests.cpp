@@ -18,7 +18,7 @@ using qvn::domain::ServiceId;
 
 namespace {
 
-const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 GuideEvent event(std::uint16_t service, std::uint16_t id, std::chrono::sys_seconds starts, std::chrono::seconds lasts, std::string title = "t")
 {
@@ -73,6 +73,7 @@ TEST_CASE("Writers on several threads lose no event", "[application][guide][stor
     GuideStore store(4000, telemetry);
     {
         std::vector<std::jthread> writers;
+        writers.reserve(4);
         for (std::uint16_t service = 0; service < 4; ++service) {
             writers.emplace_back([&store, service] {
                 for (std::uint16_t id = 0; id < 1000; ++id) {
@@ -216,13 +217,13 @@ TEST_CASE("A lineup guide skips invalid events and shares the store's once-only 
     class OverflowEvents final : public GuideEventSource {
     public:
         OverflowEvents(const GuideStore& store, std::vector<GuideEvent> extra) : store_(store), extra_(std::move(extra)) {}
-        std::vector<GuideEvent> events() const override
+        [[nodiscard]] std::vector<GuideEvent> events() const override
         {
             auto events = store_.events();
             events.insert(events.end(), extra_.begin(), extra_.end());
             return events;
         }
-        void report_invalid() const override { store_.report_invalid(); }
+        void report_invalid() const noexcept override { store_.report_invalid(); }
     private:
         const GuideStore& store_;
         std::vector<GuideEvent> extra_;
@@ -270,6 +271,7 @@ TEST_CASE("Invalid and full guide events warn once each under concurrent arrival
     std::atomic<unsigned> wrong_outcomes{0};
     {
         std::vector<std::jthread> writers;
+        writers.reserve(8);
         for (unsigned index = 0; index < 8; ++index) {
             writers.emplace_back([&] {
                 for (unsigned attempt = 0; attempt < 50; ++attempt) {
@@ -296,6 +298,7 @@ TEST_CASE("Unavailable telemetry cannot change guide refusal outcomes or valid d
     CHECK(store.put(event(1, 1, noon, 1h, "Kept"), noon) == GuidePutResult::stored);
     CHECK(store.put(event(1, 2, noon, 0s), noon) == GuidePutResult::invalid);
     CHECK(store.put(event(1, 2, noon, 1h), noon) == GuidePutResult::capacity_full);
+    CHECK(store.refused_reports() == 2);
     REQUIRE(store.events().size() == 1);
     CHECK(store.events().front().title == "Kept");
 }

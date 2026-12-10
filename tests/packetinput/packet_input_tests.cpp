@@ -1,3 +1,4 @@
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <array>
 #include <atomic>
@@ -39,7 +40,7 @@ private:
 class Decoder final : public application::MultiplexDecoding {
 public:
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
-    std::unique_ptr<application::EventReading> events(application::GuideStore&) const override
+    std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override
     {
         return std::make_unique<Events>(batches, fail);
     }
@@ -114,6 +115,7 @@ struct ReceptionRig {
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide{1, telemetry};
     application::SignalBoard board{1};
+    qvn::testing::QuietParts quiet{guide, board};
 
     /// @brief Makes the request of a source whose patience is its lock wait.
     [[nodiscard]] application::BackendRequest request(std::string source, std::chrono::milliseconds patience) const
@@ -133,7 +135,8 @@ TEST_CASE("A packet input does not send a corrupt batch to the decoder or a view
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(1, telemetry);
     application::SignalBoard signal(1);
-    adapters::PacketInputStream<Session> stream(request, 0, fanout, events, signal);
+    const qvn::testing::QuietParts quiet(events, signal);
+    adapters::PacketInputStream<Session> stream(request, 0, fanout, quiet.parts());
     const domain::AtscMultiplex multiplex(*domain::Frequency::from_hertz(546'000'000));
     REQUIRE(stream.start(multiplex));
     const auto received = reader->read(2s);
@@ -157,8 +160,8 @@ TEST_CASE("A failed guide reader ends reception and releases its signal without 
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
-    adapters::PacketInputStream<Session> stream(
-        application::BackendRequest{silent(), "fake", 2s, decoder, outcome}, 0, packets, guide, board);
+    const qvn::testing::QuietParts quiet(guide, board);
+    adapters::PacketInputStream<Session> stream(application::BackendRequest{silent(), "fake", 2s, decoder, outcome}, 0, packets, quiet.parts());
     REQUIRE(stream.start(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000))));
     const auto ended = reader->read(1s);
     REQUIRE_FALSE(ended);
@@ -230,7 +233,7 @@ public:
     enum class Mode { absent, found, empty, empty_then_failed };
     explicit ScanDecoder(Mode mode) : mode_(mode) {}
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
-    std::unique_ptr<application::EventReading> events(application::GuideStore&) const override { return {}; }
+    std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override { return {}; }
     std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t> bytes) const override
     {
         greatest = std::max(greatest, bytes.size());
@@ -272,10 +275,11 @@ TEST_CASE("A scan and a reception that drop batches say so and keep their result
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(guide, board);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
     application::BackendRequest stream_request{diagnostics, "fake", 2s, decoder, outcome};
-    adapters::PacketInputStream<Session> stream(stream_request, 0, packets, guide, board);
+    adapters::PacketInputStream<Session> stream(stream_request, 0, packets, quiet.parts());
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(1s));
     stream.stop();
@@ -351,9 +355,10 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(1, telemetry);
     application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(events, board);
     application::PacketFanOut recovering(1'000'000);
     auto reader = recovering.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "recover", 2s, decoder}, 0, recovering, events, board,
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "recover", 2s, decoder}, 0, recovering, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(100ms));
@@ -364,7 +369,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
 
     application::PacketFanOut lost(1024);
     auto waiting = lost.subscribe();
-    adapters::PacketInputStream<ScriptedSession> ending(application::BackendRequest{silent(), "lost", 10ms, decoder}, 0, lost, events, board,
+    adapters::PacketInputStream<ScriptedSession> ending(application::BackendRequest{silent(), "lost", 10ms, decoder}, 0, lost, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(ending.start(carrier));
     const auto result = waiting->read(1s);
@@ -380,13 +385,14 @@ TEST_CASE("A refused or idle packet input does not keep a worker after stopping"
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(1, telemetry);
     application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(events, board);
     application::PacketFanOut packets(1024);
-    adapters::PacketInputStream<ScriptedSession> busy(application::BackendRequest{silent(), "busy", 1ms, decoder}, 0, packets, events, board);
+    adapters::PacketInputStream<ScriptedSession> busy(application::BackendRequest{silent(), "busy", 1ms, decoder}, 0, packets, quiet.parts());
     const auto refused = busy.start(carrier);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
     busy.stop();
-    adapters::PacketInputStream<ScriptedSession> blocking(application::BackendRequest{silent(), "blocking", 1ms, decoder}, 0, packets, events, board,
+    adapters::PacketInputStream<ScriptedSession> blocking(application::BackendRequest{silent(), "blocking", 1ms, decoder}, 0, packets, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(blocking.start(carrier));
     const auto began = std::chrono::steady_clock::now();
@@ -400,7 +406,8 @@ TEST_CASE("A packet input without decoding does not return an absent filter acro
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard signal(1);
-    adapters::PacketInputReception<Session> reception(application::BackendRequest{silent(), "unused", 10ms}, guide, signal);
+    const qvn::testing::QuietParts quiet(guide, signal);
+    adapters::PacketInputReception<Session> reception(application::BackendRequest{silent(), "unused", 10ms}, quiet.parts());
     CHECK_THROWS_AS(reception.filter(domain::ServiceId(1)), std::logic_error);
 }
 
@@ -441,9 +448,10 @@ TEST_CASE("Packet reception reports the actual terminal tuner refusal")
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(guide, board);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "lost", 10ms, decoder, outcome}, 0, packets, guide, board, {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "lost", 10ms, decoder, outcome}, 0, packets, quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
     CHECK(refusal_of(reader->read(1s)) == application::StreamEnd::source_ended);
     stream.stop();
@@ -457,7 +465,7 @@ TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers
     ReceptionRig rig;
     application::PacketFanOut packets(4 * FadingSession::batch);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 2s), 0, packets, rig.guide, rig.board, {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 2s), 0, packets, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
 
     std::size_t received = 0;
@@ -477,7 +485,7 @@ TEST_CASE("A locked packet input that stays silent past its patience ends with n
     ReceptionRig rig;
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(rig.request("silent", 40ms), 0, packets, rig.guide, rig.board, {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(rig.request("silent", 40ms), 0, packets, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     const auto began = std::chrono::steady_clock::now();
     REQUIRE(stream.start(carrier));
 
@@ -495,7 +503,7 @@ TEST_CASE("A packet input that lost its lock ends after its patience even while 
 {
     ReceptionRig rig;
     application::PacketFanOut unread(1024);
-    adapters::PacketInputStream<ScriptedSession> stream(rig.request("unlocked-after-decode", 40ms), 0, unread, rig.guide, rig.board, {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(rig.request("unlocked-after-decode", 40ms), 0, unread, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
 
     for (const auto until = std::chrono::steady_clock::now() + 2s; rig.outcome->failures == 0 && std::chrono::steady_clock::now() < until;) {
@@ -542,7 +550,8 @@ TEST_CASE("A reception that fails with no outcome receiver writes the failure at
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
-    adapters::PacketInputStream<Session> stream(request, 0, packets, guide, board);
+    const qvn::testing::QuietParts quiet(guide, board);
+    adapters::PacketInputStream<Session> stream(request, 0, packets, quiet.parts());
 
     REQUIRE(stream.start(carrier));
     REQUIRE_FALSE(reader->read(1s));

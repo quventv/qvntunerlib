@@ -175,3 +175,66 @@ TEST_CASE("XMLTV timestamps accept the four-digit calendar edges, not neighbouri
         }
     }
 }
+
+TEST_CASE("The long description stands for the short one when the event has it", "[application][guide][details]")
+{
+    auto described = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", "Breve");
+    described.details.extended_description = "Il testo <lungo> & completo";
+    const std::vector events{described, event(1551, 2, at(2026, 12, 7, 13, 0), 10min, "U", "Solo breve")};
+
+    const auto guide = GuideAssembler().assemble(events).value();
+
+    CHECK_THAT(guide, ContainsSubstring("<desc>Il testo &lt;lungo&gt; &amp; completo</desc>"));
+    CHECK_THAT(guide, ContainsSubstring("<desc>Solo breve</desc>"));
+    CHECK(guide.find("Breve") == std::string::npos);
+}
+
+TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")
+{
+    auto genred = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T");
+    genred.details.content = {{1, 3, 0}, {1, 5, 0}, {4, 1, 0}, {10, 0, 0}, {0, 0, 0}, {11, 2, 0}, {15, 1, 7}};
+
+    const auto guide = GuideAssembler().assemble(std::vector{genred}).value();
+
+    CHECK(count(guide, "<category>") == 3);
+    CHECK_THAT(guide, ContainsSubstring("<category>Movie/Drama</category>"));
+    CHECK_THAT(guide, ContainsSubstring("<category>Sports</category>"));
+    CHECK_THAT(guide, ContainsSubstring("<category>Leisure hobbies</category>"));
+    CHECK(guide.find("Movie/Drama") < guide.find("Sports"));
+    CHECK(guide.find("Sports") < guide.find("Leisure hobbies"));
+}
+
+TEST_CASE("A rating from 1 to 15 is an age three above it and is named by its country", "[application][guide][details]")
+{
+    auto rated = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T");
+    rated.details.ratings = {{"ITA", 11}, {"DEU", 1}, {"FRA", 0}, {"GBR", 16}, {"USA", 15}};
+
+    const auto guide = GuideAssembler().assemble(std::vector{rated}).value();
+
+    CHECK_THAT(guide, ContainsSubstring("<rating system=\"DVB-ITA\">\n      <value>14+</value>\n    </rating>"));
+    CHECK_THAT(guide, ContainsSubstring("<rating system=\"DVB-DEU\">\n      <value>4+</value>"));
+    CHECK_THAT(guide, ContainsSubstring("<rating system=\"DVB-USA\">\n      <value>18+</value>"));
+    CHECK(count(guide, "<rating ") == 3);
+}
+
+TEST_CASE("A programme writes its description, categories and ratings in the order the format asks", "[application][guide][details]")
+{
+    auto full = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", "D");
+    full.details.content = {{2, 0, 0}};
+    full.details.ratings = {{"ITA", 5}};
+
+    const auto guide = GuideAssembler().assemble(std::vector{full}).value();
+
+    CHECK(guide.find("<title>") < guide.find("<desc>"));
+    CHECK(guide.find("<desc>") < guide.find("<category>"));
+    CHECK(guide.find("<category>") < guide.find("<rating "));
+}
+
+TEST_CASE("An event with no details is written as before", "[application][guide][details]")
+{
+    const auto guide = GuideAssembler().assemble(std::vector{event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", "D")}).value();
+
+    CHECK(count(guide, "<category>") == 0);
+    CHECK(count(guide, "<rating ") == 0);
+    CHECK_THAT(guide, ContainsSubstring("<title>T</title>\n    <desc>D</desc>\n  </programme>"));
+}

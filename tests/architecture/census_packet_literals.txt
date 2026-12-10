@@ -3,7 +3,6 @@
 1 src/adapters/satip/satip_c.h the bridge includes no project header.
 1 src/adapters/tsduck/tsduck_c.cpp the bridge includes no project header.
 1 src/adapters/tsduck/tsduck_c.h the bridge includes no project header.
-3 src/adapters/tsduck/tuner_probe.cpp
 1 src/delivery/satip_frontend.cpp
 1 src/delivery/satip_frontend_proxy.cpp
 1 src/delivery/satip_tuning.cpp

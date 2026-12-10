@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <utility>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -62,7 +63,7 @@ enum class ChannelOpenError {
     case ChannelOpenError::failed:
         return "tuner.failed";
     }
-    return "channel.unknown";
+    std::unreachable();
 }
 
 /// @brief A viewer's channel stream; destruction releases its tuner claim.

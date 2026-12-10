@@ -1,9 +1,6 @@
 # Handlers that catch everything and do nothing, as "<count> <file>". A count only goes down;
 # a handler around a log call stays, since a failed log has nowhere to be reported.
 1 adapters/satip/satip_session.cpp
-2 adapters/tsduck/tuner_probe.cpp
-2 application/guide_store.cpp
-1 application/lineup_guide.cpp
 1 application/scan_job.cpp
 8 delivery/delivery_frontend.cpp
 1 delivery/delivery_frontend.hpp
@@ -11,4 +8,3 @@
 4 delivery/satip_frontend_proxy.cpp
 6 delivery/satip_frontend.cpp
 1 host/built_in_backends.cpp
-5 host/file_lineup_persistence.cpp
