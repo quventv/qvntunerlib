@@ -16,7 +16,7 @@
 #include "qvntuner/server.hpp"
 #include "server/satip_service.hpp"
 #include "session/fault_boundary.hpp"
-#include "session/precondition.hpp"
+#include "domain/contract.hpp"
 #include "session/session_access.hpp"
 
 namespace qvntuner {
@@ -129,13 +129,13 @@ std::expected<Server, Error> Server::start(Session& session, const ServerOptions
     });
 }
 
-std::uint16_t Server::port() const noexcept
+std::uint16_t Server::port() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return state_->port;
 }
 
-std::uint16_t Server::api_port() const noexcept
+std::uint16_t Server::api_port() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return state_->api_port;

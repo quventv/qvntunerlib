@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "session/precondition.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::session {
 

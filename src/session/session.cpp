@@ -3,7 +3,7 @@
 
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
-#include "session/precondition.hpp"
+#include "domain/contract.hpp"
 #include "session/session_access.hpp"
 #include "session/session_state.hpp"
 #include "session/value_mapping.hpp"

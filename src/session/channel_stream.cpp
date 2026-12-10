@@ -1,7 +1,7 @@
 #include <utility>
 
 #include "session/channel_stream_state.hpp"
-#include "session/precondition.hpp"
+#include "domain/contract.hpp"
 #include "session/value_mapping.hpp"
 
 namespace qvntuner {

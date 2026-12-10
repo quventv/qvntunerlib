@@ -68,11 +68,11 @@ public:
 
     /// @brief Gets the port the HDHomeRun frontend listens on.
     /// @return The port, which is the one found when the options asked for zero.
-    [[nodiscard]] std::uint16_t port() const noexcept;
+    [[nodiscard]] std::uint16_t port() const;
 
     /// @brief Gets the port the native interface listens on.
     /// @return The port, which is the one found when the options asked for zero.
-    [[nodiscard]] std::uint16_t api_port() const noexcept;
+    [[nodiscard]] std::uint16_t api_port() const;
 
 private:
     struct State;

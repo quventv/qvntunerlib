@@ -221,15 +221,15 @@ public:
 
     /// @brief Gets the opaque identifier of the lease, valid within the session that made it.
     /// @return The identifier.
-    [[nodiscard]] const std::string& id() const noexcept;
+    [[nodiscard]] const std::string& id() const;
 
     /// @brief Gets the number of the channel the lease holds.
     /// @return The number.
-    [[nodiscard]] std::uint32_t channel() const noexcept;
+    [[nodiscard]] std::uint32_t channel() const;
 
     /// @brief Gets the zero-based index of the tuner the lease holds.
     /// @return The index.
-    [[nodiscard]] std::size_t tuner() const noexcept;
+    [[nodiscard]] std::size_t tuner() const;
 
     /// @brief Gives the tuner back now.
     /// @return Nothing, also when the lease was already released, expired or void, or the tuner error that stopped the release.

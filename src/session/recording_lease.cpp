@@ -1,6 +1,6 @@
 #include <utility>
 
-#include "session/precondition.hpp"
+#include "domain/contract.hpp"
 #include "session/recording_lease_state.hpp"
 
 namespace qvntuner {
@@ -23,19 +23,19 @@ RecordingLease::~RecordingLease()
     static_cast<void>(release_held());
 }
 
-const std::string& RecordingLease::id() const noexcept
+const std::string& RecordingLease::id() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return state_->id;
 }
 
-std::uint32_t RecordingLease::channel() const noexcept
+std::uint32_t RecordingLease::channel() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return state_->channel;
 }
 
-std::size_t RecordingLease::tuner() const noexcept
+std::size_t RecordingLease::tuner() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return state_->tuner;
