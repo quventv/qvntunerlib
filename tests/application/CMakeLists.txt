@@ -5,6 +5,7 @@ qvn_add_tests(qvn_application_tests
         channel_grid_tests.cpp
         channel_numbering_tests.cpp
         decimal_text_tests.cpp
+        device_passport_tests.cpp
         european_band_plan_tests.cpp
         handled_exception_tests.cpp
         guide_assembler_tests.cpp

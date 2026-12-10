@@ -10,6 +10,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(qvn_delivery STATIC
     delivery_frontend.cpp
+    device_passport_documents.cpp
     hdhomerun_discovery.cpp
     hdhomerun_discovery_responder.cpp
     hdhomerun_documents.cpp

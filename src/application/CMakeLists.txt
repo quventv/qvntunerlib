@@ -3,6 +3,7 @@ add_library(qvn_application STATIC
     carrier_grammar.cpp
     channel_grid.cpp
     channel_numbering.cpp
+    device_passport.cpp
     european_band_plan.cpp
     grid_band_plans.cpp
     guide_assembler.cpp

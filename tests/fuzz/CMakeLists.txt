@@ -11,6 +11,7 @@ function(qvn_fuzz_target name)
 endfunction()
 
 qvn_fuzz_target(band_plan_fuzz qvn::application)
+qvn_fuzz_target(device_text_fuzz qvn::application)
 qvn_fuzz_target(discovery_fuzz qvn::delivery)
 qvn_fuzz_target(hdhomerun_http_fuzz qvn::delivery)
 qvn_fuzz_target(native_http_fuzz qvn::delivery)
