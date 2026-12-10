@@ -132,7 +132,7 @@ function(rule_long_functions file)
     set(hits "${hits}" PARENT_SCOPE)
 endfunction()
 
-# The size of a transport packet is a literal only in the domain.
+# 188 is written as a number only in the domain.
 function(rule_packet_literals file)
     set(hits)
     set(number 0)
