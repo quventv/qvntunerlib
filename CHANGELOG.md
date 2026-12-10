@@ -4,12 +4,19 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Added
+- Package qvntuner for Windows on Arm, built with clang in MSYS2 CLANGARM64 and MSVC for ARM64, and tested on Arm hardware.
+
 ### Changed
+- Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
+- Name the files that stand in the way when a checkout is not clean enough to package.
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
+- Package a second Windows build of the same revision, which took an earlier copy of the TSDuck libraries.
+- Run the HDHomeRun device tests alone, as their protocol port can be taken by another test on Windows.
 
 ## [0.5.4] - 2026-12-09
 

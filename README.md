@@ -7,7 +7,7 @@
 ![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white)
 ![GCC 16](https://img.shields.io/badge/GCC-16-A42E2B?logo=gnu&logoColor=white)
 ![CMake 3.31+](https://img.shields.io/badge/CMake-3.31%2B-064F8C?logo=cmake&logoColor=white)
-![Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-555555)
+![Windows, Linux and macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-555555)
 ![HDHomeRun compatible](https://img.shields.io/badge/HDHomeRun-compatible-e8540e)
 ![XMLTV guide](https://img.shields.io/badge/guide-XMLTV-555555)
 ![Last commit](https://img.shields.io/github/last-commit/quventv/qvntunerlib)
@@ -91,6 +91,7 @@ qvntuner runs from a console, as a child process of Quven, or as a service under
 | Platform | State |
 |---|---|
 | Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
+| Windows Arm64 | Builds with clang in MSYS2 CLANGARM64 and MSVC for ARM64, tests and packages on GitHub's Windows on Arm runner; reception not verified |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder; reception not verified |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) for Apple silicon, and for Intel under Rosetta on the same Mac, signed and notarized when an identity is given; reception verified through [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) on a WinTV-soloHD with Apple silicon |
 | Linux arm64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder, natively on an ARM host or under emulation; reception not verified |
@@ -99,20 +100,20 @@ The Windows `LocalService` account and the systemd dynamic account have not been
 
 ## Building
 
-The reference compiler is GCC 16. On Windows, TSDuck and LIVE555 are built first with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
+The reference compiler is GCC 16; Windows on Arm, for which MSYS2 has no GCC, builds with clang. On Windows, TSDuck and LIVE555 are built first with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
 
 ```powershell
 cmake --preset msvc
 cmake --build --preset msvc --target qvn_tsduck_bridge qvn_satip_bridge
 ```
 
-Then configure GCC in MSYS2 UCRT64 with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics.
+Then configure GCC in MSYS2 UCRT64 (the `gcc` preset), or clang in MSYS2 CLANGARM64 for Arm64 (the `mingw-clang` preset, which reads the libraries of MSYS2 rather than vcpkg), with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics.
 
 On macOS, TSDuck is built first with AppleClang behind the same C interface; see [docs/macos-tsduck.md](docs/macos-tsduck.md).
 
 For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md).
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1` in a Visual Studio x64 developer environment with MSYS2, keeping its work between runs; `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts, are started by hand and publish nothing.
+Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The workflows call the same scripts, are started by hand and publish nothing.
 
 ## Source layout
 

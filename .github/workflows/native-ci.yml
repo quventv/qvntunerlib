@@ -1,6 +1,8 @@
 name: Native CI
 on:
-  # Restore push and pull_request after the first green hosted run.
+  push:
+    branches: [master]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
