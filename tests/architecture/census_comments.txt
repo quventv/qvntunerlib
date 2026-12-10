@@ -9,7 +9,6 @@
 1 cmake/triplets/x64-osx.cmake
 1 src/adapters/bda/CMakeLists.txt
 1 src/adapters/hdhomerun/CMakeLists.txt
-1 src/adapters/linuxdvb/kernel_frontend.cpp
 2 src/adapters/tsduck/CMakeLists.txt
 1 src/adapters/tsduck/ts_file_reception.cpp
 1 src/adapters/tsduck/tsduck_c.cpp
