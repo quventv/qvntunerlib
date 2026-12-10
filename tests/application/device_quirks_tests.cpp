@@ -3,6 +3,7 @@
 #include <catch2/generators/catch_generators_range.hpp>
 #include <format>
 #include <set>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -45,6 +46,14 @@ DevicePassport with_systems()
         passport.systems.push_back({system, std::nullopt, std::nullopt, {}, {}, {}});
     }
     return passport;
+}
+
+/// @brief Makes a table of the quirks given.
+DeviceQuirkTable table_of(std::initializer_list<DeviceQuirk> quirks)
+{
+    DeviceQuirkTable table;
+    for (const auto& quirk : quirks) { REQUIRE(table.add(quirk).has_value()); }
+    return table;
 }
 
 std::vector<DeliverySystem> names_of(const DevicePassport& passport)
@@ -128,15 +137,23 @@ TEST_CASE("Each fault has its own code", "[quirks]")
     CHECK(code_of(QuirkFault::too_large) == "quirk.too_large");
 }
 
-TEST_CASE("A table refuses two quirks for one device", "[quirks]")
+TEST_CASE("A table refuses a second quirk for a device and stays as it was", "[quirks]")
 {
-    CHECK_THROWS_AS(DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_c}}, {0x2040, 0x8268, {DeliverySystem::dvb_t}}}), std::invalid_argument);
-    CHECK_NOTHROW(DeviceQuirkTable({{0x2040, 0x8268, {}}, {0x2040, 0x8269, {}}}));
-}
+    DeviceQuirkTable table;
+    REQUIRE(table.add({0x2040, 0x8268, {DeliverySystem::dvb_c}}).has_value());
 
+    const auto again = table.add({0x2040, 0x8268, {DeliverySystem::dvb_t}});
+
+    REQUIRE_FALSE(again.has_value());
+    CHECK(again.error() == QuirkFault::duplicate);
+    CHECK(table.size() == 1);
+    CHECK(table.find(0x2040, 0x8268)->unusable == std::vector<DeliverySystem>{DeliverySystem::dvb_c});
+    CHECK(table.add({0x2040, 0x8269, {}}).has_value());
+    CHECK(table.size() == 2);
+}
 TEST_CASE("A device with no identifier has no quirk", "[quirks]")
 {
-    const DeviceQuirkTable table({{0x2040, 0x8268, {DeliverySystem::dvb_c}}});
+    const auto table = table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}});
 
     CHECK_FALSE(table.find(std::nullopt, 0x8268).has_value());
     CHECK_FALSE(table.find(0x2040, std::nullopt).has_value());
@@ -147,7 +164,7 @@ TEST_CASE("A device with no identifier has no quirk", "[quirks]")
 TEST_CASE("The quirk of a device takes its systems out of the passport and says so", "[quirks]")
 {
     const FixedProbe inner(with_systems());
-    const QuirkedDeviceProbe probe(inner, DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_c, DeliverySystem::dvb_s}}}));
+    const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c, DeliverySystem::dvb_s}}}));
 
     const auto passport = probe.probe(device(0x2040, 0x8268), 2);
 
@@ -159,7 +176,7 @@ TEST_CASE("The quirk of a device takes its systems out of the passport and says 
 TEST_CASE("A quirk that removes nothing leaves the passport as read", "[quirks]")
 {
     const FixedProbe inner(with_systems());
-    const QuirkedDeviceProbe probe(inner, DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_s}}}));
+    const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_s}}}));
 
     const auto passport = probe.probe(device(0x2040, 0x8268), 2);
 
@@ -172,7 +189,7 @@ TEST_CASE("The notice is not written twice", "[quirks]")
     auto read = with_systems();
     read.notices = {PassportNotice::quirk_applied};
     const FixedProbe inner(read);
-    const QuirkedDeviceProbe probe(inner, DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
+    const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
 
     const auto passport = probe.probe(device(0x2040, 0x8268), 2);
 
@@ -183,7 +200,7 @@ TEST_CASE("The notice is not written twice", "[quirks]")
 TEST_CASE("Another device, or one with no identifier, is read as the inner probe read it", "[quirks]")
 {
     const FixedProbe inner(with_systems());
-    const QuirkedDeviceProbe probe(inner, DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
+    const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
 
     const auto other = probe.probe(device(0x2040, 0x8269), 0);
     const auto anonymous = probe.probe(device(std::nullopt, std::nullopt), 1);
@@ -198,7 +215,7 @@ TEST_CASE("Another device, or one with no identifier, is read as the inner probe
 TEST_CASE("A refusal of the inner probe is passed on and the table is not consulted", "[quirks]")
 {
     const FixedProbe inner(std::unexpected(TunerError::failed));
-    const QuirkedDeviceProbe probe(inner, DeviceQuirkTable({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
+    const QuirkedDeviceProbe probe(inner, table_of({{0x2040, 0x8268, {DeliverySystem::dvb_c}}}));
 
     const auto passport = probe.probe(device(0x2040, 0x8268), 2);
 

@@ -1,7 +1,6 @@
 #include "delivery/teletext_feeds.hpp"
 
 #include <format>
-#include <string_view>
 #include <utility>
 
 #include "delivery/json_text.hpp"
@@ -9,8 +8,6 @@
 namespace qvn::delivery {
 
 namespace {
-
-constexpr std::string_view comment = ": keep-alive\n\n";
 
 /// @brief Writes one event of a stream.
 std::string event_of(std::string_view name, const std::string& data)
@@ -20,63 +17,86 @@ std::string event_of(std::string_view name, const std::string& data)
 
 } // namespace
 
-TeletextEventFeed::TeletextEventFeed(const application::teletext::TeletextPageCache& cache, std::chrono::milliseconds keep_alive)
+TeletextFeed::TeletextFeed(const application::teletext::TeletextPageCache& cache, std::chrono::milliseconds keep_alive)
     : cache_(cache), keep_alive_(keep_alive), seen_(cache.sequence())
 {
 }
 
-FeedChunk TeletextEventFeed::next()
+FeedOutcome TeletextFeed::next()
 {
-    if (!opened_) {
-        opened_ = true;
-        return {event_of("open", std::format(R"({{"sequence":{}}})", seen_)), false};
+    switch (phase_) {
+    case Phase::opening:
+        phase_ = Phase::streaming;
+        return FeedText{event_of("open", open_data(seen_))};
+    case Phase::streaming: return follow();
+    case Phase::ended: return FeedEnd{};
     }
+    std::unreachable();
+}
+
+FeedOutcome TeletextFeed::follow()
+{
     if (cache_.wait_for_change(seen_, keep_alive_)) {
-        const TeletextDocuments documents;
         const auto changes = cache_.changes_after(seen_);
         seen_ = changes.sequence;
-        std::string text;
-        if (changes.missed) { text += event_of("missed", "{}"); }
-        for (const auto& change : changes.changes) { text += event_of("page", documents.change(change.key, change.sequence)); }
-        return {std::move(text), false};
+        std::string text = changes.missed ? event_of("missed", "{}") : std::string();
+        text += events_of(changes);
+        if (text.empty()) { return FeedIdle{}; }
+        return FeedText{std::move(text)};
     }
-    if (cache_.closed()) { return {{}, true}; }
-    return {std::string(comment), false};
+    if (cache_.closed()) {
+        phase_ = Phase::ended;
+        return FeedEnd{closing_events()};
+    }
+    return FeedIdle{};
+}
+
+std::string TeletextEventFeed::open_data(std::uint64_t sequence) const
+{
+    return std::format(R"({{"sequence":{}}})", sequence);
+}
+
+std::string TeletextEventFeed::events_of(const application::teletext::TeletextChanges& changes)
+{
+    const TeletextDocuments documents;
+    std::string text;
+    for (const auto& change : changes.changes) { text += event_of("page", documents.change(change.key, change.sequence)); }
+    return text;
 }
 
 TeletextSubtitleFeed::TeletextSubtitleFeed(const application::teletext::TeletextPageCache& cache, std::uint8_t magazine, std::uint8_t page,
     std::chrono::milliseconds keep_alive)
-    : cache_(cache), magazine_(magazine), page_(page), keep_alive_(keep_alive), seen_(cache.sequence()),
-      extractor_(magazine, page, cues_, stats_)
+    : TeletextFeed(cache, keep_alive), magazine_(magazine), page_(page), extractor_(magazine, page, cues_, stats_)
 {
 }
 
-FeedChunk TeletextSubtitleFeed::next()
+std::string TeletextSubtitleFeed::open_data(std::uint64_t) const
+{
+    return std::format(R"({{"page":{}}})", JsonText().quoted(TeletextDocuments().label(magazine_, page_)));
+}
+
+std::string TeletextSubtitleFeed::events_of(const application::teletext::TeletextChanges& changes)
+{
+    for (const auto& change : changes.changes) {
+        if (change.key.magazine != magazine_ || change.key.page != page_) { continue; }
+        if (const auto stored = cache().find(change.key)) { extractor_.page(*stored); }
+    }
+    return take_cues();
+}
+
+std::string TeletextSubtitleFeed::closing_events()
+{
+    extractor_.flush();
+    return take_cues();
+}
+
+std::string TeletextSubtitleFeed::take_cues()
 {
     const TeletextDocuments documents;
-    if (!opened_) {
-        opened_ = true;
-        return {event_of("open", std::format(R"({{"page":{}}})", JsonText().quoted(documents.label(magazine_, page_)))), false};
-    }
     std::string text;
-    const bool changed = cache_.wait_for_change(seen_, keep_alive_);
-    if (changed) {
-        const auto changes = cache_.changes_after(seen_);
-        seen_ = changes.sequence;
-        if (changes.missed) { text += event_of("missed", "{}"); }
-        for (const auto& change : changes.changes) {
-            if (change.key.magazine != magazine_ || change.key.page != page_) { continue; }
-            if (const auto stored = cache_.find(change.key)) { extractor_.page(*stored); }
-        }
-    } else if (cache_.closed() && !flushed_) {
-        extractor_.flush();
-        flushed_ = true;
-    }
     for (const auto& cue : cues_.waiting) { text += event_of("cue", documents.cue(cue)); }
     cues_.waiting.clear();
-    if (!changed && cache_.closed() && flushed_) { return {std::move(text), true}; }
-    if (text.empty()) { text = std::string(comment); }
-    return {std::move(text), false};
+    return text;
 }
 
 } // namespace qvn::delivery

@@ -35,7 +35,7 @@ constexpr std::uint16_t pid = testing::teletext_pid;
 /// @brief Holds a table of sessions with its fakes.
 struct Rig {
     explicit Rig(TeletextSessionLimits chosen = limits())
-        : sessions(streams, pids, [this] { return clock.now(); }, chosen, [this](const TeletextSessionReport& report) { reports.add(report); })
+        : sessions(streams, pids, [this] { return clock.now(); }, chosen, reports)
     {
     }
 
@@ -162,7 +162,7 @@ TEST_CASE("A session whose channel is lost ends, closes its cache, releases its 
 
     REQUIRE(lease.value()->wait_until_finished(5s));
     REQUIRE(rig.reports.wait_for_count(1));
-    CHECK(lease.value()->end() == TeletextSessionEnd::source_ended);
+    CHECK(lease.value()->end().value() == TeletextSessionEnd::source_ended);
     CHECK(lease.value()->cache().closed());
     CHECK(eventually([&] { return !state->alive.load(); }));
     const std::scoped_lock lock(rig.reports.mutex);
@@ -197,7 +197,7 @@ TEST_CASE("A session that fell behind the stream ends as too slow", "[teletext][
     rig.streams.state_of(7)->end(StreamEnd::too_slow);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
-    CHECK(lease.value()->end() == TeletextSessionEnd::too_slow);
+    CHECK(lease.value()->end().value() == TeletextSessionEnd::too_slow);
 }
 
 TEST_CASE("A stream silent for longer than the patience ends the session", "[teletext][sessions]")
@@ -212,7 +212,7 @@ TEST_CASE("A stream silent for longer than the patience ends the session", "[tel
     rig.clock.advance(200ms);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
-    CHECK(lease.value()->end() == TeletextSessionEnd::silent);
+    CHECK(lease.value()->end().value() == TeletextSessionEnd::silent);
 }
 
 TEST_CASE("Bytes that keep coming keep a silent-looking stream alive", "[teletext][sessions]")
@@ -293,7 +293,7 @@ TEST_CASE("Destroying the table stops its sessions and releases their streams", 
     CHECK_FALSE(state->alive.load());
 }
 
-TEST_CASE("A reporter that throws is counted and the session still ends", "[teletext][sessions]")
+TEST_CASE("An observer that throws is counted and the session still ends", "[teletext][sessions]")
 {
     Rig rig;
     rig.reports.throws = true;
@@ -303,7 +303,7 @@ TEST_CASE("A reporter that throws is counted and the session still ends", "[tele
     rig.streams.state_of(7)->end(StreamEnd::source_ended);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
-    CHECK(eventually([&] { return lease.value()->reporter_failures() == 1; }));
+    CHECK(eventually([&] { return lease.value()->observer_failures() == 1; }));
 }
 
 TEST_CASE("A table and a session refuse what they cannot work with", "[teletext][sessions]")
@@ -313,12 +313,13 @@ TEST_CASE("A table and a session refuse what they cannot work with", "[teletext]
     TeletextSessionLimits none = limits();
     none.max_sessions = 0;
 
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, {}, limits(), {}), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, [] { return TeletextSession::Clock::now(); }, none, {}), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, [] { return TeletextSession::Clock::now(); }, limits(), {}), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), {}, limits(), {}), std::invalid_argument);
+    SilentSessionObserver silent;
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, {}, limits(), silent), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, [] { return TeletextSession::Clock::now(); }, none, silent), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, [] { return TeletextSession::Clock::now(); }, limits(), silent), std::invalid_argument);
+    CHECK_THROWS_AS(TeletextSession(7, pid, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), {}, limits(), silent), std::invalid_argument);
     CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()),
-                        [] { return TeletextSession::Clock::now(); }, limits(), {}),
+                        [] { return TeletextSession::Clock::now(); }, limits(), silent),
         std::invalid_argument);
 }
 
@@ -456,7 +457,7 @@ TEST_CASE("A session that retires as idle is never handed to a request that race
                     const auto lease = rig.sessions.acquire(7);
                     if (lease.has_value()) {
                         std::this_thread::sleep_for(200us);
-                        if (lease.value()->end() == TeletextSessionEnd::idle) { retired_under_a_lease = true; }
+                        if (lease.value()->end().value() == TeletextSessionEnd::idle) { retired_under_a_lease = true; }
                     }
                 }
                 rig.clock.advance(150ms);
@@ -517,17 +518,25 @@ TEST_CASE("A channel is known to carry teletext without opening it", "[teletext]
     CHECK(rig.streams.opens == 0);
 }
 
-TEST_CASE("A finished session is destroyed outside the table lock, so its reporter may read the table", "[teletext][sessions]")
+/// @brief An observer that reads the table of the sessions it reports on, after a pause, as a host that logs the size might.
+class ReadingObserver final : public application::teletext::TeletextSessionObserver {
+public:
+    void ended(const TeletextSessionReport&) override
+    {
+        std::this_thread::sleep_for(100ms);
+        if (TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
+    }
+
+    std::atomic<TeletextSessions*> table{nullptr};
+};
+
+TEST_CASE("A finished session is destroyed outside the table lock, so its observer may read the table", "[teletext][sessions]")
 {
     ScriptedStreams streams;
     FixedPids pids;
-    std::atomic<TeletextSessions*> table{nullptr};
-    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(),
-        [&table](const TeletextSessionReport&) {
-            std::this_thread::sleep_for(100ms);
-            if (TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
-        });
-    table = &sessions;
+    ReadingObserver observer;
+    TeletextSessions sessions(streams, pids, [] { return TeletextSession::Clock::now(); }, limits(), observer);
+    observer.table = &sessions;
     std::optional<TeletextLease> lease;
     {
         auto taken = sessions.acquire(7);
@@ -541,5 +550,5 @@ TEST_CASE("A finished session is destroyed outside the table lock, so its report
     auto again = std::async(std::launch::async, [&] { return sessions.acquire(7).has_value(); });
 
     CHECK(again.wait_for(5s) == std::future_status::ready);
-    table = nullptr;
+    observer.table = nullptr;
 }

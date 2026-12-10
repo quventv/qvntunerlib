@@ -26,12 +26,13 @@ bool is_digit(char each) noexcept
     return each >= '0' && each <= '9';
 }
 
-} // namespace
-
-DeviceText::DeviceText(std::string_view text)
+/// @brief Keeps the characters of a driver text up to the first one that ends the model name.
+/// @param text The text.
+/// @return The kept characters, with runs of blanks as one space.
+std::string kept_characters(std::string_view text)
 {
     std::string kept;
-    for (const char character : text.substr(0, max_scanned)) {
+    for (const char character : text) {
         const auto each = static_cast<unsigned char>(character);
         if (ends_name(each)) { break; }
         if (each == ' ') {
@@ -40,24 +41,48 @@ DeviceText::DeviceText(std::string_view text)
             kept.push_back(character);
         }
     }
-    // A long digit run may be a serial number; drop it whole.
-    for (std::size_t at = 0; at < kept.size();) {
-        if (!is_digit(kept[at])) {
-            text_.push_back(kept[at++]);
+    return kept;
+}
+
+/// @brief Takes out every run of digits long enough to be a serial number.
+/// @param text The text.
+/// @return The text without those runs.
+std::string without_digit_runs(const std::string& text)
+{
+    std::string kept;
+    for (std::size_t at = 0; at < text.size();) {
+        if (!is_digit(text[at])) {
+            kept.push_back(text[at++]);
             continue;
         }
         std::size_t end = at;
-        while (end < kept.size() && is_digit(kept[end])) { ++end; }
-        if (end - at < longest_digit_run + 1) { text_.append(kept, at, end - at); }
+        while (end < text.size() && is_digit(text[end])) { ++end; }
+        if (end - at < DeviceText::shortest_digit_run_removed) { kept.append(text, at, end - at); }
         at = end;
     }
+    return kept;
+}
+
+/// @brief Collapses the blanks a removal left, cuts the text to its length and trims it.
+/// @param text The text.
+/// @return The tidy text, empty when nothing is left.
+std::string tidied(const std::string& text)
+{
     std::string tidy;
-    for (const char character : text_) {
-        if (tidy.size() == max_length) { break; }
+    for (const char character : text) {
+        if (tidy.size() == DeviceText::max_length) { break; }
         if (character == ' ' && (tidy.empty() || tidy.back() == ' ')) { continue; }
         tidy.push_back(character);
     }
     if (!tidy.empty() && tidy.back() == ' ') { tidy.pop_back(); }
-    text_ = tidy.empty() ? "unknown" : std::move(tidy);
+    return tidy;
 }
+
+} // namespace
+
+DeviceText::DeviceText(std::string_view text) : text_(tidied(without_digit_runs(kept_characters(text.substr(0, max_scanned)))))
+{
+    if (text_.empty()) { text_ = "unknown"; }
+}
+
 } // namespace qvn::application

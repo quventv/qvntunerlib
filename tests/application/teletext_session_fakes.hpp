@@ -28,6 +28,7 @@ using application::StreamEnd;
 using application::teletext::TeletextPidSource;
 using application::teletext::TeletextSession;
 using application::teletext::TeletextSessionLimits;
+using application::teletext::SilentSessionObserver;
 using application::teletext::TeletextSessionReport;
 using Bytes = std::vector<std::uint8_t>;
 
@@ -158,8 +159,10 @@ public:
     std::atomic<std::int64_t> milliseconds{1'000'000};
 };
 
-class Reports {
+class Reports final : public application::teletext::TeletextSessionObserver {
 public:
+    void ended(const TeletextSessionReport& report) override { add(report); }
+
     void add(const TeletextSessionReport& report)
     {
         {

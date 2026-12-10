@@ -43,8 +43,9 @@ struct Rig {
     testing::ScriptedStreams streams;
     testing::FixedPids pids;
     application::teletext::TeletextSessionLimits sessions_limits;
+    application::teletext::SilentSessionObserver observer;
     application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
-        sessions_limits, [](const application::teletext::TeletextSessionReport&) {}};
+        sessions_limits, observer};
     delivery::TeletextRouteTimes times;
     delivery::TeletextRoutes routes{sessions, logger, times};
 };
@@ -318,8 +319,9 @@ TEST_CASE("A channel that cannot be opened because the table throws answers a fa
     testing::FixedPids pids;
     std::ostringstream lines;
     auto logger = std::make_shared<spdlog::logger>("teletext", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    application::teletext::SilentSessionObserver observer;
     application::teletext::TeletextSessions sessions{streams, pids, [] { return application::teletext::TeletextSession::Clock::now(); },
-        testing::limits(), [](const application::teletext::TeletextSessionReport&) {}};
+        testing::limits(), observer};
     delivery::TeletextRoutes routes{sessions, logger};
     Served served(routes);
 
@@ -600,4 +602,40 @@ TEST_CASE("A request that waits for a channel to open too long is refused as ope
     CHECK(second->status == 503);
     CHECK(second->body == R"({"code":"teletext.opening"})");
     CHECK(first_status == 200);
+}
+
+TEST_CASE("A channel number that is not a channel number is a bad request on every route", "[delivery][teletext][routes]")
+{
+    Rig rig;
+    Served served(rig.routes);
+    const auto path = GENERATE(as<std::string>{}, "/api/v1/channels/99999999999/teletext", "/api/v1/channels/99999999999/teletext/110",
+        "/api/v1/channels/99999999999/teletext/events", "/api/v1/channels/99999999999/teletext/subtitles/888",
+        "/api/v1/channels/99999999999999999999/teletext");
+    INFO(path);
+
+    const auto answer = served.get(path);
+
+    REQUIRE(answer);
+    CHECK(answer->status == 400);
+    CHECK(answer->body == R"({"code":"channel.invalid"})");
+    CHECK(rig.streams.opens == 0);
+}
+
+TEST_CASE("The refusals a client causes are logged below warning and those of the device at warning", "[delivery][teletext][routes]")
+{
+    Rig rig;
+    rig.logger->set_level(spdlog::level::warn);
+    {
+        Served served(rig.routes);
+        REQUIRE(served.get("/api/v1/channels/99/teletext")->status == 404);
+        rig.streams.refusal = application::ChannelOpenError::tuner_busy;
+        REQUIRE(served.get("/api/v1/channels/7/teletext")->status == 503);
+        rig.streams.refusal = application::ChannelOpenError::no_signal;
+        REQUIRE(served.get("/api/v1/channels/7/teletext")->status == 503);
+    }
+
+    const std::string logged = rig.lines.str();
+    CHECK(logged.find("teletext.absent") == std::string::npos);
+    CHECK(logged.find("tuner.busy") == std::string::npos);
+    CHECK(logged.find("tuner.no_signal") != std::string::npos);
 }

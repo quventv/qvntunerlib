@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <cstddef>
 #include <set>
 #include <string>
 
@@ -153,4 +154,44 @@ TEST_CASE("Only the start of a very long driver text is read", "[passport][text]
 
     CHECK(text.view().size() == DeviceText::max_length);
     CHECK(text.view().find('Z') == std::string_view::npos);
+}
+
+TEST_CASE("Every delivery system has its own row of traits, in the order of the enumeration", "[passport][traits]")
+{
+    REQUIRE(delivery_traits.size() == all_delivery_systems.size());
+    for (std::size_t at = 0; at < delivery_traits.size(); ++at) {
+        INFO(at);
+        CHECK(static_cast<std::size_t>(delivery_traits[at].system) == at);
+        CHECK(all_delivery_systems[at] == delivery_traits[at].system);
+        CHECK(&traits_of(delivery_traits[at].system) == &delivery_traits[at]);
+    }
+}
+
+TEST_CASE("The traits of each system are the ones its kind of reception has", "[passport][traits]")
+{
+    struct Case {
+        DeliverySystem system;
+        FrequencyUnit unit;
+        bool symbol_rate;
+        bool pipes;
+        bool vestigial;
+    };
+    const auto each = GENERATE(Case{DeliverySystem::dvb_s, FrequencyUnit::kilohertz, true, false, false},
+        Case{DeliverySystem::dvb_s2, FrequencyUnit::kilohertz, true, true, false}, Case{DeliverySystem::dvb_s_turbo, FrequencyUnit::kilohertz, true, false, false},
+        Case{DeliverySystem::isdb_s, FrequencyUnit::kilohertz, true, false, false}, Case{DeliverySystem::dss, FrequencyUnit::kilohertz, true, false, false},
+        Case{DeliverySystem::dvb_t, FrequencyUnit::hertz, false, false, false}, Case{DeliverySystem::dvb_t2, FrequencyUnit::hertz, false, true, false},
+        Case{DeliverySystem::dvb_c, FrequencyUnit::hertz, true, false, false}, Case{DeliverySystem::dvb_c_annex_b, FrequencyUnit::hertz, true, false, false},
+        Case{DeliverySystem::dvb_c_annex_c, FrequencyUnit::hertz, true, false, false}, Case{DeliverySystem::dvb_c2, FrequencyUnit::hertz, true, true, false},
+        Case{DeliverySystem::isdb_c, FrequencyUnit::hertz, true, false, false}, Case{DeliverySystem::atsc, FrequencyUnit::hertz, false, false, true},
+        Case{DeliverySystem::atsc_mh, FrequencyUnit::hertz, false, false, true}, Case{DeliverySystem::dvb_h, FrequencyUnit::hertz, false, false, false},
+        Case{DeliverySystem::isdb_t, FrequencyUnit::hertz, false, false, false}, Case{DeliverySystem::dtmb, FrequencyUnit::hertz, false, false, false},
+        Case{DeliverySystem::cmmb, FrequencyUnit::hertz, false, false, false}, Case{DeliverySystem::dab, FrequencyUnit::hertz, false, false, false});
+    INFO(code_of(each.system));
+
+    const auto& traits = traits_of(each.system);
+
+    CHECK(traits.frequency_unit == each.unit);
+    CHECK(traits.symbol_rate == each.symbol_rate);
+    CHECK(traits.pipes == each.pipes);
+    CHECK(traits.vestigial == each.vestigial);
 }

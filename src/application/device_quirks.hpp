@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -54,7 +55,7 @@ enum class QuirkFault {
     case QuirkFault::duplicate: return "quirk.duplicate";
     case QuirkFault::too_large: return "quirk.too_large";
     }
-    return "quirk.unknown";
+    std::unreachable();
 }
 
 /// @brief Tells which line of a quirk table was refused and why.
@@ -70,13 +71,10 @@ struct QuirkError {
 /// @brief Holds the quirks of known devices, one for each USB identifier pair.
 class DeviceQuirkTable final {
 public:
-    /// @brief Makes an empty table.
-    DeviceQuirkTable() = default;
-
-    /// @brief Makes a table.
-    /// @param quirks The quirks.
-    /// @exception std::invalid_argument Two quirks name the same device.
-    explicit DeviceQuirkTable(std::vector<DeviceQuirk> quirks);
+    /// @brief Adds the quirk of a device.
+    /// @param quirk The quirk.
+    /// @return Nothing, or `duplicate` when the device already has one; the table is then unchanged.
+    [[nodiscard]] std::expected<void, QuirkFault> add(DeviceQuirk quirk);
 
     /// @brief Finds the quirk of a device.
     /// @param vendor_id The USB vendor identifier, if the device has one.
@@ -89,12 +87,12 @@ public:
     [[nodiscard]] std::size_t size() const noexcept { return quirks_.size(); }
 
 private:
-    std::vector<DeviceQuirk> quirks_;
+    std::map<std::pair<std::uint16_t, std::uint16_t>, DeviceQuirk> quirks_;
 };
-
 /// @brief Reads a quirk table from text.
-/// @details One device for each line: `<vendor>:<product> without <system> [<system> ...]`, the identifiers four hexadecimal
-/// digits each and the systems named as in a passport (`DVB-C`, `DVB-T2`). A `#` starts a comment; blank lines are ignored.
+/// @details One device for each line: `<vendor>:<product> <directive> <argument> ...`, the identifiers four hexadecimal digits each.
+/// The one directive there is, `without`, takes the systems named as in a passport (`DVB-C`, `DVB-T2`) that the device cannot tune.
+/// A `#` starts a comment; blank lines are ignored.
 /// A text past `max_text_bytes`, more than `max_quirks` devices or a line of more than `max_words` words is refused.
 class DeviceQuirkReader final {
 public:

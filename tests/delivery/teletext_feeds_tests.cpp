@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <string>
+#include <type_traits>
+#include <variant>
 
 #include "../application/teletext_page_builder.hpp"
 #include "application/teletext/page_cache.hpp"
@@ -36,6 +38,24 @@ bool contains(const std::string& text, const std::string& part)
     return text.find(part) != std::string::npos;
 }
 
+/// @brief Gets the events a step gives, empty for an idle step.
+std::string text_of(const delivery::FeedOutcome& outcome)
+{
+    return std::visit(
+        [](const auto& step) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(step)>, delivery::FeedIdle>) {
+                return std::string();
+            } else {
+                return step.text;
+            }
+        },
+        outcome);
+}
+
+bool is_idle(const delivery::FeedOutcome& outcome) { return std::holds_alternative<delivery::FeedIdle>(outcome); }
+
+bool is_end(const delivery::FeedOutcome& outcome) { return std::holds_alternative<delivery::FeedEnd>(outcome); }
+
 } // namespace
 
 TEST_CASE("An event feed opens at once and tells the sequence it starts from", "[delivery][teletext][feeds]")
@@ -48,8 +68,8 @@ TEST_CASE("An event feed opens at once and tells the sequence it starts from", "
     const auto chunk = feed.next();
 
     CHECK(std::chrono::steady_clock::now() - started < 1000ms);
-    CHECK(chunk.text == "event: open\ndata: {\"sequence\":1}\n\n");
-    CHECK_FALSE(chunk.done);
+    CHECK(text_of(chunk) == "event: open\ndata: {\"sequence\":1}\n\n");
+    CHECK_FALSE(is_end(chunk));
 }
 
 TEST_CASE("An event feed tells each page stored after it started and nothing it started from", "[delivery][teletext][feeds]")
@@ -62,8 +82,8 @@ TEST_CASE("An event feed tells each page stored after it started and nothing it 
     cache.page(page_of(1, 0x11, 2));
     const auto chunk = feed.next();
 
-    CHECK(chunk.text == "event: page\ndata: {\"page\":\"111\",\"subcode\":\"0002\",\"sequence\":2}\n\n");
-    CHECK_FALSE(chunk.done);
+    CHECK(text_of(chunk) == "event: page\ndata: {\"page\":\"111\",\"subcode\":\"0002\",\"sequence\":2}\n\n");
+    CHECK_FALSE(is_end(chunk));
 }
 
 TEST_CASE("An idle event feed writes a comment line", "[delivery][teletext][feeds]")
@@ -74,8 +94,7 @@ TEST_CASE("An idle event feed writes a comment line", "[delivery][teletext][feed
 
     const auto chunk = feed.next();
 
-    CHECK(chunk.text == ": keep-alive\n\n");
-    CHECK_FALSE(chunk.done);
+    CHECK(is_idle(chunk));
 }
 
 TEST_CASE("An event feed ends once the cache is closed and its changes were told", "[delivery][teletext][feeds]")
@@ -89,10 +108,11 @@ TEST_CASE("An event feed ends once the cache is closed and its changes were told
     const auto last = feed.next();
     const auto end = feed.next();
 
-    CHECK(contains(last.text, "event: page"));
-    CHECK_FALSE(last.done);
-    CHECK(end.text.empty());
-    CHECK(end.done);
+    CHECK(contains(text_of(last), "event: page"));
+    CHECK_FALSE(is_end(last));
+    CHECK(text_of(end).empty());
+    CHECK(is_end(end));
+    CHECK(is_end(feed.next()));
 }
 
 TEST_CASE("An event feed that fell behind says missed and goes on from the latest change", "[delivery][teletext][feeds]")
@@ -108,9 +128,9 @@ TEST_CASE("An event feed that fell behind says missed and goes on from the lates
     cache.page(page_of(2, 0x20, 0));
     const auto next = feed.next();
 
-    CHECK(contains(chunk.text, "event: missed\ndata: {}\n\n"));
-    CHECK_FALSE(contains(next.text, "event: missed"));
-    CHECK(contains(next.text, "\"page\":\"220\""));
+    CHECK(contains(text_of(chunk), "event: missed\ndata: {}\n\n"));
+    CHECK_FALSE(contains(text_of(next), "event: missed"));
+    CHECK(contains(text_of(next), "\"page\":\"220\""));
 }
 
 TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][teletext][feeds]")
@@ -122,7 +142,7 @@ TEST_CASE("A subtitle feed opens at once with the page it follows", "[delivery][
     const auto chunk = feed.next();
 
     CHECK(std::chrono::steady_clock::now() - started < 1000ms);
-    CHECK(chunk.text == "event: open\ndata: {\"page\":\"888\"}\n\n");
+    CHECK(text_of(chunk) == "event: open\ndata: {\"page\":\"888\"}\n\n");
 }
 
 TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery][teletext][feeds]")
@@ -136,8 +156,8 @@ TEST_CASE("A subtitle feed tells a cue when the next page clears it", "[delivery
     cache.page(page_of(8, 0x88, 2, 270'000));
     const auto cleared = feed.next();
 
-    CHECK(shown.text == ": keep-alive\n\n");
-    CHECK(cleared.text == "event: cue\ndata: {\"start\":90000,\"duration\":180000,\"lines\":[\"Hi\"]}\n\n");
+    CHECK(is_idle(shown));
+    CHECK(text_of(cleared) == "event: cue\ndata: {\"start\":90000,\"duration\":180000,\"lines\":[\"Hi\"]}\n\n");
 }
 
 TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[delivery][teletext][feeds]")
@@ -149,7 +169,7 @@ TEST_CASE("A subtitle feed leaves out the pages of other numbers and idles", "[d
     cache.page(page_of(8, 0x77, 1, 90'000, "Hi"));
     const auto chunk = feed.next();
 
-    CHECK(chunk.text == ": keep-alive\n\n");
+    CHECK(is_idle(chunk));
 }
 
 TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, then ends", "[delivery][teletext][feeds]")
@@ -163,8 +183,8 @@ TEST_CASE("A subtitle feed writes the cue still shown when the cache closes, the
 
     const auto last = feed.next();
 
-    CHECK(contains(last.text, "\"lines\":[\"Hi\"]"));
-    CHECK(last.done);
+    CHECK(contains(text_of(last), "\"lines\":[\"Hi\"]"));
+    CHECK(is_end(last));
 }
 
 TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][feeds]")
@@ -178,8 +198,8 @@ TEST_CASE("A subtitle feed that fell behind says missed", "[delivery][teletext][
 
     const auto chunk = feed.next();
 
-    CHECK(contains(chunk.text, "event: missed\ndata: {}\n\n"));
-    CHECK_FALSE(chunk.done);
+    CHECK(contains(text_of(chunk), "event: missed\ndata: {}\n\n"));
+    CHECK_FALSE(is_end(chunk));
 }
 
 TEST_CASE("An idle subtitle feed writes a comment line and a closed one with nothing to say ends", "[delivery][teletext][feeds]")
@@ -192,7 +212,7 @@ TEST_CASE("An idle subtitle feed writes a comment line and a closed one with not
     cache.close();
     const auto end = feed.next();
 
-    CHECK(idle.text == ": keep-alive\n\n");
-    CHECK(end.text.empty());
-    CHECK(end.done);
+    CHECK(is_idle(idle));
+    CHECK(text_of(end).empty());
+    CHECK(is_end(end));
 }

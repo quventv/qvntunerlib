@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "application/decimal_text.hpp"
+#include "application/table_text.hpp"
 #include "application/grid_band_plans.hpp"
 #include "application/plan_options.hpp"
 
@@ -123,22 +124,6 @@ bool is_name(std::string_view text) noexcept
            std::ranges::all_of(text, [](char each) { return (each >= 'a' && each <= 'z') || (each >= '0' && each <= '9') || each == '-'; });
 }
 
-/// @brief Splits a line into its blank-separated fields.
-/// @param line The line, without comment.
-/// @return The fields, viewing the line.
-std::vector<std::string_view> fields_of(std::string_view line)
-{
-    std::vector<std::string_view> fields;
-    constexpr std::string_view blanks = " \t\r";
-    for (;;) {
-        line.remove_prefix(std::min(line.find_first_not_of(blanks), line.size()));
-        if (line.empty()) { return fields; }
-        const auto end = std::min(line.find_first_of(blanks), line.size());
-        fields.push_back(line.substr(0, end));
-        line.remove_prefix(end);
-    }
-}
-
 /// @brief Reads one `first/width*channels` field.
 /// @param field The field.
 /// @return The block, or the reason the field was refused.
@@ -192,13 +177,10 @@ std::expected<BandPlanRegistry, BandPlanFailure> BandPlanRegistry::parse(std::st
 {
     if (text.size() > max_text_bytes) { return std::unexpected(BandPlanFailure{BandPlanError::too_large}); }
     std::vector<Entry> entries;
-    for (std::size_t line_number = 1; !text.empty(); ++line_number) {
-        const auto end = std::min(text.find('\n'), text.size());
-        const auto line = text.substr(0, end);
-        text.remove_prefix(std::min(end + 1, text.size()));
-        const auto fields = fields_of(line.substr(0, line.find('#')));
-        if (fields.empty()) { continue; }
-        const auto refuse = [line_number](BandPlanError error) { return std::unexpected(BandPlanFailure{error, line_number}); };
+    TableText lines(text);
+    while (const auto line = lines.next()) {
+        const auto& fields = line->fields;
+        const auto refuse = [number = line->number](BandPlanError error) { return std::unexpected(BandPlanFailure{error, number}); };
         if (fields.size() < 3 || !is_name(fields[0])) { return refuse(BandPlanError::syntax); }
         if (std::ranges::any_of(entries, [&fields](const Entry& each) { return each.name == fields[0]; })) {
             return refuse(BandPlanError::duplicate_name);

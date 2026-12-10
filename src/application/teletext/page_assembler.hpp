@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -10,6 +11,18 @@
 #include "application/teletext/teletext_page.hpp"
 
 namespace qvn::application::teletext {
+
+/// @brief The packet number of a page header, X/0.
+inline constexpr std::size_t packet_header = 0;
+/// @brief The first and last packet numbers of the rows of text, X/1 to X/24.
+inline constexpr std::size_t packet_first_text = 1;
+inline constexpr std::size_t packet_last_text = 24;
+/// @brief The packet number of local enhancement data, X/26.
+inline constexpr std::size_t packet_enhancement = 26;
+/// @brief The packet number of the page designation, X/28.
+inline constexpr std::size_t packet_page_designation = 28;
+/// @brief The packet number of the magazine designation, M/29.
+inline constexpr std::size_t packet_magazine_designation = 29;
 
 /// @brief Receives the pages an assembler completes, in the order they end.
 class TeletextPageSink {
@@ -87,14 +100,39 @@ private:
         std::optional<std::uint8_t> designation_fallback;
     };
 
-    void header(const TeletextPacket& packet);
+    /// @brief What a designation packet says: the designation code, 0 or 4, and the first triplet.
+    struct Designation {
+        std::uint8_t code;
+        std::uint32_t triplet;
+    };
+
+    using Handler = void (TeletextPageAssembler::*)(const TeletextPacket&, Magazine&);
+
+    /// @brief Says which handler takes the packets of a range of packet numbers.
+    struct PacketKind {
+        std::size_t first_row;
+        std::size_t last_row;
+        Handler handler;
+    };
+
+    void header(const TeletextPacket& packet, Magazine& magazine);
     [[nodiscard]] std::optional<TeletextPageHeader> read_header(const TeletextPacket& packet) const;
     void text_row(const TeletextPacket& packet, Magazine& magazine);
     void enhancement(const TeletextPacket& packet, Magazine& magazine);
     void page_designation(const TeletextPacket& packet, Magazine& magazine);
     void magazine_designation(const TeletextPacket& packet, Magazine& magazine);
     void finish(Magazine& magazine);
+    [[nodiscard]] std::optional<Designation> read_designation(const TeletextPacket& packet);
     [[nodiscard]] std::optional<std::uint32_t> first_triplet(const TeletextPacket& packet) const;
+
+    /// @brief The packets this assembler understands, by packet number (EN 300 706 clause 9); any other number is ignored.
+    static constexpr std::array<PacketKind, 5> kinds{{
+        {packet_header, packet_header, &TeletextPageAssembler::header},
+        {packet_first_text, packet_last_text, &TeletextPageAssembler::text_row},
+        {packet_enhancement, packet_enhancement, &TeletextPageAssembler::enhancement},
+        {packet_page_designation, packet_page_designation, &TeletextPageAssembler::page_designation},
+        {packet_magazine_designation, packet_magazine_designation, &TeletextPageAssembler::magazine_designation},
+    }};
 
     TeletextPageSink& sink_;
     TeletextAssemblyStats& assembly_;

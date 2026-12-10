@@ -1,11 +1,15 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <spdlog/spdlog.h>
 
@@ -18,7 +22,7 @@
 
 namespace qvn::delivery {
 
-/// @brief Holds the times of the teletext routes.
+/// @brief Holds the times and limits of the teletext routes.
 struct TeletextRouteTimes {
     /// @brief The longest a request may ask to wait for a page, with `wait`.
     std::chrono::milliseconds longest_wait{10'000};
@@ -28,6 +32,43 @@ struct TeletextRouteTimes {
     std::size_t max_streams = 4;
     /// @brief How many requests may wait for a page at once with `wait`, each holding a worker of the frontend.
     std::size_t max_waits = 4;
+};
+
+/// @brief The wait a request asks for with `wait=<ms>`, and the seat it needs while it waits.
+/// @details It is made from the request. A request that asks for no wait needs no seat and is always admitted; one that does is
+/// admitted only while a seat is free, and keeps the seat until the object is destroyed.
+class PageWait final {
+public:
+    /// @brief Reads the wait of a request and takes its seat.
+    /// @param request The request.
+    /// @param times The longest wait; a longer one is cut to it.
+    /// @param seats The limit of the requests that wait.
+    PageWait(const httplib::Request& request, const TeletextRouteTimes& times, SeatLimit& seats);
+
+    PageWait(PageWait&&) = default;
+    PageWait& operator=(PageWait&&) = delete;
+    PageWait(const PageWait&) = delete;
+    PageWait& operator=(const PageWait&) = delete;
+
+    /// @brief Gets whether the request waits at all.
+    /// @return `true` if it asked for a wait.
+    [[nodiscard]] bool waits() const noexcept { return duration_ > std::chrono::milliseconds::zero(); }
+
+    /// @brief Gets the length of the wait.
+    /// @return The wait, zero when none was asked for.
+    [[nodiscard]] std::chrono::milliseconds duration() const noexcept { return duration_; }
+
+    /// @brief Tells whether the request may go on.
+    /// @return `false` when it asked for a wait and no seat was free.
+    [[nodiscard]] bool admitted() const noexcept { return !waits() || seat_.has_value(); }
+
+    /// @brief Answers a request that was not admitted with 503 `teletext.busy`.
+    /// @param response The response to fill.
+    void refuse(httplib::Response& response) const;
+
+private:
+    std::chrono::milliseconds duration_;
+    std::optional<SeatLimit::Seat> seat_;
 };
 
 /// @brief Serves the teletext of the channels of the line-up.
@@ -40,7 +81,7 @@ public:
     /// @brief Makes the group.
     /// @param sessions The table of sessions; it must outlive the group.
     /// @param logger The logger of the host.
-    /// @param times The times of the routes.
+    /// @param times The times and limits of the routes.
     /// @exception std::invalid_argument The logger is null.
     TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<spdlog::logger> logger, TeletextRouteTimes times = {});
 
@@ -61,31 +102,48 @@ public:
     [[nodiscard]] std::size_t waits_open() const noexcept { return waits_.taken(); }
 
 private:
+    using Handler = void (TeletextRoutes::*)(const httplib::Request&, httplib::Response&) const;
+    using FeedFactory = std::function<std::unique_ptr<TeletextFeed>(const application::teletext::TeletextPageCache&)>;
+
+    /// @brief One route: where it is mounted, how the log names it and who answers it.
+    struct Route {
+        Route(std::string pattern_text, std::string_view logged_name, Handler answer)
+            : pattern(std::move(pattern_text)), logged(logged_name), handler(answer), matcher(pattern)
+        {
+        }
+
+        std::string pattern;
+        std::string_view logged;
+        Handler handler;
+        std::regex matcher;
+    };
+
+    /// @brief What a request that gets as far as the cache holds: the session and the wait it asked for.
+    struct Admitted {
+        application::teletext::TeletextLease lease;
+        PageWait wait;
+    };
+
     [[nodiscard]] std::optional<std::uint32_t> channel_of(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(std::uint32_t channel, httplib::Response& response) const;
-    [[nodiscard]] std::chrono::milliseconds wait_of(const httplib::Request& request) const;
+    [[nodiscard]] std::optional<Admitted> admit(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] std::optional<application::teletext::TeletextPage> wait_for_page(const application::teletext::TeletextPageCache& cache,
         const application::teletext::TeletextPageKey& wanted, bool exact, std::chrono::milliseconds wait) const;
     void list(const httplib::Request& request, httplib::Response& response) const;
     void page(const httplib::Request& request, httplib::Response& response) const;
     void events(const httplib::Request& request, httplib::Response& response) const;
     void subtitles(const httplib::Request& request, httplib::Response& response) const;
+    void open_stream(const httplib::Request& request, httplib::Response& response, const FeedFactory& make_feed) const;
     void stream(httplib::Response& response, application::teletext::TeletextLease lease, SeatLimit::Seat seat,
         std::unique_ptr<TeletextFeed> feed) const;
+
     application::teletext::TeletextSessions& sessions_;
     std::shared_ptr<spdlog::logger> logger_;
     TeletextRouteTimes times_;
     DiagnosticChannel diagnostic_;
     mutable SeatLimit streams_;
     mutable SeatLimit waits_;
-    std::string list_text_;
-    std::string page_text_;
-    std::string events_text_;
-    std::string subtitles_text_;
-    std::regex list_path_;
-    std::regex page_path_;
-    std::regex events_path_;
-    std::regex subtitles_path_;
+    std::vector<Route> routes_;
 };
 
 } // namespace qvn::delivery

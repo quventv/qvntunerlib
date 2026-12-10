@@ -30,6 +30,9 @@ qvn_add_tests(qvn_application_tests
         teletext_render_tests.cpp
         teletext_sessions_tests.cpp
         teletext_subtitle_tests.cpp
+        pts_tests.cpp
+        recency_index_tests.cpp
+        use_count_tests.cpp
         text_encoding_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp

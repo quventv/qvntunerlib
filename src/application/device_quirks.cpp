@@ -2,20 +2,26 @@
 
 #include <algorithm>
 #include <array>
-#include <ranges>
-#include <set>
-#include <stdexcept>
-#include <string>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "application/hex_text.hpp"
+#include "application/table_text.hpp"
 
 namespace qvn::application {
 
 namespace {
 
-constexpr std::string_view blanks = " \t\r";
+/// @brief Reads the arguments of one directive into a quirk.
+using DirectiveReader = std::expected<void, QuirkFault> (*)(DeviceQuirk& quirk, std::span<const std::string_view> arguments);
+
+/// @brief Names a directive of a quirk line and the reader of its arguments.
+struct Directive {
+    std::string_view name;
+    DirectiveReader read;
+};
 
 std::optional<DeliverySystem> system_named(std::string_view word)
 {
@@ -33,69 +39,66 @@ std::optional<std::pair<std::uint16_t, std::uint16_t>> identifiers_of(std::strin
     return std::pair{*vendor, *product};
 }
 
-std::vector<std::string_view> words_of(std::string_view line)
+/// @brief Reads `without`: the delivery systems the device cannot tune.
+std::expected<void, QuirkFault> read_without(DeviceQuirk& quirk, std::span<const std::string_view> arguments)
 {
-    std::vector<std::string_view> words;
-    while (true) {
-        const auto start = line.find_first_not_of(blanks);
-        if (start == std::string_view::npos) { return words; }
-        line.remove_prefix(start);
-        const auto end = line.find_first_of(blanks);
-        words.push_back(line.substr(0, end));
-        if (end == std::string_view::npos) { return words; }
-        line.remove_prefix(end);
+    if (arguments.empty()) { return std::unexpected(QuirkFault::no_systems); }
+    for (const auto word : arguments) {
+        const auto system = system_named(word);
+        if (!system.has_value()) { return std::unexpected(QuirkFault::system); }
+        if (!std::ranges::contains(quirk.unusable, *system)) { quirk.unusable.push_back(*system); }
     }
+    return {};
+}
+
+/// @brief The directives of a quirk line. A new kind of quirk is a row here and a reader.
+constexpr std::array directives{Directive{"without", &read_without}};
+
+/// @brief Reads the quirk of one line.
+/// @param fields The fields of the line: the identifiers, a directive and its arguments.
+/// @return The quirk, or what is wrong with the line.
+std::expected<DeviceQuirk, QuirkFault> quirk_of(std::span<const std::string_view> fields)
+{
+    if (fields.size() > DeviceQuirkReader::max_words) { return std::unexpected(QuirkFault::too_large); }
+    const auto ids = identifiers_of(fields[0]);
+    if (!ids.has_value()) { return std::unexpected(QuirkFault::identifier); }
+    const auto directive = fields.size() < 2 ? directives.end() : std::ranges::find(directives, fields[1], &Directive::name);
+    if (directive == directives.end()) { return std::unexpected(QuirkFault::directive); }
+    DeviceQuirk quirk{ids->first, ids->second, {}};
+    if (const auto read = directive->read(quirk, fields.subspan(2)); !read.has_value()) { return std::unexpected(read.error()); }
+    return quirk;
 }
 
 } // namespace
 
-DeviceQuirkTable::DeviceQuirkTable(std::vector<DeviceQuirk> quirks) : quirks_(std::move(quirks))
+std::expected<void, QuirkFault> DeviceQuirkTable::add(DeviceQuirk quirk)
 {
-    std::set<std::pair<std::uint16_t, std::uint16_t>> seen;
-    for (const auto& quirk : quirks_) {
-        if (!seen.emplace(quirk.vendor_id, quirk.product_id).second) { throw std::invalid_argument("device quirk table"); }
-    }
+    const std::pair key{quirk.vendor_id, quirk.product_id};
+    if (!quirks_.emplace(key, std::move(quirk)).second) { return std::unexpected(QuirkFault::duplicate); }
+    return {};
 }
 
 std::optional<DeviceQuirk> DeviceQuirkTable::find(std::optional<std::uint16_t> vendor_id, std::optional<std::uint16_t> product_id) const
 {
     if (!vendor_id.has_value() || !product_id.has_value()) { return std::nullopt; }
-    const auto found = std::ranges::find_if(quirks_, [&](const DeviceQuirk& each) { return each.vendor_id == *vendor_id && each.product_id == *product_id; });
+    const auto found = quirks_.find({*vendor_id, *product_id});
     if (found == quirks_.end()) { return std::nullopt; }
-    return *found;
+    return found->second;
 }
 
 std::expected<DeviceQuirkTable, QuirkError> DeviceQuirkReader::read(std::string_view text) const
 {
     if (text.size() > max_text_bytes) { return std::unexpected(QuirkError{0, QuirkFault::too_large}); }
-    std::vector<DeviceQuirk> quirks;
-    std::set<std::pair<std::uint16_t, std::uint16_t>> seen;
-    std::size_t number = 0;
-    while (!text.empty()) {
-        const auto end = text.find('\n');
-        std::string_view line = text.substr(0, end);
-        text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-        ++number;
-        line = line.substr(0, line.find('#'));
-        const auto words = words_of(line);
-        if (words.empty()) { continue; }
-        const auto fail = [number](QuirkFault fault) { return std::unexpected(QuirkError{number, fault}); };
-        if (words.size() > max_words) { return fail(QuirkFault::too_large); }
-        const auto ids = identifiers_of(words[0]);
-        if (!ids.has_value()) { return fail(QuirkFault::identifier); }
-        if (words.size() < 2 || words[1] != "without") { return fail(QuirkFault::directive); }
-        if (words.size() == 2) { return fail(QuirkFault::no_systems); }
-        DeviceQuirk quirk{ids->first, ids->second, {}};
-        for (const auto word : words | std::views::drop(2)) {
-            const auto system = system_named(word);
-            if (!system.has_value()) { return fail(QuirkFault::system); }
-            if (!std::ranges::contains(quirk.unusable, *system)) { quirk.unusable.push_back(*system); }
-        }
-        if (!seen.emplace(quirk.vendor_id, quirk.product_id).second) { return fail(QuirkFault::duplicate); }
-        if (quirks.size() == max_quirks) { return fail(QuirkFault::too_large); }
-        quirks.push_back(std::move(quirk));
+    DeviceQuirkTable table;
+    TableText lines(text);
+    while (const auto line = lines.next()) {
+        const auto fail = [number = line->number](QuirkFault fault) { return std::unexpected(QuirkError{number, fault}); };
+        auto quirk = quirk_of(line->fields);
+        if (!quirk.has_value()) { return fail(quirk.error()); }
+        if (const auto added = table.add(std::move(*quirk)); !added.has_value()) { return fail(added.error()); }
+        if (table.size() > max_quirks) { return fail(QuirkFault::too_large); }
     }
-    return DeviceQuirkTable(std::move(quirks));
+    return table;
 }
 
 std::expected<DevicePassport, TunerError> QuirkedDeviceProbe::probe(const TunerDevice& device, std::size_t ordinal) const

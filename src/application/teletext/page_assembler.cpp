@@ -1,5 +1,6 @@
 #include "application/teletext/page_assembler.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace qvn::application::teletext {
@@ -11,6 +12,22 @@ constexpr std::size_t header_bytes = 8;
 constexpr unsigned basic_page_function = 0;
 constexpr unsigned odd_parity_coding = 0;
 
+/// @brief Reads the character set designation from the first triplet of a designation packet: bits 8 to 14.
+/// @param triplet The first triplet.
+/// @return The seven bits.
+constexpr std::uint8_t designated_sets(std::uint32_t triplet) noexcept
+{
+    return static_cast<std::uint8_t>((triplet >> 7) & 0x7FU);
+}
+
+/// @brief Reads the national option from the last nibble of a header, which sends C12, C13 and C14 as its bits 1 to 3.
+/// @param nibble The nibble.
+/// @return The three bits with C12 as the most significant.
+constexpr std::uint8_t national_option_of(std::uint8_t nibble) noexcept
+{
+    return static_cast<std::uint8_t>((((nibble >> 1) & 1U) << 2) | (((nibble >> 2) & 1U) << 1) | ((nibble >> 3) & 1U));
+}
+
 } // namespace
 
 void TeletextPageAssembler::packet(const TeletextPacket& packet)
@@ -19,20 +36,12 @@ void TeletextPageAssembler::packet(const TeletextPacket& packet)
         ++assembly_.ignored_packets;
         return;
     }
-    Magazine& magazine = magazines_[packet.magazine - 1U];
-    if (packet.row == 0) {
-        header(packet);
-    } else if (packet.row <= 24) {
-        text_row(packet, magazine);
-    } else if (packet.row == 26) {
-        enhancement(packet, magazine);
-    } else if (packet.row == 28) {
-        page_designation(packet, magazine);
-    } else if (packet.row == 29) {
-        magazine_designation(packet, magazine);
-    } else {
+    const auto kind = std::ranges::find_if(kinds, [&packet](const PacketKind& each) { return packet.row >= each.first_row && packet.row <= each.last_row; });
+    if (kind == kinds.end()) {
         ++assembly_.ignored_packets;
+        return;
     }
+    (this->*kind->handler)(packet, magazines_[packet.magazine - 1U]);
 }
 
 void TeletextPageAssembler::flush()
@@ -40,20 +49,20 @@ void TeletextPageAssembler::flush()
     for (Magazine& magazine : magazines_) { finish(magazine); }
 }
 
-void TeletextPageAssembler::header(const TeletextPacket& packet)
+void TeletextPageAssembler::header(const TeletextPacket& packet, Magazine& magazine)
 {
     const auto parsed = read_header(packet);
     if (!parsed.has_value()) {
-        // The header that would have ended the page in progress is lost; its rows must not join the next page.
+        // Close the page in progress; its rows must not join the next.
         ++assembly_.unreadable_headers;
-        finish(magazines_[packet.magazine - 1U]);
+        finish(magazine);
         return;
     }
     ++assembly_.headers;
     if (parsed->serial) {
         for (Magazine& each : magazines_) { finish(each); }
     } else {
-        finish(magazines_[packet.magazine - 1U]);
+        finish(magazine);
     }
     if (parsed->page == filler_page) {
         ++assembly_.filler_headers;
@@ -63,7 +72,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet)
     building.content.header = *parsed;
     building.content.rows[0] = packet.data;
     building.content.pts = packet.pts;
-    magazines_[packet.magazine - 1U].building = std::move(building);
+    magazine.building = std::move(building);
 }
 
 std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const TeletextPacket& packet) const
@@ -85,8 +94,9 @@ std::optional<TeletextPageHeader> TeletextPageAssembler::read_header(const Telet
         .interrupted = (nibble[6] & 4U) != 0,
         .inhibit_display = (nibble[6] & 8U) != 0,
         .serial = (nibble[7] & 1U) != 0,
-        .national_option = static_cast<std::uint8_t>((((nibble[7] >> 1) & 1U) << 2) | (((nibble[7] >> 2) & 1U) << 1) | ((nibble[7] >> 3) & 1U))};
+        .national_option = national_option_of(nibble[7])};
 }
+
 void TeletextPageAssembler::text_row(const TeletextPacket& packet, Magazine& magazine)
 {
     if (!magazine.building.has_value()) {
@@ -116,53 +126,45 @@ void TeletextPageAssembler::page_designation(const TeletextPacket& packet, Magaz
         ++assembly_.orphan_packets;
         return;
     }
-    const auto code = nibbles_.decode(packet.data[0]);
-    if (!code.has_value()) {
-        ++assembly_.unreadable_enhancements;
-        return;
-    }
-    if (*code != 0 && *code != 4) {
-        ++assembly_.ignored_packets;
-        return;
-    }
-    const auto triplet = first_triplet(packet);
-    if (!triplet.has_value()) {
-        ++assembly_.unreadable_enhancements;
-        return;
-    }
+    const auto read = read_designation(packet);
+    if (!read.has_value()) { return; }
     Building& building = *magazine.building;
-    if ((*triplet & 0x0FU) != basic_page_function || ((*triplet >> 4) & 0x07U) != odd_parity_coding) {
+    if ((read->triplet & 0x0FU) != basic_page_function || ((read->triplet >> 4) & 0x07U) != odd_parity_coding) {
         building.text = false;
         return;
     }
-    const auto sets = static_cast<std::uint8_t>((*triplet >> 7) & 0x7FU);
-    (*code == 0 ? building.page_designation : building.page_designation_fallback) = sets;
+    (read->code == 0 ? building.page_designation : building.page_designation_fallback) = designated_sets(read->triplet);
 }
 
 void TeletextPageAssembler::magazine_designation(const TeletextPacket& packet, Magazine& magazine)
 {
+    const auto read = read_designation(packet);
+    if (!read.has_value()) { return; }
+    if ((read->triplet & 0x7FU) != 0) {
+        ++assembly_.ignored_packets;
+        return;
+    }
+    (read->code == 0 ? magazine.designation : magazine.designation_fallback) = designated_sets(read->triplet);
+}
+
+std::optional<TeletextPageAssembler::Designation> TeletextPageAssembler::read_designation(const TeletextPacket& packet)
+{
     const auto code = nibbles_.decode(packet.data[0]);
     if (!code.has_value()) {
         ++assembly_.unreadable_enhancements;
-        return;
+        return std::nullopt;
     }
     if (*code != 0 && *code != 4) {
         ++assembly_.ignored_packets;
-        return;
+        return std::nullopt;
     }
     const auto triplet = first_triplet(packet);
     if (!triplet.has_value()) {
         ++assembly_.unreadable_enhancements;
-        return;
+        return std::nullopt;
     }
-    if ((*triplet & 0x7FU) != 0) {
-        ++assembly_.ignored_packets;
-        return;
-    }
-    const auto sets = static_cast<std::uint8_t>((*triplet >> 7) & 0x7FU);
-    (*code == 0 ? magazine.designation : magazine.designation_fallback) = sets;
+    return Designation{*code, *triplet};
 }
-
 std::optional<std::uint32_t> TeletextPageAssembler::first_triplet(const TeletextPacket& packet) const
 {
     const std::uint32_t word = packet.data[1] | (std::uint32_t{packet.data[2]} << 8) | (std::uint32_t{packet.data[3]} << 16);
@@ -178,15 +180,9 @@ void TeletextPageAssembler::finish(Magazine& magazine)
         ++assembly_.non_text_pages;
         return;
     }
-    if (building.page_designation.has_value()) {
-        building.content.designation = building.page_designation;
-    } else if (building.page_designation_fallback.has_value()) {
-        building.content.designation = building.page_designation_fallback;
-    } else if (magazine.designation.has_value()) {
-        building.content.designation = magazine.designation;
-    } else {
-        building.content.designation = magazine.designation_fallback;
-    }
+    building.content.designation = building.page_designation.or_else([&] { return building.page_designation_fallback; })
+                                      .or_else([&] { return magazine.designation; })
+                                      .or_else([&] { return magazine.designation_fallback; });
     const TeletextPage page = renderer_.render(building.content, rendering_);
     ++assembly_.pages;
     sink_.page(page);

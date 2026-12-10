@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/tuner.hpp"
@@ -23,8 +24,8 @@ public:
     /// @brief The most characters a text keeps.
     static constexpr std::size_t max_length = 64;
 
-    /// @brief The longest run of digits a text keeps; a longer one is taken out whole.
-    static constexpr std::size_t longest_digit_run = 5;
+    /// @brief The shortest run of digits that is taken out of a text whole, since it may be a serial number.
+    static constexpr std::size_t shortest_digit_run_removed = 6;
 
     /// @brief The most characters of a driver text that are read.
     static constexpr std::size_t max_scanned = 1024;
@@ -66,7 +67,7 @@ enum class PassportPlatform {
     case PassportPlatform::macos: return "macos";
     case PassportPlatform::network: return "network";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names how a probe step ended.
@@ -92,7 +93,7 @@ enum class ProbeResult {
     case ProbeResult::failed: return "failed";
     case ProbeResult::skipped: return "skipped";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names what a measurement reports.
@@ -118,7 +119,7 @@ enum class MeasureKind {
     case MeasureKind::snr: return "snr";
     case MeasureKind::ber: return "ber";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names the unit a measurement is read in.
@@ -147,7 +148,7 @@ enum class MeasureUnit {
     case MeasureUnit::raw: return "raw";
     case MeasureUnit::count: return "count";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names how far a measurement can be trusted as a physical quantity.
@@ -170,7 +171,7 @@ enum class MeasureScale {
     case MeasureScale::uncalibrated: return "uncalibrated";
     case MeasureScale::unknown: return "unknown";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names where a measurement is read from.
@@ -199,7 +200,7 @@ enum class MeasureSource {
     case MeasureSource::usb_socket: return "usb-socket";
     case MeasureSource::sat_ip: return "sat-ip";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names a delivery system as TSDuck, and so the tuner inventory, spells it.
@@ -270,22 +271,76 @@ enum class DeliverySystem {
     case DeliverySystem::dab: return "DAB";
     case DeliverySystem::dss: return "DSS";
     }
-    return "unknown";
+    std::unreachable();
 }
 
-/// @brief Every delivery system, in the order of the enumeration; the one list the readers and the tables of the library walk.
-inline constexpr auto all_delivery_systems = std::to_array({DeliverySystem::dvb_s, DeliverySystem::dvb_s2, DeliverySystem::dvb_s_turbo,
-    DeliverySystem::dvb_t, DeliverySystem::dvb_t2, DeliverySystem::dvb_c, DeliverySystem::dvb_c_annex_b, DeliverySystem::dvb_c_annex_c,
-    DeliverySystem::dvb_c2, DeliverySystem::dvb_h, DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc,
-    DeliverySystem::atsc_mh, DeliverySystem::dtmb, DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss});
+/// @brief The unit a Linux frontend reports the frequencies of a delivery system in.
+enum class FrequencyUnit {
+    /// @brief Hertz, as terrestrial and cable systems are counted.
+    hertz,
+    /// @brief Kilohertz, as satellite systems are counted.
+    kilohertz,
+};
+
+/// @brief What the library knows about how a delivery system is received.
+struct DeliveryTraits {
+    /// @brief The system the row describes.
+    DeliverySystem system;
+    /// @brief The unit its frequencies are reported in.
+    FrequencyUnit frequency_unit;
+    /// @brief Whether a carrier has a symbol rate.
+    bool symbol_rate;
+    /// @brief Whether a carrier holds pipes that a receiver selects among.
+    bool pipes;
+    /// @brief Whether the modulations are vestigial sideband ones.
+    bool vestigial;
+};
+
+/// @brief One row for each delivery system, in the order of the enumeration. A new system is a row here, and nothing answers false for it.
+inline constexpr std::array<DeliveryTraits, 19> delivery_traits{{
+    {DeliverySystem::dvb_s, FrequencyUnit::kilohertz, true, false, false},
+    {DeliverySystem::dvb_s2, FrequencyUnit::kilohertz, true, true, false},
+    {DeliverySystem::dvb_s_turbo, FrequencyUnit::kilohertz, true, false, false},
+    {DeliverySystem::dvb_t, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::dvb_t2, FrequencyUnit::hertz, false, true, false},
+    {DeliverySystem::dvb_c, FrequencyUnit::hertz, true, false, false},
+    {DeliverySystem::dvb_c_annex_b, FrequencyUnit::hertz, true, false, false},
+    {DeliverySystem::dvb_c_annex_c, FrequencyUnit::hertz, true, false, false},
+    {DeliverySystem::dvb_c2, FrequencyUnit::hertz, true, true, false},
+    {DeliverySystem::dvb_h, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::isdb_s, FrequencyUnit::kilohertz, true, false, false},
+    {DeliverySystem::isdb_t, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::isdb_c, FrequencyUnit::hertz, true, false, false},
+    {DeliverySystem::atsc, FrequencyUnit::hertz, false, false, true},
+    {DeliverySystem::atsc_mh, FrequencyUnit::hertz, false, false, true},
+    {DeliverySystem::dtmb, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::cmmb, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::dab, FrequencyUnit::hertz, false, false, false},
+    {DeliverySystem::dss, FrequencyUnit::kilohertz, true, false, false},
+}};
 static_assert(
     [] {
-        for (std::size_t at = 0; at < all_delivery_systems.size(); ++at) {
-            if (static_cast<std::size_t>(all_delivery_systems[at]) != at) { return false; }
+        for (std::size_t at = 0; at < delivery_traits.size(); ++at) {
+            if (static_cast<std::size_t>(delivery_traits[at].system) != at) { return false; }
         }
-        return all_delivery_systems.size() == static_cast<std::size_t>(DeliverySystem::dss) + 1;
+        return delivery_traits.size() == static_cast<std::size_t>(DeliverySystem::dss) + 1;
     }(),
-    "all_delivery_systems must list the enumeration in order");
+    "delivery_traits must have one row for each system, in the order of the enumeration");
+
+/// @brief Gets how a delivery system is received.
+/// @param system The system.
+/// @return Its row of `delivery_traits`.
+[[nodiscard]] constexpr const DeliveryTraits& traits_of(DeliverySystem system) noexcept
+{
+    return delivery_traits[static_cast<std::size_t>(system)];
+}
+
+/// @brief Every delivery system, in the order of the enumeration, as the rows of `delivery_traits` name them.
+inline constexpr auto all_delivery_systems = [] {
+    std::array<DeliverySystem, delivery_traits.size()> systems{};
+    for (std::size_t at = 0; at < systems.size(); ++at) { systems[at] = delivery_traits[at].system; }
+    return systems;
+}();
 /// @brief Names a modulation a frontend is stated to receive.
 enum class Modulation {
     /// @brief QPSK.
@@ -330,7 +385,7 @@ enum class Modulation {
     case Modulation::apsk_16: return "16APSK";
     case Modulation::apsk_32: return "32APSK";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names a step of a probe.
@@ -365,7 +420,7 @@ enum class ProbeStepKind {
     case ProbeStepKind::vendor_registry: return "vendor-registry";
     case ProbeStepKind::trial: return "trial";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Names a condition a probe noticed and went on from.
@@ -397,7 +452,7 @@ enum class PassportNotice {
     case PassportNotice::statistics_not_reported: return "STATISTICS_NOT_REPORTED";
     case PassportNotice::quirk_applied: return "QUIRK_APPLIED";
     }
-    return "unknown";
+    std::unreachable();
 }
 /// @brief Holds an inclusive range of a quantity.
 struct ValueRange {

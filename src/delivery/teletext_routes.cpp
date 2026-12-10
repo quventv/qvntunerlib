@@ -3,17 +3,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
-#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "application/decimal_text.hpp"
 #include "application/handled_exception.hpp"
 #include "application/hex_text.hpp"
 #include "delivery/json_text.hpp"
-#include "delivery/teletext_feeds.hpp"
 
 namespace qvn::delivery {
 
@@ -27,13 +27,8 @@ using application::teletext::TeletextPageKey;
 constexpr const char* json_type = "application/json";
 constexpr const char* stream_type = "text/event-stream";
 
-constexpr std::string_view channel_path = R"(/api/v1/channels/(\d{1,9})/teletext)";
+constexpr std::string_view channel_path = R"(/api/v1/channels/(\d{1,20})/teletext)";
 constexpr std::string_view page_label = "([1-8][0-9a-fA-F]{2})";
-
-std::string list_pattern() { return std::string(channel_path); }
-std::string page_pattern() { return std::string(channel_path) + "/" + std::string(page_label) + "(?:/([0-9a-fA-F]{4}))?"; }
-std::string events_pattern() { return std::string(channel_path) + "/events"; }
-std::string subtitles_pattern() { return std::string(channel_path) + "/subtitles/" + std::string(page_label); }
 
 /// @brief Gets the status a refusal of a session answers with.
 /// @param error The refusal.
@@ -52,32 +47,52 @@ int status_of(TeletextOpenError error) noexcept
     case TeletextOpenError::opening:
     case TeletextOpenError::failed: return httplib::StatusCode::ServiceUnavailable_503;
     }
-    return httplib::StatusCode::ServiceUnavailable_503;
+    std::unreachable();
+}
+
+/// @brief Gets how loud a refusal of a session is logged: what a client causes is Debug, what the device causes is Warn.
+/// @param error The refusal.
+/// @return The level.
+spdlog::level::level_enum level_of(TeletextOpenError error) noexcept
+{
+    switch (error) {
+    case TeletextOpenError::absent:
+    case TeletextOpenError::unknown_channel:
+    case TeletextOpenError::cancelled:
+    case TeletextOpenError::tuner_busy:
+    case TeletextOpenError::plp_required:
+    case TeletextOpenError::plp_unsupported: return spdlog::level::debug;
+    case TeletextOpenError::session_limit:
+    case TeletextOpenError::no_signal:
+    case TeletextOpenError::opening:
+    case TeletextOpenError::failed: return spdlog::level::warn;
+    }
+    std::unreachable();
 }
 
 /// @brief Writes a refusal as the document every route of the native interface uses.
-void refuse(httplib::Response& response, int status, std::string_view code)
+void write_refusal(httplib::Response& response, int status, std::string_view code)
 {
     response.status = status;
     response.set_content(std::format(R"({{"code":{}}})", JsonText().quoted(code)), json_type);
 }
 
-/// @brief Refuses a request that found no free seat.
-void refuse_busy(httplib::Response& response)
-{
-    refuse(response, httplib::StatusCode::ServiceUnavailable_503, "teletext.busy");
-}
-
 /// @brief Refuses a page number that cannot exist.
 void refuse_page(httplib::Response& response)
 {
-    refuse(response, httplib::StatusCode::NotFound_404, "teletext.page_unknown");
+    write_refusal(response, httplib::StatusCode::NotFound_404, "teletext.page_unknown");
+}
+
+/// @brief Refuses a request that found no free seat.
+void refuse_busy(httplib::Response& response)
+{
+    write_refusal(response, httplib::StatusCode::ServiceUnavailable_503, "teletext.busy");
 }
 
 /// @brief Reads the page number of a request: the magazine digit and the two hexadecimal digits.
 /// @param text The three characters.
 /// @param subcode The sub-code the key carries.
-/// @return The key, or nothing for the filler page 0xFF.
+/// @return The key, or nothing for the filler page 0xFF or digits that are not hexadecimal.
 std::optional<TeletextPageKey> page_of(std::string_view text, std::uint16_t subcode)
 {
     const auto number = application::HexText(text.substr(1)).as<std::uint8_t>();
@@ -85,52 +100,74 @@ std::optional<TeletextPageKey> page_of(std::string_view text, std::uint16_t subc
     return TeletextPageKey{static_cast<std::uint8_t>(text.front() - '0'), *number, subcode};
 }
 
-/// @brief Takes a seat of a limit when a request asks for the wait it is for.
-/// @param limit The limit.
-/// @param asked Whether the request asks for it.
-/// @return The seat, or nothing when none was asked for or none is free; `asked` tells which.
-std::optional<SeatLimit::Seat> seat_if(SeatLimit& limit, bool asked)
+/// @brief Writes what a step of a feed gives.
+/// @param sink Where the response goes.
+/// @param outcome The step.
+/// @return `false` when the client has gone.
+bool write_step(httplib::DataSink& sink, const FeedOutcome& outcome)
 {
-    return asked ? limit.take() : std::optional<SeatLimit::Seat>();
+    return std::visit(
+        [&sink]([[maybe_unused]] const auto& step) {
+            using Step = std::decay_t<decltype(step)>;
+            std::string_view text = keep_alive_line;
+            if constexpr (!std::is_same_v<Step, FeedIdle>) { text = step.text; }
+            if (!text.empty() && !sink.write(text.data(), text.size())) { return false; }
+            if constexpr (std::is_same_v<Step, FeedEnd>) { sink.done(); }
+            return true;
+        },
+        outcome);
 }
 
 } // namespace
 
+PageWait::PageWait(const httplib::Request& request, const TeletextRouteTimes& times, SeatLimit& seats)
+    : duration_(std::chrono::milliseconds::zero())
+{
+    const auto asked = DecimalText(request.get_param_value("wait")).as<std::uint32_t>();
+    if (asked.has_value()) { duration_ = std::min(std::chrono::milliseconds(*asked), times.longest_wait); }
+    if (waits()) { seat_ = seats.take(); }
+}
+
+void PageWait::refuse(httplib::Response& response) const
+{
+    refuse_busy(response);
+}
+
 TeletextRoutes::TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<spdlog::logger> logger, TeletextRouteTimes times)
-    : sessions_(sessions), logger_(std::move(logger)), times_(times), streams_(times.max_streams), waits_(times.max_waits),
-      list_text_(list_pattern()), page_text_(page_pattern()), events_text_(events_pattern()), subtitles_text_(subtitles_pattern()),
-      list_path_(list_text_), page_path_(page_text_), events_path_(events_text_), subtitles_path_(subtitles_text_)
+    : sessions_(sessions), logger_(std::move(logger)), times_(times), streams_(times.max_streams), waits_(times.max_waits)
 {
     if (!logger_) { throw std::invalid_argument("teletext routes logger"); }
+    const std::string channel(channel_path);
+    routes_.emplace_back(channel, "/api/v1/channels/<n>/teletext", &TeletextRoutes::list);
+    routes_.emplace_back(channel + "/events", "/api/v1/channels/<n>/teletext/events", &TeletextRoutes::events);
+    routes_.emplace_back(channel + "/subtitles/" + std::string(page_label), "/api/v1/channels/<n>/teletext/subtitles/<page>", &TeletextRoutes::subtitles);
+    routes_.emplace_back(channel + "/" + std::string(page_label) + "(?:/([0-9a-fA-F]{4}))?", "/api/v1/channels/<n>/teletext/<page>", &TeletextRoutes::page);
 }
 
 void TeletextRoutes::mount(httplib::Server& server, const BearerToken&)
 {
-    server.Get(list_text_, [this](const httplib::Request& request, httplib::Response& response) { list(request, response); });
-    server.Get(page_text_, [this](const httplib::Request& request, httplib::Response& response) { page(request, response); });
-    server.Get(events_text_, [this](const httplib::Request& request, httplib::Response& response) { events(request, response); });
-    server.Get(subtitles_text_, [this](const httplib::Request& request, httplib::Response& response) { subtitles(request, response); });
+    for (const Route& route : routes_) {
+        server.Get(route.pattern, [this, handler = route.handler](const httplib::Request& request, httplib::Response& response) { (this->*handler)(request, response); });
+    }
 }
 
 std::optional<std::string_view> TeletextRoutes::log_route(const httplib::Request& request) const
 {
-    if (std::regex_match(request.path, list_path_)) { return "/api/v1/channels/<n>/teletext"; }
-    if (std::regex_match(request.path, events_path_)) { return "/api/v1/channels/<n>/teletext/events"; }
-    if (std::regex_match(request.path, subtitles_path_)) { return "/api/v1/channels/<n>/teletext/subtitles/<page>"; }
-    if (std::regex_match(request.path, page_path_)) { return "/api/v1/channels/<n>/teletext/<page>"; }
-    return std::nullopt;
+    const auto found = std::ranges::find_if(routes_, [&request](const Route& route) { return std::regex_match(request.path, route.matcher); });
+    if (found == routes_.end()) { return std::nullopt; }
+    return found->logged;
 }
 
 std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& request, httplib::Response& response) const
 {
     const auto number = DecimalText(request.matches[1].str()).as<std::uint32_t>();
     if (!number.has_value()) {
-        refuse(response, httplib::StatusCode::NotFound_404, "channel.unknown");
+        write_refusal(response, httplib::StatusCode::BadRequest_400, "channel.invalid");
         return std::nullopt;
     }
     if (!sessions_.carries(*number)) {
-        diagnostic_.run([&] { SPDLOG_LOGGER_WARN(logger_, "Teletext of channel {} was refused: {}.", *number, application::teletext::code_of(TeletextOpenError::absent)); });
-        refuse(response, httplib::StatusCode::NotFound_404, application::teletext::code_of(TeletextOpenError::absent));
+        diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was refused: {}.", *number, application::teletext::code_of(TeletextOpenError::absent)); });
+        write_refusal(response, httplib::StatusCode::NotFound_404, application::teletext::code_of(TeletextOpenError::absent));
         return std::nullopt;
     }
     return *number;
@@ -144,34 +181,36 @@ std::optional<TeletextLease> TeletextRoutes::open_channel(std::uint32_t channel,
             diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was asked for.", channel); });
             return std::move(*lease);
         }
-        diagnostic_.run([&] { SPDLOG_LOGGER_WARN(logger_, "Teletext of channel {} was refused: {}.", channel, application::teletext::code_of(lease.error())); });
-        refuse(response, status_of(lease.error()), application::teletext::code_of(lease.error()));
+        const auto code = application::teletext::code_of(lease.error());
+        diagnostic_.run([&] { SPDLOG_LOGGER_CALL(logger_, level_of(lease.error()), "Teletext of channel {} was refused: {}.", channel, code); });
+        write_refusal(response, status_of(lease.error()), code);
     } catch (...) {
         diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "Teletext of channel {} could not be opened: {}.", channel, application::HandledException().text()); });
-        refuse(response, httplib::StatusCode::ServiceUnavailable_503, "tuner.failed");
+        write_refusal(response, httplib::StatusCode::ServiceUnavailable_503, "tuner.failed");
     }
     return std::nullopt;
 }
 
-std::chrono::milliseconds TeletextRoutes::wait_of(const httplib::Request& request) const
+std::optional<TeletextRoutes::Admitted> TeletextRoutes::admit(const httplib::Request& request, httplib::Response& response) const
 {
-    const auto asked = DecimalText(request.get_param_value("wait")).as<std::uint32_t>();
-    if (!asked.has_value()) { return std::chrono::milliseconds::zero(); }
-    return std::min(std::chrono::milliseconds(*asked), times_.longest_wait);
+    const auto channel = channel_of(request, response);
+    if (!channel.has_value()) { return std::nullopt; }
+    PageWait wait(request, times_, waits_);
+    if (!wait.admitted()) {
+        wait.refuse(response);
+        return std::nullopt;
+    }
+    auto lease = open_channel(*channel, response);
+    if (!lease.has_value()) { return std::nullopt; }
+    return Admitted{std::move(*lease), std::move(wait)};
 }
 
 void TeletextRoutes::list(const httplib::Request& request, httplib::Response& response) const
 {
-    const auto channel = channel_of(request, response);
-    if (!channel.has_value()) { return; }
-    const auto wait = wait_of(request);
-    const bool waits = wait > std::chrono::milliseconds::zero();
-    const auto seat = seat_if(waits_, waits);
-    if (waits && !seat.has_value()) { return refuse_busy(response); }
-    const auto lease = open_channel(*channel, response);
-    if (!lease.has_value()) { return; }
-    const auto& cache = (*lease)->cache();
-    if (waits && cache.keys().empty()) { static_cast<void>(cache.wait_for_change(0, wait)); }
+    const auto admitted = admit(request, response);
+    if (!admitted.has_value()) { return; }
+    const auto& cache = admitted->lease->cache();
+    if (admitted->wait.waits() && cache.keys().empty()) { static_cast<void>(cache.wait_for_change(0, admitted->wait.duration())); }
     const auto sequence = cache.sequence();
     response.set_content(TeletextDocuments().list(cache.keys(), sequence), json_type);
 }
@@ -196,45 +235,41 @@ std::optional<application::teletext::TeletextPage> TeletextRoutes::wait_for_page
 void TeletextRoutes::page(const httplib::Request& request, httplib::Response& response) const
 {
     const bool exact = request.matches[3].matched;
-    const std::uint16_t subcode = exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>().value_or(0) : 0;
-    const auto wanted = page_of(request.matches[2].str(), subcode);
+    const std::optional<std::uint16_t> subcode = exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>() : std::optional<std::uint16_t>(0);
+    const auto wanted = subcode.has_value() ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
     if (!wanted.has_value()) { return refuse_page(response); }
-    const auto channel = channel_of(request, response);
-    if (!channel.has_value()) { return; }
-    const auto wait = wait_of(request);
-    const bool waits = wait > std::chrono::milliseconds::zero();
-    const auto seat = seat_if(waits_, waits);
-    if (waits && !seat.has_value()) { return refuse_busy(response); }
-    const auto lease = open_channel(*channel, response);
-    if (!lease.has_value()) { return; }
-    const auto found = wait_for_page((*lease)->cache(), *wanted, exact, wait);
+    const auto admitted = admit(request, response);
+    if (!admitted.has_value()) { return; }
+    const auto found = wait_for_page(admitted->lease->cache(), *wanted, exact, admitted->wait.duration());
     if (!found.has_value()) { return refuse_page(response); }
     response.set_content(TeletextDocuments().page(*found), json_type);
 }
 
 void TeletextRoutes::events(const httplib::Request& request, httplib::Response& response) const
 {
-    const auto channel = channel_of(request, response);
-    if (!channel.has_value()) { return; }
-    auto seat = streams_.take();
-    if (!seat.has_value()) { return refuse_busy(response); }
-    auto lease = open_channel(*channel, response);
-    if (!lease.has_value()) { return; }
-    auto feed = std::make_unique<TeletextEventFeed>((*lease)->cache(), times_.keep_alive);
-    stream(response, std::move(*lease), std::move(*seat), std::move(feed));
+    open_stream(request, response, [this](const application::teletext::TeletextPageCache& cache) {
+        return std::make_unique<TeletextEventFeed>(cache, times_.keep_alive);
+    });
 }
 
 void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Response& response) const
 {
     const auto wanted = page_of(request.matches[2].str(), 0);
     if (!wanted.has_value()) { return refuse_page(response); }
+    open_stream(request, response, [this, wanted](const application::teletext::TeletextPageCache& cache) {
+        return std::make_unique<TeletextSubtitleFeed>(cache, wanted->magazine, wanted->page, times_.keep_alive);
+    });
+}
+
+void TeletextRoutes::open_stream(const httplib::Request& request, httplib::Response& response, const FeedFactory& make_feed) const
+{
     const auto channel = channel_of(request, response);
     if (!channel.has_value()) { return; }
     auto seat = streams_.take();
     if (!seat.has_value()) { return refuse_busy(response); }
     auto lease = open_channel(*channel, response);
     if (!lease.has_value()) { return; }
-    auto feed = std::make_unique<TeletextSubtitleFeed>((*lease)->cache(), wanted->magazine, wanted->page, times_.keep_alive);
+    auto feed = make_feed((*lease)->cache());
     stream(response, std::move(*lease), std::move(*seat), std::move(feed));
 }
 
@@ -250,10 +285,7 @@ void TeletextRoutes::stream(httplib::Response& response, TeletextLease lease, Se
     response.set_header("Cache-Control", "no-store");
     response.set_chunked_content_provider(stream_type, [this, held](std::size_t, httplib::DataSink& sink) {
         try {
-            const FeedChunk chunk = held->feed->next();
-            if (!chunk.text.empty() && !sink.write(chunk.text.data(), chunk.text.size())) { return false; }
-            if (chunk.done) { sink.done(); }
-            return true;
+            return write_step(sink, held->feed->next());
         } catch (...) {
             diagnostic_.run([&] { SPDLOG_LOGGER_ERROR(logger_, "A teletext stream could not continue: {}.", application::HandledException().text()); });
             return false;

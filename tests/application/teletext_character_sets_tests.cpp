@@ -139,7 +139,7 @@ TEST_CASE("A designation of default sets selects the Latin sub-set of table 32",
         Case{4, 3, true, NationalOption::lettish_lithuanian}, Case{4, 6, true, NationalOption::czech_slovak}, Case{6, 6, true, NationalOption::turkish},
         Case{8, 0, true, NationalOption::english}, Case{8, 4, true, NationalOption::french});
     INFO(each.group << " " << each.option);
-    const auto designation = sets.designate(each.group, each.option);
+    const auto designation = sets.designate(SetSelection{each.group, each.option});
     REQUIRE(designation.latin_g0.has_value());
     CHECK(*designation.latin_g0 == each.expected);
 }
@@ -154,7 +154,7 @@ TEST_CASE("A reserved entry, a set without a table here and a value out of range
         Case{4, 7}, Case{5, 0}, Case{5, 7}, Case{6, 0}, Case{6, 7}, Case{7, 3}, Case{8, 7}, Case{8, 1}, Case{9, 0}, Case{10, 5}, Case{10, 7},
         Case{11, 0}, Case{15, 7}, Case{16, 0}, Case{0, 8}, Case{255, 255});
     INFO(each.group << " " << each.option);
-    CHECK_FALSE(sets.designate(each.group, each.option).latin_g0.has_value());
+    CHECK_FALSE(sets.designate(SetSelection{each.group, each.option}).latin_g0.has_value());
 }
 
 TEST_CASE("The G2 set is Latin only where tables 32 and 34 pair it with a Latin G0 set", "[teletext][charset]")
@@ -169,5 +169,23 @@ TEST_CASE("The G2 set is Latin only where tables 32 and 34 pair it with a Latin 
         Case{8, 4, false}, Case{9, 0, false}, Case{10, 5, false}, Case{11, 3, false});
     INFO(each.group << "/" << each.option);
 
-    CHECK(sets.designate(each.group, each.option).latin_g2 == each.latin);
+    CHECK(sets.designate(SetSelection{each.group, each.option}).latin_g2 == each.latin);
+}
+
+TEST_CASE("A designation byte gives the group in its high bits and the option in its low bits", "[teletext][charset]")
+{
+    const auto byte = GENERATE(std::uint8_t{0x00}, std::uint8_t{0x0B}, std::uint8_t{0x23}, std::uint8_t{0x7F}, std::uint8_t{0x34});
+
+    const SetSelection selection(byte);
+
+    CHECK(selection.group() == static_cast<unsigned>((byte >> 3) & 0x0F));
+    CHECK(selection.option() == static_cast<unsigned>(byte & 0x07));
+}
+
+TEST_CASE("A selection from a designation byte and one from its parts choose the same sets", "[teletext][charset]")
+{
+    const std::uint8_t italian_page = (3 << 3) | 6;
+
+    CHECK(sets.designate(SetSelection(italian_page)).latin_g0 == sets.designate(SetSelection{3, 6}).latin_g0);
+    CHECK(sets.designate(SetSelection(std::uint8_t{0x20})).latin_g0 == sets.designate(SetSelection{4, 0}).latin_g0);
 }
