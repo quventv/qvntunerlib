@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "allocation_counter.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "refusal.hpp"
 
@@ -569,4 +570,68 @@ TEST_CASE("The last viewer stops reception even while a released recording retai
     CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546000000});
     CHECK(rig.sharing.reserve());
     CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
+}
+
+TEST_CASE("Every production channel stream, today the tuned one, redefines read_into and reads without an allocation", "[application][channels]")
+{
+    Rig rig(1, 1 << 20);
+    auto stream = rig.streams.open(1);
+    REQUIRE(stream.has_value());
+    std::vector<std::uint8_t> input(188 * 8, 1);
+    std::vector<std::uint8_t> buffer;
+    for (int warm = 0; warm < 3; ++warm) {
+        rig.publish(input);
+        REQUIRE((*stream)->read_into(buffer, 0ms));
+    }
+
+    bool every_read_gave_its_bytes = true;
+    std::size_t made = 0;
+    {
+        const qvn::testing::AllocationCount count;
+        for (int round = 0; round < 200; ++round) {
+            rig.tuners.publishing->publish(input);
+            every_read_gave_its_bytes = (*stream)->read_into(buffer, 0ms).has_value() && buffer.size() == input.size() && every_read_gave_its_bytes;
+        }
+        made = count.made();
+    }
+
+    CHECK(every_read_gave_its_bytes);
+    CHECK(made == 0);
+}
+
+TEST_CASE("Interrupting a viewer ends the read that waits and every read after it", "[application][channels]")
+{
+    Rig rig;
+    auto stream = rig.streams.open(1);
+    REQUIRE(stream.has_value());
+    std::expected<void, StreamEnd> waited;
+    std::vector<std::uint8_t> buffer;
+    std::jthread waiting([&] { waited = (*stream)->read_into(buffer, 30s); });
+    std::this_thread::sleep_for(100ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    (*stream)->interrupt();
+    waiting.join();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    REQUIRE_FALSE(waited);
+    CHECK(waited.error() == StreamEnd::source_ended);
+    rig.publish({1, 1});
+    CHECK((*stream)->read(0ms).error() == StreamEnd::source_ended);
+    CHECK((*stream)->read_into(buffer, 0ms).error() == StreamEnd::source_ended);
+}
+
+TEST_CASE("The allocating read of a viewer is the buffered one with a buffer of its own", "[application][channels]")
+{
+    Rig rig;
+    auto stream = rig.streams.open(1);
+    REQUIRE(stream.has_value());
+    rig.publish({1, 2, 2, 1});
+    std::vector<std::uint8_t> buffer;
+
+    REQUIRE((*stream)->read_into(buffer, 0ms));
+
+    CHECK(buffer == std::vector<std::uint8_t>{1, 1});
+    rig.publish({1});
+    CHECK((*stream)->read(0ms).value() == std::vector<std::uint8_t>{1});
 }

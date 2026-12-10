@@ -1,6 +1,7 @@
 #include "session/session_state.hpp"
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 #include "session/backend_tuners.hpp"
@@ -10,12 +11,12 @@
 namespace qvntuner {
 
 Session::State::State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan)
-    : log(dependencies.log.take()),
-      backend(dependencies.backend.take()),
-      persistence(dependencies.persistence.take()),
-      telemetry(dependencies.telemetry.take()),
-      ids(dependencies.ids.take()),
-      plans(dependencies.plans.take()),
+    : log(std::move(dependencies.log).take()),
+      backend(std::move(dependencies.backend).take()),
+      persistence(std::move(dependencies.persistence).take()),
+      telemetry(std::move(dependencies.telemetry).take()),
+      ids(std::move(dependencies.ids).take()),
+      plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
       probe(std::move(dependencies.probe)),
       sharing(backend->tuners(), options.lock_wait),
@@ -37,18 +38,23 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
 
 std::expected<void, Error> Session::State::start_configured_scan()
 {
-    return qvn::session::FaultBoundary(log).refusing("scan start", Error::scan_worker_unavailable, [this]() -> std::expected<void, Error> {
-        if (const auto started = scans.start(); !started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
-        return {};
-    });
+    return start_scan(std::nullopt);
 }
 
 std::expected<void, Error> Session::State::start_named_scan(std::string_view name)
 {
     return qvn::session::FaultBoundary(log).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
-        const auto chosen = plans->make(name);
+        auto chosen = plans->make(name);
         if (!chosen) { return std::unexpected(qvn::session::ErrorMapping().of(chosen.error())); }
-        if (const auto started = scans.start(*chosen); !started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
+        return start_scan(std::move(*chosen));
+    });
+}
+
+std::expected<void, Error> Session::State::start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen)
+{
+    return qvn::session::FaultBoundary(log).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
+        const auto started = chosen ? scans.start(std::move(*chosen)) : scans.start();
+        if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
         return {};
     });
 }

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -54,6 +55,11 @@ struct qvntuner::Session::State {
     /// @param name The name of the plan.
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_named_scan(std::string_view name);
+
+    /// @brief Starts a scan and maps the reason it did not start; the one step both starts end with.
+    /// @param chosen The plan to scan, already made, or nothing for the configured one.
+    /// @return Nothing once under way, or the reason it did not start.
+    [[nodiscard]] std::expected<void, Error> start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen);
 
     /// @brief Lists the tuners of the machine as the inventory describes them, once, for every function that needs them.
     /// @return The entries, or the reason the inventory could not be read.

@@ -51,6 +51,17 @@ public:
         /// the source ended are handed out before the end is.
         [[nodiscard]] std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait);
 
+        /// @brief Takes everything that arrived since the last read into the buffer of the caller, waiting when nothing did.
+        /// @param bytes Receives the bytes, in the order they were published; what it held is dropped. The buffer and the one
+        /// the reader keeps are exchanged, so a caller that reuses its buffer makes no allocation once both have grown.
+        /// @param wait The longest wait.
+        /// @return Nothing, or why none came. `StreamEnd::idle` leaves `bytes` empty.
+        [[nodiscard]] std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait);
+
+        /// @brief Ends the reader as if its source had ended, and wakes a read that waits.
+        /// @details Bytes that arrived before are handed out first.
+        void interrupt();
+
     private:
         friend class PacketFanOut;
 

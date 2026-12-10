@@ -66,6 +66,10 @@ enum class ChannelOpenError {
 }
 
 /// @brief A viewer's channel stream; destruction releases its tuner claim.
+/// @details `read_into` and `interrupt` have a default so that an implementation that has not been given them keeps working: the
+/// default of `read_into` goes through `read`, which allocates a buffer for every read, and the default of `interrupt` does
+/// nothing. They are a way across, not a way to stay: every implementation of the library overrides both, and a case of the tests
+/// reads a stream of each for the length of a sequence of reads without an allocation.
 class ChannelStream {
 public:
     virtual ~ChannelStream() = default;
@@ -76,6 +80,23 @@ public:
     /// @param wait The longest wait.
     /// @return The bytes, or why none came.
     [[nodiscard]] virtual std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) = 0;
+
+    /// @brief Reads the next bytes into a buffer the caller keeps, so that a steady stream makes no allocation.
+    /// @param bytes Receives the bytes; what it held is dropped, its capacity is kept or exchanged for one that is as large.
+    /// @param wait The longest wait.
+    /// @return Nothing, or why none came; `StreamEnd::idle` leaves `bytes` empty.
+    [[nodiscard]] virtual std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait)
+    {
+        auto read_bytes = read(wait);
+        if (!read_bytes) { return std::unexpected(read_bytes.error()); }
+        bytes = std::move(*read_bytes);
+        return {};
+    }
+
+    /// @brief Ends the stream for its readers: a read that waits returns, and this read and every later one gives
+    /// `StreamEnd::source_ended`.
+    /// @details It may be called from another thread than the one that reads, and must not overlap the destruction of the stream.
+    virtual void interrupt() noexcept {}
 
 protected:
     ChannelStream() = default;

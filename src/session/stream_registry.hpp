@@ -2,10 +2,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -16,36 +18,47 @@
 namespace qvn::session {
 
 /// @brief Holds the stream of one viewer so that it can be ended from outside while it is being read.
-/// @details A read waits in slices, so that a close never waits for the whole wait of the reader, only for one slice.
+/// @details A read waits in the stream itself, which `close` interrupts, so a close does not wait for the wait of the reader.
+/// The bytes a read took from the stream and did not give out stay for the next read, which makes the packets of the stream
+/// a stream of whole packets of any size of buffer.
 class OpenStream final {
 public:
-    /// @brief The longest a read holds the stream before it looks whether the stream was closed.
-    static constexpr std::chrono::milliseconds slice{100};
-
     /// @brief Makes the holder.
     /// @param inner The stream; releasing it gives the tuner back.
-    /// @param log Receives the cause of a read that threw; it outlives the holder.
+    /// @param log Receives the cause of a read that threw.
     OpenStream(std::unique_ptr<application::ChannelStream> inner, std::shared_ptr<spdlog::logger> log) noexcept
         : inner_(std::move(inner)), log_(std::move(log))
     {
     }
 
-    /// @brief Reads the next bytes of the stream.
+    /// @brief Reads the next bytes into a buffer of the caller, which a steady stream does without an allocation.
+    /// @param into Receives the bytes; it holds at least one transport packet.
     /// @param wait The longest wait.
-    /// @return The bytes, or why none came: `StreamEnd::idle` after the whole wait with nothing, and
-    /// `StreamEnd::source_ended` once the stream was closed or its read threw.
+    /// @return The number of bytes given, a whole number of packets when it holds that many, or why none came:
+    /// `StreamEnd::idle` after the whole wait with nothing, and `StreamEnd::source_ended` once the stream was closed or its
+    /// read threw.
+    [[nodiscard]] std::expected<std::size_t, application::StreamEnd> read(std::span<std::uint8_t> into, std::chrono::milliseconds wait);
+
+    /// @brief Reads the next bytes into a buffer of its own, which costs an allocation for each read.
+    /// @param wait The longest wait.
+    /// @return The bytes, or why none came, as `read` into a span says.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, application::StreamEnd> read(std::chrono::milliseconds wait);
 
-    /// @brief Gives the tuner back and ends the stream; waits for one slice of a read under way at the most.
+    /// @brief Gives the tuner back and ends the stream; waits for the read under way only as long as the stream takes to
+    /// return from an interrupt.
     void close() noexcept;
 
 private:
-    [[nodiscard]] std::expected<std::vector<std::uint8_t>, application::StreamEnd> read_slice(std::chrono::milliseconds wait);
+    [[nodiscard]] std::expected<void, application::StreamEnd> fill(std::chrono::milliseconds wait);
+    void drop_inner() noexcept;
 
     std::atomic<bool> closed_{false};
-    std::mutex mutex_;
+    std::mutex read_mutex_;
+    std::mutex inner_mutex_;
     std::unique_ptr<application::ChannelStream> inner_;
     std::shared_ptr<spdlog::logger> log_;
+    std::vector<std::uint8_t> carry_;
+    std::size_t carried_ = 0;
 };
 
 /// @brief Keeps the streams a session opened, so that the session can end them when it goes.

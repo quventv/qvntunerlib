@@ -4,8 +4,11 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <string>
 #include <utility>
+
+#include <spdlog/logger.h>
 
 #include "qvntuner/session.hpp"
 
@@ -16,8 +19,10 @@ struct qvntuner::RecordingLease::State {
     /// @param held_channel The number of the channel.
     /// @param held_tuner The index of the tuner.
     /// @param give_back Gives the tuner back, or does nothing when the session is gone; empty once it ran.
-    State(std::string held_id, std::uint32_t held_channel, std::size_t held_tuner, std::function<std::expected<void, Error>()> give_back)
-        : id(std::move(held_id)), channel(held_channel), tuner(held_tuner), releaser(std::move(give_back))
+    /// @param held_log The logger of the session, which receives the cause of a release that threw.
+    State(std::string held_id, std::uint32_t held_channel, std::size_t held_tuner, std::function<std::expected<void, Error>()> give_back,
+        std::shared_ptr<spdlog::logger> held_log)
+        : id(std::move(held_id)), channel(held_channel), tuner(held_tuner), releaser(std::move(give_back)), log(std::move(held_log))
     {
     }
 
@@ -25,4 +30,5 @@ struct qvntuner::RecordingLease::State {
     std::uint32_t channel;
     std::size_t tuner;
     std::function<std::expected<void, Error>()> releaser;
+    std::shared_ptr<spdlog::logger> log;
 };

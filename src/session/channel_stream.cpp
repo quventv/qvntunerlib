@@ -1,3 +1,4 @@
+#include <span>
 #include <utility>
 
 #include "session/channel_stream_state.hpp"
@@ -13,6 +14,14 @@ ChannelStream::ChannelStream(ChannelStream&& other) noexcept = default;
 ChannelStream& ChannelStream::operator=(ChannelStream&& other) noexcept = default;
 
 ChannelStream::~ChannelStream() = default;
+
+std::expected<std::size_t, StreamEnd> ChannelStream::read(std::span<std::uint8_t> into, std::chrono::milliseconds wait)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    const auto count = state_->stream->read(into, wait);
+    if (!count) { return std::unexpected(qvn::session::ValueMapping().of(count.error())); }
+    return *count;
+}
 
 std::expected<std::vector<std::uint8_t>, StreamEnd> ChannelStream::read(std::chrono::milliseconds wait)
 {

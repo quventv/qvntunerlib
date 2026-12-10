@@ -7,15 +7,33 @@ namespace qvn::application {
 
 std::expected<std::vector<std::uint8_t>, StreamEnd> PacketFanOut::Reader::read(std::chrono::milliseconds wait)
 {
+    std::vector<std::uint8_t> bytes;
+    if (const auto read = read_into(bytes, wait); !read) { return std::unexpected(read.error()); }
+    return bytes;
+}
+
+std::expected<void, StreamEnd> PacketFanOut::Reader::read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait)
+{
     std::unique_lock lock(mutex_);
     arrived_.wait_for(lock, wait, [this] { return !pending_.empty() || cut_off_ || ended_; });
+    bytes.clear();
     if (cut_off_) {
         return std::unexpected(StreamEnd::too_slow);
     }
     if (!pending_.empty()) {
-        return std::exchange(pending_, {});
+        bytes.swap(pending_);
+        return {};
     }
     return std::unexpected(ended_ ? StreamEnd::source_ended : StreamEnd::idle);
+}
+
+void PacketFanOut::Reader::interrupt()
+{
+    {
+        const std::scoped_lock lock(mutex_);
+        ended_ = true;
+    }
+    arrived_.notify_all();
 }
 
 PacketFanOut::PacketFanOut(std::size_t reader_capacity) : reader_capacity_(reader_capacity) {}

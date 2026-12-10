@@ -9,6 +9,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -88,7 +89,7 @@ class SessionAccess;
 /// the destructor and the move operations must not overlap another call on the same session.
 ///
 /// Destroying a session stops a running scan and ends every stream it opened; such a stream then gives
-/// `StreamEnd::source_ended`, and the destructor waits for no read longer than a tenth of a second. A `RecordingLease`
+/// `StreamEnd::source_ended`; a read that waits at that moment returns at once. A `RecordingLease`
 /// is void once its session is gone. A `Server` made over a session holds the state of the session, so the session may
 /// be destroyed before the server; the scan stops, the streams end and the device closes when the last of the two is
 /// gone.
@@ -190,10 +191,18 @@ public:
     /// @brief Gives the tuner back.
     ~ChannelStream();
 
-    /// @brief Reads the next bytes of the transport stream of the channel.
+    /// @brief Reads the next bytes of the transport stream of the channel into a buffer of the caller.
+    /// @details This is the form to copy: once the buffers of the library have grown, a steady stream makes no allocation
+    /// per read. The bytes that do not fit stay for the next read.
+    /// @param into Receives the bytes; it must hold at least one transport packet of 188 bytes.
     /// @param wait The longest wait.
-    /// @return Whole transport packets of 188 bytes of the single program of the channel, or why none came;
-    /// `StreamEnd::idle` leaves the stream open, any other end is final.
+    /// @return The number of bytes written, which is a whole number of transport packets of the single program of the channel
+    /// whenever `into` holds that many, or why none came; `StreamEnd::idle` leaves the stream open, any other end is final.
+    [[nodiscard]] std::expected<std::size_t, StreamEnd> read(std::span<std::uint8_t> into, std::chrono::milliseconds wait);
+
+    /// @brief Reads the next bytes of the transport stream of the channel into a buffer the library allocates.
+    /// @param wait The longest wait.
+    /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, or why none came.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait);
 
 private:

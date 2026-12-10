@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "allocation_counter.hpp"
 #include "application/packet_fan_out.hpp"
 #include "refusal.hpp"
 
@@ -155,4 +156,77 @@ TEST_CASE("An already closed source does not attach new readers", "[application]
         CHECK(refusal_of(rejected.back()->read(0ms)) == StreamEnd::source_ended);
     }
     CHECK(fan_out.readers() == 0);
+}
+
+TEST_CASE("A reader reads into the buffer of the caller and exchanges it for its own", "[application][fanout]")
+{
+    PacketFanOut fan_out(1024);
+    const auto reader = fan_out.subscribe();
+    std::vector<std::uint8_t> buffer(10, 0xEE);
+    fan_out.publish(bytes(4));
+
+    REQUIRE(reader->read_into(buffer, 0ms));
+
+    CHECK(buffer == bytes(4));
+    const auto idle = reader->read_into(buffer, 1ms);
+    REQUIRE_FALSE(idle);
+    CHECK(idle.error() == StreamEnd::idle);
+    CHECK(buffer.empty());
+}
+
+TEST_CASE("A reader that reads into the same buffer again makes no allocation once the buffers have grown", "[application][fanout]")
+{
+    PacketFanOut fan_out(1 << 20);
+    const auto reader = fan_out.subscribe();
+    std::vector<std::uint8_t> buffer;
+    const auto packets = bytes(188 * 8);
+    for (int warm = 0; warm < 3; ++warm) {
+        fan_out.publish(packets);
+        REQUIRE(reader->read_into(buffer, 0ms));
+    }
+
+    bool every_read_gave_its_bytes = true;
+    std::size_t made = 0;
+    {
+        const qvn::testing::AllocationCount count;
+        for (int round = 0; round < 200; ++round) {
+            fan_out.publish(packets);
+            every_read_gave_its_bytes = reader->read_into(buffer, 0ms).has_value() && buffer.size() == packets.size() && every_read_gave_its_bytes;
+        }
+        made = count.made();
+    }
+
+    CHECK(every_read_gave_its_bytes);
+    CHECK(made == 0);
+}
+
+TEST_CASE("Interrupting a reader wakes the read that waits and ends it, after the bytes that came first", "[application][fanout]")
+{
+    PacketFanOut fan_out(1024);
+    const auto reader = fan_out.subscribe();
+    std::expected<void, StreamEnd> waited;
+    std::vector<std::uint8_t> buffer;
+    std::jthread waiting([&] { waited = reader->read_into(buffer, 30s); });
+    std::this_thread::sleep_for(100ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    reader->interrupt();
+    waiting.join();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    REQUIRE_FALSE(waited);
+    CHECK(waited.error() == StreamEnd::source_ended);
+    CHECK(reader->read(0ms).error() == StreamEnd::source_ended);
+}
+
+TEST_CASE("Bytes that arrived before an interrupt are handed out first", "[application][fanout]")
+{
+    PacketFanOut fan_out(1024);
+    const auto reader = fan_out.subscribe();
+    fan_out.publish(bytes(5));
+
+    reader->interrupt();
+
+    CHECK(reader->read(0ms).value() == bytes(5));
+    CHECK(reader->read(0ms).error() == StreamEnd::source_ended);
 }

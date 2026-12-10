@@ -1,10 +1,18 @@
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/logger.h>
 
+#include "precondition_trap.hpp"
 #include "session/stream_registry.hpp"
 
 using namespace std::chrono_literals;
@@ -29,6 +37,54 @@ private:
 std::shared_ptr<OpenStream> held(int& alive)
 {
     return std::make_shared<OpenStream>(std::make_unique<CountedStream>(alive), std::make_shared<spdlog::logger>("registry-test"));
+}
+
+/// @brief A stream that gives the packets it was given in one read, then waits until it is interrupted.
+class ScriptedStream final : public qvn::application::ChannelStream {
+public:
+    explicit ScriptedStream(std::size_t packets, bool throws = false) : packets_(packets), throws_(throws) {}
+
+    std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
+    {
+        std::vector<std::uint8_t> bytes;
+        const auto read = read_into(bytes, wait);
+        if (!read) { return std::unexpected(read.error()); }
+        return bytes;
+    }
+
+    std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait) override
+    {
+        if (throws_) { throw std::runtime_error("the tuner went away"); }
+        std::unique_lock lock(mutex_);
+        arrived_.wait_for(lock, wait, [this] { return packets_ != 0 || interrupted_; });
+        if (interrupted_) { return std::unexpected(StreamEnd::source_ended); }
+        if (packets_ == 0) { return std::unexpected(StreamEnd::idle); }
+        bytes.assign(packets_ * 188, 0x47);
+        for (std::size_t packet = 0; packet < packets_; ++packet) { bytes[packet * 188 + 1] = static_cast<std::uint8_t>(packet); }
+        packets_ = 0;
+        return {};
+    }
+
+    void interrupt() noexcept override
+    {
+        {
+            const std::scoped_lock lock(mutex_);
+            interrupted_ = true;
+        }
+        arrived_.notify_all();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable arrived_;
+    std::size_t packets_;
+    bool throws_;
+    bool interrupted_ = false;
+};
+
+std::shared_ptr<OpenStream> scripted(std::size_t packets, bool throws = false)
+{
+    return std::make_shared<OpenStream>(std::make_unique<ScriptedStream>(packets, throws), std::make_shared<spdlog::logger>("registry-test"));
 }
 
 } // namespace
@@ -72,7 +128,28 @@ TEST_CASE("A stream that is destroyed leaves the registry, and closing afterward
     CHECK(alive == 0);
 }
 
-TEST_CASE("A close is quick however long the wait of the reader", "[session][registry]")
+TEST_CASE("A close returns a parked reader at once, however long its wait", "[session][registry]")
+{
+    const auto stream = scripted(0);
+    std::expected<std::vector<std::uint8_t>, StreamEnd> result;
+    std::atomic<bool> reading{false};
+    std::jthread reader([&] {
+        reading = true;
+        result = stream->read(30s);
+    });
+    while (!reading) { std::this_thread::yield(); }
+    std::this_thread::sleep_for(100ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    stream->close();
+    reader.join();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == StreamEnd::source_ended);
+}
+
+TEST_CASE("A read after the close gives the end of the source and does not wait", "[session][registry]")
 {
     int alive = 0;
     const auto stream = held(alive);
@@ -84,4 +161,70 @@ TEST_CASE("A close is quick however long the wait of the reader", "[session][reg
     CHECK(std::chrono::steady_clock::now() - began < 1s);
     CHECK(read.error() == StreamEnd::source_ended);
     CHECK(alive == 0);
+}
+
+TEST_CASE("Bytes that do not fit the buffer of the caller come with the next read, in whole packets", "[session][registry]")
+{
+    const auto stream = scripted(3);
+    std::vector<std::uint8_t> buffer(400);
+
+    const auto first = stream->read(buffer, 1s);
+    REQUIRE(first);
+    CHECK(*first == 376);
+    CHECK(buffer[1] == 0);
+    CHECK(buffer[189] == 1);
+    const auto second = stream->read(buffer, 1s);
+    REQUIRE(second);
+    CHECK(*second == 188);
+    CHECK(buffer[1] == 2);
+    const auto idle = stream->read(buffer, 1ms);
+    REQUIRE_FALSE(idle);
+    CHECK(idle.error() == StreamEnd::idle);
+}
+
+TEST_CASE("A buffer that holds a single packet gets one packet a read", "[session][registry]")
+{
+    const auto stream = scripted(2);
+    std::vector<std::uint8_t> buffer(188);
+
+    CHECK(stream->read(buffer, 1s).value() == 188);
+    CHECK(buffer[1] == 0);
+    CHECK(stream->read(buffer, 1s).value() == 188);
+    CHECK(buffer[1] == 1);
+}
+
+TEST_CASE("The allocating read gives what the buffered one kept back", "[session][registry]")
+{
+    const auto stream = scripted(3);
+    std::vector<std::uint8_t> buffer(188);
+    REQUIRE(stream->read(buffer, 1s));
+
+    const auto rest = stream->read(1s);
+
+    REQUIRE(rest);
+    CHECK(rest->size() == 376);
+    CHECK((*rest)[1] == 1);
+}
+
+TEST_CASE("A buffer smaller than a transport packet is a violation of the precondition", "[session][registry]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    const auto stream = scripted(1);
+    std::vector<std::uint8_t> buffer(187);
+
+    CHECK_THROWS_AS(stream->read(buffer, 1ms), qvn::testing::PreconditionViolation);
+}
+
+TEST_CASE("A read that throws ends the stream and is logged, and the next read does not touch the stream again", "[session][registry]")
+{
+    const auto stream = scripted(1, true);
+    std::vector<std::uint8_t> buffer(188);
+
+    const auto first = stream->read(buffer, 1s);
+    const auto second = stream->read(buffer, 1s);
+
+    REQUIRE_FALSE(first);
+    CHECK(first.error() == StreamEnd::source_ended);
+    REQUIRE_FALSE(second);
+    CHECK(second.error() == StreamEnd::source_ended);
 }

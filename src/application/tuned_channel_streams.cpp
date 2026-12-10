@@ -117,14 +117,21 @@ public:
 
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
+        std::vector<std::uint8_t> bytes;
+        if (const auto read = read_into(bytes, wait); !read) { return std::unexpected(read.error()); }
+        return bytes;
+    }
+
+    std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait) override
+    {
         const auto until = Clock::now() + wait;
-        std::vector<std::uint8_t> kept;
+        bytes.clear();
         for (;;) {
             if (revoked()) {
                 return std::unexpected(StreamEnd::source_ended);
             }
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
-            auto packets = reader_->read(std::max(left, std::chrono::milliseconds::zero()));
+            const auto packets = reader_->read_into(incoming_, std::max(left, std::chrono::milliseconds::zero()));
             if (revoked()) {
                 return std::unexpected(StreamEnd::source_ended);
             }
@@ -132,11 +139,12 @@ public:
                 return std::unexpected(packets.error());
             }
             if (!filter_) {
-                return std::move(*packets);
+                bytes.swap(incoming_);
+                return {};
             }
-            filter_->filter(*packets, kept);
-            if (!kept.empty()) {
-                return kept;
+            filter_->filter(incoming_, bytes);
+            if (!bytes.empty()) {
+                return {};
             }
             if (Clock::now() >= until) {
                 return std::unexpected(StreamEnd::idle);
@@ -144,9 +152,17 @@ public:
         }
     }
 
+    void interrupt() noexcept override
+    {
+        interrupted_ = true;
+        reader_->interrupt();
+    }
 private:
     [[nodiscard]] bool revoked() const
     {
+        if (interrupted_.load()) {
+            return true;
+        }
         if (const auto* viewer = std::get_if<Lease<ViewerClaim>>(&claim_)) {
             return viewer->revoked();
         }
@@ -158,6 +174,8 @@ private:
     std::shared_ptr<Reception> reception_;
     std::shared_ptr<PacketFanOut::Reader> reader_;
     std::unique_ptr<ServiceFilter> filter_;
+    std::vector<std::uint8_t> incoming_;
+    std::atomic<bool> interrupted_{false};
 };
 
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,

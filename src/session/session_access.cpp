@@ -57,15 +57,13 @@ RecordingLease SessionAccess::lease_of(const Session& session, const qvn::applic
     auto give_back = [weak = std::weak_ptr<Session::State>(session.state_), id = lease.id]() -> std::expected<void, Error> {
         const auto state = weak.lock();
         if (!state) { return {}; }
-        return qvn::session::FaultBoundary(state->log).refusing("recording release", Error::tuner_failed, [&]() -> std::expected<void, Error> {
-            const auto released = state->streams.release(id);
-            if (released) { return {}; }
-            if (released.error() != qvn::application::ChannelOpenError::lease_unknown) { return std::unexpected(qvn::session::ErrorMapping().of(released.error())); }
-            SPDLOG_LOGGER_DEBUG(state->log, "A recording lease was gone when it was released.");
-            return {};
-        });
+        const auto released = state->streams.release(id);
+        if (released) { return {}; }
+        if (released.error() != qvn::application::ChannelOpenError::lease_unknown) { return std::unexpected(qvn::session::ErrorMapping().of(released.error())); }
+        SPDLOG_LOGGER_DEBUG(state->log, "A recording lease was gone when it was released.");
+        return {};
     };
-    return RecordingLease(std::make_unique<RecordingLease::State>(lease.id, lease.channel, lease.tuner, std::move(give_back)));
+    return RecordingLease(std::make_unique<RecordingLease::State>(lease.id, lease.channel, lease.tuner, std::move(give_back), session.state_->log));
 }
 
 std::optional<SessionAccess::Hold> SessionAccess::hold(const Session& session) const noexcept

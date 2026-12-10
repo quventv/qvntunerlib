@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,15 +17,27 @@
 using namespace qvn;
 using session::ValueMapping;
 
+namespace {
+
+/// @brief Makes the channel of a service with a name; the name is moved in, never copied from a literal inside the aggregate.
+application::Channel channel_named(std::string name)
+{
+    application::ScannedService service{0x20FA, 0x0102, domain::ServiceId(0x1F40), std::nullopt, std::move(name)};
+    return application::Channel{application::NumberedService{std::move(service), 7},
+        std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+}
+
+} // namespace
+
 TEST_CASE("A channel of the line-up keeps its number, its identities and the frequency of its carrier", "[session][values]")
 {
-    const application::Channel channel{{application::ScannedService{0x20FA, 0x0102, domain::ServiceId(0x1F40), std::nullopt, "Rete Uno \xC3\xA8"}, 7},
-        std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+    const std::string announced = "Rete Uno Informazione e Cultura \xC3\xA8";
+    const auto channel = channel_named(announced);
 
     const auto mapped = ValueMapping().of(channel);
 
     CHECK(mapped.number == 7);
-    CHECK(mapped.name == "Rete Uno \xC3\xA8");
+    CHECK(mapped.name == announced);
     CHECK(mapped.original_network == 0x20FA);
     CHECK(mapped.transport_stream == 0x0102);
     CHECK(mapped.service == 0x1F40);

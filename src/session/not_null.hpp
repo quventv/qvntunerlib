@@ -1,17 +1,26 @@
 #pragma once
 
+#include <concepts>
 #include <utility>
 
 #include "domain/contract.hpp"
 
 namespace qvn::session {
 
-/// @brief Holds a pointer that a constructor was given and that is never null.
-/// @tparam Pointer A smart pointer type that compares with `nullptr`, such as `std::unique_ptr` or `std::shared_ptr`.
-/// @details A null pointer is an error of the program that builds the value, not of the person who uses the library, so it
-/// fails the precondition of the constructor and no function of the library checks for it again.
+/// @brief Names the smart pointers that compare with `nullptr` and give a raw pointer, as `std::unique_ptr` and
+/// `std::shared_ptr` do.
 template <typename Pointer>
-    requires requires(const Pointer& pointer) { pointer != nullptr; pointer.get(); }
+concept OwningPointer = requires(const Pointer& pointer) {
+    { pointer != nullptr } -> std::convertible_to<bool>;
+    pointer.get();
+};
+
+/// @brief Holds a pointer that a constructor was given and that is never null until it is handed over.
+/// @tparam Pointer An owning pointer type.
+/// @details A null pointer is an error of the program that builds the value, not of the person who uses the library, so it
+/// fails the precondition of the constructor and no function of the library checks for it again. `take` consumes the value, so
+/// no object of this type ever holds a null pointer.
+template <OwningPointer Pointer>
 class NotNull final {
 public:
     /// @brief Takes the pointer.
@@ -34,9 +43,9 @@ public:
     /// @return The pointer, which is never null.
     [[nodiscard]] const Pointer& pointer() const noexcept { return pointer_; }
 
-    /// @brief Hands the pointer over, once; the value is spent afterwards.
+    /// @brief Hands the pointer over and consumes the value.
     /// @return The pointer.
-    [[nodiscard]] Pointer take() noexcept { return std::move(pointer_); }
+    [[nodiscard]] Pointer take() && noexcept { return std::move(pointer_); }
 
 private:
     Pointer pointer_;
