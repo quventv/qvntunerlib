@@ -80,7 +80,7 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
             }
 
             const StopRequested stop_requested(stop);
-            TsduckEventReader guide(output_.event);
+            TsduckEventReader guide(output_.event, output_.time);
             std::vector<ts::TSPacket> buffer(packets_per_read);
             auto next_signal = std::chrono::steady_clock::now();
             application::ReceptionWatch watch(lock_wait_, next_signal);

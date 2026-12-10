@@ -7,6 +7,7 @@
 #include <span>
 
 #include "application/multiplex_decoding.hpp"
+#include "application/network_time.hpp"
 
 namespace qvn::adapters {
 
@@ -19,7 +20,9 @@ public:
     TsduckEventReader(application::GuideStore& events, std::function<std::chrono::sys_seconds()> clock);
 
     /// @brief Makes a reader that hands decoded events to its consumer.
-    explicit TsduckEventReader(std::function<void(application::GuideEvent)> accept);
+    /// @param accept Receives each event.
+    /// @param time Receives the instant of each time and date table and time offset table, or null to leave them unread.
+    explicit TsduckEventReader(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time = {});
 
     ~TsduckEventReader() override;
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "application/guide_assembler.hpp"
+#include "application/network_clock.hpp"
 #include "application/telemetry.hpp"
 
 namespace qvn::application {
@@ -69,6 +70,14 @@ public:
     /// @return A count that only grows; two equal readings mean no event was stored between them.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_.load(std::memory_order_acquire); }
 
+    /// @brief Gets the comparison of the local clock with the broadcast time, which the receptions that fill this store feed.
+    /// @return The clock.
+    [[nodiscard]] NetworkClock& network_clock() noexcept { return network_clock_; }
+
+    /// @brief Gets the comparison of the local clock with the broadcast time.
+    /// @return The clock.
+    [[nodiscard]] const NetworkClock& network_clock() const noexcept { return network_clock_; }
+
 private:
     using Key = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
 
@@ -77,6 +86,7 @@ private:
 
     std::size_t capacity_;
     Telemetry& telemetry_;
+    NetworkClock network_clock_;
     mutable std::atomic_flag invalid_reported_{};
     std::atomic_flag capacity_reported_{};
     mutable std::mutex mutex_;

@@ -83,7 +83,7 @@ std::expected<void, application::TunerError> TsFileMultiplexStream::start(const 
             file.seekg(0);
             buffer.resize(packets_per_read * ts::PKT_SIZE);
 
-            TsduckEventReader guide(output_.event);
+            TsduckEventReader guide(output_.event, output_.time);
             output_.signal(application::SignalReading{true, std::nullopt, std::nullopt});
             auto due = std::chrono::steady_clock::now();
             std::mutex delay_mutex;

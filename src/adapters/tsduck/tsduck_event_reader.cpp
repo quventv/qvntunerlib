@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "adapters/tsduck/dvb_time.hpp"
 #include "adapters/tsduck/event_descriptor_reader.hpp"
 #include "tsDuckContext.h"
 #include "tsSection.h"
@@ -20,55 +21,35 @@ namespace {
 constexpr ts::PID event_information_pid = 0x0012;
 constexpr std::uint8_t first_event_table = 0x4E;
 constexpr std::uint8_t last_event_table = 0x6F;
+constexpr ts::PID time_pid = 0x0014;
+constexpr std::uint8_t time_and_date_table = 0x70;
+constexpr std::uint8_t time_offset_table = 0x73;
+constexpr std::size_t time_size = 5;
 constexpr std::size_t event_header = 12;
-// Modified Julian date of 1970-01-01.
-constexpr int unix_epoch_day = 40587;
 
 [[nodiscard]] std::uint16_t word(const std::uint8_t* at)
 {
     return static_cast<std::uint16_t>((at[0] << 8) | at[1]);
 }
 
-/// @brief Reads two packed decimal digits within a limit.
-/// @param byte The packed digits.
-/// @param limit The exclusive upper bound.
-/// @return The decoded value, or null when invalid.
-[[nodiscard]] std::optional<int> packed(std::uint8_t byte, int limit)
-{
-    const int tens = byte >> 4;
-    const int units = byte & 0x0F;
-    const int value = tens * 10 + units;
-    return tens > 9 || units > 9 || value >= limit ? std::nullopt : std::optional(value);
-}
-
-[[nodiscard]] std::optional<std::chrono::seconds> time_of_day(const std::uint8_t* at, int hours_limit)
-{
-    const auto hours = packed(at[0], hours_limit);
-    const auto minutes = packed(at[1], 60);
-    const auto seconds = packed(at[2], 60);
-    if (!hours || !minutes || !seconds) {
-        return std::nullopt;
-    }
-    return std::chrono::hours(*hours) + std::chrono::minutes(*minutes) + std::chrono::seconds(*seconds);
-}
-
 } // namespace
 
 class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
-    explicit Sections(std::function<void(application::GuideEvent)> accept)
-        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
+    Sections(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time)
+        : accept_(std::move(accept)), time_(std::move(time)), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); })
     {
         demux_.addPID(event_information_pid);
+        if (time_) { demux_.addPID(time_pid); }
     }
 
     void read(std::span<const std::uint8_t> packets)
     {
         for (std::size_t at = 0; at + ts::PKT_SIZE <= packets.size(); at += ts::PKT_SIZE) {
-            if (packets[at] != ts::SYNC_BYTE || (((packets[at + 1] & 0x1F) << 8) | packets[at + 2]) != event_information_pid) {
-                continue;
-            }
+            if (packets[at] != ts::SYNC_BYTE) { continue; }
+            const auto pid = static_cast<ts::PID>(((packets[at + 1] & 0x1F) << 8) | packets[at + 2]);
+            if (pid != event_information_pid && !(time_ && pid == time_pid)) { continue; }
             ts::TSPacket packet;
             std::copy_n(packets.begin() + static_cast<std::ptrdiff_t>(at), ts::PKT_SIZE, packet.b);
             demux_.feedPacket(packet);
@@ -78,6 +59,10 @@ public:
 private:
     void handleSection(ts::SectionDemux&, const ts::Section& section) override
     {
+        if (section.sourcePID() == time_pid) {
+            read_time(section);
+            return;
+        }
         const std::uint8_t table = section.tableId();
         if (!section.isValid() || !section.isLongSection() || table < first_event_table || table > last_event_table
             || section.payloadSize() < 6) {
@@ -97,16 +82,24 @@ private:
                 return;
             }
 
-            const auto start = time_of_day(event + 4, 24);
-            const auto length = time_of_day(event + 7, 100);
+            const auto start = DvbTime().instant({event + 2, time_size});
+            const auto length = DvbTime().time_of_day({event + 7, 3}, 100);
             if (start && length) {
-                application::GuideEvent read{original_network, transport_stream, domain::ServiceId(service), word(event),
-                    std::chrono::sys_days(std::chrono::days(word(event + 2) - unix_epoch_day)) + *start, *length, {}, {}};
+                application::GuideEvent read{original_network, transport_stream, domain::ServiceId(service), word(event), *start, *length, {}, {}};
                 read_descriptors({payload + at, descriptors}, read);
                 accept_(std::move(read));
             }
             at += descriptors;
         }
+    }
+
+    /// @brief Hands over the instant of a time and date table or a time offset table.
+    /// @param section The short section.
+    void read_time(const ts::Section& section) const
+    {
+        const std::uint8_t table = section.tableId();
+        if (!time_ || !section.isValid() || (table != time_and_date_table && table != time_offset_table) || section.payloadSize() < time_size) { return; }
+        if (const auto utc = DvbTime().instant({section.payload(), time_size})) { time_(application::NetworkTime{*utc}); }
     }
 
     /// @brief Reads the descriptors of one event into it.
@@ -134,20 +127,21 @@ private:
     }
 
     std::function<void(application::GuideEvent)> accept_;
+    std::function<void(application::NetworkTime)> time_;
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     EventDescriptorReader descriptors_;
 };
 
 TsduckEventReader::TsduckEventReader(application::GuideStore& events, std::function<std::chrono::sys_seconds()> clock)
-    : TsduckEventReader([&events, clock = std::move(clock)](application::GuideEvent event) {
+    : TsduckEventReader([&events, clock](application::GuideEvent event) {
         static_cast<void>(events.put(std::move(event), clock()));
-    })
+    }, [&events, clock](application::NetworkTime time) { events.network_clock().observe(time.utc, clock()); })
 {
 }
 
-TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept)
-    : sections_(std::make_unique<Sections>(std::move(accept)))
+TsduckEventReader::TsduckEventReader(std::function<void(application::GuideEvent)> accept, std::function<void(application::NetworkTime)> time)
+    : sections_(std::make_unique<Sections>(std::move(accept), std::move(time)))
 {
 }
 

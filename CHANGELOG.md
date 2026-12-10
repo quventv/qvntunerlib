@@ -16,6 +16,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Read the long description, the genres, the age ratings and the streams of each event from its extended event, content, parental rating and component descriptors, and write the long description, a category for each main genre and a rating for each age in the XMLTV guide.
 - Answer `GET /api/v1/guide/now` with the event on the air and the next one of each channel.
 - Refresh the guide on request with `POST /api/v1/guide/refresh`: the event tables of each carrier of the line-up are read in turn on a tuner nobody holds, and `GET` and `DELETE` of the same path give its progress and stop it.
+- Compare the local clock with the time and date and time offset tables of the multiplex being read, report a clock more than two minutes off, and give the last comparison at `GET /api/v1/guide/clock`.
 - Keep the guide in `guide.json` in the data folder, so that a restart does not empty it: the events that have not ended are read back at the start, and the file is written again only when an event was stored.
 
 ### Changed

@@ -47,10 +47,17 @@ struct DetailsReceiver {
     qvn_td_event_details_cb callback = nullptr;
 };
 
+/// @brief Holds where the instants of time tables go; the reading thread and the call that sets it share one.
+struct TimeReceiver {
+    void* context = nullptr;
+    qvn_td_time_cb callback = nullptr;
+};
+
 struct qvn_td_stream {
     std::unique_ptr<application::MultiplexStream> value;
     adapters::BoundedDiagnostic<256> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
+    std::shared_ptr<TimeReceiver> time;
 };
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
@@ -60,6 +67,7 @@ struct qvn_td_event_reader {
     adapters::TsduckEventReader value;
     adapters::BoundedDiagnostic<256> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
+    std::shared_ptr<TimeReceiver> time;
 };
 
 namespace {
@@ -293,6 +301,13 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
+void send_time(const TimeReceiver& receiver, application::NetworkTime time)
+{
+    if (!receiver.callback) { return; }
+    const qvn_td_network_time wire{sizeof(qvn_td_network_time), 0, time.utc.time_since_epoch().count()};
+    receiver.callback(receiver.context, &wire);
+}
+
 // The details of an event go first, so that the receiver holds them when the event itself arrives.
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
@@ -459,6 +474,7 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
         if (wait_ms == 0 || wait_ms > application::maximum_lock_wait_ms) { return static_cast<qvn_td_stream*>(nullptr); }
         if (!packets || !events || !signal || !end) { return static_cast<qvn_td_stream*>(nullptr); }
         const auto details = std::make_shared<DetailsReceiver>();
+        const auto time = std::make_shared<TimeReceiver>();
         adapters::StreamOutput output{
             [=](std::span<const uint8_t> read) { packets(context, read.data(), read.size()); },
             [=](application::GuideEvent event) { event_to(event, context, events, *details); },
@@ -469,13 +485,14 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
             [=] { end(context); },
             bridge_composition.diagnostic
         };
+        output.time = [=](application::NetworkTime announced) { send_time(*time, announced); };
         auto named = text(source);
         std::unique_ptr<application::MultiplexStream> stream;
         if (source_kind == QVN_TD_SOURCE_RECORDING) { stream = std::make_unique<adapters::TsFileMultiplexStream>(file_path(named), std::move(output)); }
         else if (source_kind == QVN_TD_SOURCE_DEVICE) { stream = std::make_unique<adapters::TsduckMultiplexStream>(std::move(named),
             std::chrono::milliseconds(wait_ms), std::move(output), bridge_composition.platform); }
         else { return static_cast<qvn_td_stream*>(nullptr); }
-        return new qvn_td_stream{std::move(stream), {}, details};
+        return new qvn_td_stream{std::move(stream), {}, details, time};
     });
 }
 
@@ -520,9 +537,10 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void* context, qvn_t
     return create<qvn_td_event_reader>([=] {
         if (!callback) { return static_cast<qvn_td_event_reader*>(nullptr); }
         const auto details = std::make_shared<DetailsReceiver>();
+        const auto time = std::make_shared<TimeReceiver>();
         return new qvn_td_event_reader{adapters::TsduckEventReader([=](application::GuideEvent event) {
             event_to(event, context, callback, *details);
-        }), {}, details};
+        }, [=](application::NetworkTime announced) { send_time(*time, announced); }), {}, details, time};
     });
 }
 
@@ -568,6 +586,24 @@ int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream* handle, void* co
     return call(handle, [&]() -> int32_t {
         handle->details->context = callback ? context : nullptr;
         handle->details->callback = callback;
+        return QVN_TD_OK;
+    });
+}
+
+int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader* handle, void* context, qvn_td_time_cb callback)
+{
+    return call(handle, [&]() -> int32_t {
+        handle->time->context = callback ? context : nullptr;
+        handle->time->callback = callback;
+        return QVN_TD_OK;
+    });
+}
+
+int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream* handle, void* context, qvn_td_time_cb callback)
+{
+    return call(handle, [&]() -> int32_t {
+        handle->time->context = callback ? context : nullptr;
+        handle->time->callback = callback;
         return QVN_TD_OK;
     });
 }

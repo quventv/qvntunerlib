@@ -3,6 +3,7 @@
 #include <functional>
 #include <utility>
 #include "application/guide_store.hpp"
+#include "application/network_time.hpp"
 #include "application/packet_fan_out.hpp"
 #include "application/signal_board.hpp"
 #include "application/stream_diagnostic.hpp"
@@ -21,6 +22,8 @@ struct StreamOutput {
     std::function<void()> end;
     /// @brief Receives the stream outcome; null when no sink was supplied.
     std::shared_ptr<application::StreamDiagnostic> diagnostic{};
+    /// @brief Receives the instant of a time table; null leaves the time tables unread.
+    std::function<void(application::NetworkTime)> time{};
 };
 
 /// @brief Connects reception callbacks to the application stores.
@@ -34,7 +37,10 @@ struct StreamOutput {
         },
         [&signal, tuner](const application::SignalReading& reading) { signal.publish(tuner, reading); },
         [&signal, tuner, &packets] { signal.clear(tuner); packets.close(); },
-        std::move(diagnostic)
+        std::move(diagnostic),
+        [&events](application::NetworkTime time) {
+            events.network_clock().observe(time.utc, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+        }
     };
 }
 

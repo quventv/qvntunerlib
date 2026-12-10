@@ -23,7 +23,7 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 5 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 6 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
 static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
@@ -96,6 +96,9 @@ typedef struct { char country[4]; uint8_t rating, reserved[3]; } qvn_td_rating;
 typedef struct { uint32_t size, flags; uint16_t network, transport, service, event; qvn_td_text extended_description;
     const uint8_t* content; uint64_t content_count; const qvn_td_rating* ratings; uint64_t rating_count;
     const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size; } qvn_td_event_details;
+/** @brief The instant a multiplex announces in its time and date table or its time offset table.
+ * @details The utc is Unix seconds in universal time; the flags are zero. */
+typedef struct { uint32_t size, flags; int64_t utc; } qvn_td_network_time;
 /** @brief Topology of one tuner device, read without writing any property.
  * @details The caller sets size to the byte count of its structure; the bridge writes no byte beyond it and sets it to
  * the count written. The driver texts are valid until the next call of the reading on the same thread. */
@@ -118,6 +121,7 @@ static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8,
 static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
     offsetof(qvn_td_event_details, content) == 32 && offsetof(qvn_td_event_details, ratings) == 48 && offsetof(qvn_td_event_details, components) == 64 &&
     offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84, "event details ABI");
+static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8, "network time ABI");
 static_assert(sizeof(qvn_td_device_topology) == 48 && offsetof(qvn_td_device_topology, vendor) == 8 && offsetof(qvn_td_device_topology, tuner_group) == 14 &&
     offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32, "device topology ABI");
 /** @brief Callbacks borrow their arguments only, never throw or reenter the DLL. */
@@ -132,6 +136,7 @@ typedef void (QVN_TD_CALL *qvn_td_end_cb)(void*);
 typedef void (QVN_TD_CALL *qvn_td_service_details_cb)(void*, const qvn_td_service_details*);
 typedef void (QVN_TD_CALL *qvn_td_event_details_cb)(void*, const qvn_td_event_details*);
 typedef void (QVN_TD_CALL *qvn_td_text_cb)(void*, qvn_td_text);
+typedef void (QVN_TD_CALL *qvn_td_time_cb)(void*, const qvn_td_network_time*);
 
 /** @brief Gets the ABI version. */
 QVN_TD_API uint32_t QVN_TD_CALL qvn_td_version(void);
@@ -200,6 +205,10 @@ QVN_TD_API void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*);
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_details_cb(qvn_td_event_reader*, void*, qvn_td_event_details_cb);
 /** @brief Sets the receiver of event details of a stream, called on its reading thread; a null callback clears it. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_details_cb(qvn_td_stream*, void*, qvn_td_event_details_cb);
+/** @brief Sets the receiver of the instants of time tables for the next reads; a null callback clears it. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_event_reader_set_time_cb(qvn_td_event_reader*, void*, qvn_td_time_cb);
+/** @brief Sets the receiver of the instants of time tables of a stream, called on its reading thread; a null callback clears it. */
+[[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_stream_set_time_cb(qvn_td_stream*, void*, qvn_td_time_cb);
 /** @brief Reads the topology of the device at an ordinal of the inventory without writing a property.
  * @details The tuner types of the device arrive one per call of the callback, named as the inventory names its systems.
  * An ordinal beyond the inventory answers QVN_TD_GONE. */

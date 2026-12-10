@@ -17,7 +17,7 @@
 TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck][abi]")
 {
     CHECK(qvn_td_version() == 2);
-    CHECK(qvn_td_minor_version() >= 5);
+    CHECK(qvn_td_minor_version() >= 6);
     const auto revision = qvn_td_source_commit();
     REQUIRE(revision.data);
     CHECK(std::string_view(revision.data, static_cast<std::size_t>(revision.size)) == QVN_SOURCE_COMMIT);
@@ -777,5 +777,30 @@ TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][a
 
     CHECK(events == 1);
     CHECK(details == 0);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("The instant of a time table reaches its receiver, and a reader with none reads on", "[tsduck][abi]")
+{
+    std::vector<int64_t> instants;
+    auto* reader = qvn_td_event_reader_create(nullptr, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_time_cb(reader, &instants, [](void* raw, const qvn_td_network_time* time) noexcept {
+        try { static_cast<std::vector<int64_t>*>(raw)->push_back(time->utc); } catch (...) {}
+    }) == QVN_TD_OK);
+    std::array<uint8_t, 188> packet{};
+    packet.fill(0xFF);
+    const std::array<uint8_t, 13> table{0x47, 0x40, 0x14, 0x10, 0x00, 0x70, 0x70, 0x05, 0xEF, 0xC5, 0x12, 0x00, 0x00};
+    std::copy(table.begin(), table.end(), packet.begin());
+
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+    REQUIRE(qvn_td_event_reader_set_time_cb(reader, nullptr, nullptr) == QVN_TD_OK);
+    packet[3] = 0x11;
+    CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+
+    REQUIRE(instants.size() == 1);
+    CHECK(instants[0] == 1796644800);
+    CHECK(qvn_td_event_reader_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
+    CHECK(qvn_td_stream_set_time_cb(nullptr, nullptr, nullptr) == QVN_TD_FAILED);
     qvn_td_event_reader_destroy(reader);
 }

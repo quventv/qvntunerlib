@@ -53,4 +53,12 @@ std::string GuideDocuments::refresh(const application::GuideRefreshStatus& statu
         status.start_refusal ? JsonText().quoted(application::code_of(*status.start_refusal)) : std::string("null"));
 }
 
+std::string GuideDocuments::clock(const application::ClockReading& reading) const
+{
+    return std::format(R"({{"known":{},"skewSeconds":{},"observed":{},"suspect":{},"toleranceSeconds":{}}})", reading.known,
+        reading.known ? std::to_string(reading.skew.count()) : std::string("null"),
+        reading.known ? std::to_string(reading.observed.time_since_epoch().count()) : std::string("null"), reading.suspect,
+        application::NetworkClock::tolerance.count());
+}
+
 } // namespace qvn::delivery

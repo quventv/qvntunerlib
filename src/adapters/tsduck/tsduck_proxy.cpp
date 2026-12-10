@@ -77,7 +77,7 @@ constexpr std::array notice_logs{
     X(actual_carrier) X(discoveries) X(set_notice_cb) X(inventory) X(stream_create) X(stream_destroy) X(stream_start) \
     X(stream_stop) X(filter_create) X(filter_destroy) X(filter_read) X(event_reader_create) X(event_reader_read) \
     X(event_reader_destroy) X(services_read) X(describe_services) X(describe_services_read) \
-    X(event_reader_set_details_cb) X(stream_set_details_cb) X(device_topology_read)
+    X(event_reader_set_details_cb) X(stream_set_details_cb) X(event_reader_set_time_cb) X(stream_set_time_cb) X(device_topology_read)
 
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
@@ -324,6 +324,14 @@ void store_event(GuideStore& store, const qvn_td_event& event, PendingDetails& p
     static_cast<void>(store.put(std::move(value), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
 }
 
+/// @brief Compares the local clock with the instant of a time table.
+void observe_time(GuideStore& store, const qvn_td_network_time* wire) noexcept
+{
+    if (!wire || wire->size < sizeof(qvn_td_network_time)) { return; }
+    store.network_clock().observe(std::chrono::sys_seconds(std::chrono::seconds(wire->utc)),
+        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+}
+
 void report_refused_details() noexcept
 {
     bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent event details outside the contract."); });
@@ -504,6 +512,12 @@ public:
             bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event details receiver refused: {}.", bridge().diagnostic(handle_.get())); });
             throw std::runtime_error("TSDuck event details receiver failed");
         }
+        if (bridge().event_reader_set_time_cb(handle_.get(), this, [](void* context, const qvn_td_network_time* time) noexcept {
+                observe_time(static_cast<EventProxy*>(context)->events_, time);
+            }) != QVN_TD_OK) {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event time receiver refused: {}.", bridge().diagnostic(handle_.get())); });
+            throw std::runtime_error("TSDuck event time receiver failed");
+        }
     }
     ~EventProxy() override = default;
 
@@ -537,6 +551,10 @@ public:
         if (bridge().stream_set_details_cb(handle_.get(), this, on_event_details) != QVN_TD_OK) {
             bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream details receiver refused: {}.", bridge().diagnostic(handle_.get())); });
             throw std::runtime_error("TSDuck stream details receiver failed");
+        }
+        if (bridge().stream_set_time_cb(handle_.get(), this, on_network_time) != QVN_TD_OK) {
+            bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck stream time receiver refused: {}.", bridge().diagnostic(handle_.get())); });
+            throw std::runtime_error("TSDuck stream time receiver failed");
         }
     }
 
@@ -593,6 +611,11 @@ private:
     {
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] { if (!self.pending_.hold(details)) { report_refused_details(); } });
+    }
+
+    static void QVN_TD_CALL on_network_time(void* context, const qvn_td_network_time* time) noexcept
+    {
+        observe_time(static_cast<StreamProxy*>(context)->events_, time);
     }
 
     static void QVN_TD_CALL on_signal(void* context, const qvn_td_signal* signal) noexcept

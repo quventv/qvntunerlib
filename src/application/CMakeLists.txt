@@ -16,6 +16,7 @@ add_library(qvn_application STATIC
     lineup_carriers.cpp
     lineup_guide.cpp
     multiplex_sharing.cpp
+    network_clock.cpp
     packet_fan_out.cpp
     plan_options.cpp
     scan_job.cpp

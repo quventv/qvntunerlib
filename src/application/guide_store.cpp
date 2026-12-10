@@ -4,7 +4,7 @@
 
 namespace qvn::application {
 
-GuideStore::GuideStore(std::size_t capacity, Telemetry& telemetry) : capacity_(capacity), telemetry_(telemetry) {}
+GuideStore::GuideStore(std::size_t capacity, Telemetry& telemetry) : capacity_(capacity), telemetry_(telemetry), network_clock_(telemetry) {}
 
 GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
 {
