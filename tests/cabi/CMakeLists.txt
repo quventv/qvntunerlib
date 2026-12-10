@@ -31,15 +31,18 @@ endforeach()
 # The shared library answers through the C interface.
 add_executable(qvn_cabi_shared_smoke shared_smoke.c)
 target_link_libraries(qvn_cabi_shared_smoke PRIVATE qvntuner_shared)
-set_target_properties(qvn_cabi_shared_smoke PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+set_target_properties(qvn_cabi_shared_smoke PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke)
 qvn_target_warnings(qvn_cabi_shared_smoke)
-if(WIN32)
-    add_custom_command(TARGET qvn_cabi_shared_smoke POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvntuner_shared> $<TARGET_FILE_DIR:qvn_cabi_shared_smoke>)
-endif()
-qvn_stage_windows_runtime(qvn_cabi_shared_smoke)
 add_test(NAME cabi_shared_smoke COMMAND qvn_cabi_shared_smoke)
 set_tests_properties(cabi_shared_smoke PROPERTIES TIMEOUT 90)
+if(WIN32)
+    # The program stands apart; the bridge stays beside the library.
+    set_tests_properties(cabi_shared_smoke PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:qvntuner_shared>")
+endif()
+if(WIN32 OR APPLE)
+    target_sources(qvn_cabi_tests PRIVATE module_directory_tests.cpp)
+endif()
 
 # Export list, header and library name the same functions.
 add_test(NAME cabi_exports_match_header COMMAND ${CMAKE_COMMAND}

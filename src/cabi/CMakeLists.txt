@@ -68,4 +68,6 @@ if(WIN32)
     add_custom_command(TARGET qvn_example_c POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvntuner_shared> $<TARGET_FILE_DIR:qvn_example_c>)
 endif()
+qvn_stage_tsduck_runtime(qvn_example_c)
+qvn_stage_satip_runtime(qvn_example_c)
 qvn_stage_windows_runtime(qvn_example_c)

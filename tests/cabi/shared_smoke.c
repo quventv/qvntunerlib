@@ -20,6 +20,9 @@ static void check_names(const qvn_catalog* catalog)
     uint32_t held = 0;
     qvn_strings* names = NULL;
     check(qvn_catalog_names(catalog, &names) == QVN_STATUS_OK && names != NULL, "the catalog lists its names");
+#if defined(_WIN32)
+    check(qvn_strings_count(names) > 0, "the bridge beside the library gives the catalog its backends");
+#endif
     for (index = 0; index < qvn_strings_count(names); ++index) {
         held = 0;
         check(qvn_catalog_holds(catalog, qvn_strings_get(names, index), &held) == QVN_STATUS_OK && held == 1, "a listed name is held");

@@ -6,7 +6,7 @@ The header compiles as C11, as C23 and as C++. The interface supports 64-bit tar
 
 ## Building and linking
 
-The build makes the shared library when `QVN_C_ABI` is on, which is the default: `libqvntuner.so.1` on Linux, `libqvntuner.1.dylib` on macOS and `qvntuner.dll` with its import library on Windows. The library exports the functions of the header and nothing else. A program defines `QVN_SHARED` before it includes the header on Windows, and calls `qvn_abi_version` before anything else: the major number of the result, `qvn_abi_version() >> 16`, must equal `QVN_ABI_MAJOR`.
+The build makes the shared library when `QVN_C_ABI` is on, which is the default: `libqvntuner.so.1` on Linux, `libqvntuner.1.dylib` on macOS and `qvntuner.dll` with its import library on Windows. The library exports the functions of the header and nothing else. On Windows and macOS it loads its bridge files from its own folder, wherever the program that loaded it lives. A program defines `QVN_SHARED` before it includes the header on Windows, and calls `qvn_abi_version` before anything else: the major number of the result, `qvn_abi_version() >> 16`, must equal `QVN_ABI_MAJOR`.
 
 `examples/c/list_channels.c` is built with the library. It opens a session, scans when it is asked to, and prints each channel with the components of its service.
 
