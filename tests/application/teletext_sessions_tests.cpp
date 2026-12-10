@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <future>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -11,6 +12,7 @@
 
 #include "application/teletext/teletext_sessions.hpp"
 #include "teletext_service_stream.hpp"
+#include "teletext_session_fakes.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -19,151 +21,16 @@ using namespace std::chrono_literals;
 
 namespace {
 
-using Bytes = std::vector<std::uint8_t>;
-
-constexpr std::uint16_t pid = 0x0150;
-
-/// @brief Holds what a scripted stream will give, shared between the stream and the test.
-struct StreamState {
-    struct Item {
-        bool ends;
-        Bytes bytes;
-        StreamEnd reason;
-    };
-
-    void push(Bytes bytes)
-    {
-        {
-            const std::scoped_lock lock(mutex);
-            script.push_back({false, std::move(bytes), StreamEnd::idle});
-        }
-        changed.notify_all();
-    }
-
-    void end(StreamEnd reason)
-    {
-        {
-            const std::scoped_lock lock(mutex);
-            script.push_back({true, {}, reason});
-        }
-        changed.notify_all();
-    }
-
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::deque<Item> script;
-    std::atomic<bool> alive{true};
-};
-
-class ScriptedStream final : public ChannelStream {
-public:
-    explicit ScriptedStream(std::shared_ptr<StreamState> state) : state_(std::move(state)) {}
-    ~ScriptedStream() override { state_->alive = false; }
-
-    std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
-    {
-        std::unique_lock lock(state_->mutex);
-        state_->changed.wait_for(lock, wait, [this] { return !state_->script.empty(); });
-        if (state_->script.empty()) { return std::unexpected(StreamEnd::idle); }
-        auto item = std::move(state_->script.front());
-        state_->script.pop_front();
-        if (item.ends) { return std::unexpected(item.reason); }
-        return std::move(item.bytes);
-    }
-
-private:
-    std::shared_ptr<StreamState> state_;
-};
-
-class ScriptedStreams final : public ChannelStreams {
-public:
-    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) override
-    {
-        ++opens;
-        const std::scoped_lock lock(mutex);
-        if (refusal.has_value()) { return std::unexpected(*refusal); }
-        auto state = std::make_shared<StreamState>();
-        states[number] = state;
-        return std::make_unique<ScriptedStream>(state);
-    }
-
-    std::shared_ptr<StreamState> state_of(std::uint32_t number)
-    {
-        const std::scoped_lock lock(mutex);
-        return states.at(number);
-    }
-
-    std::atomic<int> opens{0};
-    std::optional<ChannelOpenError> refusal;
-    std::mutex mutex;
-    std::map<std::uint32_t, std::shared_ptr<StreamState>> states;
-};
-
-class FixedPids final : public TeletextPidSource {
-public:
-    std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override
-    {
-        const auto found = pids.find(channel);
-        if (found == pids.end()) { return std::nullopt; }
-        return found->second;
-    }
-
-    std::map<std::uint32_t, std::uint16_t> pids{{7, pid}, {8, pid}, {9, pid}};
-};
-
-/// @brief Tells a time the test moves by hand.
-class HandClock {
-public:
-    TeletextSession::Clock::time_point now() const { return TeletextSession::Clock::time_point(std::chrono::milliseconds(milliseconds.load())); }
-    void advance(std::chrono::milliseconds by) { milliseconds += by.count(); }
-
-    std::atomic<std::int64_t> milliseconds{1'000'000};
-};
-
-class Reports {
-public:
-    void add(const TeletextSessionReport& report)
-    {
-        {
-            const std::scoped_lock lock(mutex);
-            if (throws) { throw std::runtime_error("fixture reporter failure"); }
-            reports.push_back(report);
-        }
-        changed.notify_all();
-    }
-
-    bool wait_for_count(std::size_t count)
-    {
-        std::unique_lock lock(mutex);
-        return changed.wait_for(lock, 5s, [&] { return reports.size() >= count; });
-    }
-
-    std::mutex mutex;
-    std::condition_variable changed;
-    std::vector<TeletextSessionReport> reports;
-    bool throws = false;
-};
-
-template <typename Predicate>
-bool eventually(Predicate predicate)
-{
-    const auto deadline = std::chrono::steady_clock::now() + 5s;
-    while (!predicate()) {
-        if (std::chrono::steady_clock::now() > deadline) { return false; }
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
-
-TeletextSessionLimits limits(std::chrono::milliseconds idle = 1000ms, std::chrono::milliseconds silence = 3'600'000ms)
-{
-    TeletextSessionLimits made;
-    made.max_sessions = 2;
-    made.idle_time = idle;
-    made.read_wait = 2ms;
-    made.silence_patience = silence;
-    return made;
-}
+using testing::Bytes;
+using testing::FixedPids;
+using testing::HandClock;
+using testing::Reports;
+using testing::ScriptedStream;
+using testing::ScriptedStreams;
+using testing::StreamState;
+using testing::eventually;
+using testing::limits;
+constexpr std::uint16_t pid = testing::teletext_pid;
 
 /// @brief Holds a table of sessions with its fakes.
 struct Rig {
@@ -487,4 +354,116 @@ TEST_CASE("Many threads opening, using and leaving two channels while their stre
 
     CHECK(rig.streams.opens >= 2);
     CHECK(rig.sessions.size() <= 2);
+}
+
+TEST_CASE("A channel that opens slowly does not hold back a channel already open", "[teletext][sessions]")
+{
+    Rig rig;
+    REQUIRE(rig.sessions.acquire(8).has_value());
+    rig.streams.hold(7);
+    auto slow = std::async(std::launch::async, [&] { return rig.sessions.acquire(7).has_value(); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 2; }));
+
+    auto fast = std::async(std::launch::async, [&] { return rig.sessions.acquire(8).has_value(); });
+    const bool served_meanwhile = fast.wait_for(5s) == std::future_status::ready;
+    rig.streams.release(7);
+
+    CHECK(served_meanwhile);
+    CHECK(fast.get());
+    CHECK(slow.get());
+}
+
+TEST_CASE("Two requests for a channel being opened get its one session and one opening", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.streams.hold(7);
+    auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    std::this_thread::sleep_for(30ms);
+
+    rig.streams.release(7);
+    auto one = first.get();
+    auto other = second.get();
+
+    REQUIRE(one.has_value());
+    REQUIRE(other.has_value());
+    CHECK(&**one == &**other);
+    CHECK(rig.streams.opens == 1);
+    CHECK(rig.sessions.size() == 1);
+}
+
+TEST_CASE("A channel being opened counts against the limit", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.streams.hold(7);
+    auto slow = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    const auto second = rig.sessions.acquire(8);
+
+    const auto third = rig.sessions.acquire(9);
+    rig.streams.release(7);
+
+    REQUIRE(second.has_value());
+    REQUIRE_FALSE(third.has_value());
+    CHECK(third.error() == TeletextOpenError::session_limit);
+    CHECK(slow.get().has_value());
+}
+
+TEST_CASE("A refused opening is the answer of every request that waited for it", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.streams.refusal = ChannelOpenError::tuner_busy;
+    rig.streams.hold(7);
+    auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    std::this_thread::sleep_for(30ms);
+
+    rig.streams.release(7);
+    const auto one = first.get();
+    const auto other = second.get();
+
+    REQUIRE_FALSE(one.has_value());
+    REQUIRE_FALSE(other.has_value());
+    CHECK(one.error() == TeletextOpenError::tuner_busy);
+    CHECK(other.error() == TeletextOpenError::tuner_busy);
+    CHECK(rig.sessions.size() == 0);
+}
+
+TEST_CASE("An opening that throws leaves the channel free to be opened again", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.streams.fail_next = true;
+
+    CHECK_THROWS_AS(rig.sessions.acquire(7), std::runtime_error);
+    const auto again = rig.sessions.acquire(7);
+
+    CHECK(again.has_value());
+    CHECK(rig.sessions.size() == 1);
+}
+
+TEST_CASE("A session that retires as idle is never handed to a request that races it", "[teletext][sessions]")
+{
+    Rig rig(limits(100ms));
+    std::atomic<bool> retired_under_a_lease{false};
+    std::vector<std::thread> users;
+    for (int user = 0; user < 3; ++user) {
+        users.emplace_back([&] {
+            for (int round = 0; round < 150; ++round) {
+                {
+                    const auto lease = rig.sessions.acquire(7);
+                    if (lease.has_value()) {
+                        std::this_thread::sleep_for(200us);
+                        if (lease.value()->end() == TeletextSessionEnd::idle) { retired_under_a_lease = true; }
+                    }
+                }
+                rig.clock.advance(150ms);
+            }
+        });
+    }
+
+    for (auto& user : users) { user.join(); }
+
+    CHECK_FALSE(retired_under_a_lease.load());
 }

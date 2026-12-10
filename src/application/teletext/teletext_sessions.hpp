@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stop_token>
 #include <string_view>
 #include <thread>
@@ -146,6 +147,7 @@ public:
     using Reporter = std::function<void(const TeletextSessionReport&)>;
 
     /// @brief Starts a session.
+    /// @details The session starts with one user, its creator, which the first lease takes over; until then it cannot end as idle.
     /// @param channel The channel number.
     /// @param pid The PID of its teletext.
     /// @param stream The open stream of the channel; the session owns it and releases it when it ends.
@@ -191,7 +193,8 @@ public:
     void request_stop() noexcept;
 
     /// @brief Counts a user of the session, which keeps it from going idle.
-    void acquire() noexcept;
+    /// @return `true` if the user was counted; `false` when the session has already decided to end as idle, which no user can prevent.
+    [[nodiscard]] bool try_acquire() noexcept;
 
     /// @brief Counts a user less and marks the session as used now.
     void release() noexcept;
@@ -202,6 +205,7 @@ public:
 
 private:
     void run(std::stop_token stop);
+    [[nodiscard]] bool retire_if_unused(Clock::time_point now) noexcept;
     void finish(TeletextSessionEnd reason);
     void touch() noexcept;
 
@@ -212,7 +216,7 @@ private:
     TeletextDecoder decoder_;
     std::unique_ptr<ChannelStream> stream_;
     std::atomic<TeletextSessionEnd> end_{TeletextSessionEnd::running};
-    std::atomic<std::uint64_t> users_{0};
+    std::atomic<std::uint64_t> users_{1};
     std::atomic<Clock::rep> last_used_{0};
     std::atomic<std::uint64_t> reporter_failures_{0};
     mutable std::mutex finished_mutex_;
@@ -223,9 +227,6 @@ private:
 /// @brief Counts as one user of a session while it lives.
 class TeletextLease final {
 public:
-    /// @brief Takes a share of a session.
-    /// @param session The session; it must not be null.
-    explicit TeletextLease(std::shared_ptr<TeletextSession> session) noexcept : session_(std::move(session)) { session_->acquire(); }
 
     TeletextLease(TeletextLease&& other) noexcept : session_(std::move(other.session_)) {}
     TeletextLease& operator=(TeletextLease&& other) noexcept
@@ -251,6 +252,12 @@ public:
     [[nodiscard]] const TeletextSession& operator*() const noexcept { return *session_; }
 
 private:
+    friend class TeletextSessions;
+
+    /// @brief Takes over a user already counted by `TeletextSession::try_acquire`.
+    /// @param session The session; it must not be null.
+    explicit TeletextLease(std::shared_ptr<TeletextSession> session) noexcept : session_(std::move(session)) {}
+
     void release() noexcept
     {
         if (session_) {
@@ -264,8 +271,9 @@ private:
 
 /// @brief Keeps one teletext session for each channel in use, up to a limit, and shares it between its users.
 /// @details A session opens at the first request for its channel, as one more viewer of the channel's multiplex, and is
-/// shared by every request for that channel until it ends. A session that ended is replaced at the next request. The
-/// table is locked while a channel opens, so openings are one at a time.
+/// shared by every request for that channel until it ends. A session that ended is replaced at the next request. A channel opens
+/// with the table unlocked: a request for another channel is served meanwhile and a second request for the channel being
+/// opened waits for that opening and shares its session.
 class TeletextSessions final {
 public:
     /// @brief Makes the table.
@@ -295,6 +303,7 @@ public:
 
 private:
     void reap();
+    void end_opening(std::uint32_t channel);
 
     ChannelStreams& streams_;
     const TeletextPidSource& pids_;
@@ -302,7 +311,9 @@ private:
     TeletextSessionLimits limits_;
     TeletextSession::Reporter reporter_;
     mutable std::mutex mutex_;
+    std::condition_variable opened_;
     std::map<std::uint32_t, std::shared_ptr<TeletextSession>> sessions_;
+    std::set<std::uint32_t> opening_;
 };
 
 } // namespace qvn::application::teletext

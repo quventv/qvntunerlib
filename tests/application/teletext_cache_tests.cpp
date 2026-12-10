@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -8,6 +9,7 @@
 #include "teletext_page_builder.hpp"
 
 using namespace qvn;
+using namespace std::chrono_literals;
 using namespace qvn::application::teletext;
 
 namespace {
@@ -243,23 +245,30 @@ TEST_CASE("A cache stored from one thread is read from others without a lost cha
 {
     TeletextPageCache cache;
     std::atomic<bool> stop{false};
+    std::atomic<bool> gap{false};
     std::vector<std::thread> readers;
     for (int reader = 0; reader < 3; ++reader) {
         readers.emplace_back([&] {
             std::uint64_t seen = 0;
             while (!stop.load()) {
+                static_cast<void>(cache.wait_for_change(seen, 2ms));
                 const auto changes = cache.changes_after(seen);
-                seen = changes.sequence;
+                for (const auto& change : changes.changes) {
+                    if (!changes.missed && change.sequence != seen + 1) { gap = true; }
+                    seen = change.sequence;
+                }
+                seen = std::max(seen, changes.sequence);
                 static_cast<void>(cache.keys());
                 static_cast<void>(cache.latest(1, 0x10));
             }
         });
     }
 
-    for (unsigned count = 0; count < 2000; ++count) { cache.page(page_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count % 200), static_cast<std::uint16_t>(count % 3))); }
+    for (unsigned count = 0; count < 400; ++count) { cache.page(page_of(static_cast<std::uint8_t>(1 + count % 8), static_cast<std::uint8_t>(count % 200), static_cast<std::uint16_t>(count % 3))); }
     stop = true;
     for (auto& reader : readers) { reader.join(); }
 
-    CHECK(cache.sequence() == 2000);
+    CHECK(cache.sequence() == 400);
+    CHECK_FALSE(gap.load());
     CHECK(cache.keys().size() <= TeletextPageCache::max_pages);
 }

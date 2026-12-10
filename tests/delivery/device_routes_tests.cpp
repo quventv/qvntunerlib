@@ -12,9 +12,11 @@
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
+#include "served_routes.hpp"
 
 using namespace qvn;
 using application::TunerError;
+using testing::Served;
 
 namespace {
 
@@ -35,34 +37,6 @@ public:
     mutable std::atomic<int> calls{0};
     mutable std::size_t last_ordinal = 99;
     mutable std::string last_name;
-};
-
-/// @brief Serves a route group on a free local port for the length of a case.
-class Served final {
-public:
-    explicit Served(delivery::RouteGroup& group)
-    {
-        group.mount(server_, delivery::BearerToken(""));
-        port_ = server_.bind_to_any_port("127.0.0.1");
-        worker_ = std::thread([this] { server_.listen_after_bind(); });
-        server_.wait_until_ready();
-    }
-
-    ~Served()
-    {
-        server_.stop();
-        worker_.join();
-    }
-
-    Served(const Served&) = delete;
-    Served& operator=(const Served&) = delete;
-
-    [[nodiscard]] httplib::Result get(const std::string& path) const { return httplib::Client("127.0.0.1", port_).Get(path); }
-
-private:
-    httplib::Server server_;
-    std::thread worker_;
-    int port_ = 0;
 };
 
 /// @brief Fails on every line it is given.
