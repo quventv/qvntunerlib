@@ -6,7 +6,8 @@
 # GitHub; it must be clean and at the revision cmake/ci/tsduck-revision pins.
 # QVN_PRESET names what to build: gcc, the default, builds in Release, tests and packages; gcc-asan and gcc-tsan build
 # the sanitizers under <revision>/build-<preset> and run the tests, with no package; gcc-coverage runs the tests and
-# writes the coverage of each layer to <work>/coverage-<revision>.txt.
+# writes the coverage of each layer to <work>/coverage-<revision>.txt; gcc-docs builds the documentation of the public headers
+# with Doxygen required and runs the tests labelled package, with no package of its own.
 set -euo pipefail
 platform=${1:?Docker platform, such as linux/amd64 or linux/arm64}
 work=${2:?Writable work root}
@@ -17,13 +18,11 @@ src=$(cd "$(dirname "$0")/../.." && pwd)
 preset=${QVN_PRESET:-gcc}
 qvn_preset_plan "$preset"
 qvn_assert_clean_checkout "$src" "$revision"
-# gcc-coverage adds gcovr in a stage of its own; every other preset takes the release stage, as before.
-target=release
+# A preset runs in the stage its plan names. The release stage is the image of the release and keeps its tag; gcovr and Doxygen
+# are in stages of their own, so that no other preset builds or runs them.
+target=$preset_stage
 tag="qvntuner-jammy:${platform//\//-}"
-if [[ "$preset" == gcc-coverage ]]; then
-    target=coverage
-    tag="qvntuner-jammy-coverage:${platform//\//-}"
-fi
+[[ "$target" == release ]] || tag="qvntuner-jammy-$target:${platform//\//-}"
 tsduck_source=()
 if [[ -n "${QVN_TSDUCK_SOURCE:-}" ]]; then
     pinned=$(tr -d '[:space:]' < "$src/cmake/ci/tsduck-revision")

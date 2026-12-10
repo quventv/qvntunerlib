@@ -95,3 +95,25 @@ RUN set -eux; \
     python3 -m pip install --no-cache-dir --require-hashes --only-binary=:all: --no-deps --target /opt/gcovr \
         -r /opt/qvn-ci/gcovr-requirements.txt
 ENV PYTHONPATH=/opt/gcovr
+
+# The image of the gcc-docs preset: the release image and Doxygen, built once from its released sources, which the archive's
+# SHA-256 (the one GitHub states for the release asset, and measured on the file on 2026-12-10) checks. Doxygen 1.9 is the
+# least the build asks for; this is the newest release. No other preset builds or runs it.
+FROM release AS docs
+ARG DOXYGEN_VERSION=1.18.0
+ARG DOXYGEN_TAG=Release_1_18_0
+ARG DOXYGEN_SHA256=a1deed70a6785bbec95a2b2a9e419dc7f7b223a9d74a8644ae611c8e2dcdd354
+RUN set -eux; \
+    . /opt/qvn-ci/build-jobs.sh; \
+    jobs=$(qvn_build_jobs); \
+    curl --fail --location --retry 2 "https://github.com/doxygen/doxygen/releases/download/${DOXYGEN_TAG}/doxygen-${DOXYGEN_VERSION}.src.tar.gz" -o /tmp/doxygen.tar.gz; \
+    echo "${DOXYGEN_SHA256}  /tmp/doxygen.tar.gz" | sha256sum --check; \
+    mkdir /tmp/doxygen-source /tmp/doxygen-build; \
+    tar -xzf /tmp/doxygen.tar.gz -C /tmp/doxygen-source --strip-components=1; rm /tmp/doxygen.tar.gz; \
+    cmake -S /tmp/doxygen-source -B /tmp/doxygen-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/doxygen \
+        -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 > /tmp/doxygen-build.log 2>&1 || { tail -n 100 /tmp/doxygen-build.log; exit 1; }; \
+    (cmake --build /tmp/doxygen-build --parallel "$jobs" && cmake --install /tmp/doxygen-build --strip) >> /tmp/doxygen-build.log 2>&1 \
+        || { tail -n 200 /tmp/doxygen-build.log; exit 1; }; \
+    rm -rf /tmp/doxygen-source /tmp/doxygen-build /tmp/doxygen-build.log; \
+    /opt/doxygen/bin/doxygen --version | grep -E "^${DOXYGEN_VERSION}( |$)"
+ENV PATH="/opt/doxygen/bin:${PATH}"

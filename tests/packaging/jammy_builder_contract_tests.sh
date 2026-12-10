@@ -52,7 +52,12 @@ qvn_preset_plan gcc-asan
 qvn_preset_plan gcc-tsan
 [[ "$preset_dir" == build-gcc-tsan && "$preset_timeout" -gt 90 && "$preset_divisor" -gt 1 && "$preset_package" == 0 ]]
 qvn_preset_plan gcc-coverage
-[[ "$preset_dir" == build-gcc-coverage && "$preset_coverage" == 1 && "$preset_package" == 0 ]]
+[[ "$preset_dir" == build-gcc-coverage && "$preset_coverage" == 1 && "$preset_package" == 0 && "$preset_stage" == coverage ]]
+qvn_preset_plan gcc-docs
+[[ "$preset_cmake" == gcc && "$preset_stage" == docs && "$preset_package" == 0 && "${preset_cmake_options[*]}" == -DQVN_REQUIRE_DOCS=ON ]]
+[[ "${preset_targets[*]}" == docs && "${preset_ctest_filter[*]}" == '-L package --no-tests=error' ]]
+qvn_preset_plan gcc
+[[ "$preset_cmake" == gcc && "$preset_stage" == release && "${#preset_cmake_options[@]}" == 0 && "${#preset_targets[@]}" == 0 && "${#preset_ctest_filter[@]}" == 0 ]]
 if qvn_preset_plan msan >/dev/null 2>&1; then exit 1; fi
 if qvn_preset_plan '' >/dev/null 2>&1; then exit 1; fi
 [[ "$(qvn_preset_test_jobs 8 4)" == 2 && "$(qvn_preset_test_jobs 1 4)" == 1 && "$(qvn_preset_test_jobs 6 1)" == 6 ]]
@@ -72,4 +77,12 @@ release_line=$(grep -n -E '^FROM .* AS release$' "$dockerfile" | cut -d: -f1)
 coverage_line=$(grep -n -E '^FROM release AS coverage$' "$dockerfile" | cut -d: -f1)
 [[ -n "$release_line" && -n "$coverage_line" && "$release_line" -lt "$coverage_line" ]]
 [[ "$(grep -c 'gcovr' "$dockerfile")" -ge 1 && -z "$(sed -n "1,$((coverage_line - 1))p" "$dockerfile" | grep -i 'gcovr' | grep -v '^#')" ]]
-echo 'Jammy builder contracts: 27 cases passed'
+for stage in release coverage docs; do grep -q -E "^FROM .* AS $stage\$" "$dockerfile"; done
+for preset in gcc gcc-asan gcc-tsan gcc-coverage gcc-docs; do
+    qvn_preset_plan "$preset"
+    grep -q -E "^FROM .* AS $preset_stage\$" "$dockerfile"
+done
+[[ "$(grep -c -E '^ARG DOXYGEN_SHA256=[0-9a-f]{64}$' "$dockerfile")" == 1 ]]
+docs_line=$(grep -n -E '^FROM release AS docs$' "$dockerfile" | cut -d: -f1)
+[[ -z "$(sed -n "1,$((docs_line - 1))p" "$dockerfile" | grep -i 'doxygen' | grep -v '^#')" ]]
+echo 'Jammy builder contracts: 34 cases passed'
