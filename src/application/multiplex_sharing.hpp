@@ -53,7 +53,7 @@ struct RecordingClaim {
 struct TunerShare {
     /// @brief The zero-based index of the tuner.
     std::size_t tuner;
-    /// @brief Whether the tuner was taken away for a recording.
+    /// @brief Whether the tuner was taken away: from a viewer or a scan for a recording, from a guide refresh for a viewer or a recording.
     std::atomic<bool> revoked{false};
 };
 
@@ -99,7 +99,7 @@ public:
         return share_->tuner;
     }
 
-    /// @brief Determines whether the tuner was taken for a recording.
+    /// @brief Determines whether the tuner was taken away from this lease for another holder.
     /// @return True if revoked, moved or released; otherwise false.
     [[nodiscard]] bool revoked() const noexcept { return !share_ || share_->revoked.load(); }
 
@@ -114,7 +114,8 @@ private:
     MultiplexSharing* owner_;
 };
 
-/// @brief Shares the tuners of a machine: one lock per multiplex, recordings before viewers.
+/// @brief Shares the tuners of a machine: one lock per multiplex; a recording takes a tuner from a viewer or a scan, and a viewer or
+/// a recording takes one from a guide refresh.
 class MultiplexSharing final {
 public:
     /// @brief Makes the sharing of a number of tuners.

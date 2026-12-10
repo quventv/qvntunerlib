@@ -1,12 +1,14 @@
 # The compiler: GCC 16.2.0 built from its released sources, since the toolchain PPA holds only a March 2026
-# snapshot for Jammy and publishes 16.2 for newer series alone. The checksum was measured on the file ftp.gnu.org
-# serves on 2026-12-10, because the release carries a detached signature and no checksum list.
+# snapshot for Jammy and publishes 16.2 for newer series alone. The archive is checked against a SHA-256 measured on
+# the file ftp.gnu.org serves on 2026-12-10 and against its detached signature, which the GNU keyring must vouch for
+# and which must come from the key GCC_SIGNER names (the release manager that signed 16.2.0).
 FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS gcc
 ARG DEBIAN_FRONTEND=noninteractive
 ARG GCC_VERSION=16.2.0
 ARG GCC_SHA256=e6738e29597f733270731aa90600f37ffdc045079dfc27ec7e8192cc81085c3e
+ARG GCC_SIGNER=7F74F97C103468EE5D750B583AB00996FC26A641
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl build-essential xz-utils file \
+    ca-certificates curl build-essential xz-utils file gpgv \
     libgmp-dev libmpfr-dev libmpc-dev libisl-dev zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 COPY build-jobs.sh /opt/qvn-ci/build-jobs.sh
@@ -15,6 +17,10 @@ RUN set -eux; \
     jobs=$(qvn_build_jobs); \
     curl --fail --location --retry 2 "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VERSION}/gcc-${GCC_VERSION}.tar.xz" -o /tmp/gcc.tar.xz; \
     echo "${GCC_SHA256}  /tmp/gcc.tar.xz" | sha256sum --check; \
+    curl --fail --location --retry 2 "https://ftp.gnu.org/gnu/gcc/gcc-${GCC_VERSION}/gcc-${GCC_VERSION}.tar.xz.sig" -o /tmp/gcc.tar.xz.sig; \
+    curl --fail --location --retry 2 "https://ftp.gnu.org/gnu/gnu-keyring.gpg" -o /tmp/gnu-keyring.gpg; \
+    gpgv --keyring /tmp/gnu-keyring.gpg --status-fd 1 /tmp/gcc.tar.xz.sig /tmp/gcc.tar.xz | grep -q "^\[GNUPG:\] VALIDSIG ${GCC_SIGNER} "; \
+    rm /tmp/gcc.tar.xz.sig /tmp/gnu-keyring.gpg; \
     mkdir /tmp/gcc-source /tmp/gcc-build; \
     tar -xJf /tmp/gcc.tar.xz -C /tmp/gcc-source --strip-components=1; rm /tmp/gcc.tar.xz; \
     cd /tmp/gcc-build; \

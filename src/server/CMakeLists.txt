@@ -1,4 +1,10 @@
 add_library(qvn_server STATIC server.cpp)
+# The build either holds the SAT>IP frontend or says, when asked for it, that it does not.
+if(TARGET qvn::satip)
+    target_sources(qvn_server PRIVATE satip_service_live.cpp)
+else()
+    target_sources(qvn_server PRIVATE satip_service_absent.cpp)
+endif()
 add_library(qvn::server ALIAS qvn_server)
 target_include_directories(qvn_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(qvn_server PUBLIC qvn::session qvn::delivery)

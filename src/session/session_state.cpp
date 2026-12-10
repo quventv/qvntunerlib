@@ -1,6 +1,5 @@
 #include "session/session_state.hpp"
 
-#include <thread>
 #include <utility>
 
 namespace qvntuner {
@@ -20,7 +19,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       receptions(backend->reception(events, signal)),
       inventory(backend->inventory()),
       guide(lineup, events),
-      rescan(numbering, [] { std::this_thread::sleep_for(busy_wait); }),
+      rescan(numbering, [this] { pause.wait(); }),
       scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
           [raw = backend.get()](std::size_t tuner) { return raw->tuner(tuner); }),
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
@@ -31,6 +30,8 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
 
 Session::State::~State()
 {
+    scans.request_stop();
+    pause.wake();
     registry->close_all();
 }
 

@@ -251,6 +251,7 @@ std::filesystem::path file_path(const std::string& source)
 
 std::span<const uint8_t> packet_span(const uint8_t* data, uint64_t size)
 {
+    // The bridge includes no project header: this is the size of a transport packet.
     if ((!data && size != 0) || size > 128u * 1024u * 1024u || size % 188 != 0) {
         throw std::invalid_argument("packets");
     }

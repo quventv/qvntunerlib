@@ -1,5 +1,7 @@
 #include "session/value_mapping.hpp"
 
+#include "session/error_mapping.hpp"
+
 #include <string>
 #include <utility>
 
@@ -84,6 +86,151 @@ qvntuner::Device ValueMapping::of(const application::TunerDevice& device) const
     return qvntuner::Device{device.name, device.detail, device.systems, device.vendor_id, device.product_id};
 }
 
+qvntuner::PassportPlatform ValueMapping::of(application::PassportPlatform value) const noexcept
+{
+    using Internal = application::PassportPlatform;
+    switch (value) {
+    case Internal::windows: return qvntuner::PassportPlatform::windows;
+    case Internal::linux_dvb: return qvntuner::PassportPlatform::linux_dvb;
+    case Internal::macos: return qvntuner::PassportPlatform::macos;
+    case Internal::network: return qvntuner::PassportPlatform::network;
+    }
+    return qvntuner::PassportPlatform::windows;
+}
+
+qvntuner::DeliverySystem ValueMapping::of(application::DeliverySystem value) const noexcept
+{
+    using Internal = application::DeliverySystem;
+    switch (value) {
+    case Internal::dvb_s: return qvntuner::DeliverySystem::dvb_s;
+    case Internal::dvb_s2: return qvntuner::DeliverySystem::dvb_s2;
+    case Internal::dvb_s_turbo: return qvntuner::DeliverySystem::dvb_s_turbo;
+    case Internal::dvb_t: return qvntuner::DeliverySystem::dvb_t;
+    case Internal::dvb_t2: return qvntuner::DeliverySystem::dvb_t2;
+    case Internal::dvb_c: return qvntuner::DeliverySystem::dvb_c;
+    case Internal::dvb_c_annex_b: return qvntuner::DeliverySystem::dvb_c_annex_b;
+    case Internal::dvb_c_annex_c: return qvntuner::DeliverySystem::dvb_c_annex_c;
+    case Internal::dvb_c2: return qvntuner::DeliverySystem::dvb_c2;
+    case Internal::dvb_h: return qvntuner::DeliverySystem::dvb_h;
+    case Internal::isdb_s: return qvntuner::DeliverySystem::isdb_s;
+    case Internal::isdb_t: return qvntuner::DeliverySystem::isdb_t;
+    case Internal::isdb_c: return qvntuner::DeliverySystem::isdb_c;
+    case Internal::atsc: return qvntuner::DeliverySystem::atsc;
+    case Internal::atsc_mh: return qvntuner::DeliverySystem::atsc_mh;
+    case Internal::dtmb: return qvntuner::DeliverySystem::dtmb;
+    case Internal::cmmb: return qvntuner::DeliverySystem::cmmb;
+    case Internal::dab: return qvntuner::DeliverySystem::dab;
+    case Internal::dss: return qvntuner::DeliverySystem::dss;
+    }
+    return qvntuner::DeliverySystem::dvb_s;
+}
+
+qvntuner::Modulation ValueMapping::of(application::Modulation value) const noexcept
+{
+    using Internal = application::Modulation;
+    switch (value) {
+    case Internal::qpsk: return qvntuner::Modulation::qpsk;
+    case Internal::qam_16: return qvntuner::Modulation::qam_16;
+    case Internal::qam_32: return qvntuner::Modulation::qam_32;
+    case Internal::qam_64: return qvntuner::Modulation::qam_64;
+    case Internal::qam_128: return qvntuner::Modulation::qam_128;
+    case Internal::qam_256: return qvntuner::Modulation::qam_256;
+    case Internal::vsb_8: return qvntuner::Modulation::vsb_8;
+    case Internal::vsb_16: return qvntuner::Modulation::vsb_16;
+    }
+    return qvntuner::Modulation::qpsk;
+}
+
+qvntuner::MeasureKind ValueMapping::of(application::MeasureKind value) const noexcept
+{
+    using Internal = application::MeasureKind;
+    switch (value) {
+    case Internal::strength: return qvntuner::MeasureKind::strength;
+    case Internal::quality: return qvntuner::MeasureKind::quality;
+    case Internal::snr: return qvntuner::MeasureKind::snr;
+    case Internal::ber: return qvntuner::MeasureKind::ber;
+    }
+    return qvntuner::MeasureKind::strength;
+}
+
+qvntuner::MeasureUnit ValueMapping::of(application::MeasureUnit value) const noexcept
+{
+    using Internal = application::MeasureUnit;
+    switch (value) {
+    case Internal::dbm: return qvntuner::MeasureUnit::dbm;
+    case Internal::db: return qvntuner::MeasureUnit::db;
+    case Internal::percent: return qvntuner::MeasureUnit::percent;
+    case Internal::raw: return qvntuner::MeasureUnit::raw;
+    case Internal::count: return qvntuner::MeasureUnit::count;
+    }
+    return qvntuner::MeasureUnit::dbm;
+}
+
+qvntuner::MeasureScale ValueMapping::of(application::MeasureScale value) const noexcept
+{
+    using Internal = application::MeasureScale;
+    switch (value) {
+    case Internal::calibrated: return qvntuner::MeasureScale::calibrated;
+    case Internal::uncalibrated: return qvntuner::MeasureScale::uncalibrated;
+    case Internal::unknown: return qvntuner::MeasureScale::unknown;
+    }
+    return qvntuner::MeasureScale::calibrated;
+}
+
+qvntuner::MeasureSource ValueMapping::of(application::MeasureSource value) const noexcept
+{
+    using Internal = application::MeasureSource;
+    switch (value) {
+    case Internal::bda_vendor: return qvntuner::MeasureSource::bda_vendor;
+    case Internal::bda_standard: return qvntuner::MeasureSource::bda_standard;
+    case Internal::linux_dtv_stat: return qvntuner::MeasureSource::linux_dtv_stat;
+    case Internal::usb_socket: return qvntuner::MeasureSource::usb_socket;
+    case Internal::sat_ip: return qvntuner::MeasureSource::sat_ip;
+    }
+    return qvntuner::MeasureSource::bda_vendor;
+}
+
+qvntuner::ProbeStepKind ValueMapping::of(application::ProbeStepKind value) const noexcept
+{
+    using Internal = application::ProbeStepKind;
+    switch (value) {
+    case Internal::open: return qvntuner::ProbeStepKind::open;
+    case Internal::info: return qvntuner::ProbeStepKind::info;
+    case Internal::delivery_systems: return qvntuner::ProbeStepKind::delivery_systems;
+    case Internal::statistics: return qvntuner::ProbeStepKind::statistics;
+    case Internal::topology: return qvntuner::ProbeStepKind::topology;
+    case Internal::vendor_registry: return qvntuner::ProbeStepKind::vendor_registry;
+    case Internal::trial: return qvntuner::ProbeStepKind::trial;
+    }
+    return qvntuner::ProbeStepKind::open;
+}
+
+qvntuner::ProbeResult ValueMapping::of(application::ProbeResult value) const noexcept
+{
+    using Internal = application::ProbeResult;
+    switch (value) {
+    case Internal::ok: return qvntuner::ProbeResult::ok;
+    case Internal::unsupported: return qvntuner::ProbeResult::unsupported;
+    case Internal::failed: return qvntuner::ProbeResult::failed;
+    case Internal::skipped: return qvntuner::ProbeResult::skipped;
+    }
+    return qvntuner::ProbeResult::ok;
+}
+
+qvntuner::PassportNotice ValueMapping::of(application::PassportNotice value) const noexcept
+{
+    using Internal = application::PassportNotice;
+    switch (value) {
+    case Internal::bda_unknown: return qvntuner::PassportNotice::bda_unknown;
+    case Internal::bda_uncalibrated: return qvntuner::PassportNotice::bda_uncalibrated;
+    case Internal::bda_malformed_id: return qvntuner::PassportNotice::bda_malformed_id;
+    case Internal::unknown_delivery_system: return qvntuner::PassportNotice::unknown_delivery_system;
+    case Internal::statistics_not_reported: return qvntuner::PassportNotice::statistics_not_reported;
+    }
+    return qvntuner::PassportNotice::bda_unknown;
+}
+
+
 namespace {
 
 std::optional<qvntuner::Range> range_of(const std::optional<application::ValueRange>& range)
@@ -92,10 +239,10 @@ std::optional<qvntuner::Range> range_of(const std::optional<application::ValueRa
     return qvntuner::Range{range->min, range->max};
 }
 
-std::optional<std::string> failure_code(const std::optional<application::TunerError>& failure)
+std::optional<qvntuner::Error> failure_of(const std::optional<application::TunerError>& failure)
 {
     if (!failure) { return std::nullopt; }
-    return std::string(application::code_of(*failure));
+    return ErrorMapping().of(*failure);
 }
 
 std::optional<std::string> text_of(const std::optional<application::DeviceText>& text)
@@ -110,7 +257,7 @@ qvntuner::Passport ValueMapping::of(const application::DevicePassport& passport)
 {
     qvntuner::Passport mapped;
     mapped.schema = application::DevicePassport::schema;
-    mapped.platform = std::string(application::code_of(passport.platform));
+    mapped.platform = of(passport.platform);
     mapped.ordinal = passport.device.ordinal;
     mapped.vendor_id = passport.device.vendor_id;
     mapped.product_id = passport.device.product_id;
@@ -119,30 +266,26 @@ qvntuner::Passport ValueMapping::of(const application::DevicePassport& passport)
     mapped.driver_version = text_of(passport.device.driver.version);
     for (const auto& system : passport.systems) {
         qvntuner::PassportSystem each;
-        each.name = std::string(application::code_of(system.system));
+        each.system = of(system.system);
         each.frequency_hz = range_of(system.frequency_hertz);
         each.symbol_rate = range_of(system.symbol_rate);
         each.bandwidths_hz = system.bandwidths_hertz;
-        for (const auto modulation : system.modulations) { each.modulations.emplace_back(application::code_of(modulation)); }
+        for (const auto modulation : system.modulations) { each.modulations.push_back(of(modulation)); }
         each.features = {system.features.multiple_plp, system.features.diseqc, system.features.fec_auto};
         mapped.systems.push_back(std::move(each));
     }
     for (const auto& measure : passport.measures) {
-        mapped.measures.push_back({std::string(application::code_of(measure.kind)), std::string(application::code_of(measure.unit)),
-            std::string(application::code_of(measure.scale)), std::string(application::code_of(measure.source))});
+        mapped.measures.push_back({of(measure.kind), of(measure.unit), of(measure.scale), of(measure.source)});
     }
     mapped.shared_demodulator_group = passport.shared_demodulator_group;
-    for (const auto& step : passport.steps) {
-        mapped.steps.push_back({std::string(application::code_of(step.step)), std::string(application::code_of(step.result)), failure_code(step.code)});
-    }
-    for (const auto notice : passport.notices) { mapped.notices.emplace_back(application::code_of(notice)); }
+    for (const auto& step : passport.steps) { mapped.steps.push_back({of(step.step), of(step.result), failure_of(step.code)}); }
+    for (const auto notice : passport.notices) { mapped.notices.push_back(of(notice)); }
     if (passport.trial) {
-        mapped.trial = qvntuner::PassportTrial{std::string(application::code_of(passport.trial->system)), passport.trial->frequency_hertz,
-            failure_code(passport.trial->failure), passport.trial->lock_millis};
+        mapped.trial = qvntuner::PassportTrial{of(passport.trial->system), passport.trial->frequency_hertz, failure_of(passport.trial->failure),
+            passport.trial->lock_millis};
     }
     return mapped;
 }
-
 qvntuner::StreamEnd ValueMapping::of(application::StreamEnd end) const noexcept
 {
     using application::StreamEnd;

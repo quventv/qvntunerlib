@@ -19,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/lineup_persistence.hpp"
+#include "device_passport_fixtures.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/telemetry.hpp"
 #include "application/tuner_backend.hpp"
@@ -27,8 +28,45 @@
 
 namespace qvn::testing {
 
+/// @brief Names the exception a double throws, or none.
+enum class Fault {
+    /// @brief The double works.
+    none,
+    /// @brief The double throws `std::runtime_error`.
+    runtime,
+    /// @brief The double throws `std::invalid_argument`.
+    invalid,
+};
+
+/// @brief Throws what a fault names.
+/// @param fault The fault; none throws nothing.
+inline void raise(Fault fault)
+{
+    switch (fault) {
+    case Fault::none: return;
+    case Fault::runtime: throw std::runtime_error("fixture fault");
+    case Fault::invalid: throw std::invalid_argument("fixture fault");
+    }
+}
+
 /// @brief Holds what a fake backend and the receptions it makes share with the case that drives them.
 struct FakeBackendState {
+    /// @brief The fault of the backend when it is asked for its tuners.
+    std::atomic<Fault> tuners_fault{Fault::none};
+    /// @brief The fault of the backend when it is asked for its reception.
+    std::atomic<Fault> reception_fault{Fault::none};
+    /// @brief The fault of the reception when it makes the stream of a tuner.
+    std::atomic<Fault> stream_fault{Fault::none};
+    /// @brief The fault of the stream when it starts.
+    std::atomic<Fault> start_fault{Fault::none};
+    /// @brief The fault of the reception when it makes the filter of a service.
+    std::atomic<Fault> filter_fault{Fault::none};
+    /// @brief The fault of the filter when it cuts the packets of a read.
+    std::atomic<Fault> filter_run_fault{Fault::none};
+    /// @brief The fault of the source of lease identifiers.
+    std::atomic<Fault> ids_fault{Fault::none};
+    /// @brief Whether a tuner refuses every tune as held by another program.
+    std::atomic<bool> tune_busy{false};
     /// @brief Guards the members below while a scan thread and a case use them.
     std::mutex mutex;
     /// @brief The frequencies a tuner locks to, in hertz.
@@ -52,6 +90,7 @@ public:
 
     std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver*) override
     {
+        if (state_->tune_busy) { return std::unexpected(application::TunerError::busy); }
         const std::scoped_lock lock(state_->mutex);
         const auto found = std::ranges::find(state_->lockable, multiplex.frequency().hertz());
         locked_ = found != state_->lockable.end();
@@ -79,6 +118,7 @@ public:
 
     std::expected<void, application::TunerError> start(const domain::Multiplex&) override
     {
+        raise(state_->start_fault);
         state_->publishing = &packets_;
         started_ = true;
         return {};
@@ -102,10 +142,16 @@ private:
 /// @brief Keeps every byte of its multiplex.
 class KeepAll final : public application::ServiceFilter {
 public:
+    explicit KeepAll(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+
     void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override
     {
+        raise(state_->filter_run_fault);
         kept.insert(kept.end(), packets.begin(), packets.end());
     }
+
+private:
+    std::shared_ptr<FakeBackendState> state_;
 };
 
 class FakeFactory final : public application::ReceptionFactory {
@@ -113,9 +159,14 @@ public:
     explicit FakeFactory(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
     std::unique_ptr<application::MultiplexStream> stream(std::size_t, application::PacketFanOut& packets) override
     {
+        raise(state_->stream_fault);
         return std::make_unique<FakeStream>(state_, packets);
     }
-    std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override { return std::make_unique<KeepAll>(); }
+    std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override
+    {
+        raise(state_->filter_fault);
+        return std::make_unique<KeepAll>(state_);
+    }
 
 private:
     std::shared_ptr<FakeBackendState> state_;
@@ -140,10 +191,15 @@ private:
 class FakeBackend final : public application::TunerBackend {
 public:
     FakeBackend(std::size_t tuners, std::shared_ptr<FakeBackendState> state) : tuners_(tuners), state_(std::move(state)) {}
-    std::size_t tuners() const override { return tuners_; }
+    std::size_t tuners() const override
+    {
+        raise(state_->tuners_fault);
+        return tuners_;
+    }
     std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
     std::unique_ptr<application::ReceptionFactory> reception(application::GuideStore&, application::SignalBoard&) const override
     {
+        raise(state_->reception_fault);
         return std::make_unique<FakeFactory>(state_);
     }
     std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
@@ -182,10 +238,12 @@ class EchoProbe final : public application::DeviceCapabilityProbe {
 public:
     std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
     {
-        return application::DevicePassport{.platform = application::PassportPlatform::linux_dvb,
-            .device = {.ordinal = ordinal, .vendor_id = device.vendor_id, .product_id = device.product_id,
-                .model = application::DeviceText(device.name), .driver = {}},
-            .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+        auto passport = bare_passport();
+        passport.device.ordinal = ordinal;
+        passport.device.vendor_id = device.vendor_id;
+        passport.device.product_id = device.product_id;
+        passport.device.model = application::DeviceText(device.name);
+        return passport;
     }
 };
 
@@ -196,14 +254,18 @@ public:
 
 class CountingIds final : public application::RecordingLeaseIds {
 public:
+    explicit CountingIds(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+
     std::optional<std::array<std::uint8_t, 16>> next() override
     {
+        raise(state_->ids_fault);
         std::array<std::uint8_t, 16> bytes{};
         bytes.back() = ++counter_;
         return bytes;
     }
 
 private:
+    std::shared_ptr<FakeBackendState> state_;
     std::uint8_t counter_ = 0;
 };
 
@@ -219,7 +281,7 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
     dependencies.backend = std::make_unique<FakeBackend>(tuners, state);
     dependencies.persistence = std::make_unique<FakePersistence>(std::move(restored));
     dependencies.telemetry = std::make_unique<QuietTelemetry>();
-    dependencies.ids = std::make_unique<CountingIds>();
+    dependencies.ids = std::make_unique<CountingIds>(state);
     dependencies.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value());
     dependencies.log = std::make_shared<spdlog::logger>("session-test");
     return dependencies;

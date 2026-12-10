@@ -9,9 +9,9 @@
 using qvn::delivery::ScanRequestDocuments;
 using qvn::delivery::ScanRequestError;
 
-TEST_CASE("A body without a plan asks for the configured plan", "[delivery][api][scan]")
+TEST_CASE("A body that is empty or blank, or an empty object, asks for the configured plan", "[delivery][api][scan]")
 {
-    const auto body = GENERATE(std::string(), std::string("{}"), std::string(" { } "), std::string("{\n}\n"));
+    const auto body = GENERATE(std::string(), std::string(" "), std::string("\r\n\t "), std::string("{}"), std::string(" { } "), std::string("{\n}\n"));
 
     const auto asked = ScanRequestDocuments().plan(body);
 
@@ -50,7 +50,7 @@ TEST_CASE("A name as long as the body allows is passed on for the table to refus
 TEST_CASE("A body that is not an empty object or one plan is refused", "[delivery][api][scan]")
 {
     const auto body = GENERATE(as<std::string>{},
-        " ", "\n", "null", "true", "3", R"("uk")", "[]", R"(["uk"])", R"({"plan":null})", R"({"plan":3})", R"({"plan":true})",
+        "null", "true", "3", R"("uk")", "[]", R"(["uk"])", R"({"plan":null})", R"({"plan":3})", R"({"plan":true})",
         R"({"plan":["uk"]})", R"({"plan":{"name":"uk"}})", R"({"Plan":"uk"})", R"({"channel":3})", R"({"plan":"uk","plan":"uk"})",
         R"({"plan":"a","plan":"b"})", R"({"plan":"uk","extra":1})", R"({"extra":{"plan":"uk"}})", R"({"plan":"uk"}})",
         R"({"plan":"uk"} x)", R"({"plan":"uk")", R"({"plan":"uk)", R"({"plan")", "{", "}", "plan=uk", R"({'plan':'uk'})",

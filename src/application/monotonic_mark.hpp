@@ -21,8 +21,8 @@ public:
     {
         if (now <= at_) { return Clock::duration::zero(); }
         const auto from = at_.time_since_epoch();
-        if (from < Clock::duration::zero() && now.time_since_epoch() > Clock::duration::max() + from) {
-            return Clock::duration::max();
+        if (from < Clock::duration::zero() && now.time_since_epoch() > (Clock::duration::max)() + from) {
+            return (Clock::duration::max)();
         }
         return now - at_;
     }

@@ -10,6 +10,7 @@
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "qvntuner/passport.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::session {
@@ -55,7 +56,57 @@ public:
     /// @return The public device.
     [[nodiscard]] qvntuner::Device of(const application::TunerDevice& device) const;
 
-    /// @brief Maps what a probe read of one device; every enumeration is written as the code the passport document carries.
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::PassportPlatform of(application::PassportPlatform value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::DeliverySystem of(application::DeliverySystem value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::Modulation of(application::Modulation value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::MeasureKind of(application::MeasureKind value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::MeasureUnit of(application::MeasureUnit value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::MeasureScale of(application::MeasureScale value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::MeasureSource of(application::MeasureSource value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::ProbeStepKind of(application::ProbeStepKind value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::ProbeResult of(application::ProbeResult value) const noexcept;
+
+    /// @brief Maps a value of the passport vocabulary of that name.
+    /// @param value The value.
+    /// @return The public value with the same code.
+    [[nodiscard]] qvntuner::PassportNotice of(application::PassportNotice value) const noexcept;
+
+    /// @brief Maps what a probe read of one device.
     /// @param passport The passport.
     /// @return The public passport.
     [[nodiscard]] qvntuner::Passport of(const application::DevicePassport& passport) const;

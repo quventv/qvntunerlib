@@ -58,7 +58,7 @@ std::optional<SatIpPids> SatIpPids::read(std::string_view text)
     return std::nullopt;
 }
 
-bool SatIpPids::keeps(std::span<const std::uint8_t, 188> packet) const noexcept
+bool SatIpPids::keeps(std::span<const std::uint8_t, domain::transport_packet_size> packet) const noexcept
 {
     return packet[0] == domain::transport_sync_byte && selected_.test(static_cast<std::size_t>((packet[1] & 0x1Fu) * 256u + packet[2]));
 }

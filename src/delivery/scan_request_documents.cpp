@@ -6,7 +6,10 @@ namespace qvn::delivery {
 
 std::expected<std::optional<std::string>, ScanRequestError> ScanRequestDocuments::plan(std::string_view body) const
 {
-    if (body.empty()) { return std::nullopt; }
+    constexpr std::string_view blank = " \t\r\n";
+    const auto first = body.find_first_not_of(blank);
+    if (first == std::string_view::npos) { return std::nullopt; }
+    body = body.substr(first, body.find_last_not_of(blank) - first + 1);
     using Json = nlohmann::json;
     unsigned keys = 0;
     const auto parsed = Json::parse(body, [&keys](int, Json::parse_event_t event, Json&) {

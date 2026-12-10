@@ -32,7 +32,9 @@ std::size_t AtomicSnapshotFile::remove_leftovers(std::chrono::seconds age) const
     const auto limit = fs::file_time_type::clock::now() - age;
     for (fs::directory_iterator entries(parent, fs::directory_options::skip_permission_denied, error), end; !error && entries != end;
          entries.increment(error)) {
-        const auto& native = entries->path().filename().native();
+        // The name is a copy: `filename` makes a path, whose text a reference would outlive.
+        const fs::path name = entries->path().filename();
+        const auto& native = name.native();
         if (!native.starts_with(mark.native()) || !names_a_writer(native.substr(mark.native().size()))) { continue; }
         const auto status = entries->symlink_status(error);
         if (error || !fs::is_regular_file(status)) { error.clear(); continue; }

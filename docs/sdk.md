@@ -8,7 +8,7 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 |---|---|
 | Language | C++23 at the least: the headers use `std::expected`. |
 | Compiler | GCC 16.2 on Windows x64 and on Linux. On macOS the payload is built with AppleClang, which the platform requires. Any other compiler is at the risk of the person who uses it. |
-| Errors | A function that can fail returns `std::expected` and throws nothing. Only `std::bad_alloc` can leave a function. |
+| Errors | A function that can fail returns `std::expected` and throws nothing. What a role of the library throws is logged with its cause and comes back as an `Error`, or as the empty value of a function that returns none. Only `std::bad_alloc` can leave a function. |
 | Namespace | `qvntuner`. Everything in `qvn` is internal and absent from the installed headers. |
 
 ## Headers
@@ -40,7 +40,11 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | A running scan | Stopped. |
 | An open `ChannelStream` | Ended: `read` gives `StreamEnd::source_ended`. The stream may be read and destroyed after the session. |
 | A `RecordingLease` | Void. Nothing releases it, as its tuner went with the session. |
-| A `Server` | Must be destroyed first. It does not own the session. |
+| A `Server` over it | Keeps serving: the server holds the state of the session. The scan stops, the streams end and the device closes when the last of the two is gone. |
+
+## Options
+
+`Options::lock_wait` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. The entry point that opens a session from options, `Session::open`, comes with the build of the library and is not declared until it exists.
 
 ## Errors
 

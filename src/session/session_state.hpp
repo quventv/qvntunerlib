@@ -18,6 +18,7 @@
 #include "application/tuned_channel_streams.hpp"
 #include "qvntuner/session.hpp"
 #include "session/roles.hpp"
+#include "session/scan_pause.hpp"
 #include "session/session_dependencies.hpp"
 #include "session/stream_registry.hpp"
 
@@ -58,6 +59,7 @@ struct qvntuner::Session::State {
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
     qvn::application::LineupGuide guide;
     qvn::application::ChannelNumbering numbering;
+    qvn::session::ScanPause pause{busy_wait};
     qvn::application::ScanUseCase rescan;
     qvn::application::ScanJob scans;
     qvn::application::TunedChannelStreams streams;

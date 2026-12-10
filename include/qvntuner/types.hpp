@@ -12,6 +12,7 @@
 namespace qvntuner {
 
 /// @brief Describes one channel of the line-up.
+/// @details A channel whose carrier is not known has `frequency_hz` zero.
 struct Channel {
     /// @brief The number the line-up gives the channel; unique within the line-up.
     std::uint32_t number;
@@ -58,6 +59,7 @@ struct ScanBand {
 };
 
 /// @brief Describes where a scan stands.
+/// @details It leaves out the carriers that gave no services and the reason, which the HTTP interface reports as issues.
 struct ScanStatus {
     /// @brief Whether a scan is running.
     bool running = false;
@@ -143,108 +145,6 @@ struct RecordingLease {
     std::uint32_t channel;
     /// @brief The zero-based index of the tuner the lease holds.
     std::size_t tuner;
-};
-
-/// @brief Holds an inclusive range of a quantity.
-struct Range {
-    /// @brief The lowest value.
-    std::uint64_t min;
-    /// @brief The highest value.
-    std::uint64_t max;
-};
-
-/// @brief Holds the optional abilities of a reception system; an ability the probe did not read is nothing, never false.
-struct PassportFeatures {
-    /// @brief Whether the frontend selects among several pipes of a multiple-stream carrier.
-    std::optional<bool> multiple_plp{};
-    /// @brief Whether the frontend drives a satellite switch.
-    std::optional<bool> diseqc{};
-    /// @brief Whether the frontend detects the error correction itself.
-    std::optional<bool> fec_auto{};
-};
-
-/// @brief Describes one delivery system a device receives.
-struct PassportSystem {
-    /// @brief The name of the system as `Device::systems` spells it, such as `DVB-T2`.
-    std::string name;
-    /// @brief The carrier frequencies the frontend covers, in hertz.
-    std::optional<Range> frequency_hz{};
-    /// @brief The symbol rates the frontend covers, in symbols per second.
-    std::optional<Range> symbol_rate{};
-    /// @brief The channel widths the frontend is stated to receive, in hertz.
-    std::vector<std::uint32_t> bandwidths_hz{};
-    /// @brief The modulations the frontend is stated to receive, such as `QPSK` or `64-QAM`.
-    std::vector<std::string> modulations{};
-    /// @brief The optional abilities.
-    PassportFeatures features{};
-};
-
-/// @brief Describes one measurement a device offers.
-struct PassportMeasure {
-    /// @brief What it reports: `strength`, `quality`, `snr` or `ber`.
-    std::string kind;
-    /// @brief The unit it is read in: `dBm`, `dB`, `percent`, `raw` or `count`.
-    std::string unit;
-    /// @brief How far the value can be trusted: `calibrated`, `uncalibrated` or `unknown`.
-    std::string scale;
-    /// @brief Where it is read from: `bda-vendor`, `bda-standard`, `linux-dtv-stat`, `usb-socket` or `sat-ip`.
-    std::string source;
-};
-
-/// @brief Records how one step of a probe ended.
-struct PassportStep {
-    /// @brief The step: `open`, `info`, `delivery-systems`, `statistics`, `topology`, `vendor-registry` or `trial`.
-    std::string step;
-    /// @brief How it ended: `ok`, `unsupported`, `failed` or `skipped`.
-    std::string result;
-    /// @brief The code of the failure that ended it, such as `tuner.busy`, or nothing when it did not end badly.
-    std::optional<std::string> code{};
-};
-
-/// @brief Records a trial tuning made while reading a passport.
-struct PassportTrial {
-    /// @brief The name of the system tried.
-    std::string system;
-    /// @brief The carrier frequency tried, in hertz.
-    std::uint64_t frequency_hz;
-    /// @brief The code of the failure that kept the tuner from locking, or nothing when it locked.
-    std::optional<std::string> failure{};
-    /// @brief The milliseconds the lock took, when it locked.
-    std::optional<std::uint32_t> lock_millis{};
-};
-
-/// @brief Describes what a probe read of one device, without anything that identifies a person or a machine.
-/// @details A field the probe did not read is nothing, never false or zero. The strings are the codes of the passport
-/// document of `docs/native-api.md`, which a later version of the library may extend with values.
-struct Passport {
-    /// @brief The version of the document the values follow.
-    std::uint32_t schema;
-    /// @brief The system it was read on: `windows`, `linux`, `macos` or `network`.
-    std::string platform;
-    /// @brief The position of the device in the list `Session::devices` returns.
-    std::size_t ordinal;
-    /// @brief The USB vendor identifier, when the driver exposes a valid one.
-    std::optional<std::uint16_t> vendor_id{};
-    /// @brief The USB product identifier, when the driver exposes a valid one.
-    std::optional<std::uint16_t> product_id{};
-    /// @brief The model, cut at any instance text and at most 64 characters long.
-    std::string model;
-    /// @brief The name of the driver, when it gives one.
-    std::optional<std::string> driver_name{};
-    /// @brief The version of the driver, when it gives one.
-    std::optional<std::string> driver_version{};
-    /// @brief The delivery systems read, in the order the device lists them.
-    std::vector<PassportSystem> systems{};
-    /// @brief The measurements the device offers.
-    std::vector<PassportMeasure> measures{};
-    /// @brief The group of tuners that share one demodulator, only when the topology of the device says so.
-    std::optional<std::uint32_t> shared_demodulator_group{};
-    /// @brief How each step of the probe ended.
-    std::vector<PassportStep> steps{};
-    /// @brief The notices the probe raised, such as `BDA_UNKNOWN`.
-    std::vector<std::string> notices{};
-    /// @brief The trial tuning, when one was asked.
-    std::optional<PassportTrial> trial{};
 };
 
 } // namespace qvntuner

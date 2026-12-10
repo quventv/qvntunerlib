@@ -1,9 +1,12 @@
+#include <atomic>
 #include <chrono>
+#include <expected>
 #include <memory>
 #include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "fake_backend.hpp"
 #include "session/session_access.hpp"
@@ -318,4 +321,168 @@ TEST_CASE("A passport is read for a listed device, and refused for an unlisted o
         state->inventory_failure = application::TunerError::gone;
     }
     CHECK(probed->passport(0).error() == Error::tuner_gone);
+}
+TEST_CASE("A backend that throws when the session is made is a backend that is not available", "[session][facade][faults]")
+{
+    for (const auto fault : {testing::Fault::runtime, testing::Fault::invalid}) {
+        const auto state = new_state();
+        state->reception_fault = fault;
+        CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state), {}).error() == Error::backend_unavailable);
+        state->reception_fault = testing::Fault::none;
+        state->tuners_fault = fault;
+        CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state, {}, 1), {}).error() == Error::backend_unavailable);
+    }
+}
+
+TEST_CASE("A reception that throws while a channel opens is a tuner failure that leaves the tuner free", "[session][facade][faults]")
+{
+    const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+
+    for (auto* where : {&state->stream_fault, &state->start_fault, &state->filter_fault}) {
+        where->store(fault);
+        const auto opened = session.open_channel(3);
+        REQUIRE_FALSE(opened);
+        CHECK(opened.error() == Error::tuner_failed);
+        where->store(testing::Fault::none);
+        // The refusal gave the tuner back: the next channel opens.
+        CHECK(session.open_channel(3));
+    }
+}
+
+TEST_CASE("A source of identifiers that throws makes a recording fail without holding a tuner", "[session][facade][faults]")
+{
+    const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    state->ids_fault = fault;
+
+    const auto lease = session.take_recording(12);
+
+    REQUIRE_FALSE(lease);
+    CHECK(lease.error() == Error::tuner_failed);
+    state->ids_fault = testing::Fault::none;
+    CHECK(session.take_recording(12));
+}
+
+TEST_CASE("A reception that throws while a recording opens is a tuner failure", "[session][facade][faults]")
+{
+    const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    const auto lease = session.take_recording(12);
+    REQUIRE(lease);
+    state->stream_fault = fault;
+
+    const auto opened = session.open_recording(*lease);
+
+    REQUIRE_FALSE(opened);
+    CHECK(opened.error() == Error::tuner_failed);
+    CHECK(session.release_recording(lease->id));
+}
+
+TEST_CASE("A filter that throws while a stream is read ends the stream and does not reach the reader", "[session][facade][faults]")
+{
+    const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    auto stream = session.open_channel(3);
+    REQUIRE(stream);
+    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    state->filter_run_fault = fault;
+    state->publishing.load()->publish(std::vector<std::uint8_t>{1, 2, 3});
+
+    const auto first = stream->read(1s);
+    const auto second = stream->read(1s);
+
+    REQUIRE_FALSE(first);
+    CHECK(first.error() == qvntuner::StreamEnd::source_ended);
+    REQUIRE_FALSE(second);
+    CHECK(second.error() == qvntuner::StreamEnd::source_ended);
+}
+
+TEST_CASE("Destroying a session does not wait for the long read of a viewer", "[session][facade][stream]")
+{
+    const auto state = new_state();
+    auto session = std::make_unique<Session>(make_session(state, three_channels()));
+    auto stream = session->open_channel(3);
+    REQUIRE(stream);
+    std::atomic<bool> reading{false};
+    std::expected<std::vector<std::uint8_t>, qvntuner::StreamEnd> result;
+    std::jthread reader([&] {
+        reading = true;
+        result = stream->read(30s);
+    });
+    REQUIRE(within_two_seconds([&] { return reading.load(); }));
+    std::this_thread::sleep_for(150ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    session.reset();
+    const auto took = std::chrono::steady_clock::now() - began;
+    reader.join();
+
+    CHECK(took < 2s);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == qvntuner::StreamEnd::source_ended);
+}
+
+TEST_CASE("Destroying a session does not wait for the pause of a scan whose tuner is held by another program", "[session][facade][scan]")
+{
+    const auto state = new_state();
+    state->tune_busy = true;
+    auto session = std::make_unique<Session>(make_session(state));
+    REQUIRE(session->start_scan("one"));
+    std::this_thread::sleep_for(200ms);
+
+    const auto began = std::chrono::steady_clock::now();
+    session.reset();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+}
+
+TEST_CASE("Stopping a scan that waits for a busy tuner ends it without the whole pause", "[session][facade][scan]")
+{
+    const auto state = new_state();
+    state->tune_busy = true;
+    auto session = make_session(state);
+    REQUIRE(session.start_scan("one"));
+    std::this_thread::sleep_for(200ms);
+
+    session.stop_scan();
+
+    CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
+}
+
+TEST_CASE("Many threads using one session at once break nothing", "[session][facade][threads]")
+{
+    const auto state = new_state();
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->lockable = {546'000'000};
+        state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
+    }
+    auto session = make_session(state, three_channels(), 2);
+    std::atomic<unsigned> opened{0};
+    {
+        std::vector<std::jthread> workers;
+        for (int worker = 0; worker < 6; ++worker) {
+            workers.emplace_back([&, worker] {
+                for (int round = 0; round < 200; ++round) {
+                    switch ((worker + round) % 6) {
+                    case 0: static_cast<void>(session.channels()); break;
+                    case 1: static_cast<void>(session.scan_status()); static_cast<void>(session.plans()); break;
+                    case 2: static_cast<void>(session.start_scan("one")); session.stop_scan(); break;
+                    case 3: if (auto stream = session.open_channel(3)) { ++opened; static_cast<void>(stream->read(0ms)); } break;
+                    case 4: if (const auto lease = session.take_recording(40)) { static_cast<void>(session.release_recording(lease->id)); } break;
+                    default: static_cast<void>(session.signal()); static_cast<void>(session.guide_xmltv()); static_cast<void>(session.devices()); break;
+                    }
+                }
+            });
+        }
+    }
+
+    session.stop_scan();
+    CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
+    CHECK(session.channels().size() >= 3);
 }

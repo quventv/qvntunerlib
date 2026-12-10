@@ -3,6 +3,8 @@ find_package(spdlog CONFIG REQUIRED)
 add_library(qvn_session STATIC
     channel_stream.cpp
     error_mapping.cpp
+    fault_boundary.cpp
+    scan_pause.cpp
     session.cpp
     session_access.cpp
     session_state.cpp

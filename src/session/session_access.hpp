@@ -1,6 +1,8 @@
 #pragma once
 
 #include <expected>
+#include <memory>
+#include <optional>
 
 #include "application/channel_streams.hpp"
 #include "qvntuner/error.hpp"
@@ -28,6 +30,19 @@ public:
     /// @return The public stream, or the refusal as a public error.
     [[nodiscard]] std::expected<ChannelStream, Error> stream_of(const Session& session,
         std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const;
+
+    /// @brief Holds the state of a session and its roles, so that a component built over the session keeps them alive.
+    struct Hold {
+        /// @brief Keeps the state of the session alive for as long as the hold lives.
+        std::shared_ptr<void> owner;
+        /// @brief The roles of the session; valid as long as `owner` lives.
+        const qvn::session::Roles* roles;
+    };
+
+    /// @brief Takes a hold on a session.
+    /// @param session The session.
+    /// @return The hold, or nothing for a session that was moved from.
+    [[nodiscard]] std::optional<Hold> hold(const Session& session) const noexcept;
 
     /// @brief Lends the roles of a session.
     /// @param session The session.

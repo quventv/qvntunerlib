@@ -9,3 +9,17 @@ add_test(NAME architecture_silent_handlers COMMAND ${CMAKE_COMMAND}
     "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}/src" "-DKNOWN=${CMAKE_CURRENT_SOURCE_DIR}/silent_handlers.txt"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/SilentHandlers.cmake")
 set_tests_properties(architecture_silent_handlers PROPERTIES TIMEOUT 90)
+
+# Each public header is compiled alone, so that one which leans on another header's includes is found.
+file(GLOB _qvn_public_headers CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/include/qvntuner/*.hpp")
+set(_qvn_header_units)
+foreach(_header IN LISTS _qvn_public_headers)
+    get_filename_component(_name "${_header}" NAME_WE)
+    set(_unit "${CMAKE_CURRENT_BINARY_DIR}/header_${_name}.cpp")
+    file(GENERATE OUTPUT "${_unit}" CONTENT "#include \"qvntuner/${_name}.hpp\"\n")
+    list(APPEND _qvn_header_units "${_unit}")
+endforeach()
+add_library(qvn_public_header_units OBJECT ${_qvn_header_units})
+target_include_directories(qvn_public_header_units PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_compile_features(qvn_public_header_units PRIVATE cxx_std_23)
+qvn_target_warnings(qvn_public_header_units)

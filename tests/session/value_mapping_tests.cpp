@@ -1,12 +1,15 @@
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/multiplex_key.hpp"
+#include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
 #include "session/value_mapping.hpp"
 
@@ -15,8 +18,7 @@ using session::ValueMapping;
 
 TEST_CASE("A channel of the line-up keeps its number, its identities and the frequency of its carrier", "[session][values]")
 {
-    const application::ScannedService service{0x20FA, 0x0102, domain::ServiceId(0x1F40), std::nullopt, "Rete Uno \xC3\xA8"};
-    const application::Channel channel{{service, 7},
+    const application::Channel channel{{application::ScannedService{0x20FA, 0x0102, domain::ServiceId(0x1F40), std::nullopt, "Rete Uno \xC3\xA8"}, 7},
         std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
 
     const auto mapped = ValueMapping().of(channel);
@@ -129,71 +131,59 @@ TEST_CASE("A device, the end of a stream and a recording lease map field for fie
     CHECK(lease.tuner == 1);
 }
 
-TEST_CASE("A passport keeps every field it read, each vocabulary written as its document code, and nothing it did not", "[session][values]")
+TEST_CASE("A passport keeps every field it read and nothing it did not", "[session][values]")
 {
     using namespace application;
-    DevicePassport passport{.platform = PassportPlatform::windows,
-        .device = {.ordinal = 2, .vendor_id = 0x2040, .product_id = std::nullopt, .model = DeviceText("Tuner"),
-            .driver = {DeviceText("hcw 5.2"), std::nullopt}},
-        .systems = {}, .measures = {}, .shared_demodulator_group = 1, .steps = {}, .notices = {PassportNotice::bda_unknown}, .trial = std::nullopt};
-    passport.systems.push_back({DeliverySystem::dvb_t2, ValueRange{47'000'000, 862'000'000}, std::nullopt, {7'000'000, 8'000'000},
-        {Modulation::qpsk, Modulation::qam_256}, {.multiple_plp = true, .diseqc = std::nullopt, .fec_auto = false}});
-    passport.measures.push_back({MeasureKind::snr, MeasureUnit::db, MeasureScale::calibrated, MeasureSource::bda_vendor});
-    passport.steps.push_back({ProbeStepKind::topology, ProbeResult::ok, std::nullopt});
-    passport.steps.push_back({ProbeStepKind::statistics, ProbeResult::failed, TunerError::busy});
-    passport.trial = TrialResult{DeliverySystem::dvb_t2, 546'000'000, TunerError::no_signal, std::nullopt};
+    auto passport = testing::full_passport();
+    passport.trial->failure = TunerError::no_signal;
+    passport.trial->lock_millis.reset();
 
     const auto mapped = ValueMapping().of(passport);
 
     CHECK(mapped.schema == 1);
-    CHECK(mapped.platform == "windows");
+    CHECK(mapped.platform == qvntuner::PassportPlatform::windows);
     CHECK(mapped.ordinal == 2);
     CHECK(mapped.vendor_id == std::optional<std::uint16_t>(0x2040));
-    CHECK_FALSE(mapped.product_id);
+    CHECK(mapped.product_id == std::optional<std::uint16_t>(0x8268));
     CHECK(mapped.model == "Tuner");
     CHECK(mapped.driver_name == std::optional<std::string>("hcw 5.2"));
-    CHECK_FALSE(mapped.driver_version);
+    CHECK(mapped.driver_version == std::optional<std::string>("10.0.1"));
     REQUIRE(mapped.systems.size() == 1);
-    CHECK(mapped.systems[0].name == "DVB-T2");
+    CHECK(mapped.systems[0].system == qvntuner::DeliverySystem::dvb_t2);
     REQUIRE(mapped.systems[0].frequency_hz);
     CHECK(mapped.systems[0].frequency_hz->min == 47'000'000);
     CHECK(mapped.systems[0].frequency_hz->max == 862'000'000);
     CHECK_FALSE(mapped.systems[0].symbol_rate);
     CHECK(mapped.systems[0].bandwidths_hz == std::vector<std::uint32_t>{7'000'000, 8'000'000});
-    CHECK(mapped.systems[0].modulations == std::vector<std::string>{"QPSK", "256-QAM"});
+    CHECK(mapped.systems[0].modulations == std::vector<qvntuner::Modulation>{qvntuner::Modulation::qpsk, qvntuner::Modulation::qam_256});
     CHECK(mapped.systems[0].features.multiple_plp == std::optional<bool>(true));
     CHECK_FALSE(mapped.systems[0].features.diseqc);
     CHECK(mapped.systems[0].features.fec_auto == std::optional<bool>(false));
     REQUIRE(mapped.measures.size() == 1);
-    CHECK(mapped.measures[0].kind == "snr");
-    CHECK(mapped.measures[0].unit == "dB");
-    CHECK(mapped.measures[0].scale == "calibrated");
-    CHECK(mapped.measures[0].source == "bda-vendor");
+    CHECK(mapped.measures[0].kind == qvntuner::MeasureKind::snr);
+    CHECK(mapped.measures[0].unit == qvntuner::MeasureUnit::db);
+    CHECK(mapped.measures[0].scale == qvntuner::MeasureScale::calibrated);
+    CHECK(mapped.measures[0].source == qvntuner::MeasureSource::bda_vendor);
     CHECK(mapped.shared_demodulator_group == std::optional<std::uint32_t>(1));
     REQUIRE(mapped.steps.size() == 2);
-    CHECK(mapped.steps[0].step == "topology");
-    CHECK(mapped.steps[0].result == "ok");
-    CHECK_FALSE(mapped.steps[0].code);
-    CHECK(mapped.steps[1].result == "failed");
-    CHECK(mapped.steps[1].code == std::optional<std::string>("tuner.busy"));
-    CHECK(mapped.notices == std::vector<std::string>{"BDA_UNKNOWN"});
+    CHECK(mapped.steps[0].step == qvntuner::ProbeStepKind::topology);
+    CHECK(mapped.steps[0].result == qvntuner::ProbeResult::ok);
+    CHECK_FALSE(mapped.steps[0].failure);
+    CHECK(mapped.steps[1].result == qvntuner::ProbeResult::failed);
+    CHECK(mapped.steps[1].failure == std::optional<qvntuner::Error>(qvntuner::Error::tuner_failed));
+    CHECK(mapped.notices == std::vector<qvntuner::PassportNotice>{qvntuner::PassportNotice::bda_unknown});
     REQUIRE(mapped.trial);
-    CHECK(mapped.trial->system == "DVB-T2");
+    CHECK(mapped.trial->system == qvntuner::DeliverySystem::dvb_t2);
     CHECK(mapped.trial->frequency_hz == 546'000'000);
-    CHECK(mapped.trial->failure == std::optional<std::string>("tuner.no_signal"));
+    CHECK(mapped.trial->failure == std::optional<qvntuner::Error>(qvntuner::Error::no_signal));
     CHECK_FALSE(mapped.trial->lock_millis);
 }
 
 TEST_CASE("A passport on which nothing was read maps to one on which nothing is stated", "[session][values]")
 {
-    using namespace application;
-    const DevicePassport bare{.platform = PassportPlatform::linux_dvb,
-        .device = {.ordinal = 0, .vendor_id = std::nullopt, .product_id = std::nullopt, .model = DeviceText("Tuner"), .driver = {}},
-        .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+    const auto mapped = ValueMapping().of(testing::bare_passport());
 
-    const auto mapped = ValueMapping().of(bare);
-
-    CHECK(mapped.platform == "linux");
+    CHECK(mapped.platform == qvntuner::PassportPlatform::linux_dvb);
     CHECK(mapped.systems.empty());
     CHECK(mapped.measures.empty());
     CHECK(mapped.steps.empty());
@@ -201,4 +191,42 @@ TEST_CASE("A passport on which nothing was read maps to one on which nothing is 
     CHECK_FALSE(mapped.driver_name);
     CHECK_FALSE(mapped.shared_demodulator_group);
     CHECK_FALSE(mapped.trial);
+}
+namespace {
+
+/// @brief Checks that every enumerator of an internal vocabulary reaches the public enumerator of the same code, and that the
+/// list holds them all: the value after the last one must read as unknown.
+template <typename Internal, std::size_t Count>
+    requires std::is_enum_v<Internal>
+void expect_same_codes(const std::array<Internal, Count>& all)
+{
+    for (const Internal each : all) {
+        INFO(application::code_of(each));
+        CHECK(qvntuner::code_of(ValueMapping().of(each)) == application::code_of(each));
+    }
+    CHECK(application::code_of(static_cast<Internal>(Count)) == "unknown");
+}
+
+} // namespace
+
+TEST_CASE("Every closed vocabulary of the passport reaches the public enumerator that carries its code", "[session][values]")
+{
+    using namespace application;
+    expect_same_codes(std::array{PassportPlatform::windows, PassportPlatform::linux_dvb, PassportPlatform::macos, PassportPlatform::network});
+    expect_same_codes(std::array{DeliverySystem::dvb_s, DeliverySystem::dvb_s2, DeliverySystem::dvb_s_turbo, DeliverySystem::dvb_t,
+        DeliverySystem::dvb_t2, DeliverySystem::dvb_c, DeliverySystem::dvb_c_annex_b, DeliverySystem::dvb_c_annex_c, DeliverySystem::dvb_c2,
+        DeliverySystem::dvb_h, DeliverySystem::isdb_s, DeliverySystem::isdb_t, DeliverySystem::isdb_c, DeliverySystem::atsc,
+        DeliverySystem::atsc_mh, DeliverySystem::dtmb, DeliverySystem::cmmb, DeliverySystem::dab, DeliverySystem::dss});
+    expect_same_codes(std::array{Modulation::qpsk, Modulation::qam_16, Modulation::qam_32, Modulation::qam_64, Modulation::qam_128,
+        Modulation::qam_256, Modulation::vsb_8, Modulation::vsb_16});
+    expect_same_codes(std::array{MeasureKind::strength, MeasureKind::quality, MeasureKind::snr, MeasureKind::ber});
+    expect_same_codes(std::array{MeasureUnit::dbm, MeasureUnit::db, MeasureUnit::percent, MeasureUnit::raw, MeasureUnit::count});
+    expect_same_codes(std::array{MeasureScale::calibrated, MeasureScale::uncalibrated, MeasureScale::unknown});
+    expect_same_codes(std::array{MeasureSource::bda_vendor, MeasureSource::bda_standard, MeasureSource::linux_dtv_stat,
+        MeasureSource::usb_socket, MeasureSource::sat_ip});
+    expect_same_codes(std::array{ProbeStepKind::open, ProbeStepKind::info, ProbeStepKind::delivery_systems, ProbeStepKind::statistics,
+        ProbeStepKind::topology, ProbeStepKind::vendor_registry, ProbeStepKind::trial});
+    expect_same_codes(std::array{ProbeResult::ok, ProbeResult::unsupported, ProbeResult::failed, ProbeResult::skipped});
+    expect_same_codes(std::array{PassportNotice::bda_unknown, PassportNotice::bda_uncalibrated, PassportNotice::bda_malformed_id,
+        PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported});
 }

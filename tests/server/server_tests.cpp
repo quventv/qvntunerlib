@@ -4,6 +4,7 @@
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <httplib.h>
 
 #include "fake_backend.hpp"
@@ -164,4 +165,44 @@ TEST_CASE("The passport of a device is served where the session has a probe and 
     REQUIRE(present);
     CHECK(present->status == 200);
     CHECK(present->body.find(R"("schema":1)") != std::string::npos);
+}
+
+TEST_CASE("A backend with more tuners than a discovery answer can name is refused", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {}, 256));
+
+    CHECK(Server::start(session, loopback()).error() == Error::invalid_option);
+
+    auto fewer = testing::session_from(testing::dependencies_for(state, {}, 255));
+    CHECK(Server::start(fewer, loopback()));
+}
+
+TEST_CASE("A role that throws while the frontends are made is a frontend that cannot listen", "[server]")
+{
+    const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    state->tuners_fault = fault;
+
+    const auto started = Server::start(session, loopback());
+
+    REQUIRE_FALSE(started);
+    CHECK(started.error() == Error::listen_failed);
+    state->tuners_fault = testing::Fault::none;
+    CHECK(Server::start(session, loopback()));
+}
+
+TEST_CASE("A server keeps serving after the session it was made over is destroyed", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = std::make_unique<qvntuner::Session>(testing::session_from(testing::dependencies_for(state, {channel(5)})));
+    auto server = Server::start(*session, loopback());
+    REQUIRE(server);
+
+    session.reset();
+
+    const auto lineup = httplib::Client("127.0.0.1", server->api_port()).Get("/api/v1/lineup");
+    REQUIRE(lineup);
+    CHECK(lineup->body.find(R"("number":5)") != std::string::npos);
 }

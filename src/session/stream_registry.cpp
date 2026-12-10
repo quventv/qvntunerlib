@@ -2,17 +2,39 @@
 
 #include <algorithm>
 
+#include "session/fault_boundary.hpp"
+
 namespace qvn::session {
 
 std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::read(std::chrono::milliseconds wait)
 {
+    const auto deadline = std::chrono::steady_clock::now() + wait;
+    for (;;) {
+        if (closed_.load()) { return std::unexpected(application::StreamEnd::source_ended); }
+        const auto left = std::max(std::chrono::milliseconds::zero(),
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+        auto bytes = read_slice(std::min(left, slice));
+        if (bytes || bytes.error() != application::StreamEnd::idle || left <= slice) { return bytes; }
+    }
+}
+
+std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::read_slice(std::chrono::milliseconds wait)
+{
     const std::scoped_lock lock(mutex_);
     if (!inner_) { return std::unexpected(application::StreamEnd::source_ended); }
-    return inner_->read(wait);
+    try {
+        return inner_->read(wait);
+    } catch (...) {
+        FaultBoundary(log_).note_unhandled("channel stream read");
+        inner_.reset();
+        closed_ = true;
+        return std::unexpected(application::StreamEnd::source_ended);
+    }
 }
 
 void OpenStream::close() noexcept
 {
+    closed_ = true;
     const std::scoped_lock lock(mutex_);
     inner_.reset();
 }

@@ -15,6 +15,7 @@
 
 #include "qvntuner/error.hpp"
 #include "qvntuner/export.hpp"
+#include "qvntuner/passport.hpp"
 #include "qvntuner/types.hpp"
 
 /// @brief The public interface of the library.
@@ -67,7 +68,8 @@ struct Options {
     std::string source = ":0";
     /// @brief The folder that keeps the line-up between runs; empty keeps nothing.
     std::string data_folder;
-    /// @brief The longest wait for a tuner to lock, and for a revoked scan or guide refresh to release its tuner.
+    /// @brief The longest wait for a tuner to lock, and for a revoked scan or guide refresh to release its tuner; more than zero
+    /// and no more than sixty seconds, anything else is `Error::invalid_option`.
     std::chrono::milliseconds lock_wait{8000};
     /// @brief The plan a scan asks when none is named, by its name in the plan table; empty takes the first of the table.
     std::string plan;
@@ -85,16 +87,15 @@ class SessionAccess;
 /// the destructor and the move operations must not overlap another call on the same session.
 ///
 /// Destroying a session stops a running scan and ends every stream it opened; such a stream then gives
-/// `StreamEnd::source_ended`. A `RecordingLease` is void once its session is gone. A `Server` made from a session must
-/// be destroyed before it.
+/// `StreamEnd::source_ended`, and the destructor waits for no read longer than a tenth of a second. A `RecordingLease`
+/// is void once its session is gone. A `Server` made over a session holds the state of the session, so the session may
+/// be destroyed before the server; the scan stops, the streams end and the device closes when the last of the two is
+/// gone.
+///
+/// No function throws: what a role of the library throws is logged with its cause and comes back as an `Error`, or, for
+/// a function that returns no error, as the empty value of its result. Only `std::bad_alloc` can leave a function.
 class QVNTUNER_API Session {
 public:
-    /// @brief Opens a session.
-    /// @param options What the session is made from.
-    /// @return The session, or `Error::invalid_option`, `Error::unknown_backend`, `Error::backend_unavailable` or
-    /// `Error::invalid_plan_table`.
-    [[nodiscard]] static std::expected<Session, Error> open(const Options& options);
-
     /// @brief Takes over the state of another session, which is left empty and may only be destroyed or assigned to.
     Session(Session&& other) noexcept;
     /// @brief Takes over the state of another session after ending the one this session holds.

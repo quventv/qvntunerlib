@@ -39,14 +39,17 @@ struct ServerOptions {
 };
 
 /// @brief The HDHomeRun, native HTTP and SAT>IP frontends of a session.
-/// @details The session is not owned: it must outlive the server. A server is destroyed from one thread, after which
-/// none of its frontends answers.
+/// @details The server holds the state of its session, so the session may be destroyed before it and the frontends keep
+/// answering; the device closes when the last of the two is gone. A session that was moved from cannot be served. A server
+/// is destroyed from one thread, after which none of its frontends answers.
 class QVNTUNER_API Server {
 public:
     /// @brief Starts the frontends.
     /// @param session The session the frontends serve.
     /// @param options What the frontends are made from.
-    /// @return The server, or `Error::invalid_option` or `Error::listen_failed`.
+    /// @return The server, or `Error::invalid_option` for a session that was moved from, a token of fewer than sixteen
+    /// characters, one port asked for two frontends, a backend of more than 255 tuners, or SAT>IP asked of a build that does not
+    /// hold it; `Error::listen_failed` for a frontend that cannot listen, or when a frontend threw.
     [[nodiscard]] static std::expected<Server, Error> start(Session& session, const ServerOptions& options);
 
     /// @brief Takes over the frontends of another server, which is left empty and may only be destroyed or assigned to.
