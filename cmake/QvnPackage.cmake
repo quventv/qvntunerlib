@@ -9,7 +9,8 @@ set(QVN_PACKAGE_OF_NAMESPACE
     "nlohmann_json=nlohmann_json CONFIG"
     "httplib=httplib CONFIG"
     "unofficial=unofficial-live555 CONFIG"
-    "Threads=Threads")
+    "Threads=Threads"
+    "TSDuck=TSDuck 3.45")
 
 # Gives the link items a library carries into an export.
 function(qvn_exported_items library result)
@@ -153,6 +154,10 @@ foreach(bridge IN ITEMS qvn_tsduck_bridge qvn_satip_bridge)
         install(TARGETS ${bridge} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
     endif()
 endforeach()
+# The module finding TSDuck goes beside the configuration.
+if("TSDuck" IN_LIST QVN_PACKAGE_NAMES)
+    install(FILES ${PROJECT_SOURCE_DIR}/cmake/FindTSDuck.cmake DESTINATION ${QVN_INSTALL_CMAKEDIR}/modules)
+endif()
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/qvntuner DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h")
 install(EXPORT qvntunerTargets NAMESPACE qvntuner:: DESTINATION ${QVN_INSTALL_CMAKEDIR})
 

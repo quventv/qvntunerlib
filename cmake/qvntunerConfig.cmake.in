@@ -1,7 +1,15 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+# A module the package installs finds TSDuck.
+set(_qvn_modules "${CMAKE_CURRENT_LIST_DIR}/modules")
+if(EXISTS "${_qvn_modules}")
+    list(PREPEND CMAKE_MODULE_PATH "${_qvn_modules}")
+endif()
 @QVN_PACKAGE_DEPENDENCIES@
+if(EXISTS "${_qvn_modules}")
+    list(REMOVE_ITEM CMAKE_MODULE_PATH "${_qvn_modules}")
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/qvntunerTargets.cmake")
 # The server is part of the package.
