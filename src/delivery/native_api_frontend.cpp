@@ -12,6 +12,7 @@
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
 #include "delivery/recording_lease_documents.hpp"
+#include "delivery/scan_request_documents.hpp"
 #include "delivery/usb_identifier_text.hpp"
 
 namespace qvn::delivery {
@@ -60,13 +61,51 @@ std::string refused(std::string_view code)
     return std::format(R"({{"code":"{}"}})", code);
 }
 
+void refuse(httplib::Response& response, int status, std::string_view code)
+{
+    response.status = status;
+    response.set_content(refused(code), json);
+}
+
+int status_of(application::ScanStartError error) noexcept
+{
+    using application::ScanStartError;
+    switch (error) {
+    case ScanStartError::already_running:
+    case ScanStartError::tuner_busy:
+    case ScanStartError::generation_exhausted:
+        return httplib::StatusCode::Conflict_409;
+    case ScanStartError::persistence_refused:
+    case ScanStartError::worker_unavailable:
+        return httplib::StatusCode::ServiceUnavailable_503;
+    }
+    return httplib::StatusCode::ServiceUnavailable_503;
+}
+
+int status_of(application::BandPlanError error) noexcept
+{
+    using application::BandPlanError;
+    switch (error) {
+    case BandPlanError::unknown_plan:
+        return httplib::StatusCode::NotFound_404;
+    case BandPlanError::syntax:
+    case BandPlanError::range:
+    case BandPlanError::unknown_kind:
+    case BandPlanError::duplicate_name:
+    case BandPlanError::empty:
+    case BandPlanError::too_large:
+        return httplib::StatusCode::BadRequest_400;
+    }
+    return httplib::StatusCode::BadRequest_400;
+}
+
 } // namespace
 
 NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup,
-    application::ScanControl& scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
+    ScanDesk scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
     std::shared_ptr<spdlog::logger> logger,
     std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
-    : HttpDeliveryFrontend(std::move(logger)), guide_(guide), lineup_(lineup), scans_(scans), recordings_(recordings), token_(std::move(token)), signal_(signal),
+    : HttpDeliveryFrontend(std::move(logger)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
       devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
 {
     if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
@@ -109,7 +148,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
             return;
         }
         auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", origin, product_version);
-        if (const auto refusal = scans_.status().start_refusal) {
+        if (const auto refusal = scans_.control().status().start_refusal) {
             document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
         }
         if (log_failures_) {
@@ -223,37 +262,61 @@ void NativeApiFrontend::mount(httplib::Server& server)
         response.status = httplib::StatusCode::NoContent_204;
     });
     server.Get("/api/v1/scan", [this](const httplib::Request&, httplib::Response& response) {
-        response.set_content(described(scans_.status()), json);
+        response.set_content(described(scans_.control().status()), json);
     });
     server.Post("/api/v1/scan", [this](const httplib::Request& request, httplib::Response& response) {
         if (!permits_scan(request, response)) {
             return;
         }
-        if (const auto started = scans_.start(); !started) {
-            diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A scan was not started: {}.", application::code_of(started.error())); });
-            response.status = httplib::StatusCode::ServiceUnavailable_503;
-            switch (started.error()) {
-            case application::ScanStartError::already_running:
-            case application::ScanStartError::tuner_busy:
-            case application::ScanStartError::generation_exhausted:
-                response.status = httplib::StatusCode::Conflict_409;
-                break;
-            case application::ScanStartError::persistence_refused:
-            case application::ScanStartError::worker_unavailable:
-                break;
-            }
-            response.set_content(refused(application::code_of(started.error())), json);
+        const auto asked = ScanRequestDocuments().plan(request.body);
+        if (!asked) {
+            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan request was refused: {}.", code_of(asked.error())); });
+            refuse(response, httplib::StatusCode::BadRequest_400, code_of(asked.error()));
+            return;
+        }
+        if (!start_scan(*asked, response)) {
             return;
         }
         diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A scan was started."); });
         response.status = httplib::StatusCode::Accepted_202;
-        response.set_content(described(scans_.status()), json);
+        response.set_content(described(scans_.control().status()), json);
     });
     server.Delete("/api/v1/scan", [this](const httplib::Request& request, httplib::Response& response) {
         if (!permits_scan(request, response)) { return; }
-        scans_.request_stop();
+        scans_.control().request_stop();
         response.status = httplib::StatusCode::NoContent_204;
     });
+}
+
+bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httplib::Response& response) const
+{
+    std::expected<void, application::ScanStartError> started;
+    if (!plan) {
+        started = scans_.control().start();
+    } else {
+        const auto& choice = scans_.choice();
+        if (!choice) {
+            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan of a named plan was asked of a device that cannot choose one."); });
+            refuse(response, httplib::StatusCode::BadRequest_400, "scan.plan_unavailable");
+            return false;
+        }
+        const auto made = choice->registry.make(*plan);
+        if (!made) {
+            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan plan was refused: {}.", application::code_of(made.error())); });
+            refuse(response, status_of(made.error()), application::code_of(made.error()));
+            return false;
+        }
+        if ((*made)->groups().empty()) {
+            diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "A plan of the table holds no carrier group."); });
+            refuse(response, status_of(application::BandPlanError::empty), application::code_of(application::BandPlanError::empty));
+            return false;
+        }
+        started = choice->control.start(*made);
+    }
+    if (started) { return true; }
+    diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A scan was not started: {}.", application::code_of(started.error())); });
+    refuse(response, status_of(started.error()), application::code_of(started.error()));
+    return false;
 }
 
 bool NativeApiFrontend::permits_scan(const httplib::Request& request, httplib::Response& response) const

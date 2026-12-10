@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <expected>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -34,13 +35,22 @@ public:
 };
 
 /// @brief Answers scan requests as a case sets them and counts what was asked.
-class ScriptedScans final : public application::ScanControl {
+class ScriptedScans final : public application::ScanControl, public application::ScanPlanControl {
 public:
     /// @inheritdoc
     std::expected<void, application::ScanStartError> start() override
     {
         ++started;
         const std::scoped_lock lock(mutex);
+        if (refusal) { return std::unexpected(*refusal); }
+        return {};
+    }
+    /// @inheritdoc
+    std::expected<void, application::ScanStartError> start(std::shared_ptr<const application::CarrierPlan> plan) override
+    {
+        ++planned;
+        const std::scoped_lock lock(mutex);
+        last_plan = std::move(plan);
         if (refusal) { return std::unexpected(*refusal); }
         return {};
     }
@@ -55,6 +65,10 @@ public:
 
     /// @brief Number of starts asked.
     std::atomic<unsigned> started{0};
+    /// @brief Number of starts of a chosen plan asked.
+    std::atomic<unsigned> planned{0};
+    /// @brief The plan of the last start of a chosen plan.
+    std::shared_ptr<const application::CarrierPlan> last_plan;
     /// @brief Number of stops asked.
     std::atomic<unsigned> stopped{0};
     /// @brief Guards the members a case changes while requests are served.

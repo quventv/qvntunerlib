@@ -30,8 +30,14 @@ nlohmann::json cases()
 
 // One served interface over what a case sets.
 struct Served {
-    Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {})
-        : signal(tuners), api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"), NativeApiFrontend::default_signal_pace, std::move(failures))
+    /// @brief Says whether the interface can scan a plan a request names.
+    enum class Plans { configured_only, named };
+
+    Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {}, Plans plans_offered = Plans::configured_only)
+        : signal(tuners), api(guide, lineup,
+              plans_offered == Plans::named ? qvn::delivery::ScanDesk(scans, scans, plans) : qvn::delivery::ScanDesk(scans),
+              recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"),
+              NativeApiFrontend::default_signal_pace, std::move(failures))
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -47,6 +53,7 @@ struct Served {
     qvn::testing::SettableGuide guide;
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
+    BandPlanRegistry plans = BandPlanRegistry::embedded();
     SignalBoard signal;
     qvn::testing::SettableDevices devices;
     DisabledRecordingLeases recordings;
@@ -213,6 +220,41 @@ TEST_CASE("Every refusal to scan of the shared cases carries its status and its 
         REQUIRE(answer);
         CHECK(answer->status == entry.at("status").get<int>());
         CHECK(answer->body == entry.at("body").get<std::string>());
+    }
+}
+
+TEST_CASE("Every request to scan a plan of the shared cases starts or refuses as stated", "[delivery][api][contract]")
+{
+    const auto shared = cases();
+    REQUIRE(shared.at("scanPlans").size() >= 12);
+    for (const auto& entry : shared.at("scanPlans")) {
+        INFO(entry.at("name").get<std::string>());
+        Served served(entry.at("token").get<std::string>(), 1, {},
+            entry.at("offered").get<bool>() ? Served::Plans::named : Served::Plans::configured_only);
+        if (!entry.at("refusal").is_null()) {
+            const std::string code = entry.at("refusal");
+            constexpr std::array refusals{ScanStartError::tuner_busy, ScanStartError::already_running,
+                ScanStartError::generation_exhausted, ScanStartError::persistence_refused, ScanStartError::worker_unavailable};
+            const auto found = std::ranges::find_if(refusals, [&](ScanStartError refusal) { return code_of(refusal) == code; });
+            REQUIRE(found != refusals.end());
+            { const std::scoped_lock lock(served.scans.mutex); served.scans.refusal = *found; }
+        }
+
+        const auto answer = httplib::Client("127.0.0.1", served.port)
+            .Post("/api/v1/scan", httplib::Headers{{"Authorization", "Bearer 0123456789abcdef"}}, entry.at("request").get<std::string>(), "application/json");
+
+        REQUIRE(answer);
+        CHECK(answer->status == entry.at("status").get<int>());
+        CHECK(answer->body == entry.at("body").get<std::string>());
+        const auto& started = entry.at("started");
+        CHECK(served.scans.started.load() == started.at("configured").get<unsigned>());
+        CHECK(served.scans.planned.load() == started.at("plans").get<unsigned>());
+        if (!started.at("plan").is_null()) {
+            const std::scoped_lock lock(served.scans.mutex);
+            const auto expected = served.plans.make(started.at("plan").get<std::string>());
+            REQUIRE(expected);
+            CHECK(served.scans.last_plan == *expected);
+        }
     }
 }
 

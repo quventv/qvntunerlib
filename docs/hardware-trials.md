@@ -8,14 +8,15 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 |---|---|---|---|---|
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.5.4 with the fixes of 0.5.5 | 2026-12-10 |
 
-The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one on a roof antenna.
+The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one, first on the small antenna supplied with the stick and then on a wall socket of a roof antenna; each row says which.
 
 ## Results
 
 | Trial | Result |
 |---|---|
 | Inventory | Both filters listed with their systems and USB identifiers, in about 60 ms |
-| Band scan, 36 groups of the European plan | 298 services on 13 carriers, one of them DVB-T2, in 8 min 23 s; 10 min 53 s while a silent carrier still closed the device |
+| Band scan, 36 groups of the European plan, supplied antenna | 298 services on 13 carriers, one of them DVB-T2, in 8 min 23 s; 10 min 53 s while a silent carrier still closed the device |
+| Band scan, same plan, roof antenna | 314 services, one carrier discovered from a network table, in 8 min 27 s |
 | One viewer, 20 s | 73,010 whole packets, no continuity error |
 | One viewer, 30 s, with three inventory calls meanwhile | 116,609 whole packets, no continuity error, lock kept |
 | Two viewers of one multiplex | Both streams whole, no continuity error |

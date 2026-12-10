@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,11 +12,11 @@
 #include "application/device_inventory.hpp"
 #include "application/guide_source.hpp"
 #include "application/lineup_source.hpp"
-#include "application/scan_control.hpp"
 #include "application/recording_leases.hpp"
 #include "application/signal_board.hpp"
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/route_group.hpp"
+#include "delivery/scan_desk.hpp"
 
 namespace qvn::delivery {
 
@@ -36,7 +37,7 @@ public:
     /// @brief Initializes the frontend.
     /// @param guide The guide served; it outlives this object.
     /// @param lineup The line-up served; it outlives this object.
-    /// @param scans The scans started and described; it outlives this object.
+    /// @param scans The roles that start and describe scans; the roles it holds outlive this object.
     /// @param recordings The recording lease role; it outlives this object.
     /// @param token The secret a request that changes state carries; when empty such requests are refused.
     /// @param signal The readings of the tuners; it outlives this object.
@@ -46,7 +47,7 @@ public:
     /// @param log_failures The optional reader of the host's logger failure count.
     /// @param groups The route groups of other areas; none may be null.
     /// @exception std::invalid_argument A group is null.
-    NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, application::ScanControl& scans, application::RecordingLeases& recordings,
+    NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, ScanDesk scans, application::RecordingLeases& recordings,
         std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
         std::shared_ptr<spdlog::logger> logger,
         std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
@@ -67,11 +68,16 @@ protected:
 private:
     [[nodiscard]] bool permits_recordings(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool permits_scan(const httplib::Request& request, httplib::Response& response) const;
+    /// @brief Starts the scan a request asks for, or writes why it was not started.
+    /// @param plan The plan the request names, or nothing for the configured one.
+    /// @param response The answer; written only on a refusal.
+    /// @return `true` if a scan is under way.
+    [[nodiscard]] bool start_scan(const std::optional<std::string>& plan, httplib::Response& response) const;
     [[nodiscard]] std::string signal_document() const;
 
     const application::GuideSource& guide_;
     const application::LineupSource& lineup_;
-    application::ScanControl& scans_;
+    ScanDesk scans_;
     application::RecordingLeases& recordings_;
     BearerToken token_;
     const application::SignalReadings& signal_;

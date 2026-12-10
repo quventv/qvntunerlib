@@ -61,6 +61,10 @@ struct TunerShare {
 struct ScanClaim {
 };
 
+/// @brief Marks a lease taken to refresh the guide: a whole tuner; a viewer or a recording may take it.
+struct RefreshClaim {
+};
+
 class MultiplexSharing;
 
 /// @brief Holds one share of a tuner; the sharing instance must outlive its leases.
@@ -145,6 +149,11 @@ public:
     /// @return True when the scan was revoked; otherwise false.
     [[nodiscard]] bool release_scan(Lease<ScanClaim>& lease) noexcept;
 
+    /// @brief Releases a guide refresh lease and observes any revocation before release.
+    /// @param lease The refresh reservation of this sharing.
+    /// @return True when the refresh was revoked; otherwise false.
+    [[nodiscard]] bool release_refresh(Lease<RefreshClaim>& lease) noexcept;
+
     /// @brief Gets the multiplex a tuner is locked to.
     /// @param tuner The zero-based index of the tuner.
     /// @return The multiplex, or none while the tuner is free.
@@ -154,16 +163,37 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<ScanClaim>, LeaseError> reserve()
     {
-        auto share = take_whole();
+        auto share = take_whole(Purpose::scan);
         if (!share) {
             return std::unexpected(share.error());
         }
         return Lease<ScanClaim>(*this, std::move(*share));
     }
 
+    /// @brief Takes a tuner nobody holds, to read the guide of the carriers one after another.
+    /// @details A viewer or a recording takes the tuner from the refresh: its share is revoked and the taker waits
+    /// for it to close, as a recording waits for a scan.
+    /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
+    [[nodiscard]] std::expected<Lease<RefreshClaim>, LeaseError> reserve_for_refresh()
+    {
+        auto share = take_whole(Purpose::refresh);
+        if (!share) {
+            return std::unexpected(share.error());
+        }
+        return Lease<RefreshClaim>(*this, std::move(*share));
+    }
+
 private:
     template <typename Claim>
     friend class Lease;
+
+    /// @brief Names what a whole tuner was taken for.
+    enum class Purpose {
+        /// @brief A scan; only a recording takes the tuner from it.
+        scan,
+        /// @brief A guide refresh; a viewer or a recording takes the tuner from it.
+        refresh,
+    };
 
     struct Holder {
         std::shared_ptr<TunerShare> share;
@@ -173,13 +203,25 @@ private:
     struct Slot {
         std::optional<MultiplexKey> multiplex;
         std::vector<Holder> holders;
-        bool reserved = false;
+        std::optional<Purpose> reservation;
         bool handoff = false;
     };
 
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, bool recording);
 
-    std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole();
+    std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Purpose purpose);
+
+    template <typename Claim>
+    [[nodiscard]] bool release_observing_revocation(Lease<Claim>& lease) noexcept
+    {
+        if (lease.owner_ != this || !lease.share_) {
+            return false;
+        }
+        const auto share = lease.share_;
+        lease.release();
+        return share->revoked.load();
+    }
+
     [[nodiscard]] bool last_holder(const std::shared_ptr<TunerShare>& share) const;
     void release(const TunerShare& share) noexcept;
 
