@@ -122,10 +122,12 @@ TEST_CASE("Past its limit the cache drops the page stored longest ago", "[telete
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
     store(cache, 0, TeletextPageCache::max_pages);
+    INFO("pages held after filling: " << cache.keys().size() << ", limit: " << TeletextPageCache::max_pages);
     REQUIRE(cache.keys().size() == TeletextPageCache::max_pages);
 
     store(cache, TeletextPageCache::max_pages, TeletextPageCache::max_pages + 1);
 
+    INFO("pages held after one more: " << cache.keys().size());
     CHECK(cache.keys().size() == TeletextPageCache::max_pages);
     CHECK_FALSE(cache.find(key_at(0)).has_value());
     CHECK(cache.find(key_at(1)).has_value());
@@ -152,6 +154,7 @@ TEST_CASE("Dropping a page leaves the latest of its number pointing at the sub-p
     cache.page(page_of(kept_magazine, kept_page, 0, U'a'));
     cache.page(page_of(kept_magazine, kept_page, 1, U'b'));
     store(cache, 0, TeletextPageCache::max_pages - 2);
+    INFO("pages held after filling: " << cache.keys().size() << ", limit: " << TeletextPageCache::max_pages);
     REQUIRE(cache.keys().size() == TeletextPageCache::max_pages);
 
     store(cache, TeletextPageCache::max_pages - 2, TeletextPageCache::max_pages - 1);
