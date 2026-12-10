@@ -15,39 +15,43 @@ function(qvn_stage_tsduck_libraries target)
     add_dependencies(${target} ${target}_tsduck_staged)
 endfunction()
 
+# Lists the TSDuck bridge and its files.
+function(qvn_tsduck_bridge_files result)
+    set(files)
+    if(TARGET qvn_tsduck_bridge AND (APPLE OR TSDuck_RUNTIME_DIR))
+        list(APPEND files $<TARGET_FILE:qvn_tsduck_bridge>)
+        if(WIN32)
+            qvn_tsduck_library_files(runtime)
+            list(APPEND files ${runtime})
+        endif()
+    elseif(QVN_TSDUCK_BRIDGE_DIR AND APPLE)
+        list(APPEND files "${QVN_TSDUCK_BRIDGE_DIR}/${QVN_TSDUCK_BRIDGE_FILE}")
+    elseif(QVN_TSDUCK_BRIDGE_DIR)
+        file(GLOB configuration "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.xml"
+            "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.xml")
+        list(APPEND files "${QVN_TSDUCK_BRIDGE_DIR}/qvn_tsduck_bridge.dll" "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.dll"
+            "${QVN_TSDUCK_BRIDGE_DIR}/tscore.dll" ${configuration})
+    endif()
+    set(${result} "${files}" PARENT_SCOPE)
+endfunction()
+
 # Stages the replaceable decoder beside a host or a native interface test.
 function(qvn_stage_tsduck_runtime target)
     if(NOT WIN32 AND NOT APPLE)
         return()
     endif()
-    set(runtime_target "${target}_tsduck_runtime")
-    if(TARGET qvn_tsduck_bridge AND (APPLE OR TSDuck_RUNTIME_DIR))
-        set(runtime)
-        if(WIN32)
-            qvn_tsduck_library_files(runtime)
-        endif()
-        add_custom_target(${runtime_target}
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvn_tsduck_bridge> ${runtime}
-                $<TARGET_FILE_DIR:${target}>
-            DEPENDS qvn_tsduck_bridge VERBATIM)
-        add_dependencies(${target} ${runtime_target})
-    elseif(QVN_TSDUCK_BRIDGE_DIR AND APPLE)
-        add_custom_target(${runtime_target}
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QVN_TSDUCK_BRIDGE_DIR}/${QVN_TSDUCK_BRIDGE_FILE}"
-                $<TARGET_FILE_DIR:${target}> VERBATIM)
-        add_dependencies(${target} ${runtime_target})
-    elseif(QVN_TSDUCK_BRIDGE_DIR)
-        file(GLOB configuration "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.*.xml"
-            "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.names" "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.*.xml")
-        add_custom_target(${runtime_target}
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${QVN_TSDUCK_BRIDGE_DIR}/qvn_tsduck_bridge.dll"
-                "${QVN_TSDUCK_BRIDGE_DIR}/tsduck.dll" "${QVN_TSDUCK_BRIDGE_DIR}/tscore.dll" ${configuration}
-                $<TARGET_FILE_DIR:${target}> VERBATIM)
-        add_dependencies(${target} ${runtime_target})
+    qvn_tsduck_bridge_files(files)
+    if(NOT files)
+        return()
     endif()
+    set(runtime_target "${target}_tsduck_runtime")
+    add_custom_target(${runtime_target}
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${files} $<TARGET_FILE_DIR:${target}> VERBATIM)
+    if(TARGET qvn_tsduck_bridge)
+        add_dependencies(${runtime_target} qvn_tsduck_bridge)
+    endif()
+    add_dependencies(${target} ${runtime_target})
 endfunction()
 
 # Stages and verifies all non-system imports of each MinGW executable.

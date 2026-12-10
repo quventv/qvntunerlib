@@ -16,8 +16,12 @@ target_link_libraries(consumer_c PRIVATE qvntuner::c_api)
 
 # A program that links the archives needs the bridges.
 set(bridges)
+if(WIN32)
+    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/*.dll ${qvntuner_BRIDGE_DIR}/ts*.names ${qvntuner_BRIDGE_DIR}/ts*.xml)
+elseif(APPLE)
+    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/libqvn_*_bridge.dylib)
+endif()
 if(WIN32 OR APPLE)
-    file(GLOB bridges ${qvntuner_BRIDGE_DIR}/*qvn_*_bridge*)
     if(NOT bridges)
         message(FATAL_ERROR "The package holds no bridge in ${qvntuner_BRIDGE_DIR}.")
     endif()
