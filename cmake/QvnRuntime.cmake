@@ -1,3 +1,20 @@
+# Names the files TSDuck needs beside an executable.
+function(qvn_tsduck_library_files result)
+    set(${result} "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION} PARENT_SCOPE)
+endfunction()
+
+# Stages TSDuck beside an executable, without the bridge.
+function(qvn_stage_tsduck_libraries target)
+    if(NOT WIN32 OR NOT TSDuck_RUNTIME_DIR)
+        return()
+    endif()
+    qvn_tsduck_library_files(files)
+    add_custom_target(${target}_tsduck_staged
+        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${files} $<TARGET_FILE_DIR:${target}> VERBATIM)
+    add_dependencies(${target} ${target}_tsduck_staged)
+endfunction()
+
 # Stages the replaceable decoder beside a host or a native interface test.
 function(qvn_stage_tsduck_runtime target)
     if(NOT WIN32 AND NOT APPLE)
@@ -7,7 +24,7 @@ function(qvn_stage_tsduck_runtime target)
     if(TARGET qvn_tsduck_bridge AND (APPLE OR TSDuck_RUNTIME_DIR))
         set(runtime)
         if(WIN32)
-            set(runtime "${TSDuck_RUNTIME_DIR}/tsduck.dll" "${TSDuck_RUNTIME_DIR}/tscore.dll" ${QVN_TSDUCK_CONFIGURATION})
+            qvn_tsduck_library_files(runtime)
         endif()
         add_custom_target(${runtime_target}
             COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>

@@ -66,8 +66,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 option(QVN_FUZZ "Build the libFuzzer targets, with every library instrumented." OFF)
 if(QVN_FUZZ)
     if(MSVC)
-        # Libraries built without the sanitizer would disagree on container annotations.
-        add_compile_definitions(_DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
+        # LibFuzzer is built with container annotations on.
+        # Our objects take /fsanitize=address and agree, so none is disabled.
         # Only the harnesses take /fsanitize=fuzzer, which links an entry point; the libraries take its coverage options.
         add_compile_options(/fsanitize=address /fsanitize-coverage=edge /fsanitize-coverage=inline-8bit-counters
             /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
