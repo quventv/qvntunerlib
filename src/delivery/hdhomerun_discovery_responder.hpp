@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "application/diagnostics.hpp"
+#include "application/restarted_work.hpp"
 
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/hdhomerun_discovery.hpp"
@@ -46,7 +47,7 @@ public:
     void stop();
 
 private:
-    void answer_until(const std::stop_token& stop);
+    void answer_until(const std::stop_token& stop, application::RestartedWork& restarts);
 
     HdHomeRunDiscovery codec_;
     std::uint16_t http_port_;

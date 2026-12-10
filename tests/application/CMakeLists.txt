@@ -23,6 +23,7 @@ qvn_add_tests(qvn_application_tests
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
         multiplex_identity_tests.cpp
+        restarted_work_tests.cpp
         multiplex_sharing_tests.cpp
         network_clock_tests.cpp
         wall_clock_tests.cpp

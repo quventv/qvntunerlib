@@ -73,6 +73,9 @@ public:
     /// @brief The most components one description may carry.
     static constexpr std::uint64_t most_components = 4096;
 
+    /// @brief The longest stride, in bytes, of a component entry.
+    static constexpr std::uint64_t longest_stride = 4096;
+
     /// @brief Writes the description of a service and hands it to a receiver for the length of the call.
     /// @tparam Receiver A callable taking `const qvn_td_service_details&`.
     /// @param service The service with its description.
@@ -143,7 +146,7 @@ private:
     {
         const bool mapped = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
         if (wire.size < sizeof(wire)) { return ServiceWireRefusal::size; }
-        if (wire.component_size < sizeof(qvn_td_component)) { return ServiceWireRefusal::component_size; }
+        if (wire.component_size < sizeof(qvn_td_component) || wire.component_size > longest_stride) { return ServiceWireRefusal::component_size; }
         if (wire.component_count > most_components) { return ServiceWireRefusal::count; }
         if (wire.component_count != 0 && (!wire.components || !mapped)) { return ServiceWireRefusal::pointer; }
         if (!text_fits(wire.provider)) { return ServiceWireRefusal::text; }

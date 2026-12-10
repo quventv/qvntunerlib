@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -137,6 +138,8 @@ TEST_CASE("Details outside the contract are refused whole, each for its own reas
         {"rating stride smaller than the contract", EventWireRefusal::entry_size, [](Written& w) { w.wire.rating_size = sizeof(qvn_td_rating) - 1; }},
         {"component stride smaller than the contract", EventWireRefusal::entry_size,
             [](Written& w) { w.wire.component_size = sizeof(qvn_td_event_component) - 1; }},
+        {"rating stride past its bound", EventWireRefusal::entry_size, [](Written& w) { w.wire.rating_size = std::numeric_limits<std::uint32_t>::max(); }},
+        {"component stride past its bound", EventWireRefusal::entry_size, [](Written& w) { w.wire.component_size = EventDetailsWire::longest_stride + 1; }},
         {"too many genres", EventWireRefusal::count, [](Written& w) { w.wire.content_count = EventDetailsWire::most_entries + 1; }},
         {"too many ratings", EventWireRefusal::count, [](Written& w) { w.wire.rating_count = EventDetailsWire::most_entries + 1; }},
         {"too many components", EventWireRefusal::count, [](Written& w) { w.wire.component_count = EventDetailsWire::most_entries + 1; }},

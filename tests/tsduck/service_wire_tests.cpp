@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -210,6 +211,8 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
     const Case cases[]{
         {"structure smaller than the contract", [](Written& w) { w.wire.size = sizeof(qvn_td_service_details) - 1; }},
         {"component stride smaller than the contract", [](Written& w) { w.wire.component_size = sizeof(qvn_td_component) - 1; }},
+        {"component stride past its bound", [](Written& w) { w.wire.component_size = std::numeric_limits<std::uint32_t>::max(); }},
+        {"component stride just past its bound", [](Written& w) { w.wire.component_size = ServiceDetailsWire::longest_stride + 1; }},
         {"too many components", [](Written& w) { w.wire.component_count = ServiceDetailsWire::most_components + 1; }},
         {"components counted but absent", [](Written& w) { w.wire.components = nullptr; }},
         {"components counted without the programme flag", [](Written& w) { w.wire.flags &= ~QVN_TD_SERVICE_PROGRAMME_READ; }},

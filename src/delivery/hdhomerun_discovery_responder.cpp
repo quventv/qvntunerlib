@@ -10,6 +10,7 @@ namespace qvn::delivery {
 namespace {
 
 constexpr int stop_check_milliseconds = 200;
+constexpr unsigned most_failures_in_a_row = 5;
 
 } // namespace
 
@@ -40,10 +41,8 @@ std::expected<std::uint16_t, FrontendError> HdHomeRunDiscoveryResponder::start(c
     socket_ = std::move(socket);
     try {
         answering_ = std::jthread([this](const std::stop_token& stop) {
-            try { answer_until(stop); }
-            catch (...) {
-                diagnostics_->error("discovery.worker_failed", "HDHomeRun discovery worker failed.");
-            }
+            application::RestartedWork restarts(*diagnostics_, "discovery.worker_failed", most_failures_in_a_row);
+            restarts.run(stop, [&] { answer_until(stop, restarts); });
         });
     } catch (...) {
         socket_.reset();
@@ -66,7 +65,7 @@ void HdHomeRunDiscoveryResponder::stop()
     diagnostics_->info("discovery.stopped", "HDHomeRun discovery stopped.");
 }
 
-void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
+void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop, application::RestartedWork& restarts)
 {
     while (!stop.stop_requested()) {
         sockaddr_in client{};
@@ -89,6 +88,7 @@ void HdHomeRunDiscoveryResponder::answer_until(const std::stop_token& stop)
             diagnostics_->warning("discovery.not_answered", "An HDHomeRun discovery request could not be answered.");
             continue;
         }
+        restarts.worked();
         diagnostics_->debug("discovery.port_told", "An HDHomeRun client was told the device HTTP port {}.", http_port_);
     }
 }
