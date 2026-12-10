@@ -9,6 +9,7 @@
 
 #include "application/channel_streams.hpp"
 #include "application/recording_leases.hpp"
+#include "application/requester.hpp"
 #include "application/lineup_source.hpp"
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/hdhomerun_documents.hpp"
@@ -62,10 +63,10 @@ private:
 
     /// @brief Opens a viewer stream, asking again a short while when the tuner is busy, or the stream of a recording lease.
     [[nodiscard]] std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> open_channel(
-        std::uint32_t number, const httplib::Request& request, bool recording) const;
+        std::uint32_t number, const httplib::Request& request, application::Requester requester) const;
 
     /// @brief Writes the refusal of a channel that did not open.
-    void refuse_channel(application::ChannelOpenError error, bool recording, std::uint32_t number, httplib::Response& response) const;
+    void refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const;
 
     /// @brief Streams an opened channel until it ends, the reader leaves or the reader takes nothing for the deadline.
     void stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,

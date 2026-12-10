@@ -142,9 +142,9 @@ std::expected<std::filesystem::path, std::string> PlatformService::executable_pa
     return std::filesystem::path(path);
 }
 
-std::expected<void, std::string> PlatformService::install(const ServiceDefinition& definition, bool user) const
+std::expected<void, std::string> PlatformService::install(const ServiceDefinition& definition, ServiceScope scope) const
 {
-    if (user) {
+    if (scope == ServiceScope::user) {
         return std::unexpected("--user service installation is only supported by systemd");
     }
     const ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CREATE_SERVICE));
@@ -166,9 +166,9 @@ std::expected<void, std::string> PlatformService::validate_environment(const Ser
     return {};
 }
 
-std::expected<void, std::string> PlatformService::remove(bool user) const
+std::expected<void, std::string> PlatformService::remove(ServiceScope scope) const
 {
-    if (user) {
+    if (scope == ServiceScope::user) {
         return std::unexpected("--user service removal is only supported by systemd");
     }
     const ServiceHandle manager(OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT));

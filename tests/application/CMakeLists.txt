@@ -20,6 +20,7 @@ qvn_add_tests(qvn_application_tests
         plan_options_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
+        requester_tests.cpp
         teletext_assembler_tests.cpp
         teletext_cache_tests.cpp
         teletext_character_sets_tests.cpp

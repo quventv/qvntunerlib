@@ -30,24 +30,24 @@ std::optional<MultiplexKey> MultiplexSharing::locked_to(std::size_t tuner) const
     return tuner < slots_.size() ? slots_[tuner].multiplex : std::nullopt;
 }
 
-MultiplexSharing::Choice MultiplexSharing::choose_slot(const MultiplexKey& multiplex, bool recording)
+MultiplexSharing::Choice MultiplexSharing::choose_slot(const MultiplexKey& multiplex, Requester requester)
 {
     const auto free = [](const Slot& candidate) { return !candidate.multiplex && !candidate.reservation && !candidate.handoff; };
-    const auto reserved_for = [this](Purpose purpose) {
-        return std::ranges::find_if(slots_, [purpose](const Slot& candidate) { return candidate.reservation == purpose && !candidate.handoff; });
+    const auto reserved_for = [this](Requester holder) {
+        return std::ranges::find_if(slots_, [holder](const Slot& candidate) { return candidate.reservation == holder && !candidate.handoff; });
     };
     auto slot = std::ranges::find_if(slots_, [&](const Slot& candidate) { return candidate.multiplex == multiplex && !candidate.handoff; });
     if (slot == slots_.end()) { slot = std::ranges::find_if(slots_, free); }
     if (slot != slots_.end()) { return {slot, Preemption::none}; }
-    slot = reserved_for(Purpose::refresh);
+    slot = reserved_for(Requester::refresh);
     if (slot != slots_.end()) { return {slot, Preemption::reservation}; }
-    if (!recording) { return {slots_.end(), Preemption::none}; }
+    if (requester != Requester::recording) { return {slots_.end(), Preemption::none}; }
     slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
         return !candidate.reservation && !candidate.handoff &&
-            std::ranges::none_of(candidate.holders, [](const Holder& holder) { return holder.recording; });
+            std::ranges::none_of(candidate.holders, [](const Holder& holder) { return holder.requester == Requester::recording; });
     });
     if (slot != slots_.end()) { return {slot, Preemption::viewers}; }
-    slot = reserved_for(Purpose::scan);
+    slot = reserved_for(Requester::scan);
     return {slot, slot != slots_.end() ? Preemption::reservation : Preemption::none};
 }
 
@@ -62,10 +62,10 @@ bool MultiplexSharing::wait_for_reservation(std::unique_lock<std::mutex>& lock, 
     return closed;
 }
 
-std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(const MultiplexKey& multiplex, bool recording)
+std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(const MultiplexKey& multiplex, Requester requester)
 {
     std::unique_lock lock(mutex_);
-    const auto [slot, preemption] = choose_slot(multiplex, recording);
+    const auto [slot, preemption] = choose_slot(multiplex, requester);
     if (slot == slots_.end()) { return std::unexpected(LeaseError::tuner_busy); }
 
     auto share = std::make_shared<TunerShare>(static_cast<std::size_t>(slot - slots_.begin()));
@@ -76,12 +76,12 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
         slot->holders.clear();
     }
     // The holder insertion may allocate; publish the new slot only after it succeeds.
-    slot->holders.push_back(Holder{share, recording});
+    slot->holders.push_back(Holder{share, requester});
     slot->multiplex = multiplex;
     slot->reservation.reset();
     return share;
 }
-std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_whole(Purpose purpose)
+std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_whole(Requester purpose)
 {
     const std::scoped_lock lock(mutex_);
     const auto slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
@@ -91,7 +91,7 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_wh
         return std::unexpected(LeaseError::tuner_busy);
     }
     auto share = std::make_shared<TunerShare>(static_cast<std::size_t>(slot - slots_.begin()));
-    slot->holders.push_back(Holder{share, false});
+    slot->holders.push_back(Holder{share, purpose});
     slot->reservation = purpose;
     return share;
 }

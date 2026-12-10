@@ -25,12 +25,20 @@ enum class ServiceAction {
     remove,
 };
 
+/// @brief Names the systemd manager a service belongs to.
+enum class ServiceScope {
+    /// @brief The manager of the machine, which needs the privileges of the system.
+    system,
+    /// @brief The manager of one user, which is started from that user's own folders.
+    user,
+};
+
 /// @brief Names a service action and its registration inputs.
 struct ServiceCommand {
     /// @brief Requested management operation.
     ServiceAction action = ServiceAction::none;
-    /// @brief Whether the requested registration belongs to the user's systemd manager.
-    bool user = false;
+    /// @brief The systemd manager the requested registration belongs to.
+    ServiceScope scope = ServiceScope::system;
     /// @brief The absolute configuration file for registration.
     std::filesystem::path configuration;
     /// @brief Optional assertion of the data directory specified by the configuration.
@@ -63,9 +71,9 @@ public:
     [[nodiscard]] std::wstring windows_command() const;
 
     /// @brief Gets the systemd unit definition without embedding credentials.
-    /// @param user Whether this is a per-user unit.
+    /// @param scope The manager the unit belongs to.
     /// @return The unit contents.
-    [[nodiscard]] std::string systemd_unit(bool user) const;
+    [[nodiscard]] std::string systemd_unit(ServiceScope scope) const;
 
     /// @brief Gets the optional environment file beside the configuration.
     /// @return Configuration path with the suffix .env.
@@ -89,20 +97,20 @@ public:
 
     /// @brief Checks that an existing systemd environment file is owner-only.
     /// @param definition The service whose optional credentials file is inspected.
-    /// @param user Whether the service belongs to the user manager.
+    /// @param scope The manager the service belongs to.
     /// @return Success when absent or private, otherwise a named refusal.
-    [[nodiscard]] std::expected<void, std::string> validate_environment(const ServiceDefinition& definition, bool user) const;
+    [[nodiscard]] std::expected<void, std::string> validate_environment(const ServiceDefinition& definition, ServiceScope scope) const;
 
     /// @brief Installs a service without starting it.
     /// @param definition What the manager will run.
-    /// @param user Whether to install a systemd user unit.
+    /// @param scope The manager to install the unit in.
     /// @return Success or a named refusal.
-    [[nodiscard]] std::expected<void, std::string> install(const ServiceDefinition& definition, bool user) const;
+    [[nodiscard]] std::expected<void, std::string> install(const ServiceDefinition& definition, ServiceScope scope) const;
 
     /// @brief Removes a service registration, preserving configuration and data.
-    /// @param user Whether to remove a systemd user unit.
+    /// @param scope The manager to remove the unit from.
     /// @return Success or a named refusal.
-    [[nodiscard]] std::expected<void, std::string> remove(bool user) const;
+    [[nodiscard]] std::expected<void, std::string> remove(ServiceScope scope) const;
 
     /// @brief Runs the configured host under the platform service manager.
     /// @param stop The process signal flag.

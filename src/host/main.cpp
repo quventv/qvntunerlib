@@ -390,7 +390,7 @@ int main(int argc, char* argv[]) try
     }
     const host::PlatformService platform_service;
     if (command->action == host::ServiceAction::remove) {
-        const auto removed = platform_service.remove(command->user);
+        const auto removed = platform_service.remove(command->scope);
         if (!removed) {
             std::cerr << removed.error() << '\n';
             return 2;
@@ -410,7 +410,7 @@ int main(int argc, char* argv[]) try
             return 2;
         }
 #if defined(__linux__)
-        if (!command->user && std::filesystem::path(configured->data).lexically_normal() != "/var/lib/qvntuner") {
+        if (command->scope == host::ServiceScope::system && std::filesystem::path(configured->data).lexically_normal() != "/var/lib/qvntuner") {
             std::cerr << "systemd system service requires data=/var/lib/qvntuner; use --user for other folders\n";
             return 2;
         }
@@ -425,7 +425,7 @@ int main(int argc, char* argv[]) try
             std::cerr << definition.error() << '\n';
             return 2;
         }
-        const auto installed = platform_service.install(*definition, command->user);
+        const auto installed = platform_service.install(*definition, command->scope);
         if (!installed) {
             std::cerr << installed.error() << '\n';
             return 2;

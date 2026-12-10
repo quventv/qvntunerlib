@@ -41,9 +41,9 @@ namespace {
 constexpr std::string_view service_name = "qvntuner.service";
 constexpr std::string_view marker = "# qvntuner managed service";
 
-[[nodiscard]] std::expected<std::filesystem::path, std::string> unit_path(bool user)
+[[nodiscard]] std::expected<std::filesystem::path, std::string> unit_path(ServiceScope scope)
 {
-    if (!user) {
+    if (scope == ServiceScope::system) {
         if (geteuid() != 0) {
             return std::unexpected("systemd system service registration requires root or --user");
         }
@@ -86,14 +86,14 @@ constexpr std::string_view marker = "# qvntuner managed service";
     return true;
 }
 
-[[nodiscard]] std::expected<void, std::string> manager(bool user, std::span<const std::string_view> options)
+[[nodiscard]] std::expected<void, std::string> manager(ServiceScope scope, std::span<const std::string_view> options)
 {
     const auto command = systemctl_path();
     if (!command) {
         return std::unexpected("systemctl was not found; systemd is required");
     }
     std::vector<std::string> arguments{std::string(*command)};
-    if (user) {
+    if (scope == ServiceScope::user) {
         arguments.emplace_back("--user");
     }
     for (const auto option : options) {
@@ -117,7 +117,7 @@ constexpr std::string_view marker = "# qvntuner managed service";
             if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
                 return {};
             }
-            return std::unexpected("systemctl " + arguments[user ? 2 : 1] + " failed");
+            return std::unexpected("systemctl " + arguments[scope == ServiceScope::user ? 2 : 1] + " failed");
         }
         if (waited < 0 && errno != EINTR) {
             return std::unexpected("systemctl wait failed");
@@ -201,20 +201,20 @@ private:
 
 /// @brief Registers a written unit with the manager and, when that fails, takes the registration back.
 /// @return Nothing, or the refusal; one that could not be taken back in full says so.
-[[nodiscard]] std::expected<void, std::string> enable_unit(const std::filesystem::path& path, bool user)
+[[nodiscard]] std::expected<void, std::string> enable_unit(const std::filesystem::path& path, ServiceScope scope)
 {
     const std::string_view reload[]{"daemon-reload"};
     const std::string_view enable[]{"enable", service_name};
-    if (auto loaded = manager(user, reload); !loaded) {
+    if (auto loaded = manager(scope, reload); !loaded) {
         static_cast<void>(unlink(path.c_str()));
         return loaded;
     }
-    auto enabled = manager(user, enable);
+    auto enabled = manager(scope, enable);
     if (enabled) { return {}; }
     const std::string_view disable[]{"disable", service_name};
-    const auto disabled = manager(user, disable);
+    const auto disabled = manager(scope, disable);
     const bool removed = unlink(path.c_str()) == 0;
-    const auto reloaded = manager(user, reload);
+    const auto reloaded = manager(scope, reload);
     if (!disabled || !removed || !reloaded) { return std::unexpected(enabled.error() + "; registration rollback incomplete"); }
     return enabled;
 }
@@ -235,34 +235,34 @@ std::expected<std::filesystem::path, std::string> PlatformService::executable_pa
 #endif
 }
 
-std::expected<void, std::string> PlatformService::install([[maybe_unused]] const ServiceDefinition& definition, [[maybe_unused]] bool user) const
+std::expected<void, std::string> PlatformService::install([[maybe_unused]] const ServiceDefinition& definition, [[maybe_unused]] ServiceScope scope) const
 {
 #if defined(__linux__)
-    const auto path = unit_path(user);
+    const auto path = unit_path(scope);
     if (!path) {
         return std::unexpected(path.error());
     }
-    if (const auto privacy = validate_environment(definition, user); !privacy) {
+    if (const auto privacy = validate_environment(definition, scope); !privacy) {
         return privacy;
     }
     std::error_code error;
-    if (user) {
+    if (scope == ServiceScope::user) {
         std::filesystem::create_directories(path->parent_path(), error);
         if (error) {
             return std::unexpected("systemd user unit directory cannot be created: " + error.message());
         }
     }
-    const auto unit = definition.systemd_unit(user);
+    const auto unit = definition.systemd_unit(scope);
     if (const auto written = write_unit(*path, unit); !written) {
         return written;
     }
-    return enable_unit(*path, user);
+    return enable_unit(*path, scope);
 #else
     return std::unexpected("service installation is unsupported on macOS; use console or child mode");
 #endif
 }
 
-std::expected<void, std::string> PlatformService::validate_environment([[maybe_unused]] const ServiceDefinition& definition, [[maybe_unused]] bool user) const
+std::expected<void, std::string> PlatformService::validate_environment([[maybe_unused]] const ServiceDefinition& definition, [[maybe_unused]] ServiceScope scope) const
 {
 #if defined(__linux__)
     struct stat info{};
@@ -270,7 +270,7 @@ std::expected<void, std::string> PlatformService::validate_environment([[maybe_u
         if (errno == ENOENT) { return {}; }
         return std::unexpected("systemd EnvironmentFile could not be inspected");
     }
-    const uid_t owner = user ? geteuid() : 0;
+    const uid_t owner = scope == ServiceScope::user ? geteuid() : 0;
     if (!S_ISREG(info.st_mode) || info.st_uid != owner || (info.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
         return std::unexpected("systemd EnvironmentFile must be an owner-only regular file (no group or world permissions)");
     }
@@ -280,10 +280,10 @@ std::expected<void, std::string> PlatformService::validate_environment([[maybe_u
 #endif
 }
 
-std::expected<void, std::string> PlatformService::remove([[maybe_unused]] bool user) const
+std::expected<void, std::string> PlatformService::remove([[maybe_unused]] ServiceScope scope) const
 {
 #if defined(__linux__)
-    const auto path = unit_path(user);
+    const auto path = unit_path(scope);
     if (!path) {
         return std::unexpected(path.error());
     }
@@ -298,14 +298,14 @@ std::expected<void, std::string> PlatformService::remove([[maybe_unused]] bool u
         return std::unexpected("systemd unit is not managed by qvntuner");
     }
     const std::string_view disable[]{"disable", "--now", service_name};
-    if (auto disabled = manager(user, disable); !disabled) {
+    if (auto disabled = manager(scope, disable); !disabled) {
         return disabled;
     }
     if (unlink(path->c_str()) != 0) {
         return std::unexpected("systemd unit could not be removed");
     }
     const std::string_view reload[]{"daemon-reload"};
-    return manager(user, reload);
+    return manager(scope, reload);
 #else
     return std::unexpected("service removal is unsupported on macOS; use console or child mode");
 #endif

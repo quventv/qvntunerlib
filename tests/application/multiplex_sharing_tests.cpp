@@ -20,7 +20,7 @@ namespace {
 
 template<typename Claim>
 concept CanLeaseMultiplex = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.lease<Claim>(key); };
-struct UnknownClaim { [[maybe_unused]] static constexpr bool outranks_viewers = true; };
+struct UnknownClaim { [[maybe_unused]] static constexpr Requester requester = Requester::recording; };
 static_assert(CanLeaseMultiplex<ViewerClaim> && CanLeaseMultiplex<RecordingClaim>);
 static_assert(!CanLeaseMultiplex<ScanClaim> && !CanLeaseMultiplex<RefreshClaim> && !CanLeaseMultiplex<UnknownClaim>);
 

@@ -11,10 +11,12 @@
 #include <optional>
 #include <string_view>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "domain/frequency.hpp"
 #include "application/multiplex_key.hpp"
+#include "application/requester.hpp"
 #include "domain/plp.hpp"
 
 namespace qvn::application {
@@ -39,14 +41,14 @@ enum class LeaseError {
 
 /// @brief Marks a lease taken to watch; a recording may take its tuner.
 struct ViewerClaim {
-    /// @brief Whether a lease of this claim outranks viewers.
-    static constexpr bool outranks_viewers = false;
+    /// @brief What the lease is taken for.
+    static constexpr Requester requester = Requester::viewer;
 };
 
 /// @brief Marks a lease taken to record; it is never taken away.
 struct RecordingClaim {
-    /// @brief Whether a lease of this claim outranks viewers.
-    static constexpr bool outranks_viewers = true;
+    /// @brief What the lease is taken for.
+    static constexpr Requester requester = Requester::recording;
 };
 
 /// @brief Records one holder's share of a tuner.
@@ -59,21 +61,33 @@ struct TunerShare {
 
 /// @brief Marks a lease taken to scan: a whole tuner with no multiplex; a recording may take it.
 struct ScanClaim {
+    /// @brief What the lease is taken for.
+    static constexpr Requester requester = Requester::scan;
 };
 
 /// @brief Marks a lease taken to refresh the guide: a whole tuner; a viewer or a recording may take it.
 struct RefreshClaim {
+    /// @brief What the lease is taken for.
+    static constexpr Requester requester = Requester::refresh;
 };
 
 class MultiplexSharing;
+
+/// @brief Names the claims that share a tuner by multiplex: a viewer and a recording.
+template <typename Claim>
+concept SharedClaim = std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>;
 
 /// @brief Names the claims that hold a whole tuner and are released with their revocation observed.
 template <typename Claim>
 concept WholeTunerClaim = std::same_as<Claim, ScanClaim> || std::same_as<Claim, RefreshClaim>;
 
+/// @brief Names the claims a lease may be taken for, each of which says what it is taken for.
+template <typename Claim>
+concept LeaseClaim = (SharedClaim<Claim> || WholeTunerClaim<Claim>) && std::same_as<std::remove_const_t<decltype(Claim::requester)>, Requester>;
+
 /// @brief Holds one share of a tuner; the sharing instance must outlive its leases.
 /// @tparam Claim The purpose the share was taken for.
-template <typename Claim>
+template <LeaseClaim Claim>
 class Lease final {
 public:
     Lease(Lease&& other) noexcept : share_(std::move(other.share_)), owner_(other.owner_) {}
@@ -127,11 +141,10 @@ public:
     /// @tparam Claim The purpose of the lease.
     /// @param multiplex The multiplex to read.
     /// @return The lease, or `LeaseError::tuner_busy` when no tuner is free or may be taken.
-    template <typename Claim>
-        requires (std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>)
+    template <SharedClaim Claim>
     [[nodiscard]] std::expected<Lease<Claim>, LeaseError> lease(const MultiplexKey& multiplex)
     {
-        auto share = take(multiplex, Claim::outranks_viewers);
+        auto share = take(multiplex, Claim::requester);
         if (!share) {
             return std::unexpected(share.error());
         }
@@ -142,8 +155,7 @@ public:
     /// @tparam Claim The viewer or recording claim.
     /// @param lease The active lease.
     /// @return True when an active lease of this sharing would free its tuner.
-    template<typename Claim>
-        requires (std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>)
+    template <SharedClaim Claim>
     [[nodiscard]] bool last(const Lease<Claim>& lease) const
     {
         return lease.owner_ == this && lease.share_ && last_holder(lease.share_);
@@ -168,7 +180,7 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<ScanClaim>, LeaseError> reserve()
     {
-        auto share = take_whole(Purpose::scan);
+        auto share = take_whole(ScanClaim::requester);
         if (!share) {
             return std::unexpected(share.error());
         }
@@ -181,7 +193,7 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<RefreshClaim>, LeaseError> reserve_for_refresh()
     {
-        auto share = take_whole(Purpose::refresh);
+        auto share = take_whole(RefreshClaim::requester);
         if (!share) {
             return std::unexpected(share.error());
         }
@@ -189,26 +201,18 @@ public:
     }
 
 private:
-    template <typename Claim>
+    template <LeaseClaim Claim>
     friend class Lease;
-
-    /// @brief Names what a whole tuner was taken for.
-    enum class Purpose {
-        /// @brief A scan; only a recording takes the tuner from it.
-        scan,
-        /// @brief A guide refresh; a viewer or a recording takes the tuner from it.
-        refresh,
-    };
 
     struct Holder {
         std::shared_ptr<TunerShare> share;
-        bool recording;
+        Requester requester;
     };
 
     struct Slot {
         std::optional<MultiplexKey> multiplex;
         std::vector<Holder> holders;
-        std::optional<Purpose> reservation;
+        std::optional<Requester> reservation;
         bool handoff = false;
     };
 
@@ -229,14 +233,14 @@ private:
     };
 
     /// @brief Chooses the slot a multiplex is taken in: its own, a free one, a refresh's, a viewers' one, a scan's.
-    [[nodiscard]] Choice choose_slot(const MultiplexKey& multiplex, bool recording);
+    [[nodiscard]] Choice choose_slot(const MultiplexKey& multiplex, Requester requester);
 
     /// @brief Asks the holder of a reservation to let go and waits for it, with the slot marked as handed off.
     /// @return `true` when the reservation was given up in time.
     [[nodiscard]] bool wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot);
 
-    std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, bool recording);
-    std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Purpose purpose);
+    std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, Requester requester);
+    std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Requester purpose);
 
     template <WholeTunerClaim Claim>
     [[nodiscard]] bool release_observing_revocation(Lease<Claim>& lease) noexcept
@@ -258,7 +262,7 @@ private:
     std::chrono::milliseconds scan_release_wait_;
 };
 
-template <typename Claim>
+template <LeaseClaim Claim>
 void Lease<Claim>::release() noexcept
 {
     if (share_) {

@@ -15,6 +15,7 @@
 using qvn::host::ServiceAction;
 using qvn::host::ServiceCommandReader;
 using qvn::host::ServiceDefinition;
+using qvn::host::ServiceScope;
 using Catch::Matchers::ContainsSubstring;
 
 TEST_CASE("Service registration has one exclusive action and an absolute configuration", "[host][services]")
@@ -25,7 +26,12 @@ TEST_CASE("Service registration has one exclusive action and an absolute configu
     REQUIRE(command.has_value());
     CHECK(command->action == ServiceAction::install);
     CHECK(command->configuration == config);
-    CHECK(command->user);
+    CHECK(command->scope == ServiceScope::user);
+    const std::vector<std::string_view> system_wide{"--install-service", "--config", config};
+    REQUIRE(ServiceCommandReader().read(system_wide).has_value());
+    CHECK(ServiceCommandReader().read(system_wide)->scope == ServiceScope::system);
+    const std::vector<std::string_view> twice{"--remove-service", "--user", "--user"};
+    CHECK_FALSE(ServiceCommandReader().read(twice).has_value());
     const std::vector<std::string_view> relative{"--install-service", "--config", "settings.ini"};
     CHECK_THAT(ServiceCommandReader().read(relative).error(), ContainsSubstring("absolute"));
     const std::vector<std::string_view> missing{"--install-service"};
@@ -52,10 +58,10 @@ TEST_CASE("Service unit text is literal, manager paths are quoted, and system id
     const std::string common = "# qvntuner managed service\n[Unit]\nDescription=Quven tuner\nAfter=network.target\n\n[Service]\n"
         "Type=notify\nNotifyAccess=main\nExecStart=:\"" + exec_text + "\" --service --config \"" + config_text + "\"\nEnvironmentFile=-"
         + config_text + ".env\nTimeoutStopSec=5\nRestart=on-failure\nNoNewPrivileges=true\n";
-    CHECK(service->systemd_unit(false) == common +
+    CHECK(service->systemd_unit(ServiceScope::system) == common +
         "DynamicUser=yes\nSupplementaryGroups=video\nStateDirectory=qvntuner\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\n"
         "DevicePolicy=closed\nDeviceAllow=char-DVB rw\nRestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK\n\n[Install]\nWantedBy=multi-user.target\n");
-    CHECK(service->systemd_unit(true) == common + "\n[Install]\nWantedBy=default.target\n");
+    CHECK(service->systemd_unit(ServiceScope::user) == common + "\n[Install]\nWantedBy=default.target\n");
     CHECK(service->windows_command() == L"\"" + executable.wstring() + L"\" --service --config \"" + config.wstring() + L"\"");
     CHECK_FALSE(ServiceDefinition::make("relative", config).has_value());
     CHECK_FALSE(ServiceDefinition::make(executable, root / "config\nnewline").has_value());
@@ -98,9 +104,9 @@ TEST_CASE("Service argument quoting handles literal quotes, backslashes and mana
     const auto defined = ServiceDefinition::make(executable, config);
     REQUIRE(defined.has_value());
     const auto prefix = root.generic_string();
-    CHECK_THAT(defined->systemd_unit(true), ContainsSubstring("ExecStart=:\"" + prefix +
+    CHECK_THAT(defined->systemd_unit(ServiceScope::user), ContainsSubstring("ExecStart=:\"" + prefix +
         "Quven \\\"quoted\\\"\" --service --config \"" + prefix + "data $state%%/settings.ini\"\n"));
-    CHECK_THAT(defined->systemd_unit(true), ContainsSubstring("EnvironmentFile=-" + prefix + "data $state%%/settings.ini.env\n"));
+    CHECK_THAT(defined->systemd_unit(ServiceScope::user), ContainsSubstring("EnvironmentFile=-" + prefix + "data $state%%/settings.ini.env\n"));
     const auto native_prefix = root.wstring();
     const auto separator = std::wstring(1, std::filesystem::path::preferred_separator);
     CHECK(defined->windows_command() == L"\"" + native_prefix + L"Quven \\\"quoted\\\"\" --service --config \""
@@ -117,7 +123,7 @@ TEST_CASE("Service argument quoting handles literal quotes, backslashes and mana
 #endif
     const auto utf8 = ServiceDefinition::make(root / std::filesystem::path(u8"caff\u00e8"), config);
     REQUIRE(utf8.has_value());
-    CHECK_THAT(utf8->systemd_unit(true), ContainsSubstring("ExecStart=:\"" + prefix + "caff\xC3\xA8\" --service"));
+    CHECK_THAT(utf8->systemd_unit(ServiceScope::user), ContainsSubstring("ExecStart=:\"" + prefix + "caff\xC3\xA8\" --service"));
     CHECK_FALSE(ServiceDefinition::make(executable, root / "line\nfeed.ini").has_value());
     CHECK_FALSE(ServiceDefinition::make(executable, "relative.ini").has_value());
 }
@@ -131,16 +137,16 @@ TEST_CASE("A systemd environment file must be private without changing its mode"
     const auto definition = ServiceDefinition::make("/usr/bin/qvntuner", folder / "config.ini");
     REQUIRE(definition.has_value());
     const qvn::host::PlatformService manager;
-    CHECK(manager.validate_environment(*definition, true).has_value());
+    CHECK(manager.validate_environment(*definition, ServiceScope::user).has_value());
     const auto file = definition->environment_file();
     std::ofstream(file) << "FIXTURE_TOKEN=not-a-real-secret\n";
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read);
-    CHECK_THAT(manager.validate_environment(*definition, true).error(), ContainsSubstring("owner-only"));
+    CHECK_THAT(manager.validate_environment(*definition, ServiceScope::user).error(), ContainsSubstring("owner-only"));
     CHECK((fs::status(file).permissions() & fs::perms::group_read) != fs::perms::none);
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write | fs::perms::others_read);
-    CHECK_THAT(manager.validate_environment(*definition, true).error(), ContainsSubstring("owner-only"));
+    CHECK_THAT(manager.validate_environment(*definition, ServiceScope::user).error(), ContainsSubstring("owner-only"));
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write);
-    CHECK(manager.validate_environment(*definition, true).has_value());
+    CHECK(manager.validate_environment(*definition, ServiceScope::user).has_value());
     fs::remove(file);
     fs::remove(folder);
 }

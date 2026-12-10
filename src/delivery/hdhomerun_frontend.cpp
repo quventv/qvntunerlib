@@ -146,20 +146,21 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
         response.status = httplib::StatusCode::NotFound_404;
         return;
     }
-    const bool recording = request.has_param("lease");
-    const std::string_view audience = recording ? "recording" : "viewer";
+    const auto requester = request.has_param("lease") ? application::Requester::recording : application::Requester::viewer;
+    const bool recording = requester == application::Requester::recording;
+    const std::string_view audience = application::name_of(requester);
     const auto query = std::string_view(request.target).substr(request.target.find('?') + 1);
     if (recording && (request.get_param_value_count("lease") != 1 || query != "lease=" + request.get_param_value("lease"))) {
         RecordingLeaseDocuments().refuse(application::ChannelOpenError::lease_unknown, response);
         return;
     }
-    auto opened = open_channel(*number, request, recording);
+    auto opened = open_channel(*number, request, requester);
     if (recording) {
         response.set_header("Cache-Control", "no-store");
     }
     if (opened && !*opened) { opened = std::unexpected(application::ChannelOpenError::failed); }
     if (!opened) {
-        refuse_channel(opened.error(), recording, *number, response);
+        refuse_channel(opened.error(), requester, *number, response);
         return;
     }
     diagnostics().info("hdhomerun.channel_opened_for_a", "Channel {} opened for a {}.", *number, audience);
@@ -167,8 +168,9 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
 }
 
 std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> HdHomeRunFrontend::open_channel(
-    std::uint32_t number, const httplib::Request& request, bool recording) const
+    std::uint32_t number, const httplib::Request& request, application::Requester requester) const
 {
+    const bool recording = requester == application::Requester::recording;
     auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
     // A viewer that has just left is noticed at its next write, so a busy tuner is asked again before the refusal.
     for (const auto until = std::chrono::steady_clock::now() + departure_grace; !recording && !opened
@@ -179,9 +181,9 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
     return opened;
 }
 
-void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, bool recording, std::uint32_t number, httplib::Response& response) const
+void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const
 {
-    if (recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
+    if (requester == application::Requester::recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
         || error == application::ChannelOpenError::cancelled) {
         RecordingLeaseDocuments().refuse(error, response);
         return;
