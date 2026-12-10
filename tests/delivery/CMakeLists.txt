@@ -4,6 +4,7 @@ qvn_add_tests(qvn_delivery_tests
     SOURCES
         deadline_stream_tests.cpp
         diagnostic_channel_tests.cpp
+        guide_documents_tests.cpp
         guide_refresh_routes_tests.cpp
         json_reply_tests.cpp
         token_gate_tests.cpp

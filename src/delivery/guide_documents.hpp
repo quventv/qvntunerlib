@@ -7,6 +7,7 @@
 #include "application/guide_now.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/network_clock.hpp"
+#include "domain/event_details.hpp"
 
 namespace qvn::delivery {
 
@@ -32,6 +33,16 @@ public:
     [[nodiscard]] std::string refresh(const application::GuideRefreshStatus& status) const;
 
 private:
+    /// @brief Writes the main genres of an event, each named once.
+    /// @param content The content nibbles of the event.
+    /// @return A JSON array of names; a level that names no genre is left out.
+    [[nodiscard]] std::string genres(std::span<const domain::ContentNibble> content) const;
+
+    /// @brief Writes the ratings of an event that name an age.
+    /// @param held The ratings of the event.
+    /// @return A JSON array of `{"country","age"}`; a rating with no age is left out.
+    [[nodiscard]] std::string ratings(std::span<const domain::ParentalRating> held) const;
+
     [[nodiscard]] std::string event(const std::optional<application::GuideEvent>& held) const;
 };
 

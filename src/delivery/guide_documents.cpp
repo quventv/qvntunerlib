@@ -1,38 +1,49 @@
 #include "delivery/guide_documents.hpp"
 
-#include <array>
+#include <algorithm>
 #include <format>
 #include <optional>
-#include <utility>
+#include <string_view>
+#include <vector>
 
 #include "delivery/json_text.hpp"
 #include "domain/event_vocabulary.hpp"
 
 namespace qvn::delivery {
 
+std::string GuideDocuments::genres(std::span<const domain::ContentNibble> content) const
+{
+    const domain::EventVocabulary words;
+    std::vector<std::string_view> named;
+    std::string document = "[";
+    for (const auto& nibble : content) {
+        const auto genre = words.genre(nibble.level1);
+        if (!genre || std::ranges::find(named, *genre) != named.end()) { continue; }
+        document += (named.empty() ? "" : ",") + JsonText().quoted(*genre);
+        named.push_back(*genre);
+    }
+    return document + ']';
+}
+
+std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held) const
+{
+    const domain::EventVocabulary words;
+    std::string document = "[";
+    for (const auto& rating : held) {
+        if (const auto age = words.minimum_age(rating.rating)) {
+            document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country), *age);
+        }
+    }
+    return document + ']';
+}
+
 std::string GuideDocuments::event(const std::optional<application::GuideEvent>& held) const
 {
     if (!held) { return "null"; }
-    const domain::EventVocabulary words;
-    std::string genres = "[";
-    std::array<bool, 16> named{};
-    for (const auto& nibble : held->details.content) {
-        const auto genre = words.genre(nibble.level1);
-        if (genre && !std::exchange(named[nibble.level1], true)) {
-            genres += (genres.size() > 1 ? "," : "") + JsonText().quoted(*genre);
-        }
-    }
-    genres += ']';
-    std::string ratings = "[";
-    for (const auto& rating : held->details.ratings) {
-        if (const auto age = words.minimum_age(rating.rating)) {
-            ratings += std::format(R"({}{{"country":{},"age":{}}})", ratings.size() > 1 ? "," : "", JsonText().quoted(rating.country), *age);
-        }
-    }
-    ratings += ']';
     return std::format(R"({{"event":{},"start":{},"stop":{},"title":{},"description":{},"extendedDescription":{},"genres":{},"ratings":{}}})",
         held->event, held->starts.time_since_epoch().count(), (held->starts + held->lasts).time_since_epoch().count(), JsonText().quoted(held->title),
-        JsonText().quoted(held->description), JsonText().quoted(held->details.extended_description), genres, ratings);
+        JsonText().quoted(held->description), JsonText().quoted(held->details.extended_description), genres(held->details.content),
+        ratings(held->details.ratings));
 }
 
 std::string GuideDocuments::now(std::span<const application::ChannelNow> answers) const
