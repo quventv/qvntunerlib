@@ -1,0 +1,78 @@
+#include "session/error_mapping.hpp"
+
+namespace qvn::session {
+
+using qvntuner::Error;
+
+Error ErrorMapping::of(application::TunerError error) const noexcept
+{
+    using application::TunerError;
+    switch (error) {
+    case TunerError::busy: return Error::tuner_busy;
+    case TunerError::no_signal: return Error::no_signal;
+    case TunerError::gone: return Error::tuner_gone;
+    case TunerError::failed: return Error::tuner_failed;
+    case TunerError::plp_required: return Error::plp_required;
+    case TunerError::plp_unsupported: return Error::plp_unsupported;
+    case TunerError::cancelled: return Error::cancelled;
+    }
+    return Error::tuner_failed;
+}
+
+Error ErrorMapping::of(application::ChannelOpenError error) const noexcept
+{
+    using application::ChannelOpenError;
+    switch (error) {
+    case ChannelOpenError::unknown_channel: return Error::unknown_channel;
+    case ChannelOpenError::tuner_busy: return Error::tuner_busy;
+    case ChannelOpenError::no_signal: return Error::no_signal;
+    case ChannelOpenError::failed: return Error::tuner_failed;
+    case ChannelOpenError::lease_unknown: return Error::lease_unknown;
+    case ChannelOpenError::lease_channel_mismatch: return Error::lease_channel_mismatch;
+    case ChannelOpenError::recording_disabled: return Error::recording_disabled;
+    case ChannelOpenError::plp_required: return Error::plp_required;
+    case ChannelOpenError::plp_unsupported: return Error::plp_unsupported;
+    case ChannelOpenError::cancelled: return Error::cancelled;
+    }
+    return Error::tuner_failed;
+}
+
+Error ErrorMapping::of(application::ScanStartError error) const noexcept
+{
+    using application::ScanStartError;
+    switch (error) {
+    case ScanStartError::already_running: return Error::scan_already_running;
+    case ScanStartError::tuner_busy: return Error::tuner_busy;
+    case ScanStartError::generation_exhausted: return Error::scan_generation_exhausted;
+    case ScanStartError::persistence_refused: return Error::scan_persistence_refused;
+    case ScanStartError::worker_unavailable: return Error::scan_worker_unavailable;
+    }
+    return Error::scan_worker_unavailable;
+}
+
+Error ErrorMapping::of(application::LeaseError error) const noexcept
+{
+    using application::LeaseError;
+    switch (error) {
+    case LeaseError::tuner_busy: return Error::tuner_busy;
+    }
+    return Error::tuner_busy;
+}
+
+Error ErrorMapping::of(application::BandPlanError error) const noexcept
+{
+    using application::BandPlanError;
+    switch (error) {
+    case BandPlanError::unknown_plan: return Error::unknown_plan;
+    case BandPlanError::syntax:
+    case BandPlanError::range:
+    case BandPlanError::unknown_kind:
+    case BandPlanError::duplicate_name:
+    case BandPlanError::empty:
+    case BandPlanError::too_large:
+        return Error::invalid_plan_table;
+    }
+    return Error::invalid_plan_table;
+}
+
+} // namespace qvn::session

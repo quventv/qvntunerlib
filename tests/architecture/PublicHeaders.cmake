@@ -1,0 +1,37 @@
+# Refuses a public header that includes anything but the standard library and the public headers.
+#
+# Run as a script with INCLUDE_ROOT, the folder that holds `qvntuner/`. A standard header has no dot and no slash in its
+# name, so `<cstdint>` passes and `<stdint.h>`, `<windows.h>` and `<spdlog/spdlog.h>` do not.
+cmake_minimum_required(VERSION 3.31)
+
+file(GLOB_RECURSE headers "${INCLUDE_ROOT}/qvntuner/*.hpp" "${INCLUDE_ROOT}/qvntuner/*.h")
+if(NOT headers)
+    message(FATAL_ERROR "No public header under ${INCLUDE_ROOT}/qvntuner.")
+endif()
+
+set(failures)
+foreach(header IN LISTS headers)
+    file(RELATIVE_PATH shown "${INCLUDE_ROOT}" "${header}")
+    file(STRINGS "${header}" includes REGEX "^[ \t]*#[ \t]*include")
+    foreach(line IN LISTS includes)
+        if(line MATCHES "<([^>]+)>")
+            set(name "${CMAKE_MATCH_1}")
+            if(name MATCHES "[./]")
+                list(APPEND failures "${shown} includes <${name}>, which is not a standard header")
+            endif()
+        elseif(line MATCHES "\"([^\"]+)\"")
+            set(name "${CMAKE_MATCH_1}")
+            if(NOT name MATCHES "^qvntuner/")
+                list(APPEND failures "${shown} includes \"${name}\", which is not a public header")
+            endif()
+        else()
+            list(APPEND failures "${shown} has an include this check cannot read: ${line}")
+        endif()
+    endforeach()
+endforeach()
+if(failures)
+    list(JOIN failures "\n  " report)
+    message(FATAL_ERROR "A public header reaches outside the library:\n  ${report}")
+endif()
+list(LENGTH headers count)
+message(STATUS "The ${count} public headers include only the standard library and each other.")
