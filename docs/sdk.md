@@ -17,15 +17,16 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 |---|---|
 | `qvntuner/qvntuner.hpp` | The session, its values, its errors and the version. |
 | `qvntuner/session.hpp` | `Options`, `LogSink`, `Session`, `ChannelStream`. |
-| `qvntuner/types.hpp` | `Channel`, `ScanStatus`, `SignalReading`, `Device`, `RecordingLease` and the enumerations they use. |
+| `qvntuner/types.hpp` | `Channel`, `ScanStatus`, `SignalReading`, `Device` and the enumerations they use. |
+| `qvntuner/passport.hpp` | `Passport` and the enumerations of what a tuner can do. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
 | `qvntuner/version.hpp` | `version()`. |
-| `qvntuner/server.hpp` | `Server` and `ServerOptions`, in the `qvntuner::server` component. |
+| `qvntuner/server.hpp` | `Server`, `ServerOptions`, `DiscoveryOptions` and `SatIpOptions`, in the `qvntuner::server` component. |
 | `qvntuner/export.hpp` | `QVNTUNER_API`. |
 
 ## Moved-from objects
 
-A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved from may only be destroyed or assigned to. Any other call on it fails a precondition and ends the program; the check is in every build.
+A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved from may only be destroyed or assigned to. Any other call on it fails a precondition and ends the program; the check is in every build. A function with a precondition is not `noexcept`, since a violation must be observable by a handler that throws; `noexcept` stays on destructors and moves.
 
 ## Threads
 
@@ -46,9 +47,21 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 | A `RecordingLease` | Void. Nothing releases it, as its tuner went with the session. |
 | A `Server` over it | Keeps serving: the server holds the state of the session. The scan stops, the streams end and the device closes when the last of the two is gone. |
 
+## Reading a stream
+
+`ChannelStream::read(into, wait)` writes into a buffer the caller keeps, which holds at least one transport packet of 188 bytes, and returns the number of bytes written: a whole number of packets whenever the buffer holds that many. What does not fit stays for the next read. Once the buffers of the library have grown, a steady stream makes no allocation per read, and each byte is copied once. `read(wait)` makes a buffer for the call, of at most 24064 bytes, and is the form for code that does not care. A read that waits returns at once when the session ends or the stream is destroyed; there is no polling interval.
+
+## Functions that answer empty on a fault
+
+A fault of an internal role is written at error level with its cause. These functions then answer an empty value, which reads the same as an honest empty one: `channels` an empty line-up, `lineup_origin` `empty`, `scan_status` the status of a scan that never ran, `plans` no plan, `signal` an entry with no reading. `guide_xmltv` is the exception: it answers `Error::tuner_failed`, since a caller that replaces its own guide with the answer must not do so on a fault.
+
 ## Options
 
 `Options::lock_wait` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. The entry point that opens a session from options, `Session::open`, comes with the build of the library and is not declared until it exists.
+
+## Server options
+
+`ServerOptions::token` is empty, which refuses every request that changes the device, or at least sixteen characters. The HDHomeRun and native ports are distinct unless both are zero. The backend has from one to 255 tuners, which a discovery answer can name. `ServerOptions::discovery` answers discovery requests on the address of `DiscoveryOptions::address`, `0.0.0.0` by default, so a request that must stay on this machine names a loopback address. Anything else is `Error::invalid_option`.
 
 ## Errors
 
