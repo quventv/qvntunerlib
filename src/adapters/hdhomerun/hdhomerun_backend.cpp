@@ -4,7 +4,6 @@
 #include <string>
 #include <thread>
 #include <utility>
-#include <spdlog/spdlog.h>
 
 namespace qvn::adapters {
 
@@ -31,26 +30,26 @@ private:
 };
 
 /// @brief Asks the device how many tuners it has, again when it does not answer.
-/// @param source The device.
+/// @param request The device and the port that receives the warning.
 /// @param pause The wait between two asks.
 /// @return The count, or one when the device did not say.
-std::size_t tuner_count(const std::string& source, std::chrono::milliseconds pause)
+std::size_t tuner_count(const application::BackendRequest& request, std::chrono::milliseconds pause)
 {
     for (unsigned attempt = 1; attempt <= HdHomeRunBackend::count_attempts; ++attempt) {
-        if (const auto count = HdHomeRunSession::count(source); count && *count > 0) { return *count; }
+        if (const auto count = HdHomeRunSession::count(request.source); count && *count > 0) { return *count; }
         if (attempt < HdHomeRunBackend::count_attempts) { std::this_thread::sleep_for(pause); }
     }
-    SPDLOG_WARN("The HDHomeRun did not say how many tuners it has; one is used.");
+    if (request.diagnostics) { request.diagnostics->warning("hdhomerun.tuners", "The device did not say how many tuners it has; one is used."); }
     return 1;
 }
 
 } // namespace
 
 HdHomeRunBackend::HdHomeRunBackend(application::BackendRequest request, std::chrono::milliseconds retry_pause)
-    : request_(std::move(request)), count_(tuner_count(request_.source, retry_pause))
+    : request_(std::move(request)), count_(tuner_count(request_, retry_pause))
 {
-    if (!request_.decoding) {
-        SPDLOG_WARN("The build has no multiplex decoder for HDHomeRun reception.");
+    if (!request_.decoding && request_.diagnostics) {
+        request_.diagnostics->warning("hdhomerun.decoder", "The build has no multiplex decoder for HDHomeRun reception.");
     }
 }
 

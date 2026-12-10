@@ -80,31 +80,33 @@ TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier wi
     CHECK((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt, domain::TerrestrialGeneration::second)) == "auto:546000000"));
 }
 
-#include <sstream>
-#include <spdlog/sinks/ostream_sink.h>
+#include "recording_diagnostics.hpp"
 
-TEST_CASE("A missing decoder warning goes once to the host-installed default logger")
+TEST_CASE("A missing decoder warning goes once to the diagnostics of the request")
 {
-    const auto previous = spdlog::default_logger();
-    struct Restore {
-        std::shared_ptr<spdlog::logger> logger;
-        ~Restore() { spdlog::set_default_logger(std::move(logger)); }
-    } restore{previous};
-    std::ostringstream output;
-    auto log = std::make_shared<spdlog::logger>("captured", std::make_shared<spdlog::sinks::ostream_sink_mt>(output));
-    log->set_level(spdlog::level::debug);
-    spdlog::set_default_logger(log);
-    adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+    application::BackendRequest request{std::string(64, 'x')};
+    request.diagnostics = diagnostics;
+    adapters::HdHomeRunBackend backend(std::move(request), std::chrono::milliseconds::zero());
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
-    const auto text = output.str();
-    const auto first = text.find("The build has no multiplex decoder for HDHomeRun reception.");
-    REQUIRE(first != std::string::npos);
-    CHECK(text.find("The build has no multiplex decoder for HDHomeRun reception.", first + 1) == std::string::npos);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.decoder") == 1);
 }
 
+TEST_CASE("A device that does not answer is warned of once, and a request with no diagnostics is not written to")
+{
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+    application::BackendRequest request{std::string(64, 'x')};
+    request.diagnostics = diagnostics;
+    const adapters::HdHomeRunBackend backend(std::move(request), std::chrono::milliseconds::zero());
+    const adapters::HdHomeRunBackend silent(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
+
+    CHECK(backend.tuners() == 1);
+    CHECK(silent.tuners() == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.tuners") == 1);
+}
 #include "fake_hdhomerun.hpp"
 
 TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a scripted local device", "[hdhomerun][wire]")

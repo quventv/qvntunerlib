@@ -203,7 +203,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
             response.set_content(signal_document(), json);
             return;
         }
-        // A stream holds a worker while it is read: streams are capped.
+        // A stream holds a worker: streams are capped.
         if (signal_streams_.fetch_add(1) >= most_signal_streams) {
             signal_streams_.fetch_sub(1);
             diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A signal stream was refused: {} are open.", most_signal_streams); });

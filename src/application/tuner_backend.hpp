@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "application/device_inventory.hpp"
+#include "application/diagnostics.hpp"
 #include "application/guide_store.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception.hpp"
@@ -26,6 +27,8 @@ struct BackendRequest {
     std::shared_ptr<const MultiplexDecoding> decoding{};
     /// @brief Receives stream outcomes when the host supplies a diagnostic sink.
     std::shared_ptr<StreamDiagnostic> stream_diagnostic{};
+    /// @brief Receives the lines the backend writes about its device; nothing is written when it is null.
+    std::shared_ptr<Diagnostics> diagnostics{};
 };
 
 /// @brief Provides tuners and multiplex reception for one backend.

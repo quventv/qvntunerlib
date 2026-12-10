@@ -4,7 +4,7 @@ include(CheckPIESupported)
 
 option(QVN_HARDENING "Compile and link every target of the project with the hardening options of the release builds" OFF)
 
-# Hardens every target made after this call; vcpkg ports are not reached.
+# Hardens every target made after this call.
 # A missing compiler option is warned of, never skipped.
 function(qvn_apply_hardening)
     if(MSVC)
@@ -64,7 +64,7 @@ function(qvn_target_warnings target)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /utf-8)
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
-        # GCC 16 gives a false array-bounds warning in shared_ptr; it stays a warning.
+        # False array-bounds warning in GCC 16 shared_ptr stays a warning.
         if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
             target_compile_options(${target} PRIVATE -Wno-error=array-bounds)
         endif()
