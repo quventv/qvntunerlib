@@ -102,7 +102,7 @@ TEST_CASE("A snapshot read from its text releases the text before the events are
 
 TEST_CASE("A store full of heavy events writes a snapshot that fits the file, whole", "[host][guide][codec][bounds]")
 {
-    Rig rig;
+    const Rig rig;
     auto heavy = event(1);
     heavy.title = std::string(60, 't');
     heavy.description = std::string(160, 'd');
@@ -133,8 +133,7 @@ TEST_CASE("An event with every field and quoted text is read back equal", "[host
 
     const auto read = rig.codec.restored(rig.codec.written(events, noon), rig.log);
 
-    REQUIRE(read.has_value());
-    CHECK(*read == events);
+    CHECK(qvn::testing::present(read) == events);
 }
 
 TEST_CASE("Events are read one at a time, and a list that holds anything else is refused", "[host][guide][codec]")
@@ -149,7 +148,7 @@ TEST_CASE("Events are read one at a time, and a list that holds anything else is
 
 TEST_CASE("A snapshot with more events than the limit of the reader is refused", "[host][guide][codec]")
 {
-    Rig writer;
+    const Rig writer;
     Rig reader;
     reader.limits.events = 1;
     const std::vector events{event(1), event(2)};
