@@ -68,6 +68,26 @@ TEST_CASE("Carrier grammar refuses oversized, ambiguous and malformed fields", "
     CHECK_FALSE(application::CarrierGrammar::parse(std::string(10000, '9')).has_value());
 }
 
+TEST_CASE("The widths of 1.712 and 10 MHz belong to the second generation alone", "[carrier]")
+{
+    for (const auto* second : {"t2:546000000:1712000", "t2:546000000:10000000", "t:546000000:10000000:1", "t:546000000:1712000:0"}) {
+        CAPTURE(second);
+        const auto parsed = application::CarrierGrammar::parse(second);
+        REQUIRE(parsed);
+        CHECK(dynamic_cast<const domain::TerrestrialMultiplex&>(*parsed->multiplex()).generation() == domain::TerrestrialGeneration::second);
+    }
+    for (const auto* first : {"t:546000000:1712000", "t:546000000:10000000"}) {
+        CAPTURE(first);
+        const auto refused = application::CarrierGrammar::parse(first);
+        REQUIRE_FALSE(refused);
+        CHECK(refused.error() == application::CarrierError::range);
+    }
+    for (const auto* common : {"t:546000000:5000000", "t:546000000:6000000", "t:546000000:7000000", "t:546000000:8000000"}) {
+        CAPTURE(common);
+        CHECK(application::CarrierGrammar::parse(common).has_value());
+    }
+}
+
 TEST_CASE("Carrier errors name syntax, range and unregistered kinds without returning input", "[carrier]")
 {
     const auto syntax = application::CarrierGrammar::parse("t:546000000:");

@@ -120,14 +120,19 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
     parts.failures = std::make_shared<application::LogFailureCounter<>>();
     parts.log = logger_of(options.log, parts.failures);
     parts.plans = std::make_shared<const application::BandPlanRegistry>(std::move(*plans));
-    return open(options, parts);
+    return open_checked(options, parts);
 }
 
 std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvntuner::Options& options, const HostParts& parts) const
 {
     QVN_EXPECTS(parts.log != nullptr && parts.failures != nullptr && parts.plans != nullptr);
+    if (const auto valid = qvntuner::SessionAccess().validate(options); !valid) { return std::unexpected(valid.error()); }
+    return open_checked(options, parts);
+}
+
+std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open_checked(const qvntuner::Options& options, const HostParts& parts) const
+{
     const qvntuner::SessionAccess access;
-    if (const auto valid = access.validate(options); !valid) { return std::unexpected(valid.error()); }
     // The port may outlive the session; it keeps its telemetry.
     const auto line_port = std::make_shared<LinePort>(parts.log, parts.failures);
     const std::shared_ptr<LoggerDiagnostics> diagnostics(line_port, &line_port->diagnostics);

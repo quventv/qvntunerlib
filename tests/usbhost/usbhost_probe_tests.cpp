@@ -18,6 +18,15 @@ namespace {
 
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\"}\n";
 
+// The platform this test runs on.
+#if defined(_WIN32)
+constexpr auto expected_platform = application::PassportPlatform::windows;
+#elif defined(__APPLE__)
+constexpr auto expected_platform = application::PassportPlatform::macos;
+#else
+constexpr auto expected_platform = application::PassportPlatform::linux_dvb;
+#endif
+
 constexpr std::string_view full_info =
     "{\"id\":1,\"ok\":true,\"name\":\"Silicon Labs Si2168\",\"delivery_systems\":[\"DVBT\",\"DVBT2\",\"DVBC\",\"ISDBT\"],\"state\":\"idle\","
     "\"capabilities\":{\"usb\":{\"vendor\":\"0fe9\",\"product\":\"00a1\"},\"driver\":\"si2168\","
@@ -58,7 +67,7 @@ TEST_CASE("The probe of a bridge reads the identity, the systems and the limits 
     peer.join();
 
     REQUIRE(passport);
-    CHECK(passport->platform == application::PassportPlatform::macos);
+    CHECK(passport->platform == expected_platform);
     CHECK(passport->device.ordinal == 2);
     CHECK(passport->device.vendor_id == std::optional<std::uint16_t>(0x0FE9));
     CHECK(passport->device.product_id == std::optional<std::uint16_t>(0x00A1));

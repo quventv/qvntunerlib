@@ -434,10 +434,144 @@ TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol r
     peer.join();
 }
 
+TEST_CASE("Bytes that start no packet are skipped and the packets after them are given whole")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        std::string packet(188, 'x');
+        packet[0] = 0x47;
+        fake.send(stream, std::string(greeting) + std::string(5, '\0') + packet + packet + packet);
+        std::this_thread::sleep_for(100ms);
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    std::vector<std::uint8_t> data;
+    const auto until = std::chrono::steady_clock::now() + 1s;
+    while (data.size() < 564 && std::chrono::steady_clock::now() < until) {
+        const auto batch = bridge.packets();
+        data.insert(data.end(), batch.begin(), batch.end());
+        std::this_thread::sleep_for(1ms);
+    }
+    peer.join();
+    REQUIRE(data.size() == 564);
+    for (std::size_t at = 0; at < data.size(); at += 188) { CHECK(data[at] == 0x47); }
+}
+
+TEST_CASE("The answer to a request that was given up is not taken for the answer to the next one")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+
+    const auto started = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
+
+    CHECK(started);
+    bridge.stop();
+    peer.join();
+}
+
+TEST_CASE("A carrier or a tuner the bridge cannot serve is refused and the reason is written")
+{
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession absent_tuner("not a socket", 1, 10ms, diagnostics);
+    adapters::UsbHostSession bridge("not a socket", 0, 10ms, diagnostics);
+    const auto frequency = *domain::Frequency::from_hertz(546'000'000);
+
+    const auto other_tuner = absent_tuner.start(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt));
+    const auto satellite = bridge.start(domain::SatelliteMultiplex(*domain::Frequency::from_hertz(11'700'000'000), domain::Polarisation::horizontal, 27'500'000,
+        domain::SatelliteGeneration::first));
+
+    REQUIRE_FALSE(other_tuner);
+    REQUIRE_FALSE(satellite);
+    CHECK(other_tuner.error() == application::TunerError::failed);
+    CHECK(satellite.error() == application::TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 2);
+}
+
+TEST_CASE("The USB inventory lists the tuner a bridge describes, nothing for an absent bridge and the refusal of a bridge that gives none")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\"}\n");
+        fake.close(control);
+        const auto anonymous = fake.accept();
+        static_cast<void>(fake.line(anonymous));
+        fake.send(anonymous, "{\"ok\":false,\"protocol\":3,\"error\":\"control.busy\"}\n");
+        fake.close(anonymous);
+    });
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+    const adapters::UsbHostBackend present(application::BackendRequest{diagnostics, peer.path(), 500ms});
+    const adapters::UsbHostBackend absent(application::BackendRequest{diagnostics, (std::filesystem::temp_directory_path() / "qvn-no-bridge-backend.sock").string(), 10ms});
+
+    const auto listed = present.inventory()->list();
+    const auto refused = present.inventory()->list();
+    const auto missing = absent.inventory()->list();
+    peer.join();
+
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    CHECK(listed->front().name == "Demodulator");
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::TunerError::failed);
+    REQUIRE(missing);
+    CHECK(missing->empty());
+}
+
+TEST_CASE("A USB backend built with no multiplex decoder says so, and on Windows says that a bridge needs its socket")
+{
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+
+    const adapters::UsbHostBackend backend(application::BackendRequest{diagnostics, "", 10ms});
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "usbhost.backend") == 1);
+#if defined(_WIN32)
+    CHECK(diagnostics->count(application::DiagnosticLevel::info, "usbhost.backend") == 1);
+#else
+    CHECK(diagnostics->count(application::DiagnosticLevel::info, "usbhost.backend") == 0);
+#endif
+    CHECK(backend.tuner(0) != nullptr);
+}
+
 #if !defined(_WIN32)
 
 #include <csignal>
+#include <sys/resource.h>
 #include <sys/time.h>
+#include <unistd.h>
 
 namespace {
 
@@ -504,6 +638,52 @@ TEST_CASE("A signal that interrupts the wait for the USB bridge does not end the
     }
     bridge.stop();
     peer.join();
+}
+
+TEST_CASE("A bridge is still reached from a descriptor that select could not take")
+{
+    rlimit limit{};
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0) { SUCCEED("The limit of descriptors cannot be read here."); return; }
+    constexpr rlim_t wanted = 1'200;
+    const rlim_t before = limit.rlim_cur;
+    if (limit.rlim_cur < wanted) {
+        limit.rlim_cur = limit.rlim_max < wanted ? limit.rlim_max : wanted;
+        if (setrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur <= static_cast<rlim_t>(FD_SETSIZE) + 8) {
+            limit.rlim_cur = before;
+            setrlimit(RLIMIT_NOFILE, &limit);
+            SUCCEED("This machine does not allow descriptors beyond the select limit.");
+            return;
+        }
+    }
+    std::vector<int> held;
+    for (int fd = ::dup(0); fd >= 0; fd = ::dup(0)) {
+        held.push_back(fd);
+        if (fd > FD_SETSIZE) { break; }
+    }
+
+    testing::FakeBridge peer;
+    const bool listening = peer.listening();
+    if (listening) {
+        peer.run([](testing::FakeBridge& fake) {
+            const auto control = fake.accept();
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(greeting));
+            static_cast<void>(fake.line(control));
+            fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\"}\n");
+            fake.close(control);
+        });
+    }
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 100ms, diagnostics);
+    const auto described = bridge.device();
+    if (listening) { peer.join(); }
+    for (const int fd : held) { if (fd >= 0) { ::close(fd); } }
+    limit.rlim_cur = before;
+    setrlimit(RLIMIT_NOFILE, &limit);
+
+    REQUIRE(listening);
+    REQUIRE(described);
+    CHECK(qvn::testing::present(*described).name == "Demodulator");
 }
 
 #endif

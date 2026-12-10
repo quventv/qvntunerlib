@@ -65,6 +65,14 @@ public:
         domain::Frequency carrier, std::span<const std::string_view> fields) const = 0;
 };
 
+/// @brief Tells whether a terrestrial width exists in a generation.
+bool bandwidth_supported(std::uint32_t hertz, bool second)
+{
+    constexpr std::array first_generation{5'000'000u, 6'000'000u, 7'000'000u, 8'000'000u};
+    constexpr std::array second_only{1'712'000u, 10'000'000u};
+    return std::ranges::contains(first_generation, hertz) || (second && std::ranges::contains(second_only, hertz));
+}
+
 /// @brief Parses terrestrial carriers of one generation.
 class TerrestrialParser final : public CarrierParser {
 public:
@@ -80,8 +88,6 @@ public:
         if (fields.size() >= 3) {
             const auto parsed = integer<std::uint32_t>(fields[2]);
             if (!parsed) { return std::unexpected(parsed.error()); }
-            constexpr std::array supported{1'712'000u, 5'000'000u, 6'000'000u, 7'000'000u, 8'000'000u, 10'000'000u};
-            if (std::ranges::find(supported, *parsed) == supported.end()) { return std::unexpected(CarrierError::range); }
             bandwidth = *parsed;
         }
         std::optional<domain::Plp> pipe;
@@ -91,6 +97,10 @@ public:
             const auto selected = domain::Plp::from(*parsed);
             if (!selected) { return std::unexpected(CarrierError::range); }
             pipe = *selected;
+        }
+        // A pipe means the second generation.
+        if (!bandwidth_supported(bandwidth, generation_ == domain::TerrestrialGeneration::second || pipe.has_value())) {
+            return std::unexpected(CarrierError::range);
         }
         return std::shared_ptr<const domain::Multiplex>(std::make_shared<domain::TerrestrialMultiplex>(carrier, bandwidth, pipe, generation_));
     }

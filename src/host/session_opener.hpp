@@ -63,6 +63,9 @@ public:
     [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open(const qvntuner::Options& options, const HostParts& parts) const;
 
 private:
+    /// @brief Opens a session from options that were already checked.
+    [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open_checked(const qvntuner::Options& options, const HostParts& parts) const;
+
     session::BackendCatalogue catalogue_;
 };
 

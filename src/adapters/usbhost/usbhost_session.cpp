@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -14,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "application/hex_text.hpp"
+#include "application/transport_aligner.hpp"
 #include "domain/transport_packet.hpp"
 
 #if defined(_WIN32)
@@ -21,6 +24,7 @@
 #include <afunix.h>
 #else
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -37,11 +41,12 @@ using application::TunerError;
 
 constexpr std::string_view site = "usbhost.bridge";
 
-// The one protocol version this client speaks.
+/// @brief Protocol version this client speaks.
 constexpr int bridge_protocol = 3;
 using namespace std::chrono_literals;
+/// @brief Longest line, in bytes.
 constexpr std::size_t max_line = 4096;
-constexpr std::size_t packet_size = domain::transport_packet_size;
+/// @brief Longest wait for a connect, a greeting or an answer.
 constexpr auto control_wait = 2s;
 
 #if defined(_WIN32)
@@ -55,6 +60,7 @@ constexpr NativeSocket invalid_socket = -1;
 /// @brief Names what a wait on a socket is for.
 enum class SocketWait { readable, writable };
 
+/// @brief Non-blocking local socket speaking the line protocol of the bridge.
 class LocalSocket final {
 public:
     LocalSocket() = default;
@@ -76,6 +82,9 @@ public:
 #endif
     }
 
+    /// @brief Connects to a socket path within the control wait.
+    /// @param path Socket path.
+    /// @return `true` when connected.
     [[nodiscard]] bool connect(const std::string& path)
     {
         sockaddr_un address{};
@@ -90,6 +99,10 @@ public:
         const Attempt attempt = begin_connecting(address);
         return attempt == Attempt::connected || (attempt == Attempt::pending && finish_connecting());
     }
+    /// @brief Writes one line.
+    /// @param message Message to serialize.
+    /// @param deadline Write deadline.
+    /// @return `true` when every byte went out in time.
     [[nodiscard]] bool send(const Json& message, Clock::time_point deadline)
     {
         std::string text = message.dump();
@@ -117,6 +130,9 @@ public:
         return sent == text.size();
     }
 
+    /// @brief Reads one line as a JSON object.
+    /// @param deadline Read deadline.
+    /// @return The object; nothing on a bad line or a timeout.
     [[nodiscard]] std::optional<Json> line(Clock::time_point deadline)
     {
         for (;;) {
@@ -135,21 +151,28 @@ public:
         }
     }
 
+    /// @brief Reads what has arrived on the stream and gives the transport packets in it, finding the sync again after stray bytes.
+    /// @return Whole packets, valid until the next call; a packet that is not complete yet is kept for it.
     [[nodiscard]] std::span<const std::uint8_t> packets()
     {
-        pending_.erase(0, returned_);
-        returned_ = 0;
+        aligned_.clear();
         static_cast<void>(fill(Clock::now()));
-        returned_ = pending_.size() / packet_size * packet_size;
-        return {reinterpret_cast<const std::uint8_t*>(pending_.data()), returned_};
+        auto collect = [this](std::span<const std::uint8_t> packet) { aligned_.insert(aligned_.end(), packet.begin(), packet.end()); };
+        aligner_.feed(std::span(reinterpret_cast<const std::uint8_t*>(pending_.data()), pending_.size()), collect);
+        pending_.clear();
+        return aligned_;
     }
 
+    /// @brief Tells whether the peer closed the stream.
+    /// @return `true` once a read found it closed.
     [[nodiscard]] bool ended() const noexcept { return ended_; }
 
 private:
-    /// How a try to connect stands once it has been made.
+    /// @brief State of a connect attempt.
     enum class Attempt { connected, pending, failed };
 
+    /// @brief Creates the socket and prepares it for the platform.
+    /// @return `true` when ready.
     [[nodiscard]] bool open_socket()
     {
 #if defined(_WIN32)
@@ -171,6 +194,8 @@ private:
 #endif
     }
 
+    /// @brief Sets non-blocking mode.
+    /// @return `true` on success.
     [[nodiscard]] bool make_non_blocking()
     {
 #if defined(_WIN32)
@@ -182,6 +207,9 @@ private:
 #endif
     }
 
+    /// @brief Starts a connect without waiting.
+    /// @param address Target address.
+    /// @return The attempt state.
     [[nodiscard]] Attempt begin_connecting(const sockaddr_un& address)
     {
 #if defined(_WIN32)
@@ -200,6 +228,8 @@ private:
 #endif
     }
 
+    /// @brief Waits for a pending connect.
+    /// @return `true` when connected in time.
     [[nodiscard]] bool finish_connecting()
     {
         if (!ready(SocketWait::writable, Clock::now() + control_wait)) {
@@ -214,43 +244,52 @@ private:
         return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
 #endif
     }
+    /// @brief Waits until the socket is readable or writable, resuming after a signal.
+    /// @param waiting Direction to wait for.
+    /// @param deadline Wait deadline.
+    /// @return `true` when ready.
     [[nodiscard]] bool ready(SocketWait waiting, Clock::time_point deadline) const
     {
         if (socket_ == invalid_socket) {
             return false;
         }
-#if !defined(_WIN32)
-        if (socket_ >= FD_SETSIZE) {
-            return false;
-        }
-#endif
         for (;;) {
             const auto left = std::max(Clock::duration::zero(), deadline - Clock::now());
-            const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
-            timeval timeout{};
-            timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1'000'000);
-            timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1'000'000);
-            fd_set sockets;
-            FD_ZERO(&sockets);
-            FD_SET(socket_, &sockets);
-#if defined(_WIN32)
-            constexpr int nfds = 0;
-            fd_set refused;
-            FD_ZERO(&refused);
-            FD_SET(socket_, &refused);
-            // A refused non-blocking connect is reported in the exception set.
-            fd_set* const failed = waiting == SocketWait::writable ? &refused : nullptr;
-#else
-            const int nfds = socket_ + 1;
-            fd_set* const failed = nullptr;
-#endif
-            const int result = ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, failed, &timeout);
+            const int result = wait_on_socket(waiting, left);
             // A signal ends the call early; wait on.
             if (result < 0 && interrupted()) {
                 continue;
             }
             return result > 0;
         }
+    }
+
+    /// @brief Waits once; a signal ends it early.
+    /// @param waiting Direction to wait for.
+    /// @param left Longest wait.
+    /// @return Above zero when ready, zero on timeout, below zero on error.
+    [[nodiscard]] int wait_on_socket(SocketWait waiting, Clock::duration left) const
+    {
+#if defined(_WIN32)
+        const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(left).count();
+        timeval timeout{};
+        timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1'000'000);
+        timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1'000'000);
+        fd_set sockets;
+        FD_ZERO(&sockets);
+        FD_SET(socket_, &sockets);
+        fd_set refused;
+        FD_ZERO(&refused);
+        FD_SET(socket_, &refused);
+        // A refused non-blocking connect is reported in the exception set.
+        fd_set* const failed = waiting == SocketWait::writable ? &refused : nullptr;
+        return ::select(0, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, failed, &timeout);
+#else
+        // poll, unlike select, takes a descriptor of any number.
+        pollfd watched{socket_, static_cast<short>(waiting == SocketWait::readable ? POLLIN : POLLOUT), 0};
+        const auto millis = std::chrono::ceil<std::chrono::milliseconds>(left).count();
+        return ::poll(&watched, 1, static_cast<int>((std::min<std::int64_t>)(millis, (std::numeric_limits<int>::max)())));
+#endif
     }
 
     /// @brief Tells whether the last call failed because a signal came in.
@@ -273,6 +312,9 @@ private:
 #endif
     }
 
+    /// @brief Appends received bytes to the pending text.
+    /// @param deadline Read deadline.
+    /// @return `true` when bytes were added.
     [[nodiscard]] bool fill(Clock::time_point deadline)
     {
         for (;;) {
@@ -308,12 +350,17 @@ private:
     std::string pending_;
     // Unwritten: a receive fills it before it is read.
     std::unique_ptr<char[]> chunk_ = std::make_unique_for_overwrite<char[]>(chunk_size);
-    std::size_t returned_ = 0;
+    application::TransportAligner aligner_;
+    std::vector<std::uint8_t> aligned_;
     bool ended_ = false;
 };
 
+/// @brief Builds the tune command of the bridge for a carrier.
 class BridgeCarrier final : private domain::MultiplexVisitor<std::optional<Json>> {
 public:
+    /// @brief Builds the command.
+    /// @param mux Carrier.
+    /// @return The command; nothing when the bridge does not tune it.
     [[nodiscard]] std::optional<Json> command(const domain::Multiplex& mux) { return mux.accept(*this); }
 
 private:
@@ -344,7 +391,10 @@ private:
     std::optional<Json> visit(const domain::AtscMultiplex&) override { return std::nullopt; }
 };
 
-// A measure is a whole number the bridge states.
+/// @brief Reads a measure stated as whole millidecibels.
+/// @param status Status from the bridge.
+/// @param name Key of the measure.
+/// @return The measure; nothing when absent or not a whole number.
 std::optional<application::SignalMeasure> decibels(const Json& status, const char* name)
 {
     const auto found = status.find(name);
@@ -354,7 +404,10 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
-// A whole number from 0 to 100.
+/// @brief Reads a measure stated as a percentage.
+/// @param status Status from the bridge.
+/// @param name Key of the measure.
+/// @return The measure; nothing when absent or outside 0 to 100.
 std::optional<application::SignalMeasure> percentage(const Json& status, const char* name)
 {
     const auto found = status.find(name);
@@ -364,15 +417,20 @@ std::optional<application::SignalMeasure> percentage(const Json& status, const c
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::percent};
 }
 
-// The systems this client knows, by their bridge names.
+/// @brief Delivery systems this client knows, by bridge name.
 constexpr std::array<std::pair<std::string_view, application::DeliverySystem>, 3> bridge_systems{{
     {"DVBT", application::DeliverySystem::dvb_t}, {"DVBT2", application::DeliverySystem::dvb_t2}, {"DVBC", application::DeliverySystem::dvb_c}}};
 
+/// @brief Reads the known delivery systems of a list of names.
+/// @param list Names from the bridge.
+/// @return The known systems, in list order.
 std::vector<application::DeliverySystem> systems_of(const Json& list)
 {
     std::vector<application::DeliverySystem> received;
     for (const auto& name : list) {
-        const auto known = std::ranges::find_if(bridge_systems, [&name](const auto& row) { return name == row.first; });
+        if (!name.is_string()) { continue; }
+        const std::string_view text = name.get_ref<const std::string&>();
+        const auto known = std::ranges::find_if(bridge_systems, [text](const auto& row) { return text == row.first; });
         if (known != bridge_systems.end()) {
             received.push_back(known->second);
         }
@@ -380,7 +438,10 @@ std::vector<application::DeliverySystem> systems_of(const Json& list)
     return received;
 }
 
-// A limit with both ends, in order.
+/// @brief Reads a limit with both ends.
+/// @param owner Object holding the limit.
+/// @param key Key of the limit.
+/// @return The range; nothing when an end is missing, not whole or out of order.
 std::optional<application::ValueRange> range_of(const Json& owner, const char* key)
 {
     const auto found = owner.find(key);
@@ -394,7 +455,10 @@ std::optional<application::ValueRange> range_of(const Json& owner, const char* k
     return application::ValueRange{lowest, highest};
 }
 
-// A USB identifier the bridge writes as four hexadecimal digits.
+/// @brief Reads a USB identifier written as four hexadecimal digits.
+/// @param owner Object holding the identifier.
+/// @param key Key of the identifier.
+/// @return The identifier; nothing when absent or malformed.
 std::optional<std::uint16_t> identifier_of(const Json& owner, const char* key)
 {
     const auto found = owner.find(key);
@@ -404,6 +468,10 @@ std::optional<std::uint16_t> identifier_of(const Json& owner, const char* key)
     return application::HexText(text).as<std::uint16_t>();
 }
 
+/// @brief Reads a boolean flag.
+/// @param owner Object holding the flag.
+/// @param key Key of the flag.
+/// @return The flag; nothing when absent or not a boolean.
 std::optional<bool> flag_of(const Json& owner, const char* key)
 {
     const auto found = owner.find(key);
@@ -411,7 +479,9 @@ std::optional<bool> flag_of(const Json& owner, const char* key)
     return found->get<bool>();
 }
 
-// What the frontend says of itself, if told.
+/// @brief Reads what the frontend says of itself.
+/// @param message Message from the bridge.
+/// @return The capabilities; nothing when not told.
 std::optional<BridgeCapabilities> capabilities_of(const Json& message)
 {
     const auto found = message.find("capabilities");
@@ -431,7 +501,9 @@ std::optional<BridgeCapabilities> capabilities_of(const Json& message)
     return capabilities;
 }
 
-// The tuner as the bridge describes it.
+/// @brief Reads the tuner as the bridge describes it.
+/// @param message Message from the bridge.
+/// @return The description; nothing when the name or the systems are missing.
 std::optional<BridgeDescription> described(const Json& message)
 {
     const auto name = message.find("name");
@@ -441,7 +513,13 @@ std::optional<BridgeDescription> described(const Json& message)
     }
     return BridgeDescription{name->get<std::string>(), systems_of(*systems), capabilities_of(message)};
 }
-// Opens one role; `refusal` receives a busy bridge's answer.
+/// @brief Connects one role and greets the bridge with the protocol version.
+/// @param socket Socket to connect.
+/// @param path Bridge socket path.
+/// @param role `control` or `stream`.
+/// @param diagnostics Takes the line written on a refused protocol.
+/// @param refusal Receives the answer of a busy bridge; may be null.
+/// @return Success; `gone` when absent, `busy` when the role is held, `failed` otherwise.
 std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Diagnostics& diagnostics,
     Json* refusal = nullptr)
 {
@@ -471,6 +549,7 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
 
 } // namespace
 
+/// @brief Control and stream sockets of a session.
 struct UsbHostSession::Connection {
     explicit Connection(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
 
@@ -479,6 +558,9 @@ struct UsbHostSession::Connection {
     std::uint64_t next_id = 0;
     bool stream_closed = false;
 
+    /// @brief Sends a command and waits for its answer.
+    /// @param message Command; receives the request number.
+    /// @return The answer; `gone` when the device was removed or the socket ended, `failed` otherwise.
     [[nodiscard]] std::expected<Json, TunerError> request(Json message)
     {
         const auto deadline = Clock::now() + control_wait;
@@ -491,6 +573,10 @@ struct UsbHostSession::Connection {
             const auto reply = control.line(deadline);
             if (!reply) {
                 return std::unexpected(control.ended() ? TunerError::gone : TunerError::failed);
+            }
+            if (reply->contains("id") && (*reply)["id"].is_number_unsigned() && (*reply)["id"].get<std::uint64_t>() < id) {
+                // The answer to a request that gave up waiting.
+                continue;
             }
             if (reply->contains("event")) {
                 if ((*reply)["event"] == "stream.closed") {
@@ -532,7 +618,12 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
 {
     stop();
     const auto request = BridgeCarrier().command(multiplex);
-    if (index_ != 0 || !request) {
+    if (index_ != 0) {
+        diagnostics_.warning(site, "Tuner {} is not served by this bridge.", index_);
+        return std::unexpected(TunerError::failed);
+    }
+    if (!request) {
+        diagnostics_.warning(site, "The bridge does not take this carrier: its kind or its values are outside what it tunes.");
         return std::unexpected(TunerError::failed);
     }
     auto opened = std::make_unique<Connection>(diagnostics_);

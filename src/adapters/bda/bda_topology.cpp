@@ -26,6 +26,26 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
+/// @brief Joins the multithreaded apartment for its lifetime unless the thread already has one.
+class ComApartment final {
+public:
+    ComApartment() noexcept : result_(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+    ~ComApartment()
+    {
+        if (SUCCEEDED(result_)) { CoUninitialize(); }
+    }
+    ComApartment(const ComApartment&) = delete;
+    ComApartment& operator=(const ComApartment&) = delete;
+
+    /// @brief Tells whether COM is usable on this thread.
+    [[nodiscard]] bool usable() const noexcept { return SUCCEEDED(result_) || result_ == RPC_E_CHANGED_MODE; }
+    /// @brief Gets what the system answered.
+    [[nodiscard]] HRESULT result() const noexcept { return result_; }
+
+private:
+    HRESULT result_;
+};
+
 constexpr ULONG max_nodes = 32;
 
 /// @brief Names a failure at a step.
@@ -81,6 +101,8 @@ BdaTopology counted(IBDA_Topology& topology, const std::array<ULONG, max_nodes>&
 
 std::expected<BdaTopology, BdaTopologyError> BdaTopologyReader::read(std::string_view path) const
 {
+    const ComApartment apartment;
+    if (!apartment.usable()) { return failed_at(BdaTopologyStep::initialize_com, apartment.result()); }
     const auto filter = bound_filter(path);
     if (!filter) { return std::unexpected(filter.error()); }
     ComPtr<IBDA_Topology> topology;

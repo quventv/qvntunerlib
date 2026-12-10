@@ -156,7 +156,15 @@ std::span<const std::uint8_t> HdHomeRunSession::packets()
     }
     std::size_t size = 0;
     const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), stream_batch_bytes, &size);
-    return bytes && size % domain::transport_packet_size == 0 ? std::span<const std::uint8_t>(bytes, size) : std::span<const std::uint8_t>{};
+    if (!bytes) { return {}; }
+    if (size % domain::transport_packet_size != 0) {
+        ++dropped_batches_;
+        if (const auto fresh = drops_.due(dropped_batches_, application::DropReport::Clock::now())) {
+            diagnostics_.warning("hdhomerun.stream", "{} received batches were dropped: not whole transport packets.", *fresh);
+        }
+        return {};
+    }
+    return std::span<const std::uint8_t>(bytes, size);
 }
 
 std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()

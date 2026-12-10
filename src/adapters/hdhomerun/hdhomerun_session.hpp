@@ -9,6 +9,7 @@
 #include <string>
 
 #include "application/diagnostics.hpp"
+#include "application/drop_report.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner.hpp"
 
@@ -54,6 +55,8 @@ private:
     [[nodiscard]] std::expected<void, application::TunerError> start_stream();
 
     std::unique_ptr<Device> device_;
+    std::uint64_t dropped_batches_ = 0;
+    application::DropReport drops_;
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;
