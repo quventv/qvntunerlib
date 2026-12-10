@@ -65,6 +65,10 @@ public:
     [[nodiscard]] std::string origin() const { return "rtsp://127.0.0.1:" + std::to_string(port_); }
     void busy(bool value) { busy_ = value; }
     void locked(bool value) { locked_ = value; }
+    /// @brief Makes the server send this many video frames at each tick instead of one.
+    void burst(unsigned frames) { burst_ = frames; }
+    /// @brief Makes the server read the SETUP request and never answer it, keeping the connection open.
+    void mute_setup(bool value) { mute_setup_ = value; }
     [[nodiscard]] std::vector<std::string> requests()
     {
         const std::scoped_lock guard(mutex_);
@@ -153,6 +157,7 @@ private:
             while (!stop.stop_requested()) {
                 const auto request = read_request(peer, stop);
                 if (!request) { break; }
+                if (mute_setup_ && request->starts_with("SETUP ")) { continue; }
                 const auto response = reply(*request);
                 if (response.empty() || !send(peer, response)) { break; }
             }
@@ -177,6 +182,15 @@ private:
         return rtcp;
     }
 
+    /// @brief Writes the sequence number and the time stamp of a frame.
+    static void stamp(std::vector<std::uint8_t>& frame, std::uint16_t sequence)
+    {
+        frame[2] = static_cast<std::uint8_t>(sequence >> 8); frame[3] = static_cast<std::uint8_t>(sequence);
+        const auto timestamp = std::uint32_t(sequence) * 1800;
+        frame[4] = static_cast<std::uint8_t>(timestamp >> 24); frame[5] = static_cast<std::uint8_t>(timestamp >> 16);
+        frame[6] = static_cast<std::uint8_t>(timestamp >> 8); frame[7] = static_cast<std::uint8_t>(timestamp);
+    }
+
     void run_video(std::stop_token stop)
     {
         std::vector<std::uint8_t> rtp(12 + 188 * 7, 0xff);
@@ -189,15 +203,13 @@ private:
         while (!stop.stop_requested()) {
             const auto port = client_port_.load();
             if (playing_ && port != 0) {
-                ++sequence;
-                rtp[2] = static_cast<std::uint8_t>(sequence >> 8); rtp[3] = static_cast<std::uint8_t>(sequence);
-                const auto timestamp = std::uint32_t(sequence) * 1800;
-                rtp[4] = static_cast<std::uint8_t>(timestamp >> 24); rtp[5] = static_cast<std::uint8_t>(timestamp >> 16);
-                rtp[6] = static_cast<std::uint8_t>(timestamp >> 8); rtp[7] = static_cast<std::uint8_t>(timestamp);
                 const auto video = delivery::UdpAddresses().address("127.0.0.1", port);
                 const auto status = delivery::UdpAddresses().address("127.0.0.1", static_cast<std::uint16_t>(port + 1));
-                if (video && status) {
+                for (unsigned each = 0; each < burst_.load() && video && status; ++each) {
+                    stamp(rtp, ++sequence);
                     rtp_->send(rtp, *video);
+                }
+                if (video && status) {
                     const auto compound = compound_rtcp();
                     rtcp_->send(compound, *status);
                 }
@@ -212,6 +224,8 @@ private:
     socket_t listener_ = INVALID_SOCKET;
     std::uint16_t port_ = 0;
     std::atomic<std::uint16_t> client_port_{0};
+    std::atomic<unsigned> burst_{1};
+    std::atomic<bool> mute_setup_{false};
     std::atomic<bool> busy_{false};
     std::atomic<bool> locked_{true};
     std::atomic<bool> playing_{false};

@@ -9,6 +9,7 @@
 #include <spdlog/pattern_formatter.h>
 #include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
+#include <thread>
 
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
@@ -177,7 +178,7 @@ TEST_CASE("An unknown SAT>IP wire status reads as a failure and is reported at m
     CHECK(status.tuner(-1, diagnostics) == application::TunerError::failed);
     CHECK(status.tuner(QVN_SI_BUSY, diagnostics) == application::TunerError::busy);
 
-    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.status") <= 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.status") == 1);
 }
 
 TEST_CASE("A diagnostics port over a logger writes each level with its site and holds back what the logger does not take", "[satip][diagnostics]")
@@ -235,4 +236,66 @@ TEST_CASE("A diagnostics port over a logger keeps a bounded set of sites and ref
     CHECK(text.str().find("site.0: A line.") != std::string::npos);
     CHECK(text.str().find("site.1043: A line.") != std::string::npos);
     CHECK(failures->value() == 0);
+}
+
+TEST_CASE("One read of packets gives every frame that has already arrived", "[satip][wire]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
+    server.burst(30);
+    REQUIRE(session.start(carrier));
+    std::this_thread::sleep_for(150ms);
+
+    const auto packets = session.packets();
+
+    constexpr std::size_t one_frame = std::size_t{7} * 188;
+    CHECK(packets.size() > one_frame);
+    CHECK(packets.size() % 188 == 0);
+    session.stop();
+}
+
+TEST_CASE("A server that never answers the setup is a failure, not a lost device", "[satip][wire]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 400ms, diagnostics);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
+    server.mute_setup(true);
+
+    const auto result = session.start(carrier);
+
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.session") >= 1);
+}
+
+TEST_CASE("The SAT>IP inventory names the server that answers and lists nothing for one that does not", "[satip][inventory]")
+{
+    const testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    const adapters::SatIpBackend present(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), server.origin(), 1s});
+    const adapters::SatIpBackend absent(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), "rtsp://127.0.0.1:1", 300ms});
+
+    const auto found = present.inventory()->list();
+    const auto missing = absent.inventory()->list();
+
+    REQUIRE(found);
+    REQUIRE(found->size() == 1);
+    CHECK(found->front().name == "SAT>IP");
+    REQUIRE(missing);
+    CHECK(missing->empty());
+}
+
+TEST_CASE("A SAT>IP backend built with no multiplex decoder says so once and still makes its tuners", "[satip][backend]")
+{
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+
+    const adapters::SatIpBackend backend(application::BackendRequest{diagnostics, "rtsp://127.0.0.1", 10ms});
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "satip.backend") == 1);
+    CHECK(backend.tuner(0) != nullptr);
 }

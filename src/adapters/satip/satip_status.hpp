@@ -18,6 +18,7 @@
 namespace qvn::adapters {
 
 /// @brief Maps the fixed SAT>IP wire status tables to the application roles.
+/// @details Each instance reports an unknown wire code once.
 class SatIpStatus final {
     using Wire = decltype(QVN_SI_OK);
     using Tuner = application::TunerError;
@@ -49,8 +50,7 @@ class SatIpStatus final {
     {
         if (!known(status)) {
             if (logger) {
-                static std::atomic_flag reported{};
-                if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown SAT>IP ABI status {}.", status); }
+                if (!reported_.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown SAT>IP ABI status {}.", status); }
             }
             return fallback;
         }
@@ -86,8 +86,7 @@ public:
     /// @return The application status; a failure for an unknown code.
     [[nodiscard]] Tuner tuner(std::int32_t status, application::Diagnostics& diagnostics) const noexcept
     {
-        static std::atomic_flag reported{};
-        if (!known(status) && !reported.test_and_set()) { diagnostics.warning("satip.status", "Unknown SAT>IP ABI status {}.", status); }
+        if (!known(status) && !reported_.test_and_set()) { diagnostics.warning("satip.status", "Unknown SAT>IP ABI status {}.", status); }
         return decode(tuner_table, status, Tuner::failed, nullptr);
     }
     /// @brief Decodes a channel refusal.
@@ -110,6 +109,9 @@ public:
     /// @param status The wire code.
     /// @return `true` if the ABI names the code; otherwise, `false`.
     [[nodiscard]] bool known(std::int32_t status) const noexcept { return status >= QVN_SI_OK && status <= QVN_SI_CANCELLED; }
+
+private:
+    mutable std::atomic_flag reported_{};
 };
 
 } // namespace qvn::adapters

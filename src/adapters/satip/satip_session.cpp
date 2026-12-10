@@ -9,11 +9,12 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <BasicUsageEnvironment.hh>
 #include <liveMedia.hh>
 
-#include "adapters/packetinput/packet_batch.hpp"
+#include "adapters/satip/satip_frame_check.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_signal.hpp"
@@ -101,6 +102,15 @@ constexpr auto ts_description = "v=0\r\n"
     "c=IN IP4 0.0.0.0\r\n"
     "a=rtpmap:33 MP2T/90000\r\n";
 
+/// @brief Longest wait for the first frame.
+constexpr auto frame_wait = 5ms;
+/// @brief Wait for each further frame once some are in hand.
+constexpr auto drain_wait = 1ms;
+/// @brief Consecutive empty waits that end a read.
+constexpr unsigned drain_rounds = 2;
+/// @brief Longest time a read keeps taking frames.
+constexpr auto batch_limit = 20ms;
+
 [[nodiscard]] TunerError refused(int code)
 {
     if (code == 503 || code == 453) {
@@ -116,6 +126,7 @@ class SatIpSession::Connection final {
 public:
     Connection(const SatIpEndpoint& endpoint, const std::string& url)
     {
+        batch_.reserve(buffer_.size());
         client_.reset(new SatIpClient(runtime_.environment(), endpoint.root(), url));
     }
 
@@ -126,7 +137,7 @@ public:
             if (setup_ && session_) {
                 client_->reset_response();
                 client_->sendTeardownCommand(*session_, SatIpClient::answered);
-                static_cast<void>(wait_response(Clock::now() + 500ms));
+                static_cast<void>(wait_response(Clock::now() + 500ms, TunerError::gone));
             }
         } catch (...) { /* Medium owners still close the underlying session. */ }
     }
@@ -135,7 +146,7 @@ public:
     {
         client_->reset_response();
         client_->sendOptionsCommand(SatIpClient::answered);
-        return wait_response(Clock::now() + 1s);
+        return wait_response(Clock::now() + 1s, TunerError::gone);
     }
 
     [[nodiscard]] std::expected<void, TunerError> start(Clock::time_point deadline)
@@ -180,7 +191,7 @@ public:
     {
         client_->reset_response();
         client_->sendSetupCommand(subsession, SatIpClient::answered, False, False);
-        if (const auto setup = wait_response(deadline); !setup) {
+        if (const auto setup = wait_response(deadline, TunerError::failed); !setup) {
             return setup;
         }
         setup_ = true;
@@ -195,7 +206,7 @@ public:
     {
         client_->reset_response();
         client_->sendPlayCommand(*session_, SatIpClient::answered);
-        if (const auto play = wait_response(deadline); !play) {
+        if (const auto play = wait_response(deadline, TunerError::failed); !play) {
             return play;
         }
         playing_ = true;
@@ -214,28 +225,48 @@ public:
             if (last_signal_ && last_signal_->locked) {
                 return {};
             }
-            if (frame_ready_) {
-                frame_ready_ = false;
-                request_frame();
-            }
+            frame_ready_ = false;
+            request_frame();
         }
         return std::unexpected(ended_ ? TunerError::gone : TunerError::no_signal);
     }
+    /// @brief Takes the frames that have arrived; waits only when none has.
+    /// @return Whole packets, valid until the next call.
     [[nodiscard]] std::span<const std::uint8_t> packets()
     {
         if (!playing_ || ended_) {
             return {};
         }
-        if (!frame_ready_) {
-            request_frame();
-            pump(5ms);
+        batch_.clear();
+        const auto began = Clock::now();
+        const auto give_up = began + frame_wait;
+        const auto stop_at = began + batch_limit;
+        unsigned quiet = 0;
+        while (!ended_) {
+            if (!frame_ready_) { request_frame(); }
+            if (!frame_ready_) {
+                if (batch_.empty()) {
+                    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(give_up - Clock::now());
+                    if (remaining <= 0ms) { break; }
+                    pump(remaining);
+                } else {
+                    // Frames in hand: read on until two quiet waits.
+                    if (quiet >= drain_rounds || Clock::now() >= stop_at) { break; }
+                    ++quiet;
+                    pump(drain_wait);
+                }
+            }
+            if (!frame_ready_) { continue; }
+            quiet = 0;
+            if (batch_.size() + frame_size_ > buffer_.size()) { break; }
+            batch_.insert(batch_.end(), buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(frame_size_));
+            frame_ready_ = false;
         }
-        if (!frame_ready_) {
-            return {};
-        }
-        frame_ready_ = false;
-        return std::span(buffer_).first(frame_size_);
+        return batch_;
     }
+
+    /// @brief Gets the frame check.
+    [[nodiscard]] SatIpFrameCheck& frames() noexcept { return frames_; }
 
     [[nodiscard]] std::expected<application::SignalReading, TunerError> signal()
     {
@@ -246,7 +277,7 @@ public:
         if (now >= next_keepalive_) {
             client_->reset_response();
             client_->sendOptionsCommand(SatIpClient::answered);
-            if (const auto kept = wait_response(now + 1s); !kept) {
+            if (const auto kept = wait_response(now + 1s, TunerError::gone); !kept) {
                 ended_ = true;
                 return std::unexpected(kept.error());
             }
@@ -259,29 +290,50 @@ public:
     }
 
 private:
-    [[nodiscard]] std::expected<void, TunerError> wait_response(Clock::time_point deadline)
+    [[nodiscard]] std::expected<void, TunerError> wait_response(Clock::time_point deadline, TunerError on_silence)
     {
         while (!client_->response() && Clock::now() < deadline) {
-            pump(5ms);
+            pump(frame_wait);
         }
         const auto response = client_->response();
         if (!response) {
-            return std::unexpected(TunerError::gone);
+            return std::unexpected(on_silence);
         }
         return *response == 0 ? std::expected<void, TunerError>{} : std::unexpected(refused(*response));
     }
 
+    /// @brief State of one event loop run.
+    struct Slice {
+        EventLoopWatchVariable watch{0};
+        bool timed_out = false;
+    };
+
     static void wake(void* value)
     {
-        *static_cast<EventLoopWatchVariable*>(value) = 1;
+        auto& slice = *static_cast<Slice*>(value);
+        slice.timed_out = true;
+        slice.watch = 1;
     }
 
+    /// @brief Runs the event loop until the time passes, a frame comes or the stream closes.
     void pump(std::chrono::milliseconds duration)
     {
-        EventLoopWatchVariable watch{0};
-        auto timer = runtime_.scheduler().scheduleDelayedTask(std::chrono::duration_cast<std::chrono::microseconds>(duration).count(), wake, &watch);
-        try { runtime_.scheduler().doEventLoop(&watch); }
-        catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
+        Slice slice;
+        auto timer = runtime_.scheduler().scheduleDelayedTask(std::chrono::duration_cast<std::chrono::microseconds>(duration).count(), wake, &slice);
+        loop_ = &slice.watch;
+        // A timer that ran no longer exists.
+        const auto leave = [&] {
+            loop_ = nullptr;
+            if (!slice.timed_out) { runtime_.scheduler().unscheduleDelayedTask(timer); }
+        };
+        try { runtime_.scheduler().doEventLoop(&slice.watch); }
+        catch (...) { leave(); throw; }
+        leave();
+    }
+
+    void wake_loop() noexcept
+    {
+        if (loop_) { *loop_ = 1; }
     }
 
     void request_frame()
@@ -294,16 +346,18 @@ private:
     static void frame(void* value, unsigned size, unsigned truncated, timeval, unsigned)
     {
         auto& self = *static_cast<Connection*>(value);
-        if (truncated == 0 && size > 0 && size <= self.buffer_.size()
-            && PacketBatch().aligned(std::span(self.buffer_).first(size))) {
+        if (self.frames_.keeps(self.buffer_, size, truncated)) {
             self.frame_size_ = size;
             self.frame_ready_ = true;
         }
+        self.wake_loop();
     }
 
     static void closed(void* value)
     {
-        static_cast<Connection*>(value)->ended_ = true;
+        auto& self = *static_cast<Connection*>(value);
+        self.ended_ = true;
+        self.wake_loop();
     }
 
     static void announcement(void* value, u_int8_t, u_int32_t name, u_int8_t* bytes, unsigned size)
@@ -320,7 +374,10 @@ private:
     MediumOwner<MediaSession> session_;
     FramedSource* source_{};
     std::array<std::uint8_t, domain::transport_packet_size * 512> buffer_{};
+    std::vector<std::uint8_t> batch_;
     std::size_t frame_size_ = 0;
+    SatIpFrameCheck frames_;
+    EventLoopWatchVariable* loop_ = nullptr;
     bool frame_ready_ = false;
     bool setup_ = false;
     bool playing_ = false;
@@ -363,7 +420,18 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
 
 void SatIpSession::stop() noexcept { connection_.reset(); }
 
-std::span<const std::uint8_t> SatIpSession::packets() { return connection_ ? connection_->packets() : std::span<const std::uint8_t>{}; }
+std::span<const std::uint8_t> SatIpSession::packets()
+{
+    if (!connection_) { return {}; }
+    const auto batch = connection_->packets();
+    report_dropped_frames();
+    return batch;
+}
+
+void SatIpSession::report_dropped_frames()
+{
+    connection_->frames().tell(diagnostics_, Clock::now());
+}
 
 std::expected<application::SignalReading, TunerError> SatIpSession::signal()
 {

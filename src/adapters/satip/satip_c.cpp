@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -139,7 +140,7 @@ public:
             return application::MultiplexView{std::make_unique<CallbackStream>(callbacks_, handle, error_), static_cast<std::size_t>(tuner)};
         } catch (const std::exception& exception) {
             callbacks_.close(callbacks_.context, handle);
-            notice(callbacks_, error_, QVN_SI_FAILED, exception.what());
+            notice(callbacks_, error_, QVN_SI_FAILED, typeid(exception).name());
             return std::unexpected(application::ChannelOpenError::failed);
         } catch (...) {
             callbacks_.close(callbacks_.context, handle);
