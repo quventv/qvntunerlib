@@ -184,6 +184,40 @@ private:
     bool ready_ = false;
 };
 
+/// @brief Creates the unit file, refusing to follow a link or to replace a file.
+/// @return Nothing, or the refusal; a file that could not be written completely is removed.
+[[nodiscard]] std::expected<void, std::string> write_unit(const std::filesystem::path& path, const std::string& unit)
+{
+    const int file = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (file < 0) { return std::unexpected("systemd unit creation refused: " + std::string(std::strerror(errno))); }
+    const bool complete = write_all(file, unit) && fsync(file) == 0;
+    const bool closed = close(file) == 0;
+    if (!complete || !closed) {
+        static_cast<void>(unlink(path.c_str()));
+        return std::unexpected("systemd unit could not be written");
+    }
+    return {};
+}
+
+/// @brief Registers a written unit with the manager and, when that fails, takes the registration back.
+/// @return Nothing, or the refusal; one that could not be taken back in full says so.
+[[nodiscard]] std::expected<void, std::string> enable_unit(const std::filesystem::path& path, bool user)
+{
+    const std::string_view reload[]{"daemon-reload"};
+    const std::string_view enable[]{"enable", service_name};
+    if (auto loaded = manager(user, reload); !loaded) {
+        static_cast<void>(unlink(path.c_str()));
+        return loaded;
+    }
+    auto enabled = manager(user, enable);
+    if (enabled) { return {}; }
+    const std::string_view disable[]{"disable", service_name};
+    const auto disabled = manager(user, disable);
+    const bool removed = unlink(path.c_str()) == 0;
+    const auto reloaded = manager(user, reload);
+    if (!disabled || !removed || !reloaded) { return std::unexpected(enabled.error() + "; registration rollback incomplete"); }
+    return enabled;
+}
 } // namespace
 #endif
 
@@ -219,33 +253,10 @@ std::expected<void, std::string> PlatformService::install([[maybe_unused]] const
         }
     }
     const auto unit = definition.systemd_unit(user);
-    const int file = open(path->c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
-    if (file < 0) {
-        return std::unexpected("systemd unit creation refused: " + std::string(std::strerror(errno)));
+    if (const auto written = write_unit(*path, unit); !written) {
+        return written;
     }
-    const bool complete = write_all(file, unit) && fsync(file) == 0;
-    const bool closed = close(file) == 0;
-    if (!complete || !closed) {
-        static_cast<void>(unlink(path->c_str()));
-        return std::unexpected("systemd unit could not be written");
-    }
-    const std::string_view reload[]{"daemon-reload"};
-    const std::string_view enable[]{"enable", service_name};
-    if (auto loaded = manager(user, reload); !loaded) {
-        static_cast<void>(unlink(path->c_str()));
-        return loaded;
-    }
-    if (auto enabled = manager(user, enable); !enabled) {
-        const std::string_view disable[]{"disable", service_name};
-        const auto disabled = manager(user, disable);
-        const bool removed = unlink(path->c_str()) == 0;
-        const auto reloaded = manager(user, reload);
-        if (!disabled || !removed || !reloaded) {
-            return std::unexpected(enabled.error() + "; registration rollback incomplete");
-        }
-        return enabled;
-    }
-    return {};
+    return enable_unit(*path, user);
 #else
     return std::unexpected("service installation is unsupported on macOS; use console or child mode");
 #endif
