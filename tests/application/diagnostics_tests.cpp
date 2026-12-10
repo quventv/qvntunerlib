@@ -27,8 +27,10 @@ struct Counted {
 
 template <>
 struct std::formatter<Counted> {
-    constexpr auto parse(std::format_parse_context& context) { return context.begin(); }
-    auto format(const Counted&, std::format_context& context) const -> std::format_context::iterator
+    template <typename ParseContext>
+    constexpr auto parse(ParseContext& context) { return context.begin(); }
+    template <typename Context>
+    auto format(const Counted&, Context& context) const -> typename Context::iterator
     {
         Counted::formatted.fetch_add(1);
         return std::format_to(context.out(), "counted");
@@ -37,8 +39,10 @@ struct std::formatter<Counted> {
 
 template <>
 struct std::formatter<Unprintable> {
-    constexpr auto parse(std::format_parse_context& context) { return context.begin(); }
-    auto format(const Unprintable&, std::format_context&) const -> std::format_context::iterator
+    template <typename ParseContext>
+    constexpr auto parse(ParseContext& context) { return context.begin(); }
+    template <typename Context>
+    auto format(const Unprintable&, Context&) const -> typename Context::iterator
     {
         throw std::runtime_error("cannot format");
     }
