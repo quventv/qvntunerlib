@@ -396,11 +396,11 @@ function Read-NativeBuildMetadata([string] $Build) {
         if ($found.Count -ne 1) { throw "Missing or duplicate cache metadata: $Key" }
         return $found[0].Matches[0].Groups[1].Value
     }
-    $version = CacheValue 'CMAKE_PROJECT_VERSION'
+    $version = CacheValue 'QVN_VERSION'
     $revision = CacheValue 'QVN_SOURCE_COMMIT'
     $type = CacheValue 'CMAKE_BUILD_TYPE'
     $cmakeVersion = '{0}.{1}.{2}' -f (CacheValue 'CMAKE_CACHE_MAJOR_VERSION'), (CacheValue 'CMAKE_CACHE_MINOR_VERSION'), (CacheValue 'CMAKE_CACHE_PATCH_VERSION')
-    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $type -cne 'Release') {
+    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]{2})?$' -or $revision -cnotmatch '^[0-9a-f]{40}$' -or $type -cne 'Release') {
         throw 'Invalid Release build metadata'
     }
     $compiler = Join-Path $Build "CMakeFiles/$cmakeVersion/CMakeCXXCompiler.cmake"

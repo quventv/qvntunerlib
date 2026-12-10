@@ -163,12 +163,23 @@ try {
     Refuses {Assert-NativeBuildInfo ('{"version":"0.4.0","sourceCommit":"' + $revision + '"}') '0.5.0' $revision} 'version mismatch'
     $build = Join-Path $fixture 'build'
     New-Item -ItemType Directory -Path (Join-Path $build 'CMakeFiles/4.5.1') -Force | Out-Null
-    $cache = @("CMAKE_PROJECT_VERSION:STATIC=0.5.0","QVN_SOURCE_COMMIT:STRING=$revision","CMAKE_BUILD_TYPE:STRING=Release",
+    $cache = @("QVN_VERSION:INTERNAL=0.5.0","QVN_SOURCE_COMMIT:STRING=$revision","CMAKE_BUILD_TYPE:STRING=Release",
         'CMAKE_CACHE_MAJOR_VERSION:INTERNAL=4','CMAKE_CACHE_MINOR_VERSION:INTERNAL=5','CMAKE_CACHE_PATCH_VERSION:INTERNAL=1')
     Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Set-Content -LiteralPath (Join-Path $build 'CMakeFiles/4.5.1/CMakeCXXCompiler.cmake') @('set(CMAKE_CXX_COMPILER_ID "GNU")','set(CMAKE_CXX_COMPILER_VERSION "16.2.0")')
     $metadata = Read-NativeBuildMetadata $build
     Require ($metadata.SourceCommit -ceq $revision -and $metadata.Compiler.version -ceq '16.2.0') 'Build metadata not preserved'; $cases++
+    foreach ($stated in '0.5.0-rc01', '0.5.0-rc99') {
+        $cache[0] = "QVN_VERSION:INTERNAL=$stated"; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
+        Require ((Read-NativeBuildMetadata $build).Version -ceq $stated) "Pre-release version not kept: $stated"; $cases++
+    }
+    foreach ($stated in '0.5.0-rc1', '0.5.0-rc001', '0.5.0-beta', '0.5.0-RC01', '0.5.0-rc01-x', '0.5') {
+        $cache[0] = "QVN_VERSION:INTERNAL=$stated"; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
+        Refuses {Read-NativeBuildMetadata $build} "stated version $stated"
+    }
+    $cache[0] = 'QVN_VERSION:INTERNAL=0.5.0'
+    Assert-NativeBuildInfo ('{"version":"0.5.0-rc01","sourceCommit":"' + $revision + '"}') '0.5.0-rc01' $revision; $cases++
+    Refuses {Assert-NativeBuildInfo ('{"version":"0.5.0","sourceCommit":"' + $revision + '"}') '0.5.0-rc01' $revision} 'printed version without its suffix'
     $cache[1] += 'extra'; Set-Content -LiteralPath (Join-Path $build 'CMakeCache.txt') $cache
     Refuses {Read-NativeBuildMetadata $build} 'cache revision prefix'
 
