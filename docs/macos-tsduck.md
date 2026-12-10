@@ -159,4 +159,4 @@ unbounded `-O file` wrote 59 GB in thirty seconds.
 - No tuner hardware was used.
 - The macOS 14 build ran on macOS 27 only, never on a macOS 14 system.
 - Static linking against `libtsduck.a`, Intel Macs, a distribution signature and an install on a
-  second Mac were not tried. The macOS job of the workflow does not package.
+  second Mac were not tried.
