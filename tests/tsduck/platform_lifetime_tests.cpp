@@ -165,6 +165,53 @@ TEST_CASE("Inventory reads a topology only when asked and keeps the devices that
     CHECK(platform->asked == 2);
 }
 
+namespace {
+
+/// @brief A platform whose topology names the receiver a path stands on: the text before the colon.
+class FamilyPlatform final : public adapters::TsduckPlatform {
+public:
+    std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
+    bool requires_pipe_confirmation() const noexcept override { return false; }
+    bool supports_quality() const noexcept override { return false; }
+    std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
+    std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
+    {
+        if (path.starts_with("none")) { return std::nullopt; }
+        adapters::DeviceTopology stated;
+        stated.family = std::string(path.substr(0, path.find(':')));
+        return stated;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Filters of one receiver share a group number, in the order the receivers first appear", "[tsduck][inventory][topology]")
+{
+    const auto platform = std::make_shared<FamilyPlatform>();
+    using Candidate = adapters::TsduckDeviceInventory::Candidate;
+    const adapters::TsduckDeviceInventory inventory(platform, [](const adapters::TsduckPlatform&)
+        -> std::expected<std::vector<Candidate>, application::TunerError> {
+        return std::vector<Candidate>{{{"A", "", {}}, "left:1"}, {{"B", "", {}}, "alone:1"}, {{"C", "", {}}, "right:1"}, {{"D", "", {}}, "left:2"},
+            {{"E", "", {}}, "none:1"}, {{"F", "", {}}, "right:2"}, {{"G", "", {}}, ":1"}, {{"H", "", {}}, ":2"}, {{"I", "", {}}, "left:3"}};
+    });
+
+    const auto read = inventory.candidates(true);
+
+    REQUIRE(read);
+    REQUIRE(read->size() == 9);
+    const auto group = [&read](std::size_t at) { return (*read)[at].topology ? (*read)[at].topology->group : std::uint16_t{999}; };
+    CHECK(group(0) == 1);
+    CHECK(group(3) == 1);
+    CHECK(group(8) == 1);
+    CHECK(group(1) == 0);
+    CHECK(group(2) == 2);
+    CHECK(group(5) == 2);
+    CHECK(group(4) == 999);
+    CHECK(group(6) == 0);
+    CHECK(group(7) == 0);
+}
+
 TEST_CASE("A reader that fails or throws leaves no topology to read", "[tsduck][inventory][topology]")
 {
     const auto platform = std::make_shared<TopologyPlatform>();

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "application/vendor_extension.hpp"
@@ -27,6 +28,17 @@ struct DeviceTopology {
     std::uint16_t demodulator_nodes = 0;
     /// @brief Whether a node of the filter offers the interface that reads signal statistics.
     bool signal_statistics = false;
+    /// @brief The provider the driver package names, empty when the platform did not read it.
+    std::string driver_provider{};
+    /// @brief The version of the driver package, empty when the platform did not read it.
+    std::string driver_version{};
+    /// @brief Whether the model has a vendor extension of its own.
+    bool vendor_extension = false;
+    /// @brief Names the device that the filter stands on; filters with the same non-empty name belong to one receiver.
+    std::string family{};
+    /// @brief The number of the receiver that several filters belong to, from 1, or zero for a filter on its own.
+    /// @details The inventory sets it from the families of the devices it lists.
+    std::uint16_t group = 0;
 };
 
 /// @brief Retains thread-local platform initialization for the lifetime of a tuner.

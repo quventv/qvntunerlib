@@ -16,6 +16,8 @@
 #endif
 #include <wrl/client.h>
 
+#include "adapters/bda/bda_device_path.hpp"
+
 namespace qvn::adapters {
 namespace {
 
@@ -23,24 +25,11 @@ using Microsoft::WRL::ComPtr;
 
 constexpr ULONG max_nodes = 32;
 
-/// @brief Converts UTF-8 to the wide text a moniker parser takes.
-/// @param text The UTF-8 text.
-/// @return The wide text, empty when the conversion fails.
-std::wstring widen(std::string_view text)
-{
-    if (text.empty()) { return {}; }
-    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    if (length <= 0) { return {}; }
-    std::wstring wide(static_cast<std::size_t>(length), L'\0');
-    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), wide.data(), length);
-    return wide;
-}
-
 } // namespace
 
 std::optional<BdaTopology> BdaTopologyReader::read(std::string_view path) const
 {
-    const std::wstring name = widen(path);
+    const std::wstring name = BdaDevicePath().display_name(path);
     if (name.empty()) { return std::nullopt; }
     ComPtr<IBindCtx> context;
     if (FAILED(CreateBindCtx(0, &context))) { return std::nullopt; }

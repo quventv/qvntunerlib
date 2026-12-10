@@ -121,3 +121,17 @@ TEST_CASE("SoloHD and the generic fallback preserve only valid quality endpoints
     }
     CHECK(notices == std::vector{adapters::BdaNotice::uncalibrated_measure, adapters::BdaNotice::unknown_device});
 }
+
+TEST_CASE("The registry says which models have an extension of their own without reporting a notice", "[bda]")
+{
+    int calls = 0;
+    const adapters::BdaVendorExtensions registry([&](adapters::BdaNotice) { ++calls; });
+
+    CHECK(registry.registered("\\?\\usb#VID_2040&PID_8268&mi_00#instance"));
+    CHECK(registry.registered("usb#vid_2040&pid_8268#another"));
+    CHECK_FALSE(registry.registered("usb#vid_2040&pid_8269"));
+    CHECK_FALSE(registry.registered("usb#vid_2040&pid_82680"));
+    CHECK_FALSE(registry.registered("no identifiers"));
+    CHECK_FALSE(registry.registered(""));
+    CHECK(calls == 0);
+}

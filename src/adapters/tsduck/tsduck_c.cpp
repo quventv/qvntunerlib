@@ -629,9 +629,18 @@ int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t ordinal, qvn_td_device_
             wire.vendor = *device.vendor_id;
             wire.product = *device.product_id;
         }
+        // The driver texts stay valid until the next read on this thread.
+        thread_local std::string driver_provider;
+        thread_local std::string driver_version;
         if (topology) {
             wire.demodulator_nodes = topology->demodulator_nodes;
+            wire.tuner_group = topology->group;
             if (topology->signal_statistics) { wire.flags |= QVN_TD_TOPOLOGY_SIGNAL_STATISTICS; }
+            if (topology->vendor_extension) { wire.flags |= QVN_TD_TOPOLOGY_VENDOR_EXTENSION; }
+            driver_provider = topology->driver_provider;
+            driver_version = topology->driver_version;
+            wire.driver_name = text(driver_provider);
+            wire.driver_version = text(driver_version);
         }
         const auto written = (std::min)(static_cast<std::size_t>(out->size), sizeof(wire));
         wire.size = static_cast<uint32_t>(written);

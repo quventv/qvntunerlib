@@ -1,6 +1,8 @@
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
 
 #include <algorithm>
+#include <cstdint>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -36,6 +38,26 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
         devices.push_back({std::move(device), std::move(path)});
     }
     return devices;
+}
+
+/// @brief Numbers the receivers that several filters stand on.
+/// @param candidates The devices with their topologies read.
+void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
+{
+    std::vector<std::string> numbered;
+    for (const auto& candidate : candidates) {
+        if (!candidate.topology || candidate.topology->family.empty()) { continue; }
+        const auto& family = candidate.topology->family;
+        const auto sharing = std::ranges::count_if(candidates, [&family](const auto& other) { return other.topology && other.topology->family == family; });
+        if (sharing > 1 && std::ranges::find(numbered, family) == numbered.end()) { numbered.push_back(family); }
+    }
+    for (auto& candidate : candidates) {
+        if (!candidate.topology) { continue; }
+        const auto found = std::ranges::find(numbered, candidate.topology->family);
+        if (found != numbered.end() && !candidate.topology->family.empty()) {
+            candidate.topology->group = static_cast<std::uint16_t>(found - numbered.begin() + 1);
+        }
+    }
 }
 
 [[nodiscard]] bool same_selector(const std::string& left, const std::string& right)
@@ -97,6 +119,7 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
             if (result && with_topology) {
                 const auto thread = platform_->enter_thread(NULLREP);
                 for (auto& candidate : *result) { candidate.topology = platform_->topology(candidate.path); }
+                number_groups(*result);
             }
         } catch (const std::exception&) {
             result = std::unexpected(application::TunerError::failed);

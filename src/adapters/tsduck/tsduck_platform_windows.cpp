@@ -1,4 +1,5 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "adapters/bda/bda_driver.hpp"
 #include "adapters/bda/bda_topology.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 
@@ -39,7 +40,14 @@ public:
     {
         const auto read = BdaTopologyReader().read(path);
         if (!read) { return std::nullopt; }
-        return DeviceTopology{read->demodulator_nodes, read->signal_statistics};
+        DeviceTopology topology{read->demodulator_nodes, read->signal_statistics};
+        if (auto driver = BdaDriverReader().read(path)) {
+            topology.driver_provider = std::move(driver->provider);
+            topology.driver_version = std::move(driver->version);
+            topology.family = std::move(driver->family);
+        }
+        topology.vendor_extension = registry_.registered(path);
+        return topology;
     }
 
     bool requires_pipe_confirmation() const noexcept override { return true; }

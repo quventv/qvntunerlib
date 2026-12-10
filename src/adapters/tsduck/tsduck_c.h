@@ -212,7 +212,11 @@ QVN_TD_API void QVN_TD_CALL qvn_td_event_reader_destroy(qvn_td_event_reader*);
 /** @brief Reads the topology of the device at an ordinal of the inventory without writing a property.
  * @details The tuner types of the device arrive one per call of the callback, named as the inventory names its systems.
  * An ordinal of 256 or more answers QVN_TD_GONE without reading the inventory; any other ordinal asks it, and its failure is the answer,
- * as is QVN_TD_GONE for an ordinal beyond what it lists. */
+ * as is QVN_TD_GONE for an ordinal beyond what it lists.
+ * On Windows the structure also holds the demodulator nodes of the filter and QVN_TD_TOPOLOGY_SIGNAL_STATISTICS, the provider and the version
+ * of the driver package as driver_name and driver_version, QVN_TD_TOPOLOGY_VENDOR_EXTENSION for a model with an extension of its own, and a
+ * tuner_group, from 1, shared by the filters that stand on one receiver and zero for a filter on its own. QVN_TD_TOPOLOGY_SHARED_DEMODULATOR
+ * and QVN_TD_TOPOLOGY_MULTIPLE_PLP are never set: nothing the bridge reads tells them, and a caller reads the group instead. */
 [[nodiscard]] QVN_TD_API int32_t QVN_TD_CALL qvn_td_device_topology_read(uint64_t, qvn_td_device_topology*, void*, qvn_td_text_cb);
 
 #ifdef __cplusplus
