@@ -60,7 +60,7 @@ std::optional<SatIpPids> SatIpPids::read(std::string_view text)
     return std::nullopt;
 }
 
-bool SatIpPids::keeps(std::span<const std::uint8_t, 188> packet) const noexcept
+bool SatIpPids::keeps(std::span<const std::uint8_t, domain::transport_packet_size> packet) const noexcept
 {
     const auto header = domain::TransportPacketHeader::parse(packet);
     return header && selected_.test(header->pid());

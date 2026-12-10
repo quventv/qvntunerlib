@@ -11,8 +11,8 @@
 
 namespace qvn::application::teletext {
 
-/// @brief Cuts a byte stream into the 188 byte packets of an MPEG transport stream, finding its sync again after a loss.
-/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte 188 positions on is also 0x47; once in sync,
+/// @brief Cuts a byte stream into the packets of an MPEG transport stream, finding its sync again after a loss.
+/// @details Out of sync, a packet is taken at a byte 0x47 only when the byte one packet on is also 0x47; once in sync,
 /// each next packet is taken at its sync byte as it completes. Bytes that start no packet are skipped and counted.
 class TransportAligner final {
 public:

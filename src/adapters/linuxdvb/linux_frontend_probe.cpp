@@ -114,13 +114,13 @@ public:
     void read_description_and_systems()
     {
         const auto info = session_.info();
-        record(ProbeStepKind::info, info);
+        record(ProbeStepKind::info, info ? std::nullopt : std::optional(info.error()));
         if (info) {
             info_ = *info;
             passport_.device.model = application::DeviceText(info->name);
         }
         const auto numbers = session_.delivery_systems();
-        record(ProbeStepKind::delivery_systems, numbers);
+        record(ProbeStepKind::delivery_systems, numbers ? std::nullopt : std::optional(numbers.error()));
         if (numbers) { add_systems(*numbers); }
     }
 
@@ -130,7 +130,7 @@ public:
         const auto offer = session_.statistics();
         const auto measures = offer ? measures_of(*offer) : std::vector<Measure>{};
         const bool none_offered = offer && measures.empty();
-        record(ProbeStepKind::statistics, offer, none_offered ? ProbeResult::unsupported : ProbeResult::ok);
+        record(ProbeStepKind::statistics, offer ? std::nullopt : std::optional(offer.error()), none_offered ? ProbeResult::unsupported : ProbeResult::ok);
         passport_.measures.insert(passport_.measures.end(), measures.begin(), measures.end());
         if (none_offered) {
             passport_.notices.push_back(PassportNotice::statistics_not_reported);
@@ -144,19 +144,17 @@ public:
 
 private:
     /// @brief Records the outcome of a step.
-    /// @tparam Value What the step read.
     /// @param step The step.
-    /// @param read What the frontend answered.
+    /// @param failure Why the frontend answered nothing, or nothing when it read what was asked.
     /// @param success How a step that read is recorded; unsupported where it read nothing of use.
-    template <typename Value>
-    void record(ProbeStepKind step, const std::expected<Value, FrontendFault>& read, ProbeResult success = ProbeResult::ok)
+    void record(ProbeStepKind step, std::optional<FrontendFault> failure, ProbeResult success = ProbeResult::ok)
     {
-        if (read) {
+        if (!failure.has_value()) {
             passport_.steps.push_back({step, success, std::nullopt});
             diagnostics_.debug(site, "Probe step {} of tuner {} read what it asked.", application::code_of(step), ordinal_);
             return;
         }
-        const auto code = tuner_error_of(read.error());
+        const auto code = tuner_error_of(*failure);
         passport_.steps.push_back({step, code ? ProbeResult::failed : ProbeResult::unsupported, code});
         if (code) {
             diagnostics_.warning(site, "Probe step {} of tuner {} failed: {}.", application::code_of(step), ordinal_, application::code_of(*code));

@@ -12,7 +12,7 @@
 namespace qvn::application::teletext {
 
 /// @brief Assembles the PES packets of one teletext PID out of transport packets and hands their data units to a reader.
-/// @details The reader takes transport packets of 188 bytes already filtered by PID, in stream order, and follows the
+/// @details The reader takes whole transport packets already filtered by PID, in stream order, and follows the
 /// continuity counter: a gap drops the PES packet in progress and the next payload unit start begins a new one. A PES
 /// packet is handed over as soon as its stated length is reached, or, when it states none, when the next one starts or
 /// `flush` is called. Only private stream 1 (stream id 0xBD) is read. A PES packet that grows past `max_pes_size` is
@@ -30,7 +30,7 @@ public:
     TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink, TeletextReadStats& stats);
 
     /// @brief Takes in one transport packet.
-    /// @param packet The packet; any size other than 188 bytes is counted and refused.
+    /// @param packet The packet; any size other than a transport packet is counted and refused.
     void feed(std::span<const std::uint8_t> packet);
 
     /// @brief Hands over the PES packet in progress, as when the stream ends.

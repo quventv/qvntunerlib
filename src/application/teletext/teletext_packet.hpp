@@ -51,7 +51,7 @@ protected:
 struct TeletextReadStats {
     /// @brief The transport packets taken in.
     std::uint64_t transport_packets = 0;
-    /// @brief The transport packets that were not 188 bytes, did not start with the sync byte or had an impossible layout.
+    /// @brief The transport packets that were not whole, did not start with the sync byte or had an impossible layout.
     std::uint64_t malformed_transport_packets = 0;
     /// @brief The transport packets that carried another PID than the reader's.
     std::uint64_t foreign_transport_packets = 0;

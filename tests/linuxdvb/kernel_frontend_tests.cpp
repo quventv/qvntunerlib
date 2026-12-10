@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cerrno>
+#include <cstddef>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -201,6 +203,28 @@ TEST_CASE("A statistic with no measure or with a scale the kernel does not defin
     CHECK(offer->signal_strength == StatisticScale::not_available);
     CHECK(offer->carrier_noise == StatisticScale::unrecognised);
     CHECK(offer->error_bits == StatisticScale::not_available);
+}
+
+TEST_CASE("Every scale the kernel may add later reads as unrecognised in all three statistics", "[linuxdvb][kernel]")
+{
+    const auto scale = GENERATE(4, 7, 0x80, 0xFF);
+    INFO(scale);
+    ScriptedKernel kernel;
+    kernel.answer = [scale](unsigned long, void* argument) {
+        const auto& set = *static_cast<dtv_properties*>(argument);
+        for (std::size_t at = 0; at < 3; ++at) {
+            set.props[at].u.st.len = 1;
+            set.props[at].u.st.stat[0].scale = static_cast<__u8>(scale);
+        }
+        return 0;
+    };
+
+    const auto offer = open(kernel)->statistics();
+
+    REQUIRE(offer);
+    CHECK(offer->signal_strength == StatisticScale::unrecognised);
+    CHECK(offer->carrier_noise == StatisticScale::unrecognised);
+    CHECK(offer->error_bits == StatisticScale::unrecognised);
 }
 
 TEST_CASE("A control call that fails gives the fault its error number stands for", "[linuxdvb][kernel]")

@@ -6,6 +6,7 @@
 #include "adapters/satip/satip_bridge.hpp"
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "adapters/satip/satip_status.hpp"
+#include "domain/transport_packet.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -80,7 +81,7 @@ private:
         try {
             const auto bytes = static_cast<application::ChannelStream*>(handle)->read(0ms);
             if (!bytes) { return SatIpStatus().write(bytes.error()); }
-            if (bytes->empty() || bytes->size() % 188 != 0 || bytes->size() > SatIpPacketBatch::maximum) { return QVN_SI_FAILED; }
+            if (bytes->empty() || bytes->size() % domain::transport_packet_size != 0 || bytes->size() > SatIpPacketBatch::maximum) { return QVN_SI_FAILED; }
             output(context, bytes->data(), bytes->size());
             return QVN_SI_OK;
         } catch (...) {

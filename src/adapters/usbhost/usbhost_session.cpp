@@ -51,6 +51,9 @@ using NativeSocket = int;
 constexpr NativeSocket invalid_socket = -1;
 #endif
 
+/// @brief Names what a wait on a socket is for.
+enum class SocketWait { readable, writable };
+
 class LocalSocket final {
 public:
     LocalSocket() = default;
@@ -90,7 +93,7 @@ public:
     {
         std::string text = message.dump() + "\n";
         std::size_t sent = 0;
-        while (sent < text.size() && ready(true, deadline)) {
+        while (sent < text.size() && ready(SocketWait::writable, deadline)) {
 #if defined(_WIN32)
             const int n = ::send(socket_, text.data() + sent, static_cast<int>(text.size() - sent), 0);
 #else
@@ -194,7 +197,7 @@ private:
 
     [[nodiscard]] bool finish_connecting()
     {
-        if (!ready(true, Clock::now() + control_wait)) {
+        if (!ready(SocketWait::writable, Clock::now() + control_wait)) {
             return false;
         }
         int error = 1;
@@ -206,7 +209,7 @@ private:
         return ::getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
 #endif
     }
-    [[nodiscard]] bool ready(bool writing, Clock::time_point deadline) const
+    [[nodiscard]] bool ready(SocketWait waiting, Clock::time_point deadline) const
     {
         if (socket_ == invalid_socket) {
             return false;
@@ -229,12 +232,12 @@ private:
 #else
         const int nfds = socket_ + 1;
 #endif
-        return ::select(nfds, writing ? nullptr : &sockets, writing ? &sockets : nullptr, nullptr, &timeout) > 0;
+        return ::select(nfds, waiting == SocketWait::readable ? &sockets : nullptr, waiting == SocketWait::writable ? &sockets : nullptr, nullptr, &timeout) > 0;
     }
 
     [[nodiscard]] bool fill(Clock::time_point deadline)
     {
-        if (ended_ || !ready(false, deadline)) {
+        if (ended_ || !ready(SocketWait::readable, deadline)) {
             return false;
         }
         std::array<char, std::size_t{16} * 1024> chunk{};

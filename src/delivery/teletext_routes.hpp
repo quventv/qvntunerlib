@@ -118,6 +118,14 @@ private:
         std::regex matcher;
     };
 
+    /// @brief Says which transmission of a page a request asks for.
+    enum class PageMatch {
+        /// @brief The transmission with the sub-code the path names.
+        exact,
+        /// @brief The latest transmission of the page, whatever its sub-code.
+        latest,
+    };
+
     /// @brief What a request that gets as far as the cache holds: the session and the wait it asked for.
     struct Admitted {
         application::teletext::TeletextLease lease;
@@ -128,7 +136,7 @@ private:
     [[nodiscard]] std::optional<application::teletext::TeletextLease> open_channel(std::uint32_t channel, httplib::Response& response) const;
     [[nodiscard]] std::optional<Admitted> admit(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] std::optional<application::teletext::TeletextPage> wait_for_page(const application::teletext::TeletextPageCache& cache,
-        const application::teletext::TeletextPageKey& wanted, bool exact, std::chrono::milliseconds wait) const;
+        const application::teletext::TeletextPageKey& wanted, PageMatch match, std::chrono::milliseconds wait) const;
     void list(const httplib::Request& request, httplib::Response& response) const;
     void page(const httplib::Request& request, httplib::Response& response) const;
     void events(const httplib::Request& request, httplib::Response& response) const;

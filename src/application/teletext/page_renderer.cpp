@@ -57,6 +57,9 @@ constexpr std::uint8_t start_box_code = static_cast<std::uint8_t>(SpacingAttribu
 /// @brief The code that the colour attributes of the two families add their colour number to.
 constexpr std::uint8_t mosaic_colour_base = static_cast<std::uint8_t>(SpacingAttribute::mosaic_black);
 
+/// @brief Names the family of characters a colour attribute selects.
+enum class CharacterFamily { alphanumeric, mosaic };
+
 /// @brief The attributes in force at one position of a row.
 struct Attributes {
     TeletextColour foreground = TeletextColour::white;
@@ -140,7 +143,7 @@ private:
         case SpacingAttribute::alpha_blue:
         case SpacingAttribute::alpha_magenta:
         case SpacingAttribute::alpha_cyan:
-        case SpacingAttribute::alpha_white: set_colour(static_cast<std::uint8_t>(attribute), false); break;
+        case SpacingAttribute::alpha_white: set_colour(static_cast<std::uint8_t>(attribute), CharacterFamily::alphanumeric); break;
         case SpacingAttribute::flash: after_.flash = true; break;
         case SpacingAttribute::steady: current_.flash = false; after_.flash = false; break;
         case SpacingAttribute::end_box: after_.boxed = false; break;
@@ -160,7 +163,7 @@ private:
         case SpacingAttribute::mosaic_blue:
         case SpacingAttribute::mosaic_magenta:
         case SpacingAttribute::mosaic_cyan:
-        case SpacingAttribute::mosaic_white: set_colour(static_cast<std::uint8_t>(static_cast<std::uint8_t>(attribute) - mosaic_colour_base), true); break;
+        case SpacingAttribute::mosaic_white: set_colour(static_cast<std::uint8_t>(static_cast<std::uint8_t>(attribute) - mosaic_colour_base), CharacterFamily::mosaic); break;
         case SpacingAttribute::conceal: current_.concealed = true; after_.concealed = true; break;
         case SpacingAttribute::contiguous_mosaic: current_.separated = false; after_.separated = false; break;
         case SpacingAttribute::separated_mosaic: current_.separated = true; after_.separated = true; break;
@@ -173,9 +176,9 @@ private:
     }
 
     /// @brief Sets the colour a colour attribute names, from the next cell on, and the family of characters it selects.
-    void set_colour(std::uint8_t colour, bool mosaic)
+    void set_colour(std::uint8_t colour, CharacterFamily family)
     {
-        after_.mosaic = mosaic;
+        after_.mosaic = family == CharacterFamily::mosaic;
         after_.foreground = static_cast<TeletextColour>(colour);
         after_.concealed = false;
     }
