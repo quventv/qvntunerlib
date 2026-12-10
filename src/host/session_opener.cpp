@@ -126,6 +126,9 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
     QVN_EXPECTS(parts.log != nullptr && parts.failures != nullptr && parts.plans != nullptr);
     const qvntuner::SessionAccess access;
     if (const auto valid = access.validate(options); !valid) { return std::unexpected(valid.error()); }
+    if (completeness_ == Completeness::partial) {
+        return std::unexpected(catalogue_.holds(options.backend) ? qvntuner::Error::backend_unavailable : qvntuner::Error::unknown_backend);
+    }
     // The port may outlive the session; it keeps its telemetry.
     const auto line_port = std::make_shared<LinePort>(parts.log, parts.failures);
     const std::shared_ptr<LoggerDiagnostics> diagnostics(line_port, &line_port->diagnostics);

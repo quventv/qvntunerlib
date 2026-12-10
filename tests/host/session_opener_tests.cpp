@@ -62,6 +62,7 @@ struct Fixture {
     }
 
     [[nodiscard]] host::SessionOpener opener() const { return host::SessionOpener(catalogue); }
+    [[nodiscard]] host::SessionOpener partial_opener() const { return host::SessionOpener(catalogue, host::Completeness::partial); }
 
     std::shared_ptr<testing::FakeBackendState> state = std::make_shared<testing::FakeBackendState>();
     session::BackendCatalogue catalogue;
@@ -180,6 +181,28 @@ TEST_CASE("The data folder is not made before something is kept, and each open m
     CHECK(second.has_value());
     CHECK_FALSE(std::filesystem::exists(folder.path()));
     CHECK(fixture.made == 2);
+}
+TEST_CASE("A catalogue that lacks a backend of its build answers an unknown name and the options as a whole one does", "[host][opener][partial]")
+{
+    const Fixture fixture;
+    auto unlisted = options_for("no such backend");
+    auto no_wait = options_for("fake");
+    no_wait.lock_wait = std::chrono::milliseconds::zero();
+
+    CHECK(fixture.partial_opener().open(unlisted).error() == Error::unknown_backend);
+    CHECK(fixture.partial_opener().open(no_wait).error() == Error::invalid_option);
+    CHECK(fixture.made == 0);
+}
+
+TEST_CASE("A catalogue that lacks a backend of its build refuses a name it holds as unavailable and makes no backend", "[host][opener][partial]")
+{
+    const Fixture fixture;
+
+    const auto opened = fixture.partial_opener().open(options_for("fake"));
+
+    REQUIRE_FALSE(opened);
+    CHECK(opened.error() == Error::backend_unavailable);
+    CHECK(fixture.made == 0);
 }
 TEST_CASE("A backend that throws as it is made is a backend that is unavailable, and nothing leaves the call", "[host][opener]")
 {
