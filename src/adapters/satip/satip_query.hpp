@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <string>
 
@@ -23,8 +24,8 @@ private:
     std::expected<std::string, application::TunerError> visit(const domain::CableMultiplex& multiplex) override;
     std::expected<std::string, application::TunerError> visit(const domain::SatelliteMultiplex& multiplex) override;
     std::expected<std::string, application::TunerError> visit(const domain::AtscMultiplex& multiplex) override;
-    [[nodiscard]] std::string frequency(domain::Frequency value) const;
-    [[nodiscard]] std::string symbols(std::uint32_t value) const;
+    [[nodiscard]] std::string megahertz(std::uint64_t hertz) const;
+    [[nodiscard]] std::string kilosymbols(std::uint32_t symbols) const;
 };
 
 } // namespace qvn::adapters

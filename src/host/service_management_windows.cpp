@@ -1,6 +1,9 @@
 #include "host/service_management.hpp"
 #include "host/stop_deadline.hpp"
 
+#include "application/handled_exception.hpp"
+
+
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -122,7 +125,7 @@ void WINAPI service_main(DWORD, LPWSTR*)
         dispatch.outcome = outcome;
     } catch (...) {
         lifecycle.finish(1);
-        dispatch.outcome = std::unexpected("SCM host failed");
+        dispatch.outcome = std::unexpected("SCM host failed: " + application::HandledException().text());
     }
 }
 

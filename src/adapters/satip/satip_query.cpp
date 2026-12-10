@@ -1,7 +1,8 @@
 #include "adapters/satip/satip_query.hpp"
 
-#include <array>
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <format>
 
 namespace qvn::adapters {
@@ -23,15 +24,14 @@ using application::TunerError;
 
 } // namespace
 
-std::string SatIpQuery::frequency(domain::Frequency value) const
+std::string SatIpQuery::megahertz(std::uint64_t hertz) const
 {
-    const auto hertz = value.hertz();
     return trim_fraction(std::format("{}.{:06}", hertz / 1'000'000, hertz % 1'000'000));
 }
 
-std::string SatIpQuery::symbols(std::uint32_t value) const
+std::string SatIpQuery::kilosymbols(std::uint32_t symbols) const
 {
-    return trim_fraction(std::format("{}.{:03}", value / 1000, value % 1000));
+    return trim_fraction(std::format("{}.{:03}", symbols / 1000, symbols % 1000));
 }
 
 std::expected<std::string, TunerError> SatIpQuery::visit(const domain::TerrestrialMultiplex& multiplex)
@@ -40,8 +40,7 @@ std::expected<std::string, TunerError> SatIpQuery::visit(const domain::Terrestri
     if (!std::ranges::contains(widths, multiplex.bandwidth_hertz())) {
         return std::unexpected(TunerError::failed);
     }
-    const auto width = trim_fraction(std::format("{}.{:06}", multiplex.bandwidth_hertz() / 1'000'000, multiplex.bandwidth_hertz() % 1'000'000));
-    std::string query = std::format("freq={}&bw={}&msys={}", frequency(multiplex.frequency()), width,
+    std::string query = std::format("freq={}&bw={}&msys={}", megahertz(multiplex.frequency().hertz()), megahertz(multiplex.bandwidth_hertz()),
         multiplex.generation() == domain::TerrestrialGeneration::second ? "dvbt2" : "dvbt");
     if (const auto plp = multiplex.plp()) {
         query += std::format("&plp={}", static_cast<unsigned>(plp->value()));
@@ -54,7 +53,7 @@ std::expected<std::string, TunerError> SatIpQuery::visit(const domain::CableMult
     if (multiplex.symbol_rate() == 0) {
         return std::unexpected(TunerError::failed);
     }
-    return std::format("freq={}&msys=dvbc&sr={}&pids=all", frequency(multiplex.frequency()), symbols(multiplex.symbol_rate()));
+    return std::format("freq={}&msys=dvbc&sr={}&pids=all", megahertz(multiplex.frequency().hertz()), kilosymbols(multiplex.symbol_rate()));
 }
 
 std::expected<std::string, TunerError> SatIpQuery::visit(const domain::SatelliteMultiplex& multiplex)
@@ -71,8 +70,8 @@ std::expected<std::string, TunerError> SatIpQuery::visit(const domain::Satellite
     }
     if (polarisation == '\0') { return std::unexpected(TunerError::failed); }
     const bool second = multiplex.generation() == domain::SatelliteGeneration::second;
-    std::string query = std::format("src=1&freq={}&pol={}&msys={}&sr={}", frequency(multiplex.frequency()), polarisation,
-        second ? "dvbs2" : "dvbs", symbols(multiplex.symbol_rate()));
+    std::string query = std::format("src=1&freq={}&pol={}&msys={}&sr={}", megahertz(multiplex.frequency().hertz()), polarisation,
+        second ? "dvbs2" : "dvbs", kilosymbols(multiplex.symbol_rate()));
     if (!second) {
         query += "&ro=0.35&mtype=qpsk&plts=off";
     }

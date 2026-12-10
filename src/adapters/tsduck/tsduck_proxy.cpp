@@ -66,6 +66,13 @@ constexpr std::array notice_logs{
     NoticeLog{NoticeMeaning::stream_cancelled, spdlog::level::debug, "TSDuck stream cancelled.", &no_notice_detail},
 };
 
+// Each procedure is declared and resolved from this one list.
+#define QVN_TD_PROCEDURES(X) \
+    X(tuner_create) X(tuner_destroy) X(tune) X(tune_observed) X(source_commit) X(services) X(last_failure) X(last_error) \
+    X(actual_carrier) X(discoveries) X(set_notice_cb) X(inventory) X(stream_create) X(stream_destroy) X(stream_start) \
+    X(stream_stop) X(filter_create) X(filter_destroy) X(filter_read) X(event_reader_create) X(event_reader_read) \
+    X(event_reader_destroy) X(services_read)
+
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
 public:
@@ -73,16 +80,12 @@ public:
     {
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
-#define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_td_" #name)
-            QVN_RESOLVE(tuner_create); QVN_RESOLVE(tuner_destroy); QVN_RESOLVE(tune); QVN_RESOLVE(tune_observed); QVN_RESOLVE(source_commit); QVN_RESOLVE(services);
-            QVN_RESOLVE(last_failure); QVN_RESOLVE(last_error); QVN_RESOLVE(actual_carrier); QVN_RESOLVE(discoveries); QVN_RESOLVE(set_notice_cb); QVN_RESOLVE(inventory); QVN_RESOLVE(stream_create); QVN_RESOLVE(stream_destroy);
-            QVN_RESOLVE(stream_start); QVN_RESOLVE(stream_stop); QVN_RESOLVE(filter_create); QVN_RESOLVE(filter_destroy);
-            QVN_RESOLVE(filter_read); QVN_RESOLVE(event_reader_create); QVN_RESOLVE(event_reader_read);
-            QVN_RESOLVE(event_reader_destroy); QVN_RESOLVE(services_read);
+#define QVN_RESOLVE(name) name = library_.load<decltype(name)>("qvn_td_" #name);
+        QVN_TD_PROCEDURES(QVN_RESOLVE)
 #undef QVN_RESOLVE
-            if (set_notice_cb(this, on_notice) != QVN_TD_OK) {
-                throw std::runtime_error("TSDuck ABI notice registration failed");
-            }
+        if (set_notice_cb(this, on_notice) != QVN_TD_OK) {
+            throw std::runtime_error("TSDuck ABI notice registration failed");
+        }
     }
 
     ~Bridge() { (void)set_notice_cb(nullptr, nullptr); }
@@ -100,13 +103,11 @@ public:
         });
     }
 
-#define QVN_PROC(name) decltype(&qvn_td_##name) name = nullptr
-    QVN_PROC(version); QVN_PROC(tuner_create); QVN_PROC(tuner_destroy); QVN_PROC(tune); QVN_PROC(tune_observed); QVN_PROC(source_commit); QVN_PROC(services);
-    QVN_PROC(last_failure); QVN_PROC(last_error); QVN_PROC(actual_carrier); QVN_PROC(discoveries); QVN_PROC(set_notice_cb); QVN_PROC(inventory); QVN_PROC(stream_create); QVN_PROC(stream_destroy);
-    QVN_PROC(stream_start); QVN_PROC(stream_stop); QVN_PROC(filter_create); QVN_PROC(filter_destroy);
-    QVN_PROC(filter_read); QVN_PROC(event_reader_create); QVN_PROC(event_reader_read); QVN_PROC(event_reader_destroy);
-    QVN_PROC(services_read);
-#undef QVN_PROC
+#define QVN_DECLARE(name) decltype(&qvn_td_##name) name = nullptr;
+    QVN_DECLARE(version)
+    QVN_TD_PROCEDURES(QVN_DECLARE)
+#undef QVN_DECLARE
+#undef QVN_TD_PROCEDURES
 
     template<typename T = void>
     [[nodiscard]] std::string diagnostic(T* handle = nullptr) const

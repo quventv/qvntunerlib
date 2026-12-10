@@ -38,9 +38,9 @@ typedef int32_t (QVN_SI_CALL *qvn_si_read_cb)(void*, void*, qvn_si_packets_cb, v
 typedef void (QVN_SI_CALL *qvn_si_close_cb)(void*, void*);
 /** @brief Reads the tuner signal, or QVN_SI_GONE when absent. */
 typedef int32_t (QVN_SI_CALL *qvn_si_signal_cb)(void*, uint64_t, qvn_native_signal*);
-/** @brief Callback roles; the context must outlive server stop and destruction. */
 /** @brief Receives a bounded asynchronous bridge diagnostic; data is borrowed during the callback. */
 typedef void (QVN_SI_CALL *qvn_si_notice_cb)(void*, int32_t, qvn_native_text);
+/** @brief Callback roles; the context must outlive server stop and destruction. */
 typedef struct { void* context; qvn_si_open_cb open; qvn_si_read_cb read; qvn_si_close_cb close; qvn_si_signal_cb signal; qvn_si_notice_cb notice; } qvn_si_callbacks;
 
 static_assert(sizeof(qvn_si_callbacks) == 48 && offsetof(qvn_si_callbacks, context) == 0 &&

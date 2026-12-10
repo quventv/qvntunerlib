@@ -6,8 +6,12 @@
 #include "application/tuner.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
+
 #include <spdlog/spdlog.h>
 
 namespace qvn::adapters {
@@ -71,21 +75,32 @@ public:
     /// @return The fixed wire code.
     [[nodiscard]] std::int32_t write(End value) const noexcept { return encode(stream_table, value, QVN_SI_SOURCE_ENDED); }
     /// @brief Decodes a tuner refusal and reports unknown wire values once.
+    /// @param status The wire code.
+    /// @param logger Where an unknown code is reported, or null.
+    /// @return The application status; a failure for an unknown code.
     [[nodiscard]] Tuner tuner(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
         return decode(tuner_table, status, Tuner::failed, logger);
     }
     /// @brief Decodes a channel refusal.
+    /// @param status The wire code.
+    /// @param logger Where an unknown code is reported, or null.
+    /// @return The application status; a failure for an unknown code.
     [[nodiscard]] Channel channel(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
         return decode(channel_table, status, Channel::failed, logger);
     }
     /// @brief Decodes a stream end.
+    /// @param status The wire code.
+    /// @param logger Where an unknown code is reported, or null.
+    /// @return The application status; the end of the source for an unknown code.
     [[nodiscard]] End stream(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
         return decode(stream_table, status, End::source_ended, logger);
     }
     /// @brief Determines whether the status belongs to this ABI.
+    /// @param status The wire code.
+    /// @return `true` if the ABI names the code; otherwise, `false`.
     [[nodiscard]] bool known(std::int32_t status) const noexcept { return status >= QVN_SI_OK && status <= QVN_SI_CANCELLED; }
 };
 

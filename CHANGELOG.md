@@ -17,6 +17,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 - End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
 - Answer at most fifty HDHomeRun discovery requests a second.
+- Keep the TSDuck build and the vcpkg packages between runs of the workflow, and replace the run of an earlier push with the newer one.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
@@ -30,6 +31,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
 - Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
 - Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
+- Ignore the signal of a closed connection on Linux and macOS in the host itself, where it relied on the HTTP library to do so.
+- Name the cause when the host fails under systemd or the Windows service manager.
 - Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
 
 ## [0.5.4] - 2026-12-09

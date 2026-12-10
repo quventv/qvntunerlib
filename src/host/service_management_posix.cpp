@@ -1,13 +1,25 @@
 #include "host/service_management.hpp"
 #include "host/stop_deadline.hpp"
 
+#include "application/handled_exception.hpp"
+
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <expected>
+#include <filesystem>
 #include <fstream>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #if defined(__linux__)
 #include <cerrno>
+#include <csignal>
+#include <cstddef>
 #include <cstring>
 #include <fcntl.h>
 #include <spawn.h>
@@ -270,7 +282,7 @@ std::expected<int, std::string> PlatformService::run([[maybe_unused]] const std:
     try {
         return run_host(lifecycle);
     } catch (...) {
-        return std::unexpected("systemd host failed");
+        return std::unexpected("systemd host failed: " + application::HandledException().text());
     }
 #else
     return std::unexpected("service mode is unsupported on macOS; use console or child mode");
