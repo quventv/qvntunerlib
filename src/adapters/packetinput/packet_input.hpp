@@ -22,7 +22,7 @@
 namespace qvn::adapters {
 
 /// @brief The site the packet input writes its lines under.
-inline constexpr std::string_view site = "packetinput";
+inline constexpr std::string_view packet_input_site = "packetinput";
 
 /// @brief A transport session reads bytes and status from a tuned carrier.
 template <typename S>
@@ -126,7 +126,7 @@ public:
         session_.stop();
         tuned_ = false;
         if (dropped != 0) {
-            diagnostics_->debug(site, "Discarded {} invalid packet batches during scan.", dropped);
+            diagnostics_->debug(packet_input_site, "Discarded {} invalid packet batches during scan.", dropped);
         }
         if (!signal) {
             return std::unexpected(signal.error());
@@ -228,7 +228,7 @@ private:
             }
         } catch (...) { failure = application::TunerError::failed; }
         if (dropped != 0) {
-            diagnostics_->debug(site, "Discarded {} invalid packet batches during reception.", dropped);
+            diagnostics_->debug(packet_input_site, "Discarded {} invalid packet batches during reception.", dropped);
         }
         try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
         try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
@@ -246,11 +246,11 @@ private:
     {
         const auto code = application::code_of(failure);
         switch (FailureLogLevel().diagnostic_of(failure)) {
-        case application::DiagnosticLevel::debug: diagnostics_->debug(site, "Packet input reception failed: {}.", code); break;
-        case application::DiagnosticLevel::error: diagnostics_->error(site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::debug: diagnostics_->debug(packet_input_site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::error: diagnostics_->error(packet_input_site, "Packet input reception failed: {}.", code); break;
         case application::DiagnosticLevel::trace:
         case application::DiagnosticLevel::info:
-        case application::DiagnosticLevel::warning: diagnostics_->warning(site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::warning: diagnostics_->warning(packet_input_site, "Packet input reception failed: {}.", code); break;
         }
     }
 
