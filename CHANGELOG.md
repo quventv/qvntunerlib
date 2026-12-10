@@ -19,7 +19,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [0.6.0] - 2026-12-10
 
 ### Added
-- Build qvntuner for Windows on Arm with clang in MSYS2 CLANGARM64, with the bridges built by MSVC for ARM64. It is not one of the packages, and reception on Arm has not been verified.
 - Report a running scan in `lineup_status.json`, with the share of the band asked and the services found.
 - Name the product version as `FirmwareVersion` in `discover.json`.
 - Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
@@ -27,17 +26,28 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend; the reader builds against the kernel headers of Ubuntu 22.04.
 
 ### Changed
+- End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
+- Answer at most fifty HDHomeRun discovery requests a second.
+- Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
+- Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
+- Refuse a rise in the findings of the static analysis: `cmake/ci/check-clang-tidy.ps1` counts them and compares the count with a baseline that only goes down.
+
+### Fixed
+- Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
+- Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
+- Ignore the signal of a closed connection on Linux and macOS in the host itself, where it relied on the HTTP library to do so.
+- Name the cause when the host fails under systemd or the Windows service manager.
+
+## [0.5.5] - 2026-12-10
+
+### Changed
+- Build qvntuner for Windows on Arm with clang in MSYS2 CLANGARM64, with the bridges built by MSVC for ARM64. It is not one of the packages, and reception on Arm has not been verified.
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
 - Name the files that stand in the way when a checkout is not clean enough to package.
 - Build and run the tests on every core of the machine in the Windows and macOS builders, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
 - Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
-- End an HDHomeRun stream that has delivered nothing for thirty seconds, which frees its tuner while the client stays connected.
-- Answer at most fifty HDHomeRun discovery requests a second.
-- Keep the tuner open after a carrier without signal during a scan, which spares the seconds a driver takes to open it again.
-- Refuse in the tests an include that crosses the layers against their direction, and a new handler that catches every exception and reports none.
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
-- Refuse a rise in the findings of the static analysis: `cmake/ci/check-clang-tidy.ps1` counts them and compares the count with a baseline that only goes down.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
@@ -48,12 +58,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Say in the log what a scan threw when it fails to start, to receive or to complete.
 - Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
-- Carry the configured device name into the SAT>IP description, which read `Quven tuner` whatever the option said.
-- Say in the log why a request of a frontend failed and why a line-up snapshot was refused; a cause that may name a folder is withheld.
-- Ignore the signal of a closed connection on Linux and macOS in the host itself, where it relied on the HTTP library to do so.
-- Name the cause when the host fails under systemd or the Windows service manager.
 - Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
-
 ## [0.5.4] - 2026-12-09
 
 ### Added
