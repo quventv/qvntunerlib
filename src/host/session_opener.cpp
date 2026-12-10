@@ -48,7 +48,7 @@ private:
         case spdlog::level::info: return Level::info;
         case spdlog::level::warn: return Level::warning;
         case spdlog::level::err:
-        case spdlog::level::critical: return Level::error;
+        case spdlog::level::critical:
         // The library writes at no other level.
         case spdlog::level::off:
         case spdlog::level::n_levels: return Level::error;

@@ -15,6 +15,7 @@
 
 #include "allocation_counter.hpp"
 #include "application/tuned_channel_streams.hpp"
+#include "domain/transport_packet.hpp"
 #include "refusal.hpp"
 
 using namespace qvn::application;
@@ -579,7 +580,7 @@ TEST_CASE("Every production channel stream, today the tuned one, redefines read_
     Rig rig(1, 1 << 20);
     auto stream = rig.streams.open(1);
     REQUIRE(stream.has_value());
-    std::vector<std::uint8_t> input(188 * 8, 1);
+    std::vector<std::uint8_t> input(qvn::domain::transport_packet_size * 8, 1);
     std::vector<std::uint8_t> buffer;
     for (int warm = 0; warm < 3; ++warm) {
         rig.publish(input);

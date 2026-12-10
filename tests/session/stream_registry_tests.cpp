@@ -11,6 +11,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/discard.hpp"
+#include "domain/transport_packet.hpp"
 #include "precondition_trap.hpp"
 #include "recording_diagnostics.hpp"
 #include "session/stream_registry.hpp"
@@ -212,7 +214,7 @@ TEST_CASE("A buffer smaller than a transport packet is a violation of the precon
     const auto stream = scripted(1);
     std::vector<std::uint8_t> buffer(187);
 
-    CHECK_THROWS_AS(stream->read(buffer, 1ms), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(qvn::testing::discard(stream->read(buffer, 1ms)), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("A read after a read that threw does not touch the stream that was dropped", "[session][registry]")
@@ -232,8 +234,8 @@ TEST_CASE("A read after a read that threw does not touch the stream that was dro
 TEST_CASE("Each byte given out is copied once from the buffer of the stream to the buffer of the caller", "[session][registry]")
 {
     const auto stream = scripted(3);
-    std::vector<std::uint8_t> small(188 * 2);
-    std::vector<std::uint8_t> large(188 * 64);
+    std::vector<std::uint8_t> small(qvn::domain::transport_packet_size * 2);
+    std::vector<std::uint8_t> large(qvn::domain::transport_packet_size * 64);
 
     const auto first = stream->read(small, 1s);
     const auto second = stream->read(large, 1s);

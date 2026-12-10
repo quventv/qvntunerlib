@@ -64,7 +64,7 @@ TEST_CASE("A name already held keeps its first backend", "[session][backends]")
     BackendCatalogue catalogue;
     REQUIRE(catalogue.add("one", told_maker()));
 
-    CHECK_FALSE(catalogue.add("one", [](BackendRequest) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
+    CHECK_FALSE(catalogue.add("one", [](const BackendRequest&) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
     CHECK(catalogue.make("one", request()).value() != nullptr);
     CHECK(catalogue.names().size() == 1);
 }
@@ -75,7 +75,7 @@ TEST_CASE("A catalogue refuses absent makers, and a maker that makes none is not
     CHECK_FALSE(catalogue.add("", told_maker()));
     CHECK_FALSE(catalogue.add("missing", {}));
     CHECK(catalogue.names().empty());
-    REQUIRE(catalogue.add("null", [](BackendRequest) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
+    REQUIRE(catalogue.add("null", [](const BackendRequest&) { return std::unique_ptr<qvn::application::TunerBackend>(); }));
 
     const auto made = catalogue.make("null", request());
 

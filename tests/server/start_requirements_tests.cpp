@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/present.hpp"
 #include "application/diagnostics.hpp"
 #include "qvntuner/server.hpp"
 #include "recording_diagnostics.hpp"
@@ -79,7 +80,7 @@ TEST_CASE("A backend with no tuner or more than 255 is refused, and one with 255
 TEST_CASE("The count of announced tuners holds from one to 255", "[server][requirements]")
 {
     CHECK_FALSE(AnnouncedTuners::of(0).has_value());
-    CHECK(AnnouncedTuners::of(1)->count() == 1);
-    CHECK(AnnouncedTuners::of(255)->count() == 255);
+    CHECK(qvn::testing::present(AnnouncedTuners::of(1)).count() == 1);
+    CHECK(qvn::testing::present(AnnouncedTuners::of(255)).count() == 255);
     CHECK_FALSE(AnnouncedTuners::of(256).has_value());
 }

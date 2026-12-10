@@ -11,6 +11,7 @@
 
 #include "application/guide_now.hpp"
 #include "application/multiplex_key.hpp"
+#include "../support/present.hpp"
 #include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
 #include "domain/service_vocabulary.hpp"
@@ -107,22 +108,19 @@ TEST_CASE("A tuner that is not open has no reading, and an open one keeps its me
 
     const auto mapped = ValueMapping().of(1, reading);
 
-    REQUIRE(mapped);
-    CHECK(mapped->tuner == 1);
-    CHECK(mapped->locked);
-    REQUIRE(mapped->strength);
-    CHECK(mapped->strength->value == -58'000);
-    CHECK(mapped->strength->unit == qvntuner::SignalMeasure::Unit::millidecibel);
-    REQUIRE(mapped->noise_ratio);
-    CHECK(mapped->noise_ratio->value == 29'750);
-    REQUIRE(mapped->quality);
-    CHECK(mapped->quality->unit == qvntuner::SignalMeasure::Unit::percent);
-    const auto bare = ValueMapping().of(0, application::SignalReading{false, std::nullopt, std::nullopt});
-    REQUIRE(bare);
-    CHECK_FALSE(bare->locked);
-    CHECK_FALSE(bare->strength);
-    CHECK_FALSE(bare->noise_ratio);
-    CHECK_FALSE(bare->quality);
+    const auto& open = testing::present(mapped);
+    CHECK(open.tuner == 1);
+    CHECK(open.locked);
+    CHECK(testing::present(open.strength).value == -58'000);
+    CHECK(testing::present(open.strength).unit == qvntuner::SignalMeasure::Unit::millidecibel);
+    CHECK(testing::present(open.noise_ratio).value == 29'750);
+    CHECK(testing::present(open.quality).unit == qvntuner::SignalMeasure::Unit::percent);
+    const auto bare_reading = ValueMapping().of(0, application::SignalReading{false, std::nullopt, std::nullopt});
+    const auto& bare = testing::present(bare_reading);
+    CHECK_FALSE(bare.locked);
+    CHECK_FALSE(bare.strength);
+    CHECK_FALSE(bare.noise_ratio);
+    CHECK_FALSE(bare.quality);
     CHECK(ValueMapping().of(SignalUnit::counter) == qvntuner::SignalMeasure::Unit::counter);
 }
 
@@ -145,8 +143,9 @@ TEST_CASE("A passport keeps every field it read and nothing it did not", "[sessi
 {
     using namespace application;
     auto passport = testing::full_passport();
-    passport.trial->failure = TunerError::no_signal;
-    passport.trial->lock_millis.reset();
+    auto& trial = testing::present(passport.trial);
+    trial.failure = TunerError::no_signal;
+    trial.lock_millis.reset();
 
     const auto mapped = ValueMapping().of(passport);
 
@@ -160,9 +159,9 @@ TEST_CASE("A passport keeps every field it read and nothing it did not", "[sessi
     CHECK(mapped.driver_version == std::optional<std::string>("10.0.1"));
     REQUIRE(mapped.systems.size() == 1);
     CHECK(mapped.systems[0].system == qvntuner::DeliverySystem::dvb_t2);
-    REQUIRE(mapped.systems[0].frequency_hz);
-    CHECK(mapped.systems[0].frequency_hz->min == 47'000'000);
-    CHECK(mapped.systems[0].frequency_hz->max == 862'000'000);
+    const auto& frequency = testing::present(mapped.systems[0].frequency_hz);
+    CHECK(frequency.min == 47'000'000);
+    CHECK(frequency.max == 862'000'000);
     CHECK_FALSE(mapped.systems[0].symbol_rate);
     CHECK(mapped.systems[0].bandwidths_hz == std::vector<std::uint32_t>{7'000'000, 8'000'000});
     CHECK(mapped.systems[0].modulations == std::vector<qvntuner::Modulation>{qvntuner::Modulation::qpsk, qvntuner::Modulation::qam_256});
@@ -182,11 +181,11 @@ TEST_CASE("A passport keeps every field it read and nothing it did not", "[sessi
     CHECK(mapped.steps[1].result == qvntuner::ProbeResult::failed);
     CHECK(mapped.steps[1].failure == std::optional<qvntuner::Error>(qvntuner::Error::tuner_failed));
     CHECK(mapped.notices == std::vector<qvntuner::PassportNotice>{qvntuner::PassportNotice::bda_unknown});
-    REQUIRE(mapped.trial);
-    CHECK(mapped.trial->system == qvntuner::DeliverySystem::dvb_t2);
-    CHECK(mapped.trial->frequency_hz == 546'000'000);
-    CHECK(mapped.trial->failure == std::optional<qvntuner::Error>(qvntuner::Error::no_signal));
-    CHECK_FALSE(mapped.trial->lock_millis);
+    const auto& tried = testing::present(mapped.trial);
+    CHECK(tried.system == qvntuner::DeliverySystem::dvb_t2);
+    CHECK(tried.frequency_hz == 546'000'000);
+    CHECK(tried.failure == std::optional<qvntuner::Error>(qvntuner::Error::no_signal));
+    CHECK_FALSE(tried.lock_millis);
 }
 
 TEST_CASE("A passport on which nothing was read maps to one on which nothing is stated", "[session][values]")
@@ -272,8 +271,7 @@ TEST_CASE("A channel with only a next event keeps the absence of the event on th
     CHECK(mapped.number == 9);
     CHECK(mapped.name == "Rete");
     CHECK_FALSE(mapped.now);
-    REQUIRE(mapped.next);
-    CHECK(mapped.next->title == "Next");
+    CHECK(testing::present(mapped.next).title == "Next");
 }
 
 TEST_CASE("A comparison of the clocks keeps the skew, the instant and whether the machine is called wrong", "[session][values][guide]")
@@ -334,9 +332,8 @@ TEST_CASE("A service keeps its kind, its type, its provider, its scrambling, its
     CHECK(mapped.provider == "Rai");
     CHECK(mapped.scrambled == std::optional<bool>(false));
     CHECK(mapped.high_definition == std::optional<bool>(true));
-    REQUIRE(mapped.streams.has_value());
-    REQUIRE(mapped.streams->size() == 5);
-    const auto& streams = *mapped.streams;
+    const auto& streams = testing::present(mapped.streams);
+    REQUIRE(streams.size() == 5);
     const auto& video = std::get<qvntuner::VideoStream>(streams[0]);
     CHECK(video.pid == 0x100);
     CHECK(video.codec == qvntuner::VideoCodec::h264);
@@ -387,8 +384,7 @@ TEST_CASE("A programme map that lists no stream is a list with none, which is no
 
     const auto mapped = ValueMapping().of(details);
 
-    REQUIRE(mapped.streams.has_value());
-    CHECK(mapped.streams->empty());
+    CHECK(testing::present(mapped.streams).empty());
 }
 
 TEST_CASE("A channel carries the details of its service", "[session][values][service]")

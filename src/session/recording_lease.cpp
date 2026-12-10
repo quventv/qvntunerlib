@@ -13,7 +13,8 @@ RecordingLease::RecordingLease(RecordingLease&& other) noexcept = default;
 RecordingLease& RecordingLease::operator=(RecordingLease&& other) noexcept
 {
     if (this != &other) {
-        static_cast<void>(release_held());
+        // The replaced lease is given back as it dies.
+        const RecordingLease replaced(std::move(*this));
         state_ = std::move(other.state_);
     }
     return *this;

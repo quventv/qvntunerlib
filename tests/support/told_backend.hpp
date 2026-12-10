@@ -14,10 +14,10 @@ class ToldBackend final : public application::TunerBackend {
 public:
     explicit ToldBackend(application::BackendRequest request) : told(std::move(request)) {}
 
-    std::size_t tuners() const override { return 2; }
-    std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return nullptr; }
-    std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts&) const override { return nullptr; }
-    std::unique_ptr<application::DeviceInventory> inventory() const override { return nullptr; }
+    [[nodiscard]] std::size_t tuners() const override { return 2; }
+    [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return nullptr; }
+    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts&) const override { return nullptr; }
+    [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override { return nullptr; }
 
     application::BackendRequest told{std::make_shared<application::SilentDiagnostics>()};
 };

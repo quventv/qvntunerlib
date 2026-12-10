@@ -123,7 +123,7 @@ TEST_CASE("A pause of zero length ends at once and a pause called as a function 
 
     none();
     std::atomic<bool> ended{false};
-    std::jthread caller([&] {
+    const std::jthread caller([&] {
         four();
         ended = true;
     });

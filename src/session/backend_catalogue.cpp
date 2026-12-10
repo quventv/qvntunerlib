@@ -6,7 +6,8 @@ namespace qvn::session {
 
 bool BackendCatalogue::add(std::string name, Maker maker)
 {
-    return !name.empty() && maker && makers_.try_emplace(std::move(name), std::move(maker)).second;
+    if (name.empty() || !maker) { return false; }
+    return makers_.try_emplace(std::move(name), std::move(maker)).second;
 }
 
 std::expected<std::unique_ptr<application::TunerBackend>, BackendRefusal> BackendCatalogue::make(std::string_view name,

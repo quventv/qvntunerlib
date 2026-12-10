@@ -35,17 +35,17 @@ public:
 struct Fixture {
     Fixture()
     {
-        catalogue.add("fake", [this](application::BackendRequest request) {
+        catalogue.add("fake", [this](const application::BackendRequest& request) {
             ++made;
             source = request.source;
             wait = request.lock_wait;
             return std::make_unique<testing::FakeBackend>(1, state);
         });
-        catalogue.add("empty", [this](application::BackendRequest) {
+        catalogue.add("empty", [this](const application::BackendRequest&) {
             ++made;
             return std::make_unique<testing::FakeBackend>(0, state);
         });
-        catalogue.add("none", [this](application::BackendRequest) {
+        catalogue.add("none", [this](const application::BackendRequest&) {
             ++made;
             return std::unique_ptr<application::TunerBackend>();
         });
@@ -141,7 +141,7 @@ TEST_CASE("A plan table that does not parse is refused before a backend is made,
 
 TEST_CASE("The lines of the session reach the sink of the caller", "[host][opener]")
 {
-    Fixture fixture;
+    const Fixture fixture;
     auto options = options_for("fake");
     const auto sink = std::make_shared<RecordingSink>();
     options.log = sink;
@@ -152,7 +152,7 @@ TEST_CASE("The lines of the session reach the sink of the caller", "[host][opene
     const std::scoped_lock lock(sink->mutex);
     REQUIRE_FALSE(sink->lines.empty());
     bool opened = false;
-    for (const auto& [level, text] : sink->lines) { opened = opened || (level == qvntuner::LogSink::Level::info && text.find("A session is open") != std::string::npos); }
+    for (const auto& [level, text] : sink->lines) { opened = opened || (level == qvntuner::LogSink::Level::info && text.contains("A session is open")); }
     CHECK(opened);
 }
 

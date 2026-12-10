@@ -28,14 +28,15 @@ public:
         description_frontend_ = std::make_unique<qvn::delivery::SatIpDescriptionFrontend>(*description_, roles.diagnostics);
         const auto http_port = description_frontend_->start(options.listen, options.satip->description_port);
         if (!http_port) { return FrontendRefusal().of(*roles.diagnostics, "SAT>IP description", http_port.error()); }
-        if (options.discovery.has_value()) { announce(roles, options, *http_port); }
+        if (options.discovery.has_value()) { announce(roles, options, *description_, *http_port); }
         return {};
     }
 
 private:
-    void announce(const qvn::session::Roles& roles, const ServerOptions& options, std::uint16_t http_port)
+    void announce(const qvn::session::Roles& roles, const ServerOptions& options, const qvn::delivery::SatIpDeviceDescription& description,
+        std::uint16_t http_port)
     {
-        announcement_.emplace(*description_, options.listen, http_port);
+        announcement_.emplace(description, options.listen, http_port);
         if (!announcement_->started()) { roles.diagnostics->warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
     }
 

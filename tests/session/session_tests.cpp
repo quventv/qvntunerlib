@@ -11,6 +11,8 @@
 
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
+#include "../support/discard.hpp"
+#include "../support/present.hpp"
 #include "fake_backend.hpp"
 #include "precondition_trap.hpp"
 #include "session/not_null.hpp"
@@ -42,7 +44,7 @@ std::vector<application::Channel> three_channels()
 }
 
 Session make_session(const std::shared_ptr<testing::FakeBackendState>& state, std::vector<application::Channel> restored = {}, std::size_t tuners = 1,
-    qvntuner::Options options = {})
+    const qvntuner::Options& options = {})
 {
     auto session = qvntuner::SessionAccess().assemble(testing::dependencies_for(state, std::move(restored), tuners), options);
     REQUIRE(session);
@@ -316,12 +318,13 @@ TEST_CASE("The roles of a session are lent while it lives and follow it when it 
     auto session = make_session(state, three_channels());
     const auto held = qvntuner::SessionAccess().hold(session);
     REQUIRE(held);
-    const auto* before = held->roles;
+    const auto* before = testing::present(held).roles;
     CHECK(before->lineup.snapshot().size() == 3);
 
     auto moved = std::move(session);
 
-    CHECK(qvntuner::SessionAccess().hold(moved)->roles == before);
+    CHECK(testing::present(qvntuner::SessionAccess().hold(moved)).roles == before);
+    // NOLINTNEXTLINE(bugprone-use-after-move) Justification: the case reads a moved-from object.
     CHECK_FALSE(qvntuner::SessionAccess().hold(session).has_value());
     CHECK(before->backend.tuners() == 1);
 }
@@ -522,6 +525,7 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
     std::atomic<unsigned> strange_origin{0};
     {
         std::vector<std::jthread> workers;
+        workers.reserve(6);
         for (int worker = 0; worker < 6; ++worker) {
             workers.emplace_back([&, worker] {
                 for (int round = 0; round < 200; ++round) {
@@ -535,10 +539,10 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
                         break;
                     }
                     case 1: static_cast<void>(session.scan_status()); static_cast<void>(session.plans()); break;
-                    case 2: static_cast<void>(session.start_scan("one")); session.stop_scan(); break;
-                    case 3: if (auto stream = session.open_channel(3)) { static_cast<void>(stream->read(0ms)); } break;
-                    case 4: if (auto lease = session.take_recording(40)) { static_cast<void>(lease->release()); } break;
-                    default: static_cast<void>(session.signal()); static_cast<void>(session.guide_xmltv()); static_cast<void>(session.devices()); break;
+                    case 2: testing::discard(session.start_scan("one")); session.stop_scan(); break;
+                    case 3: if (auto stream = session.open_channel(3)) { testing::discard(stream->read(0ms)); } break;
+                    case 4: if (auto lease = session.take_recording(40)) { testing::discard(lease->release()); } break;
+                    default: testing::discard(session.signal()); testing::discard(session.guide_xmltv()); testing::discard(session.devices()); break;
                     }
                 }
             });
@@ -572,8 +576,8 @@ TEST_CASE("A session writes its opening and its closing at info level and a scan
         auto session = make_session(state, three_channels());
         CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.opened") == 1);
         CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.closing") == 0);
-        static_cast<void>(session.start_scan());
-        static_cast<void>(session.start_scan("one"));
+        testing::discard(session.start_scan());
+        testing::discard(session.start_scan("one"));
         CHECK(state->diagnostics->count(DiagnosticLevel::debug, "session.scan") == 2);
     }
 
@@ -641,22 +645,20 @@ TEST_CASE("The guide on the air is told for each channel in the order of the lin
     REQUIRE(guide);
     REQUIRE(guide->size() == 3);
     CHECK((*guide)[0].number == 3);
-    REQUIRE((*guide)[0].now);
-    CHECK((*guide)[0].now->title == "On");
-    CHECK((*guide)[0].now->description == "short");
-    CHECK((*guide)[0].now->extended_description == "long");
-    CHECK((*guide)[0].now->start == noon - 10min);
-    CHECK((*guide)[0].now->stop == noon + 50min);
-    CHECK((*guide)[0].now->genres == std::vector<std::string>{"Sports", "Movie/Drama"});
-    REQUIRE((*guide)[0].now->ratings.size() == 1);
-    CHECK((*guide)[0].now->ratings[0].country == "ITA");
-    CHECK((*guide)[0].now->ratings[0].age == 8);
-    REQUIRE((*guide)[0].next);
-    CHECK((*guide)[0].next->title == "Next");
+    const auto& on = testing::present((*guide)[0].now);
+    CHECK(on.title == "On");
+    CHECK(on.description == "short");
+    CHECK(on.extended_description == "long");
+    CHECK(on.start == noon - 10min);
+    CHECK(on.stop == noon + 50min);
+    CHECK(on.genres == std::vector<std::string>{"Sports", "Movie/Drama"});
+    REQUIRE(on.ratings.size() == 1);
+    CHECK(on.ratings[0].country == "ITA");
+    CHECK(on.ratings[0].age == 8);
+    CHECK(testing::present((*guide)[0].next).title == "Next");
     CHECK((*guide)[1].number == 12);
     CHECK_FALSE((*guide)[1].now);
-    REQUIRE((*guide)[1].next);
-    CHECK((*guide)[1].next->title == "Later");
+    CHECK(testing::present((*guide)[1].next).title == "Later");
     CHECK((*guide)[2].number == 40);
     CHECK_FALSE((*guide)[2].now);
     CHECK_FALSE((*guide)[2].next);
@@ -711,13 +713,11 @@ TEST_CASE("The clock comparison is nothing until a time table is read, then how 
     state->time.load()->observe(noon + 3h);
     const auto far = session.clock_check();
 
-    REQUIRE(near);
-    CHECK(near->skew == 90s);
-    CHECK(near->observed == noon);
-    CHECK_FALSE(near->suspect);
-    REQUIRE(far);
-    CHECK(far->skew == 3h);
-    CHECK(far->suspect);
+    CHECK(testing::present(near).skew == 90s);
+    CHECK(testing::present(near).observed == noon);
+    CHECK_FALSE(testing::present(near).suspect);
+    CHECK(testing::present(far).skew == 3h);
+    CHECK(testing::present(far).suspect);
 }
 
 TEST_CASE("A required part of a session cannot be null", "[session][facade][preconditions]")
@@ -736,18 +736,19 @@ TEST_CASE("A session that was moved from may only be destroyed or assigned to", 
     auto session = make_session(state, three_channels());
     auto taker = std::move(session);
 
+    // NOLINTNEXTLINE(bugprone-use-after-move) Justification: the case reads a moved-from object.
     CHECK_THROWS_AS(session.channels(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.lineup_origin(), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.start_scan(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.start_scan()), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.stop_scan(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.scan_status(), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.plans(), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.open_channel(3), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.take_recording(3), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.guide_xmltv(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.open_channel(3)), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.take_recording(3)), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.guide_xmltv()), testing::PreconditionViolation);
     CHECK_THROWS_AS(session.signal(), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.devices(), testing::PreconditionViolation);
-    CHECK_THROWS_AS(session.passport(0), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.devices()), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(session.passport(0)), testing::PreconditionViolation);
     session = std::move(taker);
     CHECK(session.channels().size() == 3);
 }
@@ -764,11 +765,11 @@ TEST_CASE("A stream and a lease that were moved from may only be destroyed or as
     auto taken_stream = std::move(*stream);
     auto taken_lease = std::move(*lease);
 
-    CHECK_THROWS_AS(stream->read(1ms), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(stream->read(1ms)), testing::PreconditionViolation);
     CHECK_THROWS_AS(lease->id(), testing::PreconditionViolation);
     CHECK_THROWS_AS(lease->channel(), testing::PreconditionViolation);
     CHECK_THROWS_AS(lease->tuner(), testing::PreconditionViolation);
-    CHECK_THROWS_AS(lease->release(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(lease->release()), testing::PreconditionViolation);
     CHECK(taken_lease.channel() == 12);
 }
 
@@ -778,7 +779,7 @@ TEST_CASE("The roles of a session each answer as the part they stand for", "[ses
     auto session = make_session(state, three_channels(), 2);
     const auto held = qvntuner::SessionAccess().hold(session);
     REQUIRE(held);
-    const auto* roles = held->roles;
+    const auto* roles = testing::present(held).roles;
 
     CHECK(roles->lineup.snapshot().size() == 3);
     CHECK(static_cast<const application::ScanStatusSource*>(&roles->scan_control) == &roles->scan_status);

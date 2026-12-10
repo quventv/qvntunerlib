@@ -13,7 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "application/silent_diagnostics.hpp"
+#include "../support/present.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "application/band_plan_registry.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -692,8 +692,7 @@ delivery::SatIpDeviceDescription uk_device()
     const auto plan = application::BandPlanRegistry::embedded().make("uk");
     REQUIRE(plan);
     auto device = delivery::SatIpDeviceDescription::make(0x10ab12cd, "Sala", 8554, **plan, 1);
-    REQUIRE(device);
-    return std::move(*device);
+    return qvn::testing::present(device);
 }
 
 constexpr std::string_view satip_type = "urn:ses-com:device:SatIPServer:1";

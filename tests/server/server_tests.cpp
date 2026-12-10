@@ -196,6 +196,7 @@ TEST_CASE("A server that was moved from may only be destroyed or assigned to", "
     auto first = std::move(*started);
     auto second = std::move(first);
 
+    // NOLINTNEXTLINE(bugprone-use-after-move) Justification: the case reads a moved-from object.
     CHECK_THROWS_AS(first.port(), testing::PreconditionViolation);
     CHECK_THROWS_AS(first.api_port(), testing::PreconditionViolation);
     CHECK(second.port() != 0);

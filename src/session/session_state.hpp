@@ -36,7 +36,7 @@ struct qvntuner::Session::State {
     /// @brief The most guide events kept at once.
     static constexpr std::size_t most_guide_events = 200000;
     /// @brief The bytes a viewer may leave unread before it is cut off.
-    static constexpr std::size_t viewer_backlog_bytes = 8 * 1024 * 1024;
+    static constexpr std::size_t viewer_backlog_bytes = std::size_t{8} * 1024 * 1024;
     /// @brief How long a scan waits before it asks a busy tuner again.
     static constexpr std::chrono::seconds busy_wait{4};
 

@@ -9,6 +9,7 @@
 
 #include "allocation_counter.hpp"
 #include "application/packet_fan_out.hpp"
+#include "domain/transport_packet.hpp"
 #include "refusal.hpp"
 
 using namespace qvn::application;
@@ -179,7 +180,7 @@ TEST_CASE("A reader that reads into the same buffer again makes no allocation on
     PacketFanOut fan_out(1 << 20);
     const auto reader = fan_out.subscribe();
     std::vector<std::uint8_t> buffer;
-    const auto packets = bytes(188 * 8);
+    const auto packets = bytes(qvn::domain::transport_packet_size * 8);
     for (int warm = 0; warm < 3; ++warm) {
         fan_out.publish(packets);
         REQUIRE(reader->read_into(buffer, 0ms));

@@ -157,7 +157,7 @@ private:
     [[nodiscard]] std::expected<void, ScanStartError> abandon_start(std::unique_lock<std::mutex>& lock, std::optional<Previous>& previous,
         std::uint64_t generation);
 
-    void run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
+    void run(const std::stop_token& stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
 
     /// @brief Receives the groups of the scan; a failure is reported and read from the answer.
     /// @return `Checkpoint::invalid` when the reception failed, which leaves the checkpoint unusable.

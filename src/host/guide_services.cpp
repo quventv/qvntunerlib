@@ -13,7 +13,7 @@ namespace qvn::host {
 namespace {
 
 /// @brief Gives the parts back after the precondition on their pointers holds, before anything is built on them.
-const GuideServices::Parts& checked(const GuideServices::Parts& parts)
+GuideServices::Parts checked(const GuideServices::Parts& parts)
 {
     QVN_EXPECTS(parts.diagnostics != nullptr && parts.log != nullptr);
     return parts;

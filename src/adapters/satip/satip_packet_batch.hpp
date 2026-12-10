@@ -4,7 +4,6 @@
 #include "domain/transport_packet.hpp"
 
 #include <vector>
-#include "domain/transport_packet.hpp"
 
 #include <cstddef>
 #include <cstdint>

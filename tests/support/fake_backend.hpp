@@ -200,20 +200,20 @@ private:
 class FakeBackend final : public application::TunerBackend {
 public:
     FakeBackend(std::size_t tuners, std::shared_ptr<FakeBackendState> state) : tuners_(tuners), state_(std::move(state)) {}
-    std::size_t tuners() const override
+    [[nodiscard]] std::size_t tuners() const override
     {
         raise(state_->tuners_fault);
         return tuners_;
     }
-    std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
-    std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override
+    [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
+    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override
     {
         raise(state_->reception_fault);
         state_->events = &parts.events;
         state_->time = &parts.time;
         return std::make_unique<FakeFactory>(state_);
     }
-    std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
+    [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
 
 private:
     std::size_t tuners_;
@@ -230,7 +230,7 @@ public:
         ++saved;
         return {};
     }
-    std::uint64_t generation() const noexcept override { return generation_; }
+    [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_; }
     std::expected<std::uint64_t, application::ScanGenerationError> begin_scan(std::span<const application::Channel>) noexcept override
     {
         return ++generation_;

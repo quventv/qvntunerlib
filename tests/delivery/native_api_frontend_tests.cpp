@@ -65,7 +65,7 @@ TEST_CASE("The native interface serves the guide as it stands at each request", 
 
 TEST_CASE("The native interface answers its health and nothing outside its version", "[delivery][api]")
 {
-    Served served;
+    const Served served;
     httplib::Client client("127.0.0.1", served.port);
 
     const auto health = client.Get("/api/v1/health");

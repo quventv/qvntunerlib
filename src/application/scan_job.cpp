@@ -136,7 +136,7 @@ void ScanJob::launch(Lease<ScanClaim> lease, std::uint64_t generation, ScanStatu
     status_ = std::move(next);
     committing_ = false;
     scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
-        run(std::move(stop), std::move(held), std::move(signal));
+        run(stop, std::move(held), std::move(signal));
     }, std::move(lease), std::move(publication));
 }
 
@@ -294,7 +294,7 @@ std::optional<std::chrono::steady_clock::time_point> ScanJob::interruption_insta
     }
 }
 
-void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
+void ScanJob::run(const std::stop_token& stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
 {
     ScanReport report;
     const auto checkpoint = receive(stop, lease, publication, report);

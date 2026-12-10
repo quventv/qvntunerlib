@@ -81,6 +81,7 @@ TEST_CASE("A copy shares the registry, and a catalog that was moved from may onl
 
     CHECK(copy.names() == names);
     CHECK(taken.names() == names);
+    // NOLINTNEXTLINE(bugprone-use-after-move) Justification: the case reads a moved-from object.
     CHECK_THROWS_AS(original.names(), qvn::testing::PreconditionViolation);
     original = copy;
     CHECK(original.names() == names);

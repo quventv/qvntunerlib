@@ -7,7 +7,6 @@
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_status.hpp"
-#include "domain/transport_packet.hpp"
 
 
 namespace qvn::delivery {

@@ -41,7 +41,7 @@ public:
     [[nodiscard]] std::invoke_result_t<Operation> refusing(std::string_view site, qvntuner::Error fault, Operation&& operation) const
     {
         try {
-            return operation();
+            return std::forward<Operation>(operation)();
         } catch (...) {
             note_unhandled(site);
             return std::unexpected(fault);
@@ -58,7 +58,7 @@ public:
     [[nodiscard]] std::invoke_result_t<Operation> falling_back(std::string_view site, std::invoke_result_t<Operation> fallback, Operation&& operation) const
     {
         try {
-            return operation();
+            return std::forward<Operation>(operation)();
         } catch (...) {
             note_unhandled(site);
             return fallback;
@@ -75,10 +75,10 @@ public:
     {
         try {
             if constexpr (std::is_void_v<std::invoke_result_t<Operation>>) {
-                operation();
+                std::forward<Operation>(operation)();
                 return {};
             } else {
-                return operation();
+                return std::forward<Operation>(operation)();
             }
         } catch (...) {
             note_unhandled(site);

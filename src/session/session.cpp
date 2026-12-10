@@ -146,6 +146,7 @@ std::vector<std::optional<SignalReading>> Session::signal() const
     QVN_EXPECTS(state_ != nullptr);
     const FaultBoundary boundary(*state_->diagnostics);
     std::vector<std::optional<SignalReading>> readings;
+    readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
         readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
             [&] { return ValueMapping().of(tuner, state_->signal.read(tuner)); }));
