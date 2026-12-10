@@ -16,6 +16,7 @@ add_library(qvn_delivery STATIC
     hdhomerun_discovery_responder.cpp
     hdhomerun_documents.cpp
     hdhomerun_frontend.cpp
+    json_reply.cpp
     json_text.cpp
     native_api_frontend.cpp
     system_recording_lease_ids.cpp
