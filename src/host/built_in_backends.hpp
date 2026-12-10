@@ -10,15 +10,24 @@
 
 namespace qvn::host {
 
+/// @brief Says what composition does when the decoder cannot be opened, which depends on the system and not on the program.
+enum class Composition {
+    /// @brief The composition fails with the reason, and the host stops.
+    strict,
+    /// @brief The backends that need the decoder are recorded as absent with the reason, and the others are added.
+    lenient,
+};
+
 /// @brief Fills a catalogue with every backend built into this program.
 class BuiltInBackends final {
 public:
     /// @brief Adds the backends.
     /// @param catalogue The catalogue to fill.
     /// @param failures The optional receiver for escaped native notice failures.
-    /// @return Whether a decoder is available, or why composition failed.
+    /// @param how What to do when the decoder cannot be opened.
+    /// @return Whether a decoder is available, or why composition failed; a name added twice always fails it.
     [[nodiscard]] std::expected<bool, std::string> add_to(session::BackendCatalogue& catalogue,
-        std::shared_ptr<application::LogFailureReporter> failures = {}) const;
+        std::shared_ptr<application::LogFailureReporter> failures = {}, Composition how = Composition::strict) const;
 
     /// @brief Opens runtime roles and verifies the loaded bridge revisions.
     /// @param revision The host's compiled source revision.

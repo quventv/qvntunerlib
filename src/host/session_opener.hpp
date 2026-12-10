@@ -33,13 +33,7 @@ struct HostParts {
     std::chrono::milliseconds guide_dwell{20000};
 };
 
-/// @brief Says whether the catalogue an opener holds has every backend of its build.
-enum class Completeness {
-    /// @brief Every backend of the build was added.
-    whole,
-    /// @brief A backend of the build could not be added, so a name that is held cannot be trusted to open.
-    partial,
-};
+
 
 /// @brief Opens sessions over the backends of a catalogue, with what a host gives them: the log of the caller, the data
 /// folder, the platform's probe and the system clocks.
@@ -48,13 +42,9 @@ enum class Completeness {
 class SessionOpener final {
 public:
     /// @brief Makes the opener of a catalogue.
-    /// @param backends The backends; the opener keeps its own copy.
-    /// @param completeness Whether the catalogue has every backend of its build; a partial one still answers the options and an
-    /// unknown name as a whole one does, and refuses a name it holds as `Error::backend_unavailable`.
-    explicit SessionOpener(session::BackendCatalogue backends, Completeness completeness = Completeness::whole) noexcept
-        : catalogue_(std::move(backends)), completeness_(completeness)
-    {
-    }
+    /// @param backends The backends; the opener keeps its own copy. A backend it records as absent is `Error::backend_unavailable` when
+    /// asked for, and each session that is opened writes why it is absent, at the level of a warning.
+    explicit SessionOpener(session::BackendCatalogue backends) noexcept : catalogue_(std::move(backends)) {}
 
     /// @brief Gets the catalogue the opener opens from.
     /// @return The catalogue.
@@ -74,7 +64,6 @@ public:
 
 private:
     session::BackendCatalogue catalogue_;
-    Completeness completeness_;
 };
 
 } // namespace qvn::host

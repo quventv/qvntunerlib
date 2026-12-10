@@ -103,3 +103,26 @@ TEST_CASE("Every name the catalogue holds is made, and every name it does not ho
         CHECK(std::ranges::find(held, std::string(name)) == held.end());
     }
 }
+
+TEST_CASE("A backend recorded as absent is refused as not made, with the reason kept and its name not held", "[session][backends]")
+{
+    BackendCatalogue catalogue;
+    REQUIRE(catalogue.add("held", told_maker()));
+
+    CHECK(catalogue.record_absence("lost", "bridge: unavailable; Win32 error 126"));
+    CHECK_FALSE(catalogue.record_absence("lost", "again"));
+    CHECK_FALSE(catalogue.record_absence("held", "a name that is held is not absent"));
+    CHECK_FALSE(catalogue.record_absence("", "no name"));
+
+    const auto absent = catalogue.make("lost", request());
+    const auto nobody = catalogue.make("nobody", request());
+    REQUIRE_FALSE(absent);
+    CHECK(absent.error() == BackendRefusal::not_made);
+    REQUIRE_FALSE(nobody);
+    CHECK(nobody.error() == BackendRefusal::unknown);
+    CHECK_FALSE(catalogue.holds("lost"));
+    CHECK(catalogue.names() == std::vector<std::string>{"held"});
+    REQUIRE(catalogue.absences().size() == 1);
+    CHECK(catalogue.absences().front().name == "lost");
+    CHECK(catalogue.absences().front().reason == "bridge: unavailable; Win32 error 126");
+}

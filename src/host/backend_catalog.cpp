@@ -10,7 +10,7 @@ namespace qvntuner {
 
 /// @brief Holds the opener of the build, which holds its catalogue.
 struct BackendCatalog::State {
-    State(qvn::session::BackendCatalogue catalogue, qvn::host::Completeness completeness) : opener(std::move(catalogue), completeness) {}
+    explicit State(qvn::session::BackendCatalogue catalogue) : opener(std::move(catalogue)) {}
     qvn::host::SessionOpener opener;
 };
 
@@ -18,8 +18,10 @@ struct BackendCatalog::State {
 BackendCatalog::BackendCatalog()
 {
     qvn::session::BackendCatalogue catalogue;
-    const auto completeness = qvn::host::BuiltInBackends().add_to(catalogue) ? qvn::host::Completeness::whole : qvn::host::Completeness::partial;
-    state_ = std::make_shared<const State>(std::move(catalogue), completeness);
+    // A name added twice stops the program.
+    const auto composed = qvn::host::BuiltInBackends().add_to(catalogue, {}, qvn::host::Composition::lenient);
+    QVN_EXPECTS(composed.has_value());
+    state_ = std::make_shared<const State>(std::move(catalogue));
 }
 
 BackendCatalog::BackendCatalog(const BackendCatalog& other) noexcept = default;

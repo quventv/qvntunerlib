@@ -62,7 +62,12 @@ struct Fixture {
     }
 
     [[nodiscard]] host::SessionOpener opener() const { return host::SessionOpener(catalogue); }
-    [[nodiscard]] host::SessionOpener partial_opener() const { return host::SessionOpener(catalogue, host::Completeness::partial); }
+    [[nodiscard]] host::SessionOpener partial_opener() const
+    {
+        auto partial = catalogue;
+        static_cast<void>(partial.record_absence("tsduck", "TSDuck bridge: unavailable, expected 3; Win32 error 126"));
+        return host::SessionOpener(std::move(partial));
+    }
 
     std::shared_ptr<testing::FakeBackendState> state = std::make_shared<testing::FakeBackendState>();
     session::BackendCatalogue catalogue;
@@ -182,27 +187,38 @@ TEST_CASE("The data folder is not made before something is kept, and each open m
     CHECK_FALSE(std::filesystem::exists(folder.path()));
     CHECK(fixture.made == 2);
 }
-TEST_CASE("A catalogue that lacks a backend of its build answers an unknown name and the options as a whole one does", "[host][opener][partial]")
+TEST_CASE("A backend of the build that could not be added is unavailable, and what the catalogue holds still opens", "[host][opener][partial]")
 {
     const Fixture fixture;
-    auto unlisted = options_for("no such backend");
     auto no_wait = options_for("fake");
     no_wait.lock_wait = std::chrono::milliseconds::zero();
 
-    CHECK(fixture.partial_opener().open(unlisted).error() == Error::unknown_backend);
+    CHECK(fixture.partial_opener().open(options_for("tsduck")).error() == Error::backend_unavailable);
+    CHECK(fixture.partial_opener().open(options_for("no such backend")).error() == Error::unknown_backend);
     CHECK(fixture.partial_opener().open(no_wait).error() == Error::invalid_option);
     CHECK(fixture.made == 0);
+    CHECK(fixture.partial_opener().open(options_for("fake")).has_value());
+    CHECK(fixture.made == 1);
 }
 
-TEST_CASE("A catalogue that lacks a backend of its build refuses a name it holds as unavailable and makes no backend", "[host][opener][partial]")
+TEST_CASE("Why a backend is absent is written as a warning to the sink of each session that is opened", "[host][opener][partial]")
 {
     const Fixture fixture;
+    const auto sink = std::make_shared<RecordingSink>();
+    auto options = options_for("fake");
+    options.log = sink;
 
-    const auto opened = fixture.partial_opener().open(options_for("fake"));
+    const auto first = fixture.partial_opener().open(options);
+    const auto second = fixture.partial_opener().open(options);
 
-    REQUIRE_FALSE(opened);
-    CHECK(opened.error() == Error::backend_unavailable);
-    CHECK(fixture.made == 0);
+    REQUIRE(first);
+    REQUIRE(second);
+    const std::scoped_lock lock(sink->mutex);
+    std::size_t told = 0;
+    for (const auto& [level, text] : sink->lines) {
+        if (level == qvntuner::LogSink::Level::warning && text.contains("tsduck") && text.contains("Win32 error 126")) { ++told; }
+    }
+    CHECK(told >= 1);
 }
 TEST_CASE("A backend that throws as it is made is a backend that is unavailable, and nothing leaves the call", "[host][opener]")
 {

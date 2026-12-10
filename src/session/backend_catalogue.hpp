@@ -41,6 +41,14 @@ public:
     /// @brief Makes a backend from what it is told.
     using Maker = std::function<std::unique_ptr<application::TunerBackend>(application::BackendRequest)>;
 
+    /// @brief Says why a backend of the build is not in the catalogue.
+    struct Absence {
+        /// @brief The name the backend would have been asked by.
+        std::string name;
+        /// @brief The step that failed and the code the system gave, with no path.
+        std::string reason;
+    };
+
     /// @brief Initializes a catalogue with no backend.
     BackendCatalogue() = default;
 
@@ -50,10 +58,21 @@ public:
     /// @return True for a new nonempty name and callable maker; otherwise false.
     bool add(std::string name, const Maker& maker);
 
+    /// @brief Records that a backend of the build could not be added, so that asking for it is refused as not made and the reason can be told.
+    /// @param name The name the backend would have been asked by.
+    /// @param reason The step that failed and the code the system gave; it names no path.
+    /// @return True for a new nonempty name that the catalogue does not hold; otherwise false.
+    bool record_absence(std::string name, std::string reason);
+
+    /// @brief Gets the backends of the build that could not be added.
+    /// @return The absences, in the order they were recorded.
+    [[nodiscard]] const std::vector<Absence>& absences() const noexcept { return absences_; }
+
     /// @brief Makes the backend of a name.
     /// @param name The name, matched exactly.
     /// @param request What the backend is told.
-    /// @return The nonnull backend, or `unknown` for a name the catalogue does not hold, or `not_made` for a maker that made none.
+    /// @return The nonnull backend, or `unknown` for a name the catalogue does not hold, or `not_made` for a maker that made none or a
+    /// name whose absence was recorded.
     [[nodiscard]] std::expected<std::unique_ptr<application::TunerBackend>, BackendRefusal> make(std::string_view name,
         application::BackendRequest request) const;
 
@@ -72,6 +91,7 @@ public:
 
 private:
     std::map<std::string, Maker, std::less<>> makers_;
+    std::vector<Absence> absences_;
 };
 
 } // namespace qvn::session
