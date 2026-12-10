@@ -265,7 +265,7 @@ TEST_CASE("A refresh of the guide that could not run carries the status of its r
 
 TEST_CASE("A tuner that is not open has no reading, and one that is gives each measure with its unit", "[cabi][records]")
 {
-    qvntuner::SignalReading reading{1, true, qvntuner::SignalMeasure{-52'000, qvntuner::SignalMeasure::Unit::millidecibel}, std::nullopt,
+    const qvntuner::SignalReading reading{1, true, qvntuner::SignalMeasure{-52'000, qvntuner::SignalMeasure::Unit::millidecibel}, std::nullopt,
         qvntuner::SignalMeasure{88, qvntuner::SignalMeasure::Unit::percent}};
 
     const auto absent = Records().of(0, std::nullopt);

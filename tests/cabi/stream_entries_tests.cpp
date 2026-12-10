@@ -1,5 +1,6 @@
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <thread>
@@ -14,6 +15,8 @@ using qvn::cabi::testing::open_handle;
 using qvn::cabi::testing::three_channels;
 
 namespace {
+
+constexpr std::size_t packet = QVN_TRANSPORT_PACKET_SIZE;
 
 using StreamHandle = std::unique_ptr<qvn_stream, decltype(&qvn_stream_destroy)>;
 
@@ -43,7 +46,7 @@ TEST_CASE("A viewer reads the bytes of its channel, an empty wait says idle, and
         REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
         const std::vector<std::uint8_t> bytes{1, 2, 3};
         state->publishing.load()->publish(bytes);
-        std::array<std::uint8_t, 2 * QVN_TRANSPORT_PACKET_SIZE> buffer{};
+        std::array<std::uint8_t, 2 * packet> buffer{};
         std::uint64_t written = 99;
         std::uint32_t end = 99;
 
@@ -65,7 +68,7 @@ TEST_CASE("The end of the source is final and says so", "[cabi][stream]")
     const auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
     REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
-    std::array<std::uint8_t, QVN_TRANSPORT_PACKET_SIZE> buffer{};
+    std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
     std::uint32_t end = 99;
 
@@ -81,7 +84,7 @@ TEST_CASE("A stream that outlives its session ends, can be read and is destroyed
     const auto state = std::make_shared<qvn::testing::FakeBackendState>();
     auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
-    std::array<std::uint8_t, QVN_TRANSPORT_PACKET_SIZE> buffer{};
+    std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
     std::uint32_t end = 99;
 
@@ -98,11 +101,11 @@ TEST_CASE("A buffer smaller than a transport packet and a null argument are refu
     const auto state = std::make_shared<qvn::testing::FakeBackendState>();
     const auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
-    std::array<std::uint8_t, QVN_TRANSPORT_PACKET_SIZE> buffer{};
+    std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
     std::uint32_t end = 99;
 
-    CHECK(qvn_stream_read(stream.get(), buffer.data(), QVN_TRANSPORT_PACKET_SIZE - 1, 10, &written, &end) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_stream_read(stream.get(), buffer.data(), packet - 1, 10, &written, &end) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(written == 0);
     CHECK(end == QVN_STREAM_OPEN);
     CHECK(qvn_stream_read(nullptr, buffer.data(), buffer.size(), 10, &written, &end) == QVN_STATUS_INVALID_ARGUMENT);

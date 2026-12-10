@@ -153,3 +153,8 @@ qvn_status qvn_signal_get(const qvn_signal* signal, uint64_t index, qvn_signal_r
     const auto position = static_cast<std::size_t>(index);
     return Publication().into(out, Records().of(position, signal->readings[position]));
 }
+
+void qvn_signal_destroy(qvn_signal* signal)
+{
+    delete signal;
+}
