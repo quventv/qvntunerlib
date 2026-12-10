@@ -53,79 +53,20 @@ TsduckMultiplexStream::~TsduckMultiplexStream()
     stop();
 }
 
+/// @brief Says how a reading ended: the reason when it failed, and whether it did.
+struct TsduckMultiplexStream::Ending {
+    /// @brief The reason the reading ended, meaningful once it failed or the receive gave nothing.
+    TunerError failure = TunerError::failed;
+    /// @brief Whether the reading ended on a fault or a lost signal and not on a request to stop.
+    bool failed = false;
+};
+
 std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multiplex& multiplex)
 {
     stop();
     std::promise<std::expected<void, TunerError>> tuned;
     auto answer = tuned.get_future();
-    reading_ = std::jthread([this, &multiplex, tuned = std::move(tuned)](std::stop_token stop) mutable {
-        bool announced = false;
-        auto failure = TunerError::failed;
-        bool failed = false;
-        try {
-            TsduckSession session(device_, lock_wait_, *platform_);
-            auto locked = session.tune(multiplex);
-            if (locked) { locked = session.verify_reception(multiplex); }
-            if (locked && !session.tuner().setReceiveTimeout(signal_interval)) {
-                locked = std::unexpected(TunerError::failed);
-            }
-            tuned.set_value(locked);
-            announced = true;
-            if (!locked) {
-                if (output_.diagnostic) {
-                    if (stop.stop_requested()) { output_.diagnostic->ended(); }
-                    else { output_.diagnostic->failed(locked.error()); }
-                }
-                return;
-            }
-
-            const StopRequested stop_requested(stop);
-            TsduckEventReader guide(output_.event, output_.time);
-            std::vector<ts::TSPacket> buffer(packets_per_read);
-            auto next_signal = std::chrono::steady_clock::now();
-            application::ReceptionWatch watch(lock_wait_, next_signal);
-            while (!stop.stop_requested()) {
-                const std::size_t received = session.tuner().receive(buffer.data(), buffer.size(), &stop_requested);
-                const auto now = std::chrono::steady_clock::now();
-                if (received == 0) {
-                    failure = session.failure_reason();
-                    // Silence is a fade until the watch gives up.
-                    if (failure != TunerError::no_signal || watch.lost(now)) { break; }
-                    session.clear_failure();
-                } else {
-                    const std::span<const std::uint8_t> read(buffer.front().b, received * ts::PKT_SIZE);
-                    guide.read(read);
-                    output_.packets(read);
-                    watch.received(now);
-                }
-                if (now >= next_signal) {
-                    next_signal = now + signal_interval;
-                    if (const auto reading = session.read_signal()) {
-                        output_.signal(*reading);
-                        watch.sampled(reading->locked, now);
-                    }
-                    if (watch.lost(now)) {
-                        failure = TunerError::no_signal;
-                        failed = true;
-                        break;
-                    }
-                }
-            }
-        } catch (...) {
-            failed = true;
-            if (!announced) {
-                tuned.set_value(std::unexpected(TunerError::failed));
-                if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed); }
-                return;
-            }
-        }
-        try { output_.end(); } catch (...) { failed = true; }
-        if (output_.diagnostic) {
-            if (failed || !stop.stop_requested()) { output_.diagnostic->failed(failure); }
-            else { output_.diagnostic->ended(); }
-        }
-    });
-
+    reading_ = std::jthread([this, &multiplex, tuned = std::move(tuned)](std::stop_token stop) mutable { run(stop, multiplex, tuned); });
     const auto locked = answer.get();
     if (!locked) {
         reading_.join();
@@ -133,6 +74,89 @@ std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multi
     return locked;
 }
 
+void TsduckMultiplexStream::run(std::stop_token stop, const domain::Multiplex& multiplex, std::promise<std::expected<void, TunerError>>& tuned)
+{
+    bool announced = false;
+    Ending ending;
+    try {
+        TsduckSession session(device_, lock_wait_, *platform_);
+        const auto locked = lock(session, multiplex);
+        tuned.set_value(locked);
+        announced = true;
+        if (!locked) {
+            if (!output_.diagnostic) { return; }
+            if (stop.stop_requested()) { output_.diagnostic->ended(); }
+            else { output_.diagnostic->failed(locked.error()); }
+            return;
+        }
+        ending = read(stop, session);
+    } catch (...) {
+        ending.failed = true;
+        if (!announced) {
+            tuned.set_value(std::unexpected(TunerError::failed));
+            if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed); }
+            return;
+        }
+    }
+    finish(stop, ending);
+}
+
+std::expected<void, TunerError> TsduckMultiplexStream::lock(TsduckSession& session, const domain::Multiplex& multiplex) const
+{
+    auto locked = session.tune(multiplex);
+    if (locked) { locked = session.verify_reception(multiplex); }
+    if (locked && !session.tuner().setReceiveTimeout(signal_interval)) { return std::unexpected(TunerError::failed); }
+    return locked;
+}
+
+TsduckMultiplexStream::Ending TsduckMultiplexStream::read(const std::stop_token& stop, TsduckSession& session)
+{
+    Ending ending;
+    try {
+        const StopRequested stop_requested(stop);
+        TsduckEventReader guide(output_.event, output_.time);
+        std::vector<ts::TSPacket> buffer(packets_per_read);
+        auto next_signal = std::chrono::steady_clock::now();
+        application::ReceptionWatch watch(lock_wait_, next_signal);
+        while (!stop.stop_requested()) {
+            const std::size_t received = session.tuner().receive(buffer.data(), buffer.size(), &stop_requested);
+            const auto now = std::chrono::steady_clock::now();
+            if (received == 0) {
+                ending.failure = session.failure_reason();
+                // Silence is a fade until the watch gives up.
+                if (ending.failure != TunerError::no_signal || watch.lost(now)) { break; }
+                session.clear_failure();
+            } else {
+                const std::span<const std::uint8_t> read(buffer.front().b, received * ts::PKT_SIZE);
+                guide.read(read);
+                output_.packets(read);
+                watch.received(now);
+            }
+            if (now < next_signal) { continue; }
+            next_signal = now + signal_interval;
+            if (const auto reading = session.read_signal()) {
+                output_.signal(*reading);
+                watch.sampled(reading->locked, now);
+            }
+            if (watch.lost(now)) {
+                ending.failure = TunerError::no_signal;
+                ending.failed = true;
+                break;
+            }
+        }
+    } catch (...) {
+        ending.failed = true;
+    }
+    return ending;
+}
+
+void TsduckMultiplexStream::finish(const std::stop_token& stop, Ending ending)
+{
+    try { output_.end(); } catch (...) { ending.failed = true; }
+    if (!output_.diagnostic) { return; }
+    if (ending.failed || !stop.stop_requested()) { output_.diagnostic->failed(ending.failure); }
+    else { output_.diagnostic->ended(); }
+}
 void TsduckMultiplexStream::stop() noexcept
 {
     if (reading_.joinable()) {

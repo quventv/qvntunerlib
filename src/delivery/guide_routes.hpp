@@ -1,7 +1,6 @@
 #pragma once
 
 #include <chrono>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -11,6 +10,7 @@
 #include "application/guide_store.hpp"
 #include "application/lineup_source.hpp"
 #include "application/network_clock.hpp"
+#include "application/wall_clock.hpp"
 #include "delivery/route_group.hpp"
 
 namespace qvn::delivery {
@@ -22,11 +22,11 @@ public:
     /// @param lineup The line-up served; it outlives this object.
     /// @param events The events of the guide; they outlive this object.
     /// @param network The comparison of the local clock with the broadcast time; it outlives this object.
-    /// @param clock Answers the present instant, in universal time.
+    /// @param clock Answers the present instant, in universal time; it outlives this object.
     /// @param logger The logger refusals are written to.
-    /// @exception std::invalid_argument The clock or the logger is empty.
+    /// @pre The logger is not null.
     GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
-        std::function<std::chrono::sys_seconds()> clock, std::shared_ptr<spdlog::logger> logger);
+        const application::WallClock& clock, std::shared_ptr<spdlog::logger> logger);
 
     /// @brief Mounts `GET /api/v1/guide/now` and `GET /api/v1/guide/clock`.
     /// @param server The server of the native interface.
@@ -40,7 +40,7 @@ private:
     const application::LineupSource& lineup_;
     const application::GuideEventSource& events_;
     const application::NetworkClock& network_;
-    std::function<std::chrono::sys_seconds()> clock_;
+    const application::WallClock& clock_;
     std::shared_ptr<spdlog::logger> logger_;
 };
 

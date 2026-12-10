@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/network_clock.hpp"
 #include "delivery/guide_routes.hpp"
@@ -52,7 +53,7 @@ struct Served {
     Served()
         : signal(1), api(guide, lineup, scans, recordings, "", signal, devices, std::make_shared<spdlog::logger>("test"),
               delivery::NativeApiFrontend::default_signal_pace, {},
-              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, [this] { return clock.load(); }, std::make_shared<spdlog::logger>("test"))})
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, wall, std::make_shared<spdlog::logger>("test"))})
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -65,7 +66,6 @@ struct Served {
         return nlohmann::json::parse(reply->body);
     }
 
-    std::atomic<std::chrono::sys_seconds> clock{noon};
     SetWallClock wall;
     testing::RecordingDiagnostics diagnostics;
     application::NetworkClock network{wall, diagnostics};
@@ -122,11 +122,11 @@ TEST_CASE("The answer follows the clock", "[delivery][guide][now]")
     { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "Rai 1"}, 1}}; }
     { const std::scoped_lock lock(served.events.mutex); served.events.held = {event(1, 1, noon, 1h, "Primo"), event(1, 2, noon + 1h, 1h, "Secondo")}; }
 
-    served.clock = noon + 30min;
+    served.wall.at = noon + 30min;
     const auto first = served.get();
-    served.clock = noon + 90min;
+    served.wall.at = noon + 90min;
     const auto second = served.get();
-    served.clock = noon + 3h;
+    served.wall.at = noon + 3h;
     const auto over = served.get();
 
     CHECK(first[0].at("now").at("title") == "Primo");
@@ -143,17 +143,16 @@ TEST_CASE("An empty line-up answers an empty list", "[delivery][guide][now]")
     CHECK(served.get() == nlohmann::json::array());
 }
 
-TEST_CASE("The guide routes need a clock and a logger", "[delivery][guide][now]")
+TEST_CASE("The guide routes need a logger, and refuse its absence as a violated precondition", "[delivery][guide][now][precondition]")
 {
+    const qvn::testing::PreconditionTrap trap;
     testing::SettableLineup lineup;
     SettableEvents events;
-
     SetWallClock wall;
     testing::RecordingDiagnostics diagnostics;
     const application::NetworkClock network(wall, diagnostics);
 
-    CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, {}, std::make_shared<spdlog::logger>("test")), std::invalid_argument);
-    CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, [] { return noon; }, nullptr), std::invalid_argument);
+    CHECK_THROWS_AS(delivery::GuideRoutes(lineup, events, network, wall, nullptr), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("The guide route is logged by its own name and no other path is its", "[delivery][guide][now]")
@@ -163,7 +162,7 @@ TEST_CASE("The guide route is logged by its own name and no other path is its", 
     SetWallClock wall;
     testing::RecordingDiagnostics diagnostics;
     const application::NetworkClock network(wall, diagnostics);
-    const delivery::GuideRoutes routes(lineup, events, network, [] { return noon; }, std::make_shared<spdlog::logger>("test"));
+    const delivery::GuideRoutes routes(lineup, events, network, wall, std::make_shared<spdlog::logger>("test"));
     httplib::Request now;
     now.path = "/api/v1/guide/now";
     httplib::Request other;

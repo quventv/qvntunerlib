@@ -1,6 +1,5 @@
 #include "delivery/guide_routes.hpp"
 
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -8,6 +7,7 @@
 #include "application/guide_now.hpp"
 #include "delivery/guide_documents.hpp"
 #include "delivery/json_reply.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::delivery {
 
@@ -21,10 +21,10 @@ constexpr std::string_view clock_path = "/api/v1/guide/clock";
 }
 
 GuideRoutes::GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
-    std::function<std::chrono::sys_seconds()> clock, std::shared_ptr<spdlog::logger> logger)
-    : lineup_(lineup), events_(events), network_(network), clock_(std::move(clock)), logger_(std::move(logger))
+    const application::WallClock& clock, std::shared_ptr<spdlog::logger> logger)
+    : lineup_(lineup), events_(events), network_(network), clock_(clock), logger_(std::move(logger))
 {
-    if (!clock_ || !logger_) { throw std::invalid_argument("guide routes dependencies"); }
+    QVN_EXPECTS(logger_ != nullptr);
 }
 
 void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
@@ -32,7 +32,7 @@ void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
     server.Get(std::string(now_path), [this](const httplib::Request&, httplib::Response& response) {
         const auto channels = lineup_.services();
         const auto events = events_.events();
-        const auto answers = application::GuideNowReader().read(channels, events, clock_());
+        const auto answers = application::GuideNowReader().read(channels, events, clock_.now());
         SPDLOG_LOGGER_DEBUG(logger_, "The guide on the air was served for {} channels from {} events.", channels.size(), events.size());
         const JsonReply reply(response);
         reply.uncached();

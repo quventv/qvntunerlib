@@ -47,6 +47,15 @@ public:
     [[nodiscard]] static std::uint64_t pace_of(std::span<const std::uint8_t> packets);
 
 private:
+    /// @brief Runs on the replay thread: replays, ends the stream and says how it ended.
+    /// @param stop The request to stop.
+    void run(std::stop_token stop);
+
+    /// @brief Reads the recording over and over at its pace until a stop is requested.
+    /// @param stop The request to stop.
+    /// @exception std::exception A consumer or the reading failed.
+    void replay(const std::stop_token& stop);
+
     std::filesystem::path recording_;
     StreamOutput output_;
     std::jthread replaying_;
