@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 
@@ -661,7 +662,7 @@ TEST_CASE("A description of the most components still restores", "[host][persist
 
     REQUIRE(restored.size() == 1);
     REQUIRE(restored[0].numbered.service.details.components.has_value());
-    CHECK(restored[0].numbered.service.details.components.value().size() == 4096);
+    CHECK(qvn::testing::present(restored[0].numbered.service.details.components).size() == 4096);
 }
 
 TEST_CASE("A description with more components than the bound is refused before it replaces the snapshot", "[host][persistence][details]")

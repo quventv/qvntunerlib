@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "../support/recording_diagnostics.hpp"
 #include "application/network_clock.hpp"
@@ -53,9 +54,9 @@ TEST_CASE("A local clock within the tolerance is known and is not warned about",
 
     const auto reading = rig.clock.read();
     REQUIRE(reading);
-    CHECK(reading.value().skew == 90s);
-    CHECK(reading.value().observed == noon);
-    CHECK_FALSE(reading.value().suspect());
+    CHECK(qvn::testing::present(reading).skew == 90s);
+    CHECK(qvn::testing::present(reading).observed == noon);
+    CHECK_FALSE(qvn::testing::present(reading).suspect());
     CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
 }
 
@@ -64,14 +65,14 @@ TEST_CASE("The tolerance is inclusive and the second past it is wrong, on either
     Rig rig;
 
     rig.observe(ClockReading::tolerance);
-    CHECK_FALSE(rig.clock.read().value().suspect());
+    CHECK_FALSE(qvn::testing::present(rig.clock.read()).suspect());
     rig.observe(-ClockReading::tolerance);
-    CHECK_FALSE(rig.clock.read().value().suspect());
+    CHECK_FALSE(qvn::testing::present(rig.clock.read()).suspect());
     rig.observe(ClockReading::tolerance + 1s);
-    CHECK(rig.clock.read().value().suspect());
+    CHECK(qvn::testing::present(rig.clock.read()).suspect());
     rig.observe(0s);
     rig.observe(-ClockReading::tolerance - 1s);
-    CHECK(rig.clock.read().value().suspect());
+    CHECK(qvn::testing::present(rig.clock.read()).suspect());
 }
 
 TEST_CASE("A clock that turns wrong is warned about once, and again only after it has been right", "[application][clock]")
@@ -138,8 +139,8 @@ TEST_CASE("The last observation is the one that stands", "[application][clock]")
 
     const auto reading = rig.clock.read();
     REQUIRE(reading);
-    CHECK(reading.value().skew == 7s);
-    CHECK(reading.value().observed == noon + 40s);
+    CHECK(qvn::testing::present(reading).skew == 7s);
+    CHECK(qvn::testing::present(reading).observed == noon + 40s);
 }
 
 TEST_CASE("An instant given through the observer port is compared like any other", "[application][clock]")
@@ -150,7 +151,7 @@ TEST_CASE("An instant given through the observer port is compared like any other
     observer.observe(noon + 4h);
 
     REQUIRE(rig.clock.read());
-    CHECK(rig.clock.read().value().suspect());
+    CHECK(qvn::testing::present(rig.clock.read()).suspect());
 }
 
 TEST_CASE("The observer that ignores time takes any instant and keeps none", "[application][clock]")
@@ -176,9 +177,9 @@ TEST_CASE("Observations from several threads leave a whole reading", "[applicati
     const auto reading = rig.clock.read();
 
     REQUIRE(reading);
-    CHECK(reading.value().skew >= 0s);
-    CHECK(reading.value().skew <= 3s);
-    CHECK(reading.value().observed == noon);
+    CHECK(qvn::testing::present(reading).skew >= 0s);
+    CHECK(qvn::testing::present(reading).skew <= 3s);
+    CHECK(qvn::testing::present(reading).observed == noon);
     CHECK(rig.diagnostics.count(DiagnosticLevel::info, "clock.first") == 1);
     CHECK(rig.diagnostics.count(DiagnosticLevel::trace, "clock.compared") == 800);
 }

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "application/tuned_channel_streams.hpp"
 #include "refusal.hpp"
@@ -277,7 +278,7 @@ TEST_CASE("A line-up leaves out a channel without a carrier and the second of tw
     rig.lineup.replace({channel(5, 1, rig.first), channel(5, 2, rig.second), channel(6, 3, nullptr)});
 
     REQUIRE(rig.lineup.services().size() == 1);
-    CHECK(rig.lineup.channel(5).value().numbered.service.service == ServiceId(1));
+    CHECK(qvn::testing::present(rig.lineup.channel(5)).numbered.service.service == ServiceId(1));
     CHECK_FALSE(rig.lineup.channel(6).has_value());
 }
 TEST_CASE("A recording lease holds its multiplex and keeps same-multiplex viewers", "[application][recordings]")

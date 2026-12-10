@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
@@ -12,9 +13,9 @@ TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-ra
     REQUIRE(endpoints.strength);
     REQUIRE(endpoints.quality);
     CHECK(endpoints.locked);
-    CHECK(endpoints.strength.value().value == 0);
-    CHECK(endpoints.quality.value().value == 100);
-    CHECK(endpoints.strength.value().unit == application::SignalUnit::percent);
+    CHECK(qvn::testing::present(endpoints.strength).value == 0);
+    CHECK(qvn::testing::present(endpoints.quality).value == 100);
+    CHECK(qvn::testing::present(endpoints.strength).unit == application::SignalUnit::percent);
     CHECK_FALSE(endpoints.noise_ratio);
     const auto absent = reader.read(false, "lock=none seq=0");
     CHECK_FALSE(absent.locked);
@@ -23,7 +24,7 @@ TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-ra
     const auto invalid = reader.read(true, "ss=101 snq=70");
     CHECK_FALSE(invalid.strength);
     REQUIRE(invalid.quality);
-    CHECK(invalid.quality.value().value == 70);
+    CHECK(qvn::testing::present(invalid.quality).value == 70);
     const auto duplicate = reader.read(true, "ss=75 ss=76 snq=101");
     CHECK_FALSE(duplicate.strength);
     CHECK_FALSE(duplicate.quality);
@@ -120,11 +121,11 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     REQUIRE(reading);
     CHECK(reading.value().locked);
     REQUIRE(reading.value().strength);
-    CHECK(reading.value().strength.value().value == 70);
+    CHECK(qvn::testing::present(qvn::testing::present(reading).strength).value == 70);
     CHECK_FALSE(reading.value().noise_ratio);
     REQUIRE(reading.value().quality);
-    CHECK(reading.value().quality.value().value == 65);
-    CHECK(reading.value().quality.value().unit == application::SignalUnit::percent);
+    CHECK(qvn::testing::present(qvn::testing::present(reading).quality).value == 65);
+    CHECK(qvn::testing::present(qvn::testing::present(reading).quality).unit == application::SignalUnit::percent);
     const auto until = std::chrono::steady_clock::now() + 2s;
     std::vector<std::uint8_t> bytes;
     while (bytes.empty() && std::chrono::steady_clock::now() < until) {

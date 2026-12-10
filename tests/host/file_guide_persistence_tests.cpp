@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 
@@ -264,9 +265,9 @@ TEST_CASE("A snapshot file is read whole, or says why not", "[host][guide][persi
     const auto directory = files.read(fixture.directory, 100);
 
     REQUIRE(whole);
-    CHECK(whole.value().value() == "abcdef");
+    CHECK(qvn::testing::present(whole.value()) == "abcdef");
     REQUIRE(cut);
-    CHECK(cut.value().value().size() == 4);
+    CHECK(qvn::testing::present(cut.value()).size() == 4);
     REQUIRE(absent);
     CHECK_FALSE(absent->has_value());
     REQUIRE_FALSE(directory);

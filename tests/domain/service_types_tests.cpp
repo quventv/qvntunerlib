@@ -2,6 +2,7 @@
 #include <optional>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "domain/service_types.hpp"
 
@@ -31,7 +32,7 @@ TEST_CASE("Each service type the library classifies names its kind and, when it 
             continue;
         }
         REQUIRE(meaning.has_value());
-        CHECK(meaning.value().kind == expected->second.kind);
-        CHECK(meaning.value().high_definition == expected->second.high_definition);
+        CHECK(qvn::testing::present(meaning).kind == expected->second.kind);
+        CHECK(qvn::testing::present(meaning).high_definition == expected->second.high_definition);
     }
 }

@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
+#include "../support/present.hpp"
 
 #include "domain/service_vocabulary.hpp"
 
@@ -25,7 +26,7 @@ void round_trip(Value last, Name name, Read read)
         CHECK(seen.insert(text).second);
         const auto back = read(text);
         REQUIRE(back.has_value());
-        CHECK(back.value() == value);
+        CHECK(qvn::testing::present(back) == value);
     }
     CHECK_FALSE(read("").has_value());
     CHECK_FALSE(read("no such name").has_value());

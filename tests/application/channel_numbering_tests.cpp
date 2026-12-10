@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <numeric>
 #include <random>
 #include <set>
 #include <vector>
@@ -66,7 +65,7 @@ TEST_CASE("The numbering is the same whatever order the scan found the services 
         service(1, 11, 5, 1023), service(3, 30, 6, 1023), service(1, 10, 7)};
     const auto expected = numbers_of(ChannelNumbering().number(services));
     std::vector<std::size_t> order(services.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::generate(order, [next = std::size_t{0}]() mutable { return next++; });
 
     do {
         std::vector<ScannedService> shuffled;
