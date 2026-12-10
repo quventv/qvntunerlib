@@ -19,6 +19,11 @@ namespace qvntuner {
 /// @details The session names this class as its friend. Nothing else reaches the state of a session.
 class SessionAccess final {
 public:
+    /// @brief Checks the options that need no backend: the wait for a tuner to lock.
+    /// @param options The options of the session.
+    /// @return Nothing, or `Error::invalid_option`.
+    [[nodiscard]] std::expected<void, Error> validate(const Options& options) const;
+
     /// @brief Makes a session from what it is made of.
     /// @param dependencies What it is made from; the members marked required must be set.
     /// @param options The options of the session.

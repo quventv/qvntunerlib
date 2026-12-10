@@ -1,0 +1,121 @@
+#include "host/session_opener.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include <spdlog/details/log_msg.h>
+#include <spdlog/logger.h>
+#include <spdlog/sinks/base_sink.h>
+#include <spdlog/sinks/null_sink.h>
+
+#include "application/band_plan_registry.hpp"
+#include "application/lineup_persistence.hpp"
+#include "application/log_failure_counter.hpp"
+#include "application/steady_clock.hpp"
+#include "application/wall_clock.hpp"
+#include "delivery/system_recording_lease_ids.hpp"
+#include "host/file_lineup_persistence.hpp"
+#include "host/logger_diagnostics.hpp"
+#include "host/logger_telemetry.hpp"
+#include "host/platform_device_probe.hpp"
+#include "host/repeat_log_sink.hpp"
+#include "session/error_mapping.hpp"
+#include "session/not_null.hpp"
+#include "session/session_access.hpp"
+#include "session/session_dependencies.hpp"
+
+namespace qvn::host {
+
+namespace {
+
+/// @brief Carries the lines of the library to the sink of the caller.
+class LogSinkRelay final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    explicit LogSinkRelay(std::shared_ptr<qvntuner::LogSink> sink) noexcept : sink_(std::move(sink)) {}
+
+private:
+    [[nodiscard]] static qvntuner::LogSink::Level level_of(spdlog::level::level_enum level) noexcept
+    {
+        using Level = qvntuner::LogSink::Level;
+        switch (level) {
+        case spdlog::level::trace: return Level::trace;
+        case spdlog::level::debug: return Level::debug;
+        case spdlog::level::info: return Level::info;
+        case spdlog::level::warn: return Level::warning;
+        case spdlog::level::err:
+        case spdlog::level::critical: return Level::error;
+        // The library writes at no other level.
+        case spdlog::level::off:
+        case spdlog::level::n_levels: return Level::error;
+        }
+        std::unreachable();
+    }
+
+    void sink_it_(const spdlog::details::log_msg& message) override
+    {
+        sink_->write(level_of(message.level), std::string_view(message.payload.data(), message.payload.size()));
+    }
+    void flush_() override {}
+
+    std::shared_ptr<qvntuner::LogSink> sink_;
+};
+
+/// @brief Makes the logger the session writes to: the sink of the caller behind the cap of five lines a minute, or nothing.
+std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSink>& sink)
+{
+    if (!sink) {
+        auto silent = std::make_shared<spdlog::logger>("qvntuner", std::make_shared<spdlog::sinks::null_sink_mt>());
+        silent->set_level(spdlog::level::off);
+        return silent;
+    }
+    auto capped = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{std::make_shared<LogSinkRelay>(sink)});
+    auto logger = std::make_shared<spdlog::logger>("qvntuner", std::move(capped));
+    logger->set_level(spdlog::level::trace);
+    return logger;
+}
+
+} // namespace
+
+std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvntuner::Options& options) const
+{
+    const qvntuner::SessionAccess access;
+    if (const auto valid = access.validate(options); !valid) { return std::unexpected(valid.error()); }
+    auto plans = options.plan_table.empty() ? std::expected<application::BandPlanRegistry, application::BandPlanFailure>(application::BandPlanRegistry::embedded())
+                                            : application::BandPlanRegistry::parse(options.plan_table);
+    if (!plans) { return std::unexpected(session::ErrorMapping().of(plans.error().error)); }
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    const auto log = logger_of(options.log);
+    // The port may outlive the session; it keeps its telemetry.
+    const auto lines_telemetry = std::make_shared<LoggerTelemetry>(log, failures);
+    const std::shared_ptr<LoggerDiagnostics> diagnostics(new LoggerDiagnostics(log, *lines_telemetry, failures),
+        [keep = lines_telemetry](LoggerDiagnostics* port) { delete port; });
+    auto backend = catalogue_.make(options.backend, application::BackendRequest{diagnostics, options.source, options.lock_wait});
+    if (!backend) { return std::unexpected(session::ErrorMapping().of(backend.error())); }
+    std::unique_ptr<application::LineupPersistence> persistence;
+    if (options.data_folder.empty()) {
+        persistence = std::make_unique<application::DisabledLineupPersistence>();
+    } else {
+        std::error_code ignored;
+        std::filesystem::create_directories(options.data_folder, ignored);
+        persistence = std::make_unique<FileLineupPersistence>(options.data_folder, log);
+    }
+    session::SessionDependencies dependencies{
+        .backend = session::NotNull<std::unique_ptr<application::TunerBackend>>(std::move(*backend)),
+        .persistence = session::NotNull<std::unique_ptr<application::LineupPersistence>>(std::move(persistence)),
+        .telemetry = session::NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<LoggerTelemetry>(log, failures)),
+        .ids = session::NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<delivery::SystemRecordingLeaseIds>()),
+        .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
+            std::make_shared<const application::BandPlanRegistry>(std::move(*plans))),
+        .diagnostics = session::NotNull<std::shared_ptr<application::Diagnostics>>(diagnostics),
+        .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
+        .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
+        .probe = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait})};
+    return access.assemble(std::move(dependencies), options);
+}
+
+} // namespace qvn::host

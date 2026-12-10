@@ -18,6 +18,7 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/qvntuner.hpp` | The session, its values, its errors and the version. |
 | `qvntuner/session.hpp` | `Options`, `LogSink`, `Session`, `ChannelStream`. |
 | `qvntuner/types.hpp` | `Channel`, `ScanStatus`, `SignalReading`, `Device` and the enumerations they use. |
+| `qvntuner/catalog.hpp` | `BackendCatalog`, which sessions are opened from. |
 | `qvntuner/guide.hpp` | `GuideEvent`, `GuideRating`, `ChannelGuide` and `ClockComparison`. |
 | `qvntuner/passport.hpp` | `Passport` and the enumerations of what a tuner can do. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
@@ -62,7 +63,11 @@ A fault of an internal role is written at error level with its cause. These func
 
 ## Options
 
-`Options::lock_wait` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. The entry point that opens a session from options, `Session::open`, comes with the build of the library and is not declared until it exists.
+`Options::lock_wait` is more than zero and at most sixty seconds; any other value is `Error::invalid_option`. A session is opened from a `BackendCatalog`, in the next section.
+
+## Opening a session
+
+`BackendCatalog` holds the ways of receiving this build brings. `names()` lists them in alphabetical order and `holds(name)` says whether one is there; these are the values `Options::backend` takes, since the one registry answers both. `open(options)` makes the backend the options name and a session over it: with the data folder, the plan table, the sink of the caller (behind a cap of five lines a minute for one place of the code and one level), the probe of the platform and the clocks of the system. It answers `Error::invalid_option` for an option out of range, before any backend is made, `Error::unknown_backend` for a name the catalog does not hold, `Error::backend_unavailable` for a backend that could not be made or has no tuner, and `Error::unknown_plan` or `Error::invalid_plan_table` for the plan the options name. Making a catalog opens no device, copies share what the first holds, and a catalog that was moved from may only be destroyed or assigned to.
 
 ## Server options
 

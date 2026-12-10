@@ -28,9 +28,15 @@ constexpr bool lock_wait_in_range(std::chrono::milliseconds wait) noexcept
 
 } // namespace
 
-std::expected<Session, Error> SessionAccess::assemble(qvn::session::SessionDependencies dependencies, const Options& options) const
+std::expected<void, Error> SessionAccess::validate(const Options& options) const
 {
     if (!lock_wait_in_range(options.lock_wait)) { return std::unexpected(Error::invalid_option); }
+    return {};
+}
+
+std::expected<Session, Error> SessionAccess::assemble(qvn::session::SessionDependencies dependencies, const Options& options) const
+{
+    if (const auto valid = validate(options); !valid) { return std::unexpected(valid.error()); }
     const auto diagnostics = dependencies.diagnostics.pointer();
     return qvn::session::FaultBoundary(*diagnostics).refusing("session assembly", Error::backend_unavailable, [&]() -> std::expected<Session, Error> {
         const auto names = dependencies.plans->names();

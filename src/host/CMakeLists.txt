@@ -106,6 +106,14 @@ target_include_directories(qvn_host_services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(qvn_host_services PUBLIC qvn::host_persistence qvn::host_probe qvn::delivery qvn::application spdlog::spdlog)
 qvn_target_warnings(qvn_host_services)
 
+# The catalog the public interface opens sessions from.
+add_library(qvn_host_library STATIC session_opener.cpp backend_catalog.cpp)
+add_library(qvn::host_library ALIAS qvn_host_library)
+target_include_directories(qvn_host_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(qvn_host_library PUBLIC qvn::session qvn::application PRIVATE qvn::host_backends qvn::host_persistence qvn::host_logging
+    qvn::host_probe qvn::delivery spdlog::spdlog)
+qvn_target_warnings(qvn_host_library)
+
 add_executable(qvntuner main.cpp)
 target_compile_definitions(qvntuner PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
 target_link_libraries(qvntuner PRIVATE qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_services qvn::host_logging qvn::host_probe qvn::host_sentry qvn::delivery)
