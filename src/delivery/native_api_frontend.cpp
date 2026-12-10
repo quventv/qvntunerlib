@@ -202,6 +202,13 @@ void NativeApiFrontend::mount(httplib::Server& server)
             response.set_content(signal_document(), json);
             return;
         }
+        // Each stream holds a worker for as long as it is read, so the number of streams has a ceiling.
+        if (signal_streams_.fetch_add(1) >= most_signal_streams) {
+            signal_streams_.fetch_sub(1);
+            diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A signal stream was refused: {} are open.", most_signal_streams); });
+            refuse(response, httplib::StatusCode::ServiceUnavailable_503, "signal.busy");
+            return;
+        }
         response.set_header("Cache-Control", "no-store");
         response.set_chunked_content_provider("text/event-stream", [this, first = true](std::size_t, httplib::DataSink& sink) mutable {
             try {
@@ -215,7 +222,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
                 diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "Signal stream could not continue."); });
                 return false;
             }
-        });
+        }, [this](bool) { signal_streams_.fetch_sub(1); });
     });
     server.Get("/api/v1/recordings/leases", [this](const httplib::Request& request, httplib::Response& response) {
         if (!permits_recordings(request, response)) {

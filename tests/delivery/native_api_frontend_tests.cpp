@@ -232,6 +232,79 @@ TEST_CASE("Stopping the frontend ends a signal stream still being read", "[deliv
 
     CHECK(events > 0);
 }
+
+namespace {
+
+/// @brief Reads the signal stream of a frontend until told to leave, and notes what it was answered.
+class StreamReader final {
+public:
+    explicit StreamReader(std::uint16_t port)
+        : thread_([this, port] {
+              httplib::Client client("127.0.0.1", port);
+              client.Get("/api/v1/signal", httplib::Headers{{"Accept", "text/event-stream"}}, [this](const char* data, std::size_t length) {
+                  (std::string_view(data, length).starts_with("data: ") ? streaming_ : refused_) = true;
+                  return !leave_.load();
+              });
+          })
+    {
+    }
+    ~StreamReader() { leave_ = true; }
+
+    [[nodiscard]] bool streaming() const noexcept { return streaming_; }
+    [[nodiscard]] bool answered() const noexcept { return streaming_ || refused_; }
+    void leave() { leave_ = true; thread_.join(); }
+
+private:
+    std::atomic<bool> leave_{false};
+    std::atomic<bool> streaming_{false};
+    std::atomic<bool> refused_{false};
+    std::jthread thread_;
+};
+
+/// @brief Waits up to two seconds for a reader to be answered.
+bool answered_in_time(const StreamReader& reader)
+{
+    for (int look = 0; look < 400 && !reader.answered(); ++look) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+    return reader.answered();
+}
+
+} // namespace
+
+TEST_CASE("Signal streams are capped so they cannot take every worker, and a place frees when a reader leaves", "[delivery][api]")
+{
+    Served served;
+    std::vector<std::unique_ptr<StreamReader>> readers;
+    for (unsigned count = 0; count < NativeApiFrontend::most_signal_streams; ++count) {
+        readers.push_back(std::make_unique<StreamReader>(served.port));
+        REQUIRE(answered_in_time(*readers.back()));
+        REQUIRE(readers.back()->streaming());
+    }
+
+    httplib::Client client("127.0.0.1", served.port);
+    const auto refused = client.Get("/api/v1/signal", httplib::Headers{{"Accept", "text/event-stream"}});
+    const auto health = client.Get("/api/v1/health");
+    const auto plain = client.Get("/api/v1/signal");
+
+    REQUIRE(refused);
+    CHECK(refused->status == 503);
+    CHECK(refused->body == R"({"code":"signal.busy"})");
+    REQUIRE(health);
+    CHECK(health->status == 200);
+    REQUIRE(plain);
+    CHECK(plain->status == 200);
+
+    readers.front()->leave();
+    bool taken = false;
+    for (int attempt = 0; attempt < 100 && !taken; ++attempt) {
+        auto next = std::make_unique<StreamReader>(served.port);
+        REQUIRE(answered_in_time(*next));
+        taken = next->streaming();
+        readers.push_back(std::move(next));
+        if (!taken) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+    }
+    CHECK(taken);
+}
+
 TEST_CASE("The devices are listed with what they receive, as the machine has them at each request", "[delivery][api]")
 {
     Served served;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -29,6 +30,8 @@ public:
     static constexpr std::string_view product_version = QVN_VERSION;
     /// @brief Default interval of signal events.
     static constexpr std::chrono::seconds default_signal_pace{1};
+    /// @brief The most signal event streams served at once; each holds one of the worker threads of the frontend.
+    static constexpr unsigned most_signal_streams = 8;
     /// @brief Reads the host's cumulative logger failures.
     using LogFailures = std::function<std::uint64_t()>;
     /// @brief The route groups of other areas, mounted beside the routes of this class.
@@ -83,6 +86,7 @@ private:
     const application::SignalReadings& signal_;
     const application::DeviceInventory& devices_;
     std::chrono::milliseconds signal_pace_;
+    std::atomic<unsigned> signal_streams_{0};
     LogFailures log_failures_;
     RouteGroups groups_;
 };

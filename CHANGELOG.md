@@ -33,6 +33,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Log a carrier without signal at Debug during a scan and a reception lost to the antenna or the device as a warning; Error is kept for a failure the build does not name.
 
 ### Fixed
+- Serve at most eight signal event streams at once and refuse the next with `signal.busy`, so that readers who never leave cannot take every worker of the native interface from its other routes.
 - Remove at start the unfinished snapshot files that an interrupted run left beside the line-up, which stayed there for good.
 - Find `systemctl` in the folders a Linux distribution installs it in, not in one fixed place, and write the whole service unit when the system takes it in parts.
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
