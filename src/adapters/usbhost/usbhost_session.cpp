@@ -361,6 +361,34 @@ std::optional<BridgeDescription> described(const Json& message)
     }
     return BridgeDescription{name->get<std::string>(), systems_of(*systems), capabilities_of(message)};
 }
+// Opens one role; `refusal` receives a busy bridge's answer.
+std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Diagnostics& diagnostics,
+    Json* refusal = nullptr)
+{
+    if (!socket.connect(path)) {
+        return std::unexpected(TunerError::gone);
+    }
+    const auto deadline = Clock::now() + control_wait;
+    if (!socket.send(Json{{"protocol", bridge_protocol}, {"role", role}}, deadline)) {
+        return std::unexpected(TunerError::gone);
+    }
+    const auto message = socket.line(deadline);
+    if (!message || !message->contains("protocol") || (*message)["protocol"] != bridge_protocol) {
+        diagnostics.warning(site, "The bridge did not accept protocol version {}.", bridge_protocol);
+        return std::unexpected(TunerError::failed);
+    }
+    if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {
+        return {};
+    }
+    if (message->contains("error") && ((*message)["error"] == "control.busy" || (*message)["error"] == "stream.busy")) {
+        if (refusal != nullptr) {
+            *refusal = *message;
+        }
+        return std::unexpected(TunerError::busy);
+    }
+    return std::unexpected(TunerError::failed);
+}
+
 } // namespace
 
 struct UsbHostSession::Connection {
