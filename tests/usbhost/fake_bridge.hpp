@@ -14,6 +14,7 @@
 #include <winsock2.h>
 #include <afunix.h>
 #else
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -153,9 +154,7 @@ private:
         if (socket == invalid) {
             return false;
         }
-#if !defined(_WIN32)
-        if (socket >= FD_SETSIZE) { return false; }
-#endif
+#if defined(_WIN32)
         fd_set set;
         FD_ZERO(&set);
         FD_SET(socket, &set);
@@ -163,12 +162,12 @@ private:
         timeval timeout{};
         timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(micros / 1000000);
         timeout.tv_usec = static_cast<decltype(timeout.tv_usec)>(micros % 1000000);
-#if defined(_WIN32)
-        constexpr int count = 0;
+        return ::select(0, &set, nullptr, nullptr, &timeout) > 0;
 #else
-        const int count = socket + 1;
+        // Unlike select, poll takes any descriptor.
+        pollfd watched{socket, POLLIN, 0};
+        return ::poll(&watched, 1, static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(wait).count())) > 0;
 #endif
-        return ::select(count, &set, nullptr, nullptr, &timeout) > 0;
     }
 
     std::filesystem::path path_;

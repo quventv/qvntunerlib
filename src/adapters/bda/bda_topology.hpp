@@ -19,6 +19,8 @@ struct BdaTopology {
 
 /// @brief Names the step at which the topology of a device could not be read.
 enum class BdaTopologyStep {
+    /// @brief COM could not be initialized on the calling thread.
+    initialize_com,
     /// @brief The device path is empty or not valid text.
     display_name,
     /// @brief The binding context could not be made.
@@ -39,6 +41,7 @@ enum class BdaTopologyStep {
 [[nodiscard]] constexpr std::string_view code_of(BdaTopologyStep step) noexcept
 {
     switch (step) {
+    case BdaTopologyStep::initialize_com: return "initialize_com";
     case BdaTopologyStep::display_name: return "display_name";
     case BdaTopologyStep::bind_context: return "bind_context";
     case BdaTopologyStep::parse_name: return "parse_name";
@@ -63,7 +66,7 @@ public:
     /// @brief Reads the nodes of the filter a device path names.
     /// @param path The display name of the device moniker, in UTF-8.
     /// @return The topology, or the step that failed with the system's result code.
-    /// @details COM must be initialized on the calling thread.
+    /// @details A thread that already has an apartment keeps it.
     [[nodiscard]] std::expected<BdaTopology, BdaTopologyError> read(std::string_view path) const;
 };
 

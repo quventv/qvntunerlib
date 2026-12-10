@@ -14,6 +14,15 @@ using application::ProbeStepKind;
 
 constexpr std::string_view site = "usbhost.probe";
 
+// The platform this host is built for.
+#if defined(_WIN32)
+constexpr application::PassportPlatform host_platform = application::PassportPlatform::windows;
+#elif defined(__APPLE__)
+constexpr application::PassportPlatform host_platform = application::PassportPlatform::macos;
+#else
+constexpr application::PassportPlatform host_platform = application::PassportPlatform::linux_dvb;
+#endif
+
 /// @brief Describes a delivery system as far as the bridge tells it.
 /// @param system The system.
 /// @param capabilities What the bridge said of the frontend, when it did.
@@ -57,7 +66,7 @@ std::expected<application::DevicePassport, application::TunerError> UsbHostProbe
     if (!*described) { return std::unexpected(application::TunerError::gone); }
     const BridgeDescription& description = **described;
 
-    application::DevicePassport passport{.platform = application::PassportPlatform::macos, .device = identity_of(description, ordinal),
+    application::DevicePassport passport{.platform = host_platform, .device = identity_of(description, ordinal),
         .systems = {}, .measures = {}, .tuner_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
     for (const auto system : description.systems) {
         passport.systems.push_back(reception_of(system, description.capabilities));
