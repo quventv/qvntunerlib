@@ -4,6 +4,23 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-10
+
+### Fixed
+- Replace every allocation function of the test support, including the aligned, nothrow and sized forms, so that a sanitizer sees no allocation released by another family.
+- Instrument the C programs of the tests with the sanitizers of the build, so an ASan or UBSan run no longer loads an instrumented library into an uninstrumented program.
+- Stop the systemd test from racing the first refresh of the guide against the check of the signal slot, and wait for the refusal of the initial scan of the restored console instead of reading it at the first answer.
+
+### Added
+- State a pre-release version with `QVN_VERSION_SUFFIX`, empty or `-rcNN`: the program (`qvntuner --version`, `--build-info`), the library (`qvn_version`), the telemetry release, the manifest of the package, the `qvntuner.pc` file and `qvntuner_STATED_VERSION` of the package configuration carry it; the version file of the package keeps the numbers alone. The builders for Linux, macOS and Windows take the suffix from the environment variable of the same name and refuse any other form.
+- Go on from the last build of a preset in the Linux builder with `QVN_INCREMENTAL=1`, run several presets at once with `QVN_PARALLEL_RUNS`, and take the number of jobs from one function, `qvn_machine_jobs`, in a file the layers that build the compiler do not depend on.
+- Start the host in a test with the arguments that end it (`host_process_cases`) and check its status and its text.
+- Forward the C flags of the build to the consumer of the package and admit the search paths a sanitizer build adds to a bridge.
+
+### Changed
+- Check that the USB driver in the macOS package reports the version it was built from, and record that version and its revision in the manifest.
+- Suppress the stop flag race of libhdhomerun in the ThreadSanitizer run, with its reason in `tests/tsan.supp`; the race is in the library, which writes the flag before it joins the thread that reads it.
+
 ## [0.9.6] - 2026-12-10
 
 ### Fixed
