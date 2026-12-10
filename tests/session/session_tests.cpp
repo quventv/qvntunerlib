@@ -292,3 +292,30 @@ TEST_CASE("The roles of a session are lent while it lives and follow it when it 
     CHECK(qvntuner::SessionAccess().roles_of(session) == nullptr);
     CHECK(before->backend.tuners() == 1);
 }
+
+TEST_CASE("A passport is read for a listed device, and refused for an unlisted one or where there is no probe", "[session][facade][passport]")
+{
+    const auto state = new_state();
+    state->devices = {application::TunerDevice{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, std::nullopt}};
+
+    const auto without_probe = make_session(state);
+    CHECK(without_probe.passport(0).error() == Error::passport_unavailable);
+    CHECK(without_probe.passport(1).error() == Error::unknown_device);
+
+    auto dependencies = testing::dependencies_for(state);
+    dependencies.probe = std::make_unique<testing::EchoProbe>();
+    auto probed = qvntuner::SessionAccess().assemble(std::move(dependencies), {});
+    REQUIRE(probed);
+    const auto passport = probed->passport(0);
+    REQUIRE(passport);
+    CHECK(passport->model == "Tuner");
+    CHECK(passport->vendor_id == std::optional<std::uint16_t>(0x2040));
+    CHECK(passport->ordinal == 0);
+    CHECK(probed->passport(4).error() == Error::unknown_device);
+
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->inventory_failure = application::TunerError::gone;
+    }
+    CHECK(probed->passport(0).error() == Error::tuner_gone);
+}

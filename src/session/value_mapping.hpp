@@ -5,6 +5,7 @@
 
 #include "application/channel_streams.hpp"
 #include "application/device_inventory.hpp"
+#include "application/device_passport.hpp"
 #include "application/lineup.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
@@ -53,6 +54,11 @@ public:
     /// @param device The device.
     /// @return The public device.
     [[nodiscard]] qvntuner::Device of(const application::TunerDevice& device) const;
+
+    /// @brief Maps what a probe read of one device; every enumeration is written as the code the passport document carries.
+    /// @param passport The passport.
+    /// @return The public passport.
+    [[nodiscard]] qvntuner::Passport of(const application::DevicePassport& passport) const;
 
     /// @brief Maps the end of a stream.
     /// @param end The end.

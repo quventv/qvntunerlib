@@ -167,9 +167,9 @@ public:
 
     /// @brief Reads what a tuner can do, without tuning it or writing one of its properties.
     /// @param ordinal The position of the device in the list `devices()` returns.
-    /// @return The document of the passport described in `docs/native-api.md`, or `Error::unknown_device` for a position the
-    /// list does not have, `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
-    [[nodiscard]] std::expected<std::string, Error> passport(std::size_t ordinal) const;
+    /// @return The passport, or `Error::unknown_device` for a position the list does not have,
+    /// `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
+    [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
 
 private:
     struct State;

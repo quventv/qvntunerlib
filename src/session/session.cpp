@@ -117,4 +117,23 @@ std::expected<std::vector<Device>, Error> Session::devices() const
     return devices;
 }
 
+std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
+{
+    const auto listed = devices();
+    if (!listed) { return std::unexpected(listed.error()); }
+    if (ordinal >= listed->size()) { return std::unexpected(Error::unknown_device); }
+    const auto* probe = state_->probe.get();
+    if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
+    // The public device holds every field of the inventory entry, so the probe is given the entry again.
+    const Device& device = (*listed)[ordinal];
+    const qvn::application::TunerDevice entry{device.name, device.detail, device.systems, device.vendor_id, device.product_id};
+    std::expected<qvn::application::DevicePassport, qvn::application::TunerError> read = std::unexpected(qvn::application::TunerError::failed);
+    try {
+        read = probe->probe(entry, ordinal);
+    } catch (...) {
+        SPDLOG_LOGGER_ERROR(state_->log, "The passport of a tuner could not complete.");
+    }
+    if (!read) { return std::unexpected(ErrorMapping().of(read.error())); }
+    return ValueMapping().of(*read);
+}
 } // namespace qvntuner

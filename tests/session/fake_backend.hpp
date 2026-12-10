@@ -175,6 +175,18 @@ private:
     std::atomic<std::uint64_t> generation_{0};
 };
 
+/// @brief A probe that reads nothing but the device it is given, as its model and identifiers.
+class EchoProbe final : public application::DeviceCapabilityProbe {
+public:
+    std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice& device, std::size_t ordinal) const override
+    {
+        return application::DevicePassport{.platform = application::PassportPlatform::linux_dvb,
+            .device = {.ordinal = ordinal, .vendor_id = device.vendor_id, .product_id = device.product_id,
+                .model = application::DeviceText(device.name), .driver = {}},
+            .systems = {}, .measures = {}, .shared_demodulator_group = std::nullopt, .steps = {}, .notices = {}, .trial = std::nullopt};
+    }
+};
+
 class QuietTelemetry final : public application::Telemetry {
 public:
     void report(application::TelemetryLevel, std::string_view, std::string_view) override {}
