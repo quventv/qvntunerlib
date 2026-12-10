@@ -40,7 +40,11 @@
   ],
   "buildPresets": [
     { "name": "msvc", "configurePreset": "msvc" },
-    { "name": "msvc-fuzz", "configurePreset": "msvc-fuzz" },
+    {
+      "name": "msvc-fuzz",
+      "configurePreset": "msvc-fuzz",
+      "targets": ["qvn_fuzzers"]
+    },
     { "name": "gcc", "configurePreset": "gcc" },
     { "name": "gcc-asan", "configurePreset": "gcc-asan" },
     { "name": "gcc-tsan", "configurePreset": "gcc-tsan" },

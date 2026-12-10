@@ -22,6 +22,7 @@ add_library(qvn_delivery STATIC
     system_recording_lease_ids.cpp
     recording_lease_documents.cpp
     scan_request_documents.cpp
+    server_sent_events.cpp
     teletext_documents.cpp
     teletext_feeds.cpp
     teletext_routes.cpp
