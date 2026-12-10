@@ -496,7 +496,8 @@ TEST_CASE("A signal that interrupts the wait for the USB bridge does not end the
         fake.close(stream);
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 2s);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 2s, diagnostics);
     {
         const AlarmEveryMillisecond alarm;
         CHECK(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
