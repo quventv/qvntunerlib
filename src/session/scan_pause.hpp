@@ -18,6 +18,9 @@ public:
     /// @details A wake that came before the wait began does not end it.
     void wait();
 
+    /// @brief Waits as `wait` does; a scan holds the pause as the callable that waits before it asks a busy tuner again.
+    void operator()() { wait(); }
+
     /// @brief Ends every wait under way.
     void wake() noexcept;
 

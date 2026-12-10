@@ -22,14 +22,18 @@ std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::rea
 {
     const std::scoped_lock lock(mutex_);
     if (!inner_) { return std::unexpected(application::StreamEnd::source_ended); }
-    try {
-        return inner_->read(wait);
-    } catch (...) {
-        FaultBoundary(log_).note_unhandled("channel stream read");
+    bool completed = false;
+    auto bytes = FaultBoundary(log_).falling_back("channel stream read", std::expected<std::vector<std::uint8_t>, application::StreamEnd>(
+        std::unexpected(application::StreamEnd::source_ended)), [&] {
+        auto got = inner_->read(wait);
+        completed = true;
+        return got;
+    });
+    if (!completed) {
         inner_.reset();
         closed_ = true;
-        return std::unexpected(application::StreamEnd::source_ended);
     }
+    return bytes;
 }
 
 void OpenStream::close() noexcept

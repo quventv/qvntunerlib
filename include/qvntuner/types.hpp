@@ -137,14 +137,4 @@ enum class StreamEnd {
     idle,
 };
 
-/// @brief Describes a tuner held for a recording.
-struct RecordingLease {
-    /// @brief The opaque identifier of the lease, valid within the session that made it.
-    std::string id;
-    /// @brief The number of the channel the lease holds.
-    std::uint32_t channel;
-    /// @brief The zero-based index of the tuner the lease holds.
-    std::size_t tuner;
-};
-
 } // namespace qvntuner

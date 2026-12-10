@@ -111,7 +111,7 @@ TEST_CASE("A tuner that is not open has no reading, and an open one keeps its me
     CHECK(ValueMapping().of(SignalUnit::counter) == qvntuner::SignalMeasure::Unit::counter);
 }
 
-TEST_CASE("A device, the end of a stream and a recording lease map field for field", "[session][values]")
+TEST_CASE("A device and the end of a stream map field for field", "[session][values]")
 {
     const auto device = ValueMapping().of(application::TunerDevice{"Tuner \"A\"", "usb\\1", {"DVB-T", "DVB-T2"}, std::uint16_t{0x2040}, std::nullopt});
     CHECK(device.name == "Tuner \"A\"");
@@ -124,11 +124,6 @@ TEST_CASE("A device, the end of a stream and a recording lease map field for fie
     CHECK(ValueMapping().of(StreamEnd::source_ended) == qvntuner::StreamEnd::source_ended);
     CHECK(ValueMapping().of(StreamEnd::too_slow) == qvntuner::StreamEnd::too_slow);
     CHECK(ValueMapping().of(StreamEnd::idle) == qvntuner::StreamEnd::idle);
-
-    const auto lease = ValueMapping().of(application::RecordingLease{"0123", 12, 1});
-    CHECK(lease.id == "0123");
-    CHECK(lease.channel == 12);
-    CHECK(lease.tuner == 1);
 }
 
 TEST_CASE("A passport keeps every field it read and nothing it did not", "[session][values]")

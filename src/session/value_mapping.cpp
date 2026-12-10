@@ -32,7 +32,7 @@ qvntuner::LineupOrigin ValueMapping::of(application::LineupOrigin origin) const 
     case LineupOrigin::restored: return qvntuner::LineupOrigin::restored;
     case LineupOrigin::scanned: return qvntuner::LineupOrigin::scanned;
     }
-    return qvntuner::LineupOrigin::empty;
+    std::unreachable();
 }
 
 qvntuner::ScanOutcome ValueMapping::of(application::ScanOutcome outcome) const noexcept
@@ -44,7 +44,7 @@ qvntuner::ScanOutcome ValueMapping::of(application::ScanOutcome outcome) const n
     case ScanOutcome::interrupted: return qvntuner::ScanOutcome::interrupted;
     case ScanOutcome::nothing_found: return qvntuner::ScanOutcome::nothing_found;
     }
-    return qvntuner::ScanOutcome::none;
+    std::unreachable();
 }
 
 qvntuner::ScanStatus ValueMapping::of(const application::ScanStatus& status) const
@@ -71,7 +71,7 @@ qvntuner::SignalMeasure::Unit ValueMapping::of(application::SignalUnit unit) con
     case SignalUnit::percent: return qvntuner::SignalMeasure::Unit::percent;
     case SignalUnit::millidecibel: return qvntuner::SignalMeasure::Unit::millidecibel;
     }
-    return qvntuner::SignalMeasure::Unit::counter;
+    std::unreachable();
 }
 
 std::optional<qvntuner::SignalReading> ValueMapping::of(std::size_t tuner, const std::optional<application::SignalReading>& reading) const
@@ -95,7 +95,7 @@ qvntuner::PassportPlatform ValueMapping::of(application::PassportPlatform value)
     case Internal::macos: return qvntuner::PassportPlatform::macos;
     case Internal::network: return qvntuner::PassportPlatform::network;
     }
-    return qvntuner::PassportPlatform::windows;
+    std::unreachable();
 }
 
 qvntuner::DeliverySystem ValueMapping::of(application::DeliverySystem value) const noexcept
@@ -122,7 +122,7 @@ qvntuner::DeliverySystem ValueMapping::of(application::DeliverySystem value) con
     case Internal::dab: return qvntuner::DeliverySystem::dab;
     case Internal::dss: return qvntuner::DeliverySystem::dss;
     }
-    return qvntuner::DeliverySystem::dvb_s;
+    std::unreachable();
 }
 
 qvntuner::Modulation ValueMapping::of(application::Modulation value) const noexcept
@@ -138,7 +138,7 @@ qvntuner::Modulation ValueMapping::of(application::Modulation value) const noexc
     case Internal::vsb_8: return qvntuner::Modulation::vsb_8;
     case Internal::vsb_16: return qvntuner::Modulation::vsb_16;
     }
-    return qvntuner::Modulation::qpsk;
+    std::unreachable();
 }
 
 qvntuner::MeasureKind ValueMapping::of(application::MeasureKind value) const noexcept
@@ -150,7 +150,7 @@ qvntuner::MeasureKind ValueMapping::of(application::MeasureKind value) const noe
     case Internal::snr: return qvntuner::MeasureKind::snr;
     case Internal::ber: return qvntuner::MeasureKind::ber;
     }
-    return qvntuner::MeasureKind::strength;
+    std::unreachable();
 }
 
 qvntuner::MeasureUnit ValueMapping::of(application::MeasureUnit value) const noexcept
@@ -163,7 +163,7 @@ qvntuner::MeasureUnit ValueMapping::of(application::MeasureUnit value) const noe
     case Internal::raw: return qvntuner::MeasureUnit::raw;
     case Internal::count: return qvntuner::MeasureUnit::count;
     }
-    return qvntuner::MeasureUnit::dbm;
+    std::unreachable();
 }
 
 qvntuner::MeasureScale ValueMapping::of(application::MeasureScale value) const noexcept
@@ -174,7 +174,7 @@ qvntuner::MeasureScale ValueMapping::of(application::MeasureScale value) const n
     case Internal::uncalibrated: return qvntuner::MeasureScale::uncalibrated;
     case Internal::unknown: return qvntuner::MeasureScale::unknown;
     }
-    return qvntuner::MeasureScale::calibrated;
+    std::unreachable();
 }
 
 qvntuner::MeasureSource ValueMapping::of(application::MeasureSource value) const noexcept
@@ -187,7 +187,7 @@ qvntuner::MeasureSource ValueMapping::of(application::MeasureSource value) const
     case Internal::usb_socket: return qvntuner::MeasureSource::usb_socket;
     case Internal::sat_ip: return qvntuner::MeasureSource::sat_ip;
     }
-    return qvntuner::MeasureSource::bda_vendor;
+    std::unreachable();
 }
 
 qvntuner::ProbeStepKind ValueMapping::of(application::ProbeStepKind value) const noexcept
@@ -202,7 +202,7 @@ qvntuner::ProbeStepKind ValueMapping::of(application::ProbeStepKind value) const
     case Internal::vendor_registry: return qvntuner::ProbeStepKind::vendor_registry;
     case Internal::trial: return qvntuner::ProbeStepKind::trial;
     }
-    return qvntuner::ProbeStepKind::open;
+    std::unreachable();
 }
 
 qvntuner::ProbeResult ValueMapping::of(application::ProbeResult value) const noexcept
@@ -214,7 +214,7 @@ qvntuner::ProbeResult ValueMapping::of(application::ProbeResult value) const noe
     case Internal::failed: return qvntuner::ProbeResult::failed;
     case Internal::skipped: return qvntuner::ProbeResult::skipped;
     }
-    return qvntuner::ProbeResult::ok;
+    std::unreachable();
 }
 
 qvntuner::PassportNotice ValueMapping::of(application::PassportNotice value) const noexcept
@@ -227,7 +227,7 @@ qvntuner::PassportNotice ValueMapping::of(application::PassportNotice value) con
     case Internal::unknown_delivery_system: return qvntuner::PassportNotice::unknown_delivery_system;
     case Internal::statistics_not_reported: return qvntuner::PassportNotice::statistics_not_reported;
     }
-    return qvntuner::PassportNotice::bda_unknown;
+    std::unreachable();
 }
 
 
@@ -294,12 +294,7 @@ qvntuner::StreamEnd ValueMapping::of(application::StreamEnd end) const noexcept
     case StreamEnd::too_slow: return qvntuner::StreamEnd::too_slow;
     case StreamEnd::idle: return qvntuner::StreamEnd::idle;
     }
-    return qvntuner::StreamEnd::source_ended;
-}
-
-qvntuner::RecordingLease ValueMapping::of(const application::RecordingLease& lease) const
-{
-    return qvntuner::RecordingLease{lease.id, lease.channel, lease.tuner};
+    std::unreachable();
 }
 
 } // namespace qvn::session

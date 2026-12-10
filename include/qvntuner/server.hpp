@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "qvntuner/error.hpp"
@@ -13,6 +14,14 @@
 #include "qvntuner/session.hpp"
 
 namespace qvntuner {
+
+/// @brief Holds what the SAT>IP frontend is made from.
+struct SatIpOptions {
+    /// @brief The RTSP port of the frontend; zero takes a free port.
+    std::uint16_t rtsp_port = 8554;
+    /// @brief The HTTP port of the description of the device; zero takes a free port.
+    std::uint16_t description_port = 8555;
+};
 
 /// @brief Holds what the network frontends of a session are made from.
 struct ServerOptions {
@@ -30,12 +39,8 @@ struct ServerOptions {
     std::uint32_t device_id = 0x10AB12CD;
     /// @brief Whether discovery requests on the network are answered.
     bool discovery = false;
-    /// @brief Whether the SAT>IP frontend is served; its ports are `satip_port` and `satip_description_port`.
-    bool satip = false;
-    /// @brief The RTSP port of the SAT>IP frontend; zero takes a free port.
-    std::uint16_t satip_port = 8554;
-    /// @brief The HTTP port of the SAT>IP device description; zero takes a free port.
-    std::uint16_t satip_description_port = 8555;
+    /// @brief The SAT>IP frontend, served when this holds a value.
+    std::optional<SatIpOptions> satip{};
 };
 
 /// @brief The HDHomeRun, native HTTP and SAT>IP frontends of a session.

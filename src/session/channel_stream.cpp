@@ -1,6 +1,7 @@
 #include <utility>
 
 #include "session/channel_stream_state.hpp"
+#include "session/precondition.hpp"
 #include "session/value_mapping.hpp"
 
 namespace qvntuner {
@@ -15,7 +16,7 @@ ChannelStream::~ChannelStream() = default;
 
 std::expected<std::vector<std::uint8_t>, StreamEnd> ChannelStream::read(std::chrono::milliseconds wait)
 {
-    if (!state_) { return std::unexpected(StreamEnd::source_ended); }
+    QVN_EXPECTS(state_ != nullptr);
     auto bytes = state_->stream->read(wait);
     if (!bytes) { return std::unexpected(qvn::session::ValueMapping().of(bytes.error())); }
     return std::move(*bytes);

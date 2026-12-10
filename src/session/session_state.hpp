@@ -2,7 +2,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <memory>
+#include <string_view>
+#include <vector>
 
 #include <spdlog/logger.h>
 
@@ -42,6 +45,19 @@ struct qvntuner::Session::State {
 
     State(const State&) = delete;
     State& operator=(const State&) = delete;
+
+    /// @brief Starts the scan of the plan the session is configured with, which resumes an interrupted one.
+    /// @return Nothing once under way, or the reason it did not start.
+    [[nodiscard]] std::expected<void, Error> start_configured_scan();
+
+    /// @brief Starts the scan of a plan of the table, which never resumes one.
+    /// @param name The name of the plan.
+    /// @return Nothing once under way, or the reason it did not start.
+    [[nodiscard]] std::expected<void, Error> start_named_scan(std::string_view name);
+
+    /// @brief Lists the tuners of the machine as the inventory describes them, once, for every function that needs them.
+    /// @return The entries, or the reason the inventory could not be read.
+    [[nodiscard]] std::expected<std::vector<qvn::application::TunerDevice>, Error> inventory_entries() const;
 
     std::shared_ptr<spdlog::logger> log;
     std::unique_ptr<qvn::application::TunerBackend> backend;

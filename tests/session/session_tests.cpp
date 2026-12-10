@@ -8,7 +8,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "application/scan_job.hpp"
+#include "application/tuned_channel_streams.hpp"
 #include "fake_backend.hpp"
+#include "precondition_trap.hpp"
+#include "session/not_null.hpp"
 #include "session/session_access.hpp"
 
 using namespace std::chrono_literals;
@@ -53,7 +57,7 @@ bool within_two_seconds(Condition condition)
 
 } // namespace
 
-TEST_CASE("A session is refused for an option out of range, a missing part or a plan the table lacks", "[session][facade]")
+TEST_CASE("A session is refused for an option out of range or a plan the table lacks", "[session][facade]")
 {
     const auto state = new_state();
     qvntuner::Options slow;
@@ -67,16 +71,6 @@ TEST_CASE("A session is refused for an option out of range, a missing part or a 
     CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state), none).error() == Error::invalid_option);
     CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state), unknown).error() == Error::unknown_plan);
     CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state, {}, 0), {}).error() == Error::backend_unavailable);
-
-    auto missing = testing::dependencies_for(state);
-    missing.persistence.reset();
-    CHECK(qvntuner::SessionAccess().assemble(std::move(missing), {}).error() == Error::invalid_option);
-    auto no_plans = testing::dependencies_for(state);
-    no_plans.plans.reset();
-    CHECK(qvntuner::SessionAccess().assemble(std::move(no_plans), {}).error() == Error::invalid_option);
-    auto no_log = testing::dependencies_for(state);
-    no_log.log.reset();
-    CHECK(qvntuner::SessionAccess().assemble(std::move(no_log), {}).error() == Error::invalid_option);
 }
 
 TEST_CASE("The plans of the table are listed in its order, and the session asks the first when none is named", "[session][facade]")
@@ -242,30 +236,62 @@ TEST_CASE("A stream is ended for good by the end of its source", "[session][faca
     CHECK(read.error() == qvntuner::StreamEnd::source_ended);
 }
 
-TEST_CASE("A recording is held, opened for its own channel only, and released twice without a fault", "[session][facade][recording]")
+TEST_CASE("A recording is held, opened, released twice without a fault, and then gone", "[session][facade][recording]")
 {
     const auto state = new_state();
     auto session = make_session(state, three_channels());
 
-    const auto lease = session.take_recording(12);
+    auto lease = session.take_recording(12);
     REQUIRE(lease);
-    CHECK(lease->channel == 12);
-    CHECK_FALSE(lease->id.empty());
+    CHECK(lease->channel() == 12);
+    CHECK_FALSE(lease->id().empty());
     CHECK(session.take_recording(99).error() == Error::unknown_channel);
+    {
+        const auto stream = session.open_recording(*lease);
+        CHECK(stream);
+    }
 
-    auto wrong = *lease;
-    wrong.channel = 3;
-    CHECK(session.open_recording(wrong).error() == Error::lease_channel_mismatch);
-    auto unknown = *lease;
-    unknown.id = "absent";
-    CHECK(session.open_recording(unknown).error() == Error::lease_unknown);
-    const auto stream = session.open_recording(*lease);
-    CHECK(stream);
-
-    CHECK(session.release_recording(lease->id));
-    CHECK(session.release_recording(lease->id));
+    CHECK(lease->release());
+    CHECK(lease->release());
+    CHECK(session.open_recording(*lease).error() == Error::lease_unknown);
 }
 
+TEST_CASE("A recording lease gives its tuner back when it is destroyed or moved over", "[session][facade][recording]")
+{
+    const auto state = new_state();
+    auto session = make_session(state,
+        {restored_channel(12, 2, 546'000'000), restored_channel(40, 3, 682'000'000), restored_channel(50, 4, 722'000'000)}, 2);
+    {
+        auto first = session.take_recording(12);
+        auto second = session.take_recording(40);
+        REQUIRE(first);
+        REQUIRE(second);
+        CHECK(session.take_recording(50).error() == Error::tuner_busy);
+
+        *first = std::move(*second);
+
+        CHECK(first->channel() == 40);
+        auto third = session.take_recording(50);
+        CHECK(third);
+    }
+    // Every lease above is gone: both tuners are free for two other multiplexes.
+    auto again = session.take_recording(12);
+    auto other = session.take_recording(50);
+    CHECK(again);
+    CHECK(other);
+}
+TEST_CASE("A recording lease that outlives its session is void and still releases and dies safely", "[session][facade][recording]")
+{
+    const auto state = new_state();
+    auto session = std::make_unique<Session>(make_session(state, three_channels()));
+    auto lease = session->take_recording(12);
+    REQUIRE(lease);
+
+    session.reset();
+
+    CHECK(lease->release());
+    CHECK(lease->channel() == 12);
+}
 TEST_CASE("A recording takes the only tuner from a viewer, which is then told its source ended", "[session][facade][recording]")
 {
     const auto state = new_state();
@@ -371,7 +397,7 @@ TEST_CASE("A reception that throws while a recording opens is a tuner failure", 
     const auto fault = GENERATE(testing::Fault::runtime, testing::Fault::invalid);
     const auto state = new_state();
     auto session = make_session(state, three_channels());
-    const auto lease = session.take_recording(12);
+    auto lease = session.take_recording(12);
     REQUIRE(lease);
     state->stream_fault = fault;
 
@@ -379,7 +405,7 @@ TEST_CASE("A reception that throws while a recording opens is a tuner failure", 
 
     REQUIRE_FALSE(opened);
     CHECK(opened.error() == Error::tuner_failed);
-    CHECK(session.release_recording(lease->id));
+    CHECK(lease->release());
 }
 
 TEST_CASE("A filter that throws while a stream is read ends the stream and does not reach the reader", "[session][facade][faults]")
@@ -474,7 +500,7 @@ TEST_CASE("Many threads using one session at once break nothing", "[session][fac
                     case 1: static_cast<void>(session.scan_status()); static_cast<void>(session.plans()); break;
                     case 2: static_cast<void>(session.start_scan("one")); session.stop_scan(); break;
                     case 3: if (auto stream = session.open_channel(3)) { ++opened; static_cast<void>(stream->read(0ms)); } break;
-                    case 4: if (const auto lease = session.take_recording(40)) { static_cast<void>(session.release_recording(lease->id)); } break;
+                    case 4: if (auto lease = session.take_recording(40)) { static_cast<void>(lease->release()); } break;
                     default: static_cast<void>(session.signal()); static_cast<void>(session.guide_xmltv()); static_cast<void>(session.devices()); break;
                     }
                 }
@@ -485,4 +511,78 @@ TEST_CASE("Many threads using one session at once break nothing", "[session][fac
     session.stop_scan();
     CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
     CHECK(session.channels().size() >= 3);
+}
+TEST_CASE("A required part of a session cannot be null", "[session][facade][preconditions]")
+{
+    const testing::PreconditionTrap trap;
+
+    CHECK_THROWS_AS(qvn::session::NotNull<std::unique_ptr<application::Telemetry>>(nullptr), testing::PreconditionViolation);
+    CHECK_THROWS_AS(qvn::session::NotNull<std::shared_ptr<spdlog::logger>>(nullptr), testing::PreconditionViolation);
+    CHECK_NOTHROW(qvn::session::NotNull<std::shared_ptr<int>>(std::make_shared<int>(3)));
+}
+
+TEST_CASE("A session that was moved from may only be destroyed or assigned to", "[session][facade][preconditions]")
+{
+    const testing::PreconditionTrap trap;
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    auto taker = std::move(session);
+
+    CHECK_THROWS_AS(session.channels(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.lineup_origin(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.start_scan(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.scan_status(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.plans(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.open_channel(3), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.take_recording(3), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.guide_xmltv(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.signal(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.devices(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(session.passport(0), testing::PreconditionViolation);
+    session = std::move(taker);
+    CHECK(session.channels().size() == 3);
+}
+
+TEST_CASE("A stream and a lease that were moved from may only be destroyed or assigned to", "[session][facade][preconditions]")
+{
+    const testing::PreconditionTrap trap;
+    const auto state = new_state();
+    auto session = make_session(state, three_channels());
+    auto stream = session.open_channel(3);
+    auto lease = session.take_recording(12);
+    REQUIRE(stream);
+    REQUIRE(lease);
+    auto taken_stream = std::move(*stream);
+    auto taken_lease = std::move(*lease);
+
+    CHECK_THROWS_AS(stream->read(1ms), testing::PreconditionViolation);
+    CHECK_THROWS_AS(lease->id(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(lease->channel(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(lease->tuner(), testing::PreconditionViolation);
+    CHECK_THROWS_AS(lease->release(), testing::PreconditionViolation);
+    CHECK(taken_lease.channel() == 12);
+}
+
+TEST_CASE("The roles of a session each answer as the part they stand for", "[session][facade][access]")
+{
+    const auto state = new_state();
+    auto session = make_session(state, three_channels(), 2);
+    const auto* roles = qvntuner::SessionAccess().roles_of(session);
+    REQUIRE(roles);
+
+    CHECK(roles->lineup.snapshot().size() == 3);
+    CHECK(static_cast<const application::ScanStatusSource*>(&roles->scan_control) == &roles->scan_status);
+    CHECK(dynamic_cast<application::ScanJob*>(&roles->scan_control) == dynamic_cast<application::ScanJob*>(&roles->scan_plans));
+    const auto* viewers = dynamic_cast<application::TunedChannelStreams*>(&roles->channels);
+    REQUIRE(viewers != nullptr);
+    CHECK(viewers == dynamic_cast<application::TunedChannelStreams*>(&roles->recordings));
+    CHECK(viewers == dynamic_cast<application::TunedChannelStreams*>(&roles->multiplexes));
+    CHECK(roles->signal.tuners() == 2);
+    CHECK(roles->backend.tuners() == 2);
+    CHECK(roles->inventory.list().has_value());
+    CHECK(roles->probe == nullptr);
+    CHECK(roles->plans.names() == std::vector<std::string_view>{"one"});
+    CHECK(roles->carrier_plan.groups().size() == 1);
+    CHECK(roles->guide.document().find("<tv") != std::string::npos);
+    CHECK(roles->log != nullptr);
 }

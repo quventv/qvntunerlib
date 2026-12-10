@@ -47,7 +47,8 @@ public:
 
     /// @brief Gets a plan by name.
     /// @param name The name, compared exactly.
-    /// @return The plan, or `BandPlanError::unknown_plan`.
+    /// @return The plan, which holds at least one carrier group since a table refuses a block of no channels, or
+    /// `BandPlanError::unknown_plan`.
     [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(std::string_view name) const;
 
 private:

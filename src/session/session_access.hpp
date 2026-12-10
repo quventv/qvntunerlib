@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "application/channel_streams.hpp"
+#include "application/recording_leases.hpp"
 #include "qvntuner/error.hpp"
 #include "qvntuner/session.hpp"
 #include "session/roles.hpp"
@@ -30,6 +31,12 @@ public:
     /// @return The public stream, or the refusal as a public error.
     [[nodiscard]] std::expected<ChannelStream, Error> stream_of(const Session& session,
         std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const;
+
+    /// @brief Makes the public lease of a recording an internal role held, which gives the tuner back when it is released.
+    /// @param session The session that holds the recording.
+    /// @param lease The recording as the internal role describes it.
+    /// @return The public lease; it holds the session only weakly, so it is void once the session is gone.
+    [[nodiscard]] RecordingLease lease_of(const Session& session, const qvn::application::RecordingLease& lease) const;
 
     /// @brief Holds the state of a session and its roles, so that a component built over the session keeps them alive.
     struct Hold {

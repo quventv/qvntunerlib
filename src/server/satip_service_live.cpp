@@ -17,9 +17,9 @@ class LiveSatIpService final : public SatIpService {
 public:
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
-        if (!options.satip) { return {}; }
+        if (!options.satip.has_value()) { return {}; }
         frontend_ = std::make_unique<qvn::delivery::SatIpFrontend>(roles.multiplexes, roles.signal, roles.log);
-        const auto rtsp_port = frontend_->start(options.listen, options.satip_port);
+        const auto rtsp_port = frontend_->start(options.listen, options.satip->rtsp_port);
         if (!rtsp_port) { return refuse(roles, "SAT>IP", rtsp_port.error()); }
         description_ = qvn::delivery::SatIpDeviceDescription::make(options.device_id, options.name, *rtsp_port, roles.carrier_plan, roles.backend.tuners());
         if (!description_) {
@@ -27,7 +27,7 @@ public:
             return std::unexpected(Error::invalid_option);
         }
         description_frontend_ = std::make_unique<qvn::delivery::SatIpDescriptionFrontend>(*description_, roles.log);
-        const auto http_port = description_frontend_->start(options.listen, options.satip_description_port);
+        const auto http_port = description_frontend_->start(options.listen, options.satip->description_port);
         if (!http_port) { return refuse(roles, "SAT>IP description", http_port.error()); }
         if (options.discovery) { announce(roles, options, *http_port); }
         return {};

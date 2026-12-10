@@ -313,11 +313,7 @@ bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httpl
             refuse(response, status_of(made.error()), application::code_of(made.error()));
             return false;
         }
-        if ((*made)->groups().empty()) {
-            diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "A plan of the table holds no carrier group."); });
-            refuse(response, status_of(application::BandPlanError::empty), application::code_of(application::BandPlanError::empty));
-            return false;
-        }
+
         started = choice->control.start(*made);
     }
     if (started) { return true; }

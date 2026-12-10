@@ -23,6 +23,10 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/server.hpp` | `Server` and `ServerOptions`, in the `qvntuner::server` component. |
 | `qvntuner/export.hpp` | `QVNTUNER_API`. |
 
+## Moved-from objects
+
+A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved from may only be destroyed or assigned to. Any other call on it fails a precondition and ends the program; the check is in every build.
+
 ## Threads
 
 | Member | Rule |

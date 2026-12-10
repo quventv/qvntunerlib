@@ -21,12 +21,14 @@
 /// @brief The public interface of the library.
 /// @details Requires C++23. The compiler the guarantees of the project name is GCC 16.2; on macOS it is AppleClang.
 /// A function that can fail returns `std::expected` and throws nothing; only `std::bad_alloc` can leave a function.
+/// A session, a stream, a lease or a server that was moved from may only be destroyed or assigned to; any other call on it
+/// fails a precondition, which ends the program.
 namespace qvntuner {
 
 /// @brief Receives the lines the library writes.
 /// @details The library calls a sink from any of its threads, so an implementation must be safe for concurrent use.
-/// It lets at most five lines a minute through for one place of the code and one level, which keeps a failure that
-/// repeats from flooding the sink.
+/// The library hands the sink at most five lines a minute for one place of the code and one level, so a failure that
+/// repeats does not flood it.
 class LogSink {
 public:
     /// @brief Names the importance of a line.
@@ -52,11 +54,9 @@ public:
     virtual void write(Level level, std::string_view message) noexcept = 0;
 
 protected:
-    /// @brief Makes the base of a sink.
+    /// @brief Only a derived class makes a sink.
     LogSink() = default;
-    /// @brief Copies the base of a sink.
     LogSink(const LogSink&) = default;
-    /// @brief Assigns the base of a sink.
     LogSink& operator=(const LogSink&) = default;
 };
 
@@ -80,6 +80,7 @@ struct Options {
 };
 
 class ChannelStream;
+class RecordingLease;
 class SessionAccess;
 
 /// @brief A receiving device with its line-up, its scans, its guide and its streams.
@@ -140,19 +141,15 @@ public:
 
     /// @brief Holds the tuner of a channel for a recording; a recording takes a tuner from a scan or a viewer.
     /// @param channel The number the line-up gives the channel.
-    /// @return The lease, or `Error::recording_disabled`, `Error::unknown_channel`, `Error::tuner_busy` or a tuner error.
-    /// A lease that nothing opens expires after sixty seconds.
+    /// @return The lease, which gives the tuner back when it is destroyed or released, or `Error::recording_disabled`,
+    /// `Error::unknown_channel`, `Error::tuner_busy` or a tuner error. A lease that nothing opens expires after sixty
+    /// seconds.
     [[nodiscard]] std::expected<RecordingLease, Error> take_recording(std::uint32_t channel);
 
     /// @brief Opens the stream of a recording that is held.
     /// @param lease The lease `take_recording` returned.
-    /// @return The stream, or `Error::lease_unknown`, `Error::lease_channel_mismatch` or a tuner error.
+    /// @return The stream, or `Error::lease_unknown` when the lease expired or was released, or a tuner error.
     [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease);
-
-    /// @brief Gives a recording back.
-    /// @param id The identifier of the lease.
-    /// @return Nothing, also when the lease was already gone, or `Error::recording_disabled`.
-    [[nodiscard]] std::expected<void, Error> release_recording(std::string_view id);
 
     /// @brief Writes the guide as an XMLTV document in UTF-8, whose channel identifiers are the numbers of the line-up.
     /// @return The document.
@@ -208,4 +205,43 @@ private:
     std::unique_ptr<State> state_;
 };
 
+/// @brief A tuner held for a recording; it gives the tuner back when it is destroyed.
+/// @details A lease is moved, never copied. It is void once its session is gone, since the tuner went with the session, and
+/// releasing a void lease is not an error. The identifier can be read and passed to whoever streams the recording.
+class QVNTUNER_API RecordingLease {
+public:
+    /// @brief Takes over the tuner of another lease, which is left empty and may only be destroyed or assigned to.
+    RecordingLease(RecordingLease&& other) noexcept;
+    /// @brief Takes over the tuner of another lease after giving back the one this lease holds.
+    RecordingLease& operator=(RecordingLease&& other) noexcept;
+    RecordingLease(const RecordingLease&) = delete;
+    RecordingLease& operator=(const RecordingLease&) = delete;
+    /// @brief Gives the tuner back if the lease still holds it.
+    ~RecordingLease();
+
+    /// @brief Gets the opaque identifier of the lease, valid within the session that made it.
+    /// @return The identifier.
+    [[nodiscard]] const std::string& id() const noexcept;
+
+    /// @brief Gets the number of the channel the lease holds.
+    /// @return The number.
+    [[nodiscard]] std::uint32_t channel() const noexcept;
+
+    /// @brief Gets the zero-based index of the tuner the lease holds.
+    /// @return The index.
+    [[nodiscard]] std::size_t tuner() const noexcept;
+
+    /// @brief Gives the tuner back now.
+    /// @return Nothing, also when the lease was already released, expired or void, or the tuner error that stopped the release.
+    /// After it the lease holds nothing.
+    [[nodiscard]] std::expected<void, Error> release();
+
+private:
+    struct State;
+    friend class SessionAccess;
+    explicit RecordingLease(std::unique_ptr<State> state) noexcept;
+    [[nodiscard]] std::expected<void, Error> release_held() noexcept;
+
+    std::unique_ptr<State> state_;
+};
 } // namespace qvntuner

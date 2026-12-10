@@ -1,5 +1,7 @@
 #include "session/error_mapping.hpp"
 
+#include <utility>
+
 namespace qvn::session {
 
 using qvntuner::Error;
@@ -16,7 +18,7 @@ Error ErrorMapping::of(application::TunerError error) const noexcept
     case TunerError::plp_unsupported: return Error::plp_unsupported;
     case TunerError::cancelled: return Error::cancelled;
     }
-    return Error::tuner_failed;
+    std::unreachable();
 }
 
 Error ErrorMapping::of(application::ChannelOpenError error) const noexcept
@@ -34,7 +36,7 @@ Error ErrorMapping::of(application::ChannelOpenError error) const noexcept
     case ChannelOpenError::plp_unsupported: return Error::plp_unsupported;
     case ChannelOpenError::cancelled: return Error::cancelled;
     }
-    return Error::tuner_failed;
+    std::unreachable();
 }
 
 Error ErrorMapping::of(application::ScanStartError error) const noexcept
@@ -47,7 +49,7 @@ Error ErrorMapping::of(application::ScanStartError error) const noexcept
     case ScanStartError::persistence_refused: return Error::scan_persistence_refused;
     case ScanStartError::worker_unavailable: return Error::scan_worker_unavailable;
     }
-    return Error::scan_worker_unavailable;
+    std::unreachable();
 }
 
 Error ErrorMapping::of(application::LeaseError error) const noexcept
@@ -56,7 +58,7 @@ Error ErrorMapping::of(application::LeaseError error) const noexcept
     switch (error) {
     case LeaseError::tuner_busy: return Error::tuner_busy;
     }
-    return Error::tuner_busy;
+    std::unreachable();
 }
 
 Error ErrorMapping::of(application::BandPlanError error) const noexcept
@@ -72,7 +74,7 @@ Error ErrorMapping::of(application::BandPlanError error) const noexcept
     case BandPlanError::too_large:
         return Error::invalid_plan_table;
     }
-    return Error::invalid_plan_table;
+    std::unreachable();
 }
 
 } // namespace qvn::session

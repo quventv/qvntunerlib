@@ -277,16 +277,16 @@ private:
 inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeBackendState>& state, std::vector<application::Channel> restored = {},
     std::size_t tuners = 1, std::string_view table = "one terrestrial 546000000/8000000*1\n")
 {
-    session::SessionDependencies dependencies;
-    dependencies.backend = std::make_unique<FakeBackend>(tuners, state);
-    dependencies.persistence = std::make_unique<FakePersistence>(std::move(restored));
-    dependencies.telemetry = std::make_unique<QuietTelemetry>();
-    dependencies.ids = std::make_unique<CountingIds>(state);
-    dependencies.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value());
-    dependencies.log = std::make_shared<spdlog::logger>("session-test");
-    return dependencies;
+    using namespace session;
+    return SessionDependencies{
+        .backend = NotNull<std::unique_ptr<application::TunerBackend>>(std::make_unique<FakeBackend>(tuners, state)),
+        .persistence = NotNull<std::unique_ptr<application::LineupPersistence>>(std::make_unique<FakePersistence>(std::move(restored))),
+        .telemetry = NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<QuietTelemetry>()),
+        .ids = NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<CountingIds>(state)),
+        .plans = NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
+            std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value())),
+        .log = NotNull<std::shared_ptr<spdlog::logger>>(std::make_shared<spdlog::logger>("session-test"))};
 }
-
 /// @brief Opens a session over dependencies, and stops the case when that fails.
 /// @param dependencies What the session is made from.
 /// @param options The options of the session.

@@ -116,10 +116,7 @@ public:
     /// @return The public end.
     [[nodiscard]] qvntuner::StreamEnd of(application::StreamEnd end) const noexcept;
 
-    /// @brief Maps a recording lease.
-    /// @param lease The lease.
-    /// @return The public lease.
-    [[nodiscard]] qvntuner::RecordingLease of(const application::RecordingLease& lease) const;
+
 };
 
 } // namespace qvn::session
