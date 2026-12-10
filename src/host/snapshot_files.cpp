@@ -1,5 +1,7 @@
 #include "host/snapshot_files.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <format>
 #include <fstream>
 #include <system_error>
@@ -18,13 +20,24 @@ std::expected<std::optional<std::string>, SnapshotReadFailure> SnapshotFiles::re
     if (!std::filesystem::is_regular_file(path, error) || error) { return std::unexpected(SnapshotReadFailure::not_regular); }
     std::ifstream input(path, std::ios::binary);
     if (!input) { return std::unexpected(SnapshotReadFailure::open); }
-    std::string contents(most + 1, '\0');
+    const auto size = std::filesystem::file_size(path, error);
+    if (error) { return std::unexpected(SnapshotReadFailure::inspect); }
+    // One byte over the limit tells an oversized file.
+    std::string contents((std::min)(size, static_cast<std::uintmax_t>(most) + 1), '\0');
     input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
     contents.resize(static_cast<std::size_t>(input.gcount()));
     const bool read_failed = input.bad() || (!input.eof() && input.fail());
     input.close();
     if (read_failed) { return std::unexpected(SnapshotReadFailure::read); }
     return std::optional<std::string>(std::move(contents));
+}
+
+void SnapshotFiles::make_folder(const std::filesystem::path& file) const
+{
+    std::error_code error;
+    const auto folder = file.parent_path();
+    if (folder.empty() || std::filesystem::exists(folder, error)) { return; }
+    std::filesystem::create_directories(folder, error);
 }
 
 bool SnapshotFiles::set_aside(const std::filesystem::path& path) const noexcept

@@ -7,8 +7,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "application/guide_now.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup_guide.hpp"
+#include "../support/present.hpp"
 #include "../support/settable_lineup.hpp"
 
 using namespace qvn::application;
@@ -301,4 +303,55 @@ TEST_CASE("Unavailable telemetry cannot change guide refusal outcomes or valid d
     CHECK(store.refused_reports() == 2);
     REQUIRE(store.events().size() == 1);
     CHECK(store.events().front().title == "Kept");
+}
+
+TEST_CASE("An event announced again with nothing changed is not a new revision", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 7, noon, 1h, "same"), noon) == GuidePutResult::stored);
+    const auto before = store.revision();
+
+    CHECK(store.put(event(1, 7, noon, 1h, "same"), noon) == GuidePutResult::stored);
+    CHECK(store.revision() == before);
+    CHECK(store.put(event(1, 7, noon, 1h, "changed"), noon) == GuidePutResult::stored);
+    CHECK(store.revision() > before);
+    CHECK(store.size() == 1);
+}
+
+TEST_CASE("A store visits each event once, and a source that only lists its events is visited through the list", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 7, noon, 1h), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(2, 8, noon, 1h), noon) == GuidePutResult::stored);
+    std::vector<std::uint16_t> seen;
+
+    store.visit([&](const GuideEvent& each) { seen.push_back(each.event); });
+
+    CHECK(seen == std::vector<std::uint16_t>{7, 8});
+}
+
+TEST_CASE("The channels on the air read from a store are those read from a copy of its events", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 7, noon - 10min, 1h, "on"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(1, 8, noon + 1h, 1h, "next"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(2, 9, noon - 3h, 1h, "ended"), noon - 3h) == GuidePutResult::stored);
+    const std::vector<NumberedService> lineup{NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "one"}, 1},
+        NumberedService{ScannedService{8572, 203, ServiceId(2), std::nullopt, "two"}, 2}};
+
+    const auto from_store = GuideNowReader().read_from(lineup, store, noon);
+    const auto from_copy = GuideNowReader().read(lineup, store.events(), noon);
+
+    REQUIRE(from_store.size() == 2);
+    REQUIRE(from_copy.size() == 2);
+    CHECK(qvn::testing::present(from_store[0].now).title == "on");
+    CHECK(qvn::testing::present(from_store[0].next).title == "next");
+    CHECK_FALSE(from_store[1].now.has_value());
+    for (std::size_t at = 0; at < 2; ++at) {
+        CHECK(from_store[at].now == from_copy[at].now);
+        CHECK(from_store[at].next == from_copy[at].next);
+    }
 }

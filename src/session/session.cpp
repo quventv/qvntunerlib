@@ -105,7 +105,7 @@ std::expected<std::vector<ChannelGuide>, Error> Session::guide_now() const
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("guide reading", Error::tuner_failed,
         [this]() -> std::expected<std::vector<ChannelGuide>, Error> {
-            const auto answers = qvn::application::GuideNowReader().read(state_->lineup.services(), state_->events.events(), state_->wall->now());
+            const auto answers = qvn::application::GuideNowReader().read_from(state_->lineup.services(), state_->events, state_->wall->now());
             const ValueMapping mapping;
             std::vector<ChannelGuide> guide;
             guide.reserve(answers.size());

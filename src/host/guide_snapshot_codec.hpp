@@ -39,10 +39,18 @@ public:
     /// @return The events, or nothing when the text is malformed or outside the contract; any other failure propagates.
     [[nodiscard]] std::optional<std::vector<application::GuideEvent>> restored(const std::string& contents, SnapshotLog& log) const;
 
+    /// @brief Reads the events of a snapshot and releases its text as soon as it is parsed, so that the text and the events are never
+    /// held together.
+    /// @param contents The text of the snapshot, which is left empty.
+    /// @param log Takes the cause of a refusal.
+    /// @return The events, or nothing when the text is malformed or outside the contract; any other failure propagates.
+    [[nodiscard]] std::optional<std::vector<application::GuideEvent>> restored(std::string&& contents, SnapshotLog& log) const;
+
     /// @brief Writes the events of a snapshot.
     /// @param events The events.
     /// @param saved The instant of the saving.
-    /// @return The text of the snapshot.
+    /// @return The text of the snapshot; once it passes the limit of bytes it stops growing, so that a caller refuses it and a hostile
+    /// guide does not build a text of its own size.
     /// @exception std::invalid_argument There are more events than the limits allow.
     [[nodiscard]] std::string written(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const;
 

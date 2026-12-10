@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -75,12 +76,15 @@ public:
     /// @brief Reads the events of a snapshot, or says that its bytes are refused.
     /// @param contents The bytes of the file.
     /// @param log Takes the cause of a refusal.
+    /// @param spent The same bytes when the caller gives them up, so that they are released before the events are built; or null.
     /// @return The events, or nothing when the bytes are malformed or outside the contract; any other failure propagates.
-    [[nodiscard]] std::optional<std::vector<GuideEvent>> restored(const std::string& contents, SnapshotLog& log) const
+    [[nodiscard]] std::optional<std::vector<GuideEvent>> restored(const std::string& contents, SnapshotLog& log, std::string* spent) const
     {
         try {
             if (contents.size() > limits_.bytes) { throw std::invalid_argument("snapshot oversized"); }
-            return read(BoundedJson().parse(contents));
+            const auto document = BoundedJson().parse(contents);
+            if (spent != nullptr) { *spent = std::string(); }
+            return read(document);
         } catch (const Json::exception&) {
             // Parser text quotes its input; only the kind is logged.
             log.note_cause("malformed JSON");
@@ -93,21 +97,33 @@ public:
     /// @brief Writes the events of a snapshot.
     /// @param events The events.
     /// @param saved The instant of the saving.
-    /// @return The document.
+    /// @return The text of the document, which stops growing once it passes the limit of bytes, so that it is refused and not built whole.
     /// @exception std::invalid_argument There are more events than the limits allow.
-    [[nodiscard]] Json write(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) const
+    [[nodiscard]] std::string write(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) const
     {
         if (events.size() > limits_.events) { throw std::invalid_argument("too many events for snapshot"); }
-        Json entries = Json::array();
+        // Keys in dump order: events, savedAt, version.
+        std::string text = R"({"events":[)";
+        bool first = true;
         for (const auto& event : events) {
-            entries.push_back({{"network", event.original_network}, {"transport", event.transport_stream}, {"service", event.service.value()}, {"event", event.event},
-                {"starts", event.starts.time_since_epoch().count()}, {"lasts", event.lasts.count()}, {"title", event.title}, {"description", event.description},
-                {"details", write_details(event.details)}});
+            if (text.size() > limits_.bytes) { break; }
+            if (!first) { text += ','; }
+            text += entry_of(event).dump(-1, ' ', false, Json::error_handler_t::replace);
+            if (first) { text.reserve((std::min)(limits_.bytes, text.size() * events.size() + text.size() / 4)); }
+            first = false;
         }
-        return {{"version", version}, {"savedAt", saved.time_since_epoch().count()}, {"events", std::move(entries)}};
+        text += std::format(R"(],"savedAt":{},"version":{}}})", saved.time_since_epoch().count(), version);
+        return text;
     }
 
 private:
+    [[nodiscard]] static Json entry_of(const GuideEvent& event)
+    {
+        return {{"network", event.original_network}, {"transport", event.transport_stream}, {"service", event.service.value()}, {"event", event.event},
+            {"starts", event.starts.time_since_epoch().count()}, {"lasts", event.lasts.count()}, {"title", event.title}, {"description", event.description},
+            {"details", write_details(event.details)}};
+    }
+
     [[nodiscard]] std::string text_value(const Json& value) const
     {
         auto text = value.get<std::string>();
@@ -191,12 +207,18 @@ private:
 
 std::optional<std::vector<application::GuideEvent>> GuideSnapshotCodec::restored(const std::string& contents, SnapshotLog& log) const
 {
-    return Document(limits_).restored(contents, log);
+    return Document(limits_).restored(contents, log, nullptr);
+}
+
+std::optional<std::vector<application::GuideEvent>> GuideSnapshotCodec::restored(std::string&& contents, SnapshotLog& log) const
+{
+    std::string owned = std::move(contents);
+    return Document(limits_).restored(owned, log, &owned);
 }
 
 std::string GuideSnapshotCodec::written(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) const
 {
-    return Document(limits_).write(events, saved).dump(-1, ' ', false, Json::error_handler_t::replace);
+    return Document(limits_).write(events, saved);
 }
 
 } // namespace qvn::host

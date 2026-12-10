@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
-#include <fstream>
+
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -165,9 +165,9 @@ TEST_CASE("The lines of the session reach the sink of the caller", "[host][opene
     CHECK(opened);
 }
 
-TEST_CASE("The data folder is made when the options name one, and each open makes a session of its own", "[host][opener]")
+TEST_CASE("The data folder is not made before something is kept, and each open makes a session of its own", "[host][opener]")
 {
-    Fixture fixture;
+    const Fixture fixture;
     const testing::ScratchPath folder("qvn-session-opener");
     auto options = options_for("fake");
     options.data_folder = folder.path().string();
@@ -177,12 +177,9 @@ TEST_CASE("The data folder is made when the options name one, and each open make
 
     CHECK(first.has_value());
     CHECK(second.has_value());
-    CHECK(std::filesystem::is_directory(folder.path()));
+    CHECK_FALSE(std::filesystem::exists(folder.path()));
     CHECK(fixture.made == 2);
-    std::error_code ignored;
-    std::filesystem::remove_all(folder.path(), ignored);
 }
-
 TEST_CASE("A backend that throws as it is made is a backend that is unavailable, and nothing leaves the call", "[host][opener]")
 {
     const Fixture fixture;
@@ -198,27 +195,6 @@ TEST_CASE("A backend that throws as it is made is a backend that is unavailable,
     bool told = false;
     for (const auto& [level, text] : sink->lines) { told = told || (level == qvntuner::LogSink::Level::error && text.contains("session open")); }
     CHECK(told);
-}
-
-TEST_CASE("A data folder that cannot be made opens the session and says that the line-up is not kept", "[host][opener]")
-{
-    const Fixture fixture;
-    const testing::ScratchPath file("qvn-session-opener-file", ".txt");
-    std::ofstream(file.path()) << "not a folder";
-    const auto sink = std::make_shared<RecordingSink>();
-    auto options = options_for("fake");
-    options.log = sink;
-    options.data_folder = (file.path() / "data").string();
-
-    const auto opened = fixture.opener().open(options);
-
-    CHECK(opened.has_value());
-    const std::scoped_lock lock(sink->mutex);
-    bool told = false;
-    for (const auto& [level, text] : sink->lines) { told = told || (level == qvntuner::LogSink::Level::warning && text.contains("line-up is not kept")); }
-    CHECK(told);
-    std::error_code ignored;
-    std::filesystem::remove(file.path(), ignored);
 }
 
 namespace {

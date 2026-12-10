@@ -29,8 +29,11 @@ GuideSaveOutcome GuideCheckpoint::save()
         return GuideSaveOutcome::unchanged;
     }
     const auto now = clock_.now();
-    auto events = store_.events();
-    std::erase_if(events, [now](const GuideEvent& event) { return event.starts + event.lasts <= now; });
+    std::vector<GuideEvent> events;
+    events.reserve(store_.size());
+    store_.visit([&](const GuideEvent& event) {
+        if (event.starts + event.lasts > now) { events.push_back(event); }
+    });
     if (const auto stored = persistence_.save(events, now); !stored) {
         diagnostics_.warning("guide.checkpoint_refused", "A snapshot of {} events was not stored: {}.", events.size(), code_of(stored.error()));
         return GuideSaveOutcome::refused;

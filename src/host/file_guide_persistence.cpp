@@ -26,7 +26,7 @@ std::vector<GuideEvent> FileGuidePersistence::load() noexcept
             log_.debug("no snapshot was found");
             return {};
         }
-        if (auto events = codec_.restored(**read, log_)) {
+        if (auto events = codec_.restored(std::move(**read), log_)) {
             log_.info(std::format("{} events were read", events->size()));
             return std::move(*events);
         }
@@ -46,6 +46,7 @@ std::expected<void, application::GuideSaveFailure> FileGuidePersistence::save(st
         if (events.size() > limits_.events) { return std::unexpected(application::GuideSaveFailure::too_large); }
         const auto contents = codec_.written(events, saved);
         if (contents.size() > limits_.bytes) { return std::unexpected(application::GuideSaveFailure::too_large); }
+        SnapshotFiles().make_folder(path_);
         const auto stored = writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
         if (!stored) {
             log_.warn_once(stored.error().replaced ? "was replaced, but could not be flushed" : "could not be written");

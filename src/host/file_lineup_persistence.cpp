@@ -424,6 +424,7 @@ std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::sp
         static_cast<void>(read_snapshot(document, limits_));
         const auto contents = document.dump();
         if (contents.size() > limits_.bytes) { throw std::invalid_argument("snapshot oversized"); }
+        SnapshotFiles().make_folder(path_);
         return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
     } catch (...) {
         log_.note_handled();

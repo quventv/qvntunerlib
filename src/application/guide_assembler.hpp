@@ -43,6 +43,11 @@ struct GuideEvent {
     /// @return The identity.
     [[nodiscard]] constexpr domain::ServiceIdentity identity() const noexcept { return {original_network, transport_stream, service}; }
 
+    /// @brief Compares every field.
+    /// @param other The event to compare with.
+    /// @return True when the events are equal in every field.
+    [[nodiscard]] bool operator==(const GuideEvent& other) const = default;
+
     /// @brief Determines whether the positive event fits the XMLTV calendar.
     /// @return True when both endpoints lie between years 1 and 9999 inclusive.
     [[nodiscard]] bool has_xmltv_time() const noexcept;

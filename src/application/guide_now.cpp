@@ -9,55 +9,43 @@ namespace qvn::application {
 
 namespace {
 
-/// @brief Holds the events of each service the line-up names, as they were announced.
-using EventsByService = std::map<domain::ServiceIdentity, std::vector<const GuideEvent*>>;
-
 /// @brief Holds the two events a channel answers with.
 struct OnAir {
-    /// @brief The event that started last among those on the air, or null.
-    const GuideEvent* now = nullptr;
-    /// @brief The event with the earliest start after the instant, or null.
-    const GuideEvent* next = nullptr;
+    /// @brief The event that started last among those on the air, or none.
+    std::optional<GuideEvent> now;
+    /// @brief The event with the earliest start after the instant, or none.
+    std::optional<GuideEvent> next;
 };
 
-/// @brief Groups the events of the services the line-up holds, leaving out the ones with no length.
-/// @param lineup The channels.
-/// @param events The events.
-/// @return The events of each service of the line-up; a service with none has an empty list.
-EventsByService indexed(std::span<const NumberedService> lineup, std::span<const GuideEvent> events)
-{
-    EventsByService index;
-    for (const auto& channel : lineup) { index.try_emplace(channel.service.identity()); }
-    for (const auto& event : events) {
-        if (event.lasts <= std::chrono::seconds::zero()) { continue; }
-        if (const auto found = index.find(event.identity()); found != index.end()) { found->second.push_back(&event); }
-    }
-    return index;
-}
+/// @brief Offers the events of a span to a reader that visits a source.
+class SpanEvents final : public GuideEventSource {
+public:
+    explicit SpanEvents(std::span<const GuideEvent> events) noexcept : events_(events) {}
 
-/// @brief Chooses the event on the air and the one that follows.
-/// @param listed The events of one service.
+    [[nodiscard]] std::vector<GuideEvent> events() const override { return {events_.begin(), events_.end()}; }
+
+    void visit(const std::function<void(const GuideEvent&)>& each) const override
+    {
+        for (const auto& event : events_) { each(event); }
+    }
+
+    void report_invalid() const noexcept override {}
+
+private:
+    std::span<const GuideEvent> events_;
+};
+
+/// @brief Keeps the better of the events a service has had so far, for an instant.
+/// @param answer What the service holds.
+/// @param event The event that came next.
 /// @param at The instant.
-/// @return The two events.
-OnAir chosen(const std::vector<const GuideEvent*>& listed, std::chrono::sys_seconds at)
+void consider(OnAir& answer, const GuideEvent& event, std::chrono::sys_seconds at)
 {
-    OnAir answer;
-    for (const GuideEvent* event : listed) {
-        if (event->starts <= at && at < event->starts + event->lasts) {
-            if (!answer.now || event->starts > answer.now->starts) { answer.now = event; }
-        } else if (event->starts > at && (!answer.next || event->starts < answer.next->starts)) {
-            answer.next = event;
-        }
+    if (event.starts <= at && at < event.starts + event.lasts) {
+        if (!answer.now || event.starts > answer.now->starts) { answer.now = event; }
+    } else if (event.starts > at && (!answer.next || event.starts < answer.next->starts)) {
+        answer.next = event;
     }
-    return answer;
-}
-
-/// @brief Copies an event when there is one.
-/// @param event The event, or null.
-/// @return The copy, or none.
-std::optional<GuideEvent> copied(const GuideEvent* event)
-{
-    return event ? std::optional<GuideEvent>(*event) : std::nullopt;
 }
 
 } // namespace
@@ -65,12 +53,22 @@ std::optional<GuideEvent> copied(const GuideEvent* event)
 std::vector<ChannelNow> GuideNowReader::read(std::span<const NumberedService> lineup, std::span<const GuideEvent> events,
     std::chrono::sys_seconds at) const
 {
-    const auto index = indexed(lineup, events);
+    return read_from(lineup, SpanEvents(events), at);
+}
+
+std::vector<ChannelNow> GuideNowReader::read_from(std::span<const NumberedService> lineup, const GuideEventSource& source, std::chrono::sys_seconds at) const
+{
+    std::map<domain::ServiceIdentity, OnAir> held;
+    for (const auto& channel : lineup) { held.try_emplace(channel.service.identity()); }
+    source.visit([&](const GuideEvent& event) {
+        if (event.lasts <= std::chrono::seconds::zero()) { return; }
+        if (const auto found = held.find(event.identity()); found != held.end()) { consider(found->second, event, at); }
+    });
     std::vector<ChannelNow> answers;
     answers.reserve(lineup.size());
     for (const auto& channel : lineup) {
-        const auto answer = chosen(index.at(channel.service.identity()), at);
-        answers.push_back({channel, copied(answer.now), copied(answer.next)});
+        const auto& answer = held.at(channel.service.identity());
+        answers.push_back({channel, answer.now, answer.next});
     }
     return answers;
 }

@@ -49,6 +49,12 @@ public:
     /// the file does not exist; or why it could not be read.
     [[nodiscard]] std::expected<std::optional<std::string>, SnapshotReadFailure> read(const std::filesystem::path& path, std::size_t most) const;
 
+    /// @brief Makes the folder of a snapshot when it is about to be written and is not there, so that no folder stands empty before.
+    /// @details A refusal of the file system is left for the write to report.
+    /// @param file The snapshot.
+    /// @exception std::bad_alloc Memory for the name of the folder ran out.
+    void make_folder(const std::filesystem::path& file) const;
+
     /// @brief Renames a refused snapshot beside its place, `.rejected` and then `.rejected.1` and so on, so it is kept and not read again.
     /// @param path The file.
     /// @return True when the file was renamed.

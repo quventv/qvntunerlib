@@ -137,9 +137,6 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
         if (options.data_folder.empty()) {
             persistence = std::make_unique<application::DisabledLineupPersistence>();
         } else {
-            std::error_code made;
-            std::filesystem::create_directories(options.data_folder, made);
-            if (made) { diagnostics->warning("session.data", "The data folder could not be made, so the line-up is not kept: {}.", made.message()); }
             persistence = std::make_unique<FileLineupPersistence>(options.data_folder, parts.log);
         }
         const auto failures = parts.failures;

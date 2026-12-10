@@ -19,6 +19,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     std::unique_lock lock(mutex_);
     const auto kept = events_.find(key);
     if (kept != events_.end()) {
+        if (kept->second == event) { return GuidePutResult::stored; }
         kept->second = std::move(event);
         revision_.fetch_add(1, std::memory_order_release);
         return GuidePutResult::stored;
@@ -58,6 +59,12 @@ std::vector<GuideEvent> GuideStore::events() const
         copy.push_back(event);
     }
     return copy;
+}
+
+void GuideStore::visit(const std::function<void(const GuideEvent&)>& each) const
+{
+    const std::scoped_lock lock(mutex_);
+    for (const auto& [key, event] : events_) { each(event); }
 }
 
 std::size_t GuideStore::size() const

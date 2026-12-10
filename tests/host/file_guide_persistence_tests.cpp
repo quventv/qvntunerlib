@@ -423,3 +423,32 @@ TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more
     CHECK(refuses.save(events, noon).error() == application::GuideSaveFailure::too_large);
     CHECK(refuses.load().empty());
 }
+
+TEST_CASE("The folder of the snapshot is made when the first snapshot is written, not before", "[host][guide][persistence]")
+{
+    const qvn::testing::ScratchPath folder("qvn-guide-lazy");
+    host::FileGuidePersistence store(folder.path(), std::make_shared<spdlog::logger>("lazy"));
+    const std::vector<GuideEvent> events{event(1)};
+
+    CHECK_FALSE(fs::exists(folder.path()));
+    REQUIRE(store.save(events, noon).has_value());
+
+    CHECK(fs::exists(folder.path() / "guide.json"));
+    std::error_code ignored;
+    fs::remove_all(folder.path(), ignored);
+}
+
+TEST_CASE("A small snapshot is read into a buffer of its own size, not the size of the limit", "[host][guide][persistence]")
+{
+    const qvn::testing::ScratchPath file("qvn-guide-small", ".json");
+    std::ofstream(file.path(), std::ios::binary) << "{}";
+
+    const auto read = host::SnapshotFiles().read(file.path(), std::size_t{64} * 1024 * 1024);
+
+    REQUIRE(read.has_value());
+    const auto& contents = qvn::testing::present(*read);
+    CHECK(contents == "{}");
+    CHECK(contents.capacity() < 4096);
+    std::error_code ignored;
+    fs::remove(file.path(), ignored);
+}

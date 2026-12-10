@@ -64,6 +64,11 @@ struct EventDetails {
     /// @brief The streams the event announces.
     std::vector<EventComponent> components{};
 
+    /// @brief Compares every part.
+    /// @param other The details to compare with.
+    /// @return True when every part is equal.
+    [[nodiscard]] bool operator==(const EventDetails& other) const = default;
+
     /// @brief Tells whether the event has nothing beyond its title and short description.
     /// @return True when every part is empty.
     [[nodiscard]] bool empty() const noexcept

@@ -42,6 +42,7 @@ namespace {
 
 using namespace qvn;
 
+// Polled: signal handlers set flags and sessions give no signal.
 constexpr std::chrono::milliseconds stop_step{200};
 constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
 

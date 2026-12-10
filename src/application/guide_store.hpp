@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -35,6 +36,13 @@ public:
     /// @brief Gets the current events.
     /// @return A copy of the events.
     [[nodiscard]] virtual std::vector<GuideEvent> events() const = 0;
+    /// @brief Reads each event in turn, so that a reader that keeps a few of them does not copy the lot.
+    /// @details The source may hold a lock while it calls `each`, which must not call back into the source. The default reads a copy.
+    /// @param each Takes each event.
+    virtual void visit(const std::function<void(const GuideEvent&)>& each) const
+    {
+        for (const auto& event : events()) { each(event); }
+    }
     /// @brief Reports an invalid event observed while assembling the guide.
     /// @details Never throws: a reporter that fails leaves the guide as it was.
     virtual void report_invalid() const noexcept = 0;
@@ -51,6 +59,8 @@ public:
     GuideStore(std::size_t capacity, Telemetry& telemetry);
 
     /// @brief Inserts or replaces an event by service and identifier.
+    /// @details An event that equals the one kept is stored again without a new revision, since a broadcast repeats its tables and
+    /// a snapshot of the same events is not worth writing.
     /// @param event The event.
     /// @param now The present instant, in universal time.
     /// @return The stored event or the reason it was refused.
@@ -59,6 +69,9 @@ public:
     /// @brief Gets the events kept.
     /// @return A copy of the events, ordered by network, stream, service and identifier.
     [[nodiscard]] std::vector<GuideEvent> events() const override;
+
+    /// @inheritdoc
+    void visit(const std::function<void(const GuideEvent&)>& each) const override;
 
     /// @inheritdoc
     void report_invalid() const noexcept override;
