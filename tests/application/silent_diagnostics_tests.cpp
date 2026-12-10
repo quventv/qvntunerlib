@@ -17,11 +17,18 @@ struct Probe {
 } // namespace
 
 template <>
-struct std::formatter<Probe> : std::formatter<int> {
-    auto format(const Probe&, std::format_context& context) const
+struct std::formatter<Probe> {
+    template <typename ParseContext>
+    constexpr auto parse(ParseContext& context)
+    {
+        return context.begin();
+    }
+
+    template <typename Context>
+    auto format(const Probe&, Context& context) const -> typename Context::iterator
     {
         ++Probe::formatted;
-        return std::formatter<int>::format(7, context);
+        return std::format_to(context.out(), "probe");
     }
 };
 
