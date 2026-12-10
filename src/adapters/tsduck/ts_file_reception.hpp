@@ -22,9 +22,9 @@ public:
     /// @brief Initializes a stream over a file.
     /// @param recording The transport stream of one multiplex.
     /// @param packets The fan-out the packets are published to; it outlives this object.
-    /// @param sinks What the replay feeds; each member must outlive this object.
+    /// @param parts What the replay feeds; each member must outlive this object.
     /// @param tuner The index the board knows this tuner by.
-    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, const application::ReceptionSinks& sinks,
+    TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets, const application::ReceptionParts& parts,
         std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes a replay with callbacks that receive its output.
@@ -56,8 +56,8 @@ class TsFileReception final : public application::ReceptionFactory {
 public:
     /// @brief Initializes the factory.
     /// @param recording The transport stream of one multiplex.
-    /// @param sinks What the receptions feed; each member must outlive this object.
-    TsFileReception(std::filesystem::path recording, const application::ReceptionSinks& sinks,
+    /// @param parts What the receptions feed; each member must outlive this object.
+    TsFileReception(std::filesystem::path recording, const application::ReceptionParts& parts,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     [[nodiscard]] std::unique_ptr<application::MultiplexStream> stream(std::size_t tuner, application::PacketFanOut& packets) override;
@@ -66,7 +66,7 @@ public:
 
 private:
     std::filesystem::path recording_;
-    application::ReceptionSinks sinks_;
+    application::ReceptionParts parts_;
     std::shared_ptr<application::StreamDiagnostic> diagnostic_;
 };
 

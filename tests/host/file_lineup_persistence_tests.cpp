@@ -326,8 +326,13 @@ TEST_CASE("A failed writer callback does not terminate a save or reserve an unpu
 
 namespace {
 
-const std::string terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
-const std::string valid_entry = R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)" + terrestrial_carrier + "}";
+constexpr std::string_view terrestrial_carrier = R"({"delivery":"terrestrial","frequency":546000000,"bandwidth":8000000,"generation":1,"plp":null})";
+
+/// @brief Writes the entry the hostile cases start from.
+std::string valid_entry()
+{
+    return std::string(R"({"number":1,"network":12,"transport":34,"service":1,"lcn":1,"name":"A","carrier":)") + std::string(terrestrial_carrier) + "}";
+}
 
 std::string snapshot_of(std::string_view entries)
 {
@@ -340,7 +345,7 @@ std::string snapshot_of(std::string_view entries)
 /// @return The altered entry.
 std::string altered(std::string_view field, std::string_view replacement)
 {
-    std::string entry = valid_entry;
+    std::string entry = valid_entry();
     const auto at = entry.find(field);
     REQUIRE(at != std::string::npos);
     REQUIRE(entry.find(field, at + 1) == std::string::npos);
@@ -368,7 +373,7 @@ TEST_CASE("One field outside its contract refuses the whole snapshot and keeps i
 {
     SnapshotFixture fixture;
     const std::vector<std::pair<std::string_view, std::string>> accepted{
-        {"the reference entry", valid_entry},
+        {"the reference entry", valid_entry()},
         {"second generation with the last pipe", altered(R"("generation":1,"plp":null)", R"("generation":2,"plp":255)")},
         {"cable", altered(terrestrial_carrier, R"({"delivery":"cable","frequency":546000000,"symbolRate":6900000})")},
         {"satellite", altered(terrestrial_carrier, R"({"delivery":"satellite","frequency":11700000000,"symbolRate":27500000,"polarisation":"v","generation":1})")},
@@ -384,7 +389,7 @@ TEST_CASE("One field outside its contract refuses the whole snapshot and keeps i
     const std::vector<std::pair<std::string_view, std::string>> refused{
         {"zero number", altered(R"("number":1)", R"("number":0)")},
         {"number beyond 32 bits", altered(R"("number":1)", R"("number":4294967296)")},
-        {"repeated identity under another number", valid_entry + "," + altered(R"("number":1)", R"("number":2)")},
+        {"repeated identity under another number", valid_entry() + "," + altered(R"("number":1)", R"("number":2)")},
         {"network beyond 16 bits", altered(R"("network":12)", R"("network":65536)")},
         {"negative transport", altered(R"("transport":34)", R"("transport":-1)")},
         {"fractional service", altered(R"("service":1)", R"("service":1.5)")},
@@ -681,5 +686,29 @@ TEST_CASE("A description with an absent component is refused before it replaces 
     broken.numbered.service.details.components.emplace().push_back(nullptr);
 
     CHECK_FALSE(fixture.store.save(std::vector{broken}).has_value());
+    CHECK_FALSE(fs::exists(fixture.file()));
+}
+TEST_CASE("A channel name of the longest length restores and one byte more refuses the snapshot whole", "[host][persistence][bounds]")
+{
+    constexpr std::size_t longest = 4096;
+    for (const auto length : {longest, longest + 1}) {
+        SnapshotFixture fixture;
+        fixture.write(snapshot_of(altered(R"("name":"A")", R"("name":")" + std::string(length, 'n') + R"(")")));
+
+        const auto restored = fixture.store.load();
+
+        CHECK(restored.size() == (length == longest ? 1u : 0u));
+        CHECK(fs::exists(fixture.directory / "lineup.json.rejected") == (length != longest));
+    }
+}
+
+TEST_CASE("A line-up of more channels than the bound is refused before it is written", "[host][persistence][bounds]")
+{
+    SnapshotFixture fixture;
+    std::vector<application::Channel> channels;
+    const auto carrier = terrestrial();
+    for (std::uint32_t at = 1; at <= 10'001; ++at) { channels.push_back(channel(static_cast<std::uint16_t>(at), at, carrier)); }
+
+    CHECK_FALSE(fixture.store.save(channels).has_value());
     CHECK_FALSE(fs::exists(fixture.file()));
 }

@@ -19,7 +19,7 @@ public:
 
     std::size_t tuners() const override { return 2; }
     std::unique_ptr<qvn::application::Tuner> tuner(std::size_t) const override { return nullptr; }
-    std::unique_ptr<qvn::application::ReceptionFactory> reception(const qvn::application::ReceptionSinks&) const override
+    std::unique_ptr<qvn::application::ReceptionFactory> reception(const qvn::application::ReceptionParts&) const override
     {
         return nullptr;
     }

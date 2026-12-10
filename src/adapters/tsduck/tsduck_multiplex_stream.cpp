@@ -36,9 +36,9 @@ private:
 } // namespace
 
 TsduckMultiplexStream::TsduckMultiplexStream(std::string device, std::chrono::milliseconds lock_wait, application::PacketFanOut& packets,
-    const application::ReceptionSinks& sinks, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
+    const application::ReceptionParts& parts, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
     std::shared_ptr<application::StreamDiagnostic> diagnostic)
-    : TsduckMultiplexStream(std::move(device), lock_wait, stream_output(packets, sinks, tuner, std::move(diagnostic)), platform)
+    : TsduckMultiplexStream(std::move(device), lock_wait, stream_output(packets, parts, tuner, std::move(diagnostic)), platform)
 {
 }
 

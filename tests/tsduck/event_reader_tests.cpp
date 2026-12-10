@@ -122,9 +122,9 @@ private:
 struct Rig {
     explicit Rig(std::size_t capacity = 64) : store(capacity, telemetry), clock(noon) {}
 
-    /// @brief Gets the sinks over the members.
-    /// @return The sinks, valid as long as this object.
-    [[nodiscard]] qvn::application::ReceptionSinks sinks() { return {.events = store, .signal = board, .time = time, .clock = clock}; }
+    /// @brief Gets the parts over the members.
+    /// @return The parts, valid as long as this object.
+    [[nodiscard]] qvn::application::ReceptionParts parts() { return {.events = store, .signal = board, .time = time, .clock = clock}; }
 
     qvn::testing::RecordingTelemetry telemetry;
     GuideStore store;
@@ -136,7 +136,7 @@ struct Rig {
 std::vector<GuideEvent> read(const Bytes& packets, std::size_t capacity = 64)
 {
     Rig rig(capacity);
-    TsduckEventReader reader(rig.sinks());
+    TsduckEventReader reader(rig.parts());
     reader.read(packets);
     return rig.store.events();
 }
@@ -212,7 +212,7 @@ TEST_CASE("A section whose checksum is wrong is passed over and the next whole o
     air.section(0x4E, 2, {event(2, {0x13, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("Intero")))});
 
     Rig rig(8);
-    TsduckEventReader reader(rig.sinks());
+    TsduckEventReader reader(rig.parts());
     reader.read(std::span(air.bytes).first(broken));
     CHECK(rig.store.size() == 0);
     reader.read(std::span(air.bytes).subspan(broken));
@@ -481,10 +481,10 @@ TEST_CASE("A reader built without a time receiver leaves the time tables alone a
     CHECK(events.size() == 1);
 }
 
-TEST_CASE("A reader bound to sinks hands the instant of a time table to their observer", "[tsduck][guide][time]")
+TEST_CASE("A reader bound to parts hands the instant of a time table to their observer", "[tsduck][guide][time]")
 {
     Rig rig;
-    TsduckEventReader reader(rig.sinks());
+    TsduckEventReader reader(rig.parts());
 
     reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
 
@@ -492,7 +492,7 @@ TEST_CASE("A reader bound to sinks hands the instant of a time table to their ob
     CHECK(rig.time.seen[0] == noon);
 }
 
-TEST_CASE("A time table read through the sinks reaches the network clock, which finds the local clock wrong", "[tsduck][guide][time]")
+TEST_CASE("A time table read through the parts reaches the network clock, which finds the local clock wrong", "[tsduck][guide][time]")
 {
     qvn::testing::RecordingDiagnostics diagnostics;
     const FixedClock local(noon + 5h);

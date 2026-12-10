@@ -11,6 +11,7 @@
 
 #include "application/guide_persistence.hpp"
 #include "host/atomic_snapshot_file.hpp"
+#include "host/snapshot_log.hpp"
 
 namespace qvn::host {
 
@@ -34,17 +35,10 @@ public:
     [[nodiscard]] std::expected<void, application::GuideSaveFailure> save(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) noexcept override;
 
 private:
-    void warn_once(std::string_view reason) noexcept;
-    // Debug only; never a text naming a path or a programme.
-    void note_cause(std::string_view cause) noexcept;
-    // Debug only; the text of the exception being handled.
-    void note_handled() noexcept;
-
     std::filesystem::path path_;
-    std::shared_ptr<spdlog::logger> logger_;
+    SnapshotLog log_;
     SnapshotWriter writer_;
     std::mutex mutex_;
-    std::set<std::string> warned_;
 };
 
 } // namespace qvn::host

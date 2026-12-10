@@ -14,7 +14,7 @@ public:
     [[nodiscard]] static std::expected<std::shared_ptr<TsduckDecoding>, std::string> open(std::shared_ptr<application::LogFailureReporter> failures = {});
 
     [[nodiscard]] std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId service) const override;
-    [[nodiscard]] std::unique_ptr<application::EventReading> events(const application::ReceptionSinks& sinks) const override;
+    [[nodiscard]] std::unique_ptr<application::EventReading> events(const application::ReceptionParts& parts) const override;
     [[nodiscard]] std::expected<std::vector<application::ScannedService>, application::TunerError>
         services(std::span<const std::uint8_t> packets) const override;
 

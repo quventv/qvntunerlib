@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace qvn::host {
 
@@ -32,7 +33,7 @@ enum class SnapshotReadFailure {
     case SnapshotReadFailure::open: return "cannot be opened";
     case SnapshotReadFailure::read: return "cannot be read";
     }
-    return "cannot be read";
+    std::unreachable();
 }
 
 /// @brief Reads a snapshot file and puts a refused one aside.

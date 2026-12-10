@@ -16,7 +16,7 @@ public:
 
     [[nodiscard]] std::size_t tuners() const override { return 1; }
     [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t index) const override;
-    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionSinks& sinks) const override;
+    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override;
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override;
 
 private:
@@ -33,7 +33,7 @@ public:
 
     [[nodiscard]] std::size_t tuners() const override { return 1; }
     [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t index) const override;
-    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionSinks& sinks) const override;
+    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override;
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override;
 
 private:

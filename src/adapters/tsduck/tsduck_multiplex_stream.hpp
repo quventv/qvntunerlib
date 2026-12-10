@@ -22,12 +22,12 @@ public:
     /// @param device TSDuck device name, such as ":0".
     /// @param lock_wait The longest wait for a lock, and for packets or the lock to return afterwards.
     /// @param packets Packet fan-out; closed when the stream ends.
-    /// @param sinks What the stream feeds, the signal board updated about once a second among them; each member must outlive this object.
+    /// @param parts What the stream feeds, the signal board updated about once a second among them; each member must outlive this object.
     /// @param tuner Signal board tuner index.
     /// @param platform The shared platform; null is refused.
     /// @param diagnostic The optional stream outcome sink.
     TsduckMultiplexStream(std::string device, std::chrono::milliseconds lock_wait, application::PacketFanOut& packets,
-        const application::ReceptionSinks& sinks, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
+        const application::ReceptionParts& parts, std::size_t tuner, std::shared_ptr<const TsduckPlatform> platform,
         std::shared_ptr<application::StreamDiagnostic> diagnostic = {});
 
     /// @brief Makes a stream with callbacks that receive its output.

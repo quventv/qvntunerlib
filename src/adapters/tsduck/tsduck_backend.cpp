@@ -24,9 +24,9 @@ std::unique_ptr<application::Tuner> TsduckBackend::tuner(std::size_t index) cons
     return std::make_unique<TsduckTuner>(request_.source, request_.lock_wait, platform_);
 }
 
-std::unique_ptr<application::ReceptionFactory> TsduckBackend::reception(const application::ReceptionSinks& sinks) const
+std::unique_ptr<application::ReceptionFactory> TsduckBackend::reception(const application::ReceptionParts& parts) const
 {
-    return std::make_unique<TsduckReception>(std::vector<std::string>{request_.source}, request_.lock_wait, sinks, platform_, request_.stream_diagnostic);
+    return std::make_unique<TsduckReception>(std::vector<std::string>{request_.source}, request_.lock_wait, parts, platform_, request_.stream_diagnostic);
 }
 
 std::unique_ptr<application::DeviceInventory> TsduckBackend::inventory() const
@@ -42,9 +42,9 @@ std::unique_ptr<application::Tuner> TsFileBackend::tuner(std::size_t index) cons
     return std::make_unique<TsFileTuner>(request_.source);
 }
 
-std::unique_ptr<application::ReceptionFactory> TsFileBackend::reception(const application::ReceptionSinks& sinks) const
+std::unique_ptr<application::ReceptionFactory> TsFileBackend::reception(const application::ReceptionParts& parts) const
 {
-    return std::make_unique<TsFileReception>(request_.source, sinks, request_.stream_diagnostic);
+    return std::make_unique<TsFileReception>(request_.source, parts, request_.stream_diagnostic);
 }
 
 std::unique_ptr<application::DeviceInventory> TsFileBackend::inventory() const

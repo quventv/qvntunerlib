@@ -17,7 +17,6 @@
 #include <spdlog/spdlog.h>
 
 #include "application/carrier_grammar.hpp"
-#include "application/handled_exception.hpp"
 #include "application/multiplex_key.hpp"
 #include "domain/service_vocabulary.hpp"
 #include "host/atomic_snapshot_file.hpp"
@@ -29,9 +28,13 @@ namespace {
 
 using Json = nlohmann::json;
 using Channel = application::Channel;
+/// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
 constexpr std::size_t maximum_bytes = 16 * 1024 * 1024;
+/// @brief The most channels a snapshot holds, above the line-up of any one reception area.
 constexpr std::size_t maximum_channels = 10000;
+/// @brief The longest name of a channel or a provider, in bytes.
 constexpr std::size_t maximum_name = 4096;
+/// @brief The most streams a service describes; a programme map holds fewer than a thousand.
 constexpr std::size_t maximum_components = 4096;
 constexpr unsigned legacy_version = 1;
 constexpr unsigned numbered_version = 2;
@@ -334,31 +337,29 @@ struct Snapshot {
     return {{"version", version}, {"scanGeneration", generation}, {"channels", std::move(entries)}};
 }
 
+/// @brief Reads the channels of a snapshot, or says that its bytes are refused.
+/// @param contents The bytes of the file.
+/// @param log Takes the cause of a refusal.
+/// @return The snapshot, or nothing when the bytes are malformed or outside the contract; any other failure propagates.
+[[nodiscard]] std::optional<Snapshot> restored(const std::string& contents, SnapshotLog& log)
+{
+    try {
+        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+        return read_snapshot(BoundedJson().parse(contents));
+    } catch (const Json::exception&) {
+        // Parser text quotes its input; only the kind is logged.
+        log.note_cause("malformed JSON");
+    } catch (const std::invalid_argument& refused) {
+        log.note_cause(refused.what());
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 FileLineupPersistence::FileLineupPersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
-    : path_(std::move(directory) / "lineup.json"), logger_(std::move(logger)), writer_(std::move(writer))
+    : path_(std::move(directory) / "lineup.json"), log_(std::move(logger), "Lineup"), writer_(std::move(writer))
 {
-    if (!logger_) { throw std::invalid_argument("lineup snapshot logger"); }
-}
-
-void FileLineupPersistence::warn_once(std::string_view reason) noexcept
-{
-    try {
-        if (warned_.insert(std::string(reason)).second) {
-            SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot {}.", reason);
-        }
-    } catch (...) {}
-}
-
-void FileLineupPersistence::note_cause(std::string_view cause) noexcept
-{
-    try { SPDLOG_LOGGER_DEBUG(logger_, "Lineup snapshot cause: {}.", cause); } catch (...) {}
-}
-
-void FileLineupPersistence::note_handled() noexcept
-{
-    try { note_cause(application::HandledException().text()); } catch (...) {}
 }
 
 std::vector<Channel> FileLineupPersistence::load() noexcept
@@ -366,25 +367,17 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
     try {
         const std::scoped_lock lock(mutex_);
         const auto read = SnapshotFiles().read(path_, maximum_bytes);
-        if (!read) { warn_once(code_of(read.error())); return {}; }
+        if (!read) { log_.warn_once(code_of(read.error())); return {}; }
         if (!*read) { return {}; }
-        const std::string& contents = **read;
-        try {
-            if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-            auto snapshot = read_snapshot(BoundedJson().parse(contents));
-            generation_.store((std::max)(generation_.load(), snapshot.generation));
-            return std::move(snapshot.channels);
-        } catch (const Json::exception&) {
-            // Parser text quotes its input; only the kind is logged.
-            note_cause("malformed JSON");
-        } catch (const std::invalid_argument& refused) {
-            note_cause(refused.what());
+        if (auto snapshot = restored(**read, log_)) {
+            generation_.store((std::max)(generation_.load(), snapshot->generation));
+            return std::move(snapshot->channels);
         }
-        warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
+        log_.warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
     } catch (...) {
         // An operational failure does not make the stored contents malformed.
-        note_handled();
-        try { SPDLOG_LOGGER_WARN(logger_, "Lineup snapshot could not be read; kept in place."); } catch (...) {}
+        log_.note_handled();
+        log_.warn_once("could not be read; kept in place");
     }
     return {};
 }
@@ -405,13 +398,13 @@ std::expected<std::uint64_t, application::ScanGenerationError> FileLineupPersist
         const auto next = previous + 1;
         if (const auto stored = persist(channels, next); !stored) {
             if (stored.error().replaced) { generation_.store(next); }
-            warn_once(stored.error().replaced ? "replaced, but the next scan generation could not be flushed" : "could not persist the next scan generation");
+            log_.warn_once(stored.error().replaced ? "replaced, but the next scan generation could not be flushed" : "could not persist the next scan generation");
             return std::unexpected(application::ScanGenerationError::storage_refused);
         }
         generation_.store(next);
         return next;
     } catch (...) {
-        note_handled();
+        log_.note_handled();
         return std::unexpected(application::ScanGenerationError::storage_refused);
     }
 }
@@ -425,7 +418,7 @@ std::expected<void, std::string_view> FileLineupPersistence::save(std::span<cons
         if (!stored) { return std::unexpected(stored.error().reason); }
         return {};
     } catch (...) {
-        note_handled();
+        log_.note_handled();
         return std::unexpected("lineup snapshot could not be saved");
     }
 }
@@ -440,7 +433,7 @@ std::expected<void, SnapshotWriteFailure> FileLineupPersistence::persist(std::sp
         if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
         return writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
     } catch (...) {
-        note_handled();
+        log_.note_handled();
         return std::unexpected(SnapshotWriteFailure{"lineup snapshot could not be prepared or written", false});
     }
 }

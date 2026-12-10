@@ -27,8 +27,8 @@ constexpr std::uint64_t maximum_replay_rate = 1'000'000'000;
 } // namespace
 
 TsFileMultiplexStream::TsFileMultiplexStream(std::filesystem::path recording, application::PacketFanOut& packets,
-    const application::ReceptionSinks& sinks, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic)
-    : TsFileMultiplexStream(std::move(recording), stream_output(packets, sinks, tuner, std::move(diagnostic)))
+    const application::ReceptionParts& parts, std::size_t tuner, std::shared_ptr<application::StreamDiagnostic> diagnostic)
+    : TsFileMultiplexStream(std::move(recording), stream_output(packets, parts, tuner, std::move(diagnostic)))
 {
 }
 
@@ -129,16 +129,16 @@ void TsFileMultiplexStream::stop() noexcept
     }
 }
 
-TsFileReception::TsFileReception(std::filesystem::path recording, const application::ReceptionSinks& sinks,
+TsFileReception::TsFileReception(std::filesystem::path recording, const application::ReceptionParts& parts,
     std::shared_ptr<application::StreamDiagnostic> diagnostic)
-    : recording_(std::move(recording)), sinks_(sinks), diagnostic_(std::move(diagnostic))
+    : recording_(std::move(recording)), parts_(parts), diagnostic_(std::move(diagnostic))
 {
 }
 
 std::unique_ptr<application::MultiplexStream> TsFileReception::stream(std::size_t tuner, application::PacketFanOut& packets)
 {
     if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TsFileMultiplexStream>(recording_, packets, sinks_, tuner, diagnostic_);
+    return std::make_unique<TsFileMultiplexStream>(recording_, packets, parts_, tuner, diagnostic_);
 }
 
 std::unique_ptr<application::ServiceFilter> TsFileReception::filter(domain::ServiceId service)

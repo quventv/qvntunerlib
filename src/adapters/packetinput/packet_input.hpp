@@ -151,12 +151,12 @@ public:
     /// @param request The source, the decoder and the lock wait, which is also the patience of the reception.
     /// @param index The tuner index.
     /// @param packets The destination of the packets.
-    /// @param sinks What the reception feeds: the guide store, the signal board, the time observer and the clock.
+    /// @param parts What the reception feeds: the guide store, the signal board, the time observer and the clock.
     /// @param timing The polling intervals.
     PacketInputStream(const application::BackendRequest& request, std::size_t index, application::PacketFanOut& packets,
-        const application::ReceptionSinks& sinks, PacketInputTiming timing = {})
-        : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(sinks.signal),
-          reader_(request.decoding ? request.decoding->events(sinks) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing),
+        const application::ReceptionParts& parts, PacketInputTiming timing = {})
+        : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(parts.signal),
+          reader_(request.decoding ? request.decoding->events(parts) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing),
           patience_(request.lock_wait) {}
 
     ~PacketInputStream() override { stop(); }
@@ -261,14 +261,14 @@ class PacketInputReception final : public application::ReceptionFactory {
 public:
     /// @brief Initializes the factory.
     /// @param request The source and decoder.
-    /// @param sinks What the reception feeds; each member outlives the factory.
-    PacketInputReception(application::BackendRequest request, const application::ReceptionSinks& sinks)
-        : request_(std::move(request)), sinks_(sinks) {}
+    /// @param parts What the reception feeds; each member outlives the factory.
+    PacketInputReception(application::BackendRequest request, const application::ReceptionParts& parts)
+        : request_(std::move(request)), parts_(parts) {}
 
     /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::MultiplexStream> stream(std::size_t tuner, application::PacketFanOut& packets) override
     {
-        return std::make_unique<PacketInputStream<Session>>(request_, tuner, packets, sinks_);
+        return std::make_unique<PacketInputStream<Session>>(request_, tuner, packets, parts_);
     }
 
     /// @inheritdoc
@@ -286,7 +286,7 @@ public:
 
 private:
     application::BackendRequest request_;
-    application::ReceptionSinks sinks_;
+    application::ReceptionParts parts_;
 };
 
 } // namespace qvn::adapters

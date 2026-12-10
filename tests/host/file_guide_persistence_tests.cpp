@@ -297,3 +297,43 @@ TEST_CASE("Every read failure has words for the log", "[host][guide][persistence
     CHECK(code_of(SnapshotReadFailure::open) == "cannot be opened");
     CHECK(code_of(SnapshotReadFailure::read) == "cannot be read");
 }
+
+TEST_CASE("The lists of an event hold the most entries and one more refuses the snapshot whole", "[host][guide][persistence][bounds]")
+{
+    constexpr std::size_t most = 256;
+    for (const auto count : {most, most + 1}) {
+        Fixture fixture;
+        auto described = event(1);
+        described.details.content.assign(count, {1, 3, 0});
+        REQUIRE(fixture.store.save(std::vector{described}, noon).has_value());
+
+        host::FileGuidePersistence reopened(fixture.directory, fixture.logger);
+
+        CHECK(reopened.load().size() == (count == most ? 1u : 0u));
+    }
+}
+
+TEST_CASE("A text of the longest length restores and one byte more refuses the snapshot whole", "[host][guide][persistence][bounds]")
+{
+    constexpr std::size_t longest = 65'536;
+    for (const auto length : {longest, longest + 1}) {
+        Fixture fixture;
+        REQUIRE(fixture.store.save(std::vector{event(1, std::string(length, 't'))}, noon).has_value());
+
+        host::FileGuidePersistence reopened(fixture.directory, fixture.logger);
+
+        CHECK(reopened.load().size() == (length == longest ? 1u : 0u));
+    }
+}
+
+TEST_CASE("More events than the bound are refused before anything is written", "[host][guide][persistence][bounds]")
+{
+    Fixture fixture;
+    const std::vector<GuideEvent> many(200'001, event(1));
+
+    const auto saved = fixture.store.save(many, noon);
+
+    REQUIRE_FALSE(saved.has_value());
+    CHECK(saved.error() == application::GuideSaveFailure::too_large);
+    CHECK_FALSE(fs::exists(fixture.file()));
+}

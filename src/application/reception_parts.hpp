@@ -7,10 +7,11 @@
 
 namespace qvn::application {
 
-/// @brief Holds what a reception feeds with what it reads, and the clock it judges events by, one role to a member.
-/// @details Every member is a reference the caller keeps alive for as long as the reception it built from them. A new kind
-/// of thing a reception can read gets a member here, and the backends that do not read it are not touched.
-struct ReceptionSinks {
+/// @brief Names what a reception is made with: the stores it feeds, the observer of the time tables and the clock it judges events by.
+/// @details Every member is a reference the caller keeps alive for as long as the reception built from them. The members are
+/// the things a reception uses, not only the things it writes to, so the clock has its place here; a new thing a reception
+/// needs gets a member, and the backends that do not use it are not touched.
+struct ReceptionParts {
     /// @brief Keeps the events the multiplexes announce.
     GuideStore& events;
     /// @brief Takes the readings of the signal of each tuner.

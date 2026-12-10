@@ -7,7 +7,7 @@
 #include <span>
 
 #include "application/multiplex_decoding.hpp"
-#include "application/reception_sinks.hpp"
+#include "application/reception_parts.hpp"
 #include "application/time_observer.hpp"
 
 namespace qvn::adapters {
@@ -15,9 +15,9 @@ namespace qvn::adapters {
 /// @brief Reads the events a multiplex announces into a guide store.
 class TsduckEventReader final : public application::EventReading {
 public:
-    /// @brief Initializes a reader that keeps the events in the store of the sinks and hands them the instants of the time tables.
-    /// @param sinks The store, the time observer and the clock; each outlives this object.
-    explicit TsduckEventReader(const application::ReceptionSinks& sinks);
+    /// @brief Initializes a reader that keeps the events in the store of the parts and hands them the instants of the time tables.
+    /// @param parts The store, the time observer and the clock; each outlives this object.
+    explicit TsduckEventReader(const application::ReceptionParts& parts);
 
     /// @brief Makes a reader that hands decoded events to its consumer and leaves the time tables unread.
     /// @param accept Receives each event.

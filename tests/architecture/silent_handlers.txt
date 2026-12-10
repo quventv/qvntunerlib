@@ -13,5 +13,3 @@
 4 delivery/satip_frontend_proxy.cpp
 6 delivery/satip_frontend.cpp
 1 host/built_in_backends.cpp
-3 host/file_guide_persistence.cpp
-4 host/file_lineup_persistence.cpp

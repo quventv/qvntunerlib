@@ -140,10 +140,10 @@ private:
     EventDescriptorReader descriptors_;
 };
 
-TsduckEventReader::TsduckEventReader(const application::ReceptionSinks& sinks)
-    : TsduckEventReader([&events = sinks.events, &clock = sinks.clock](application::GuideEvent event) {
+TsduckEventReader::TsduckEventReader(const application::ReceptionParts& parts)
+    : TsduckEventReader([&events = parts.events, &clock = parts.clock](application::GuideEvent event) {
         static_cast<void>(events.put(std::move(event), clock.now()));
-    }, sinks.time)
+    }, parts.time)
 {
 }
 

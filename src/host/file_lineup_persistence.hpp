@@ -11,6 +11,7 @@
 
 #include "application/lineup_persistence.hpp"
 #include "host/atomic_snapshot_file.hpp"
+#include "host/snapshot_log.hpp"
 
 namespace qvn::host {
 
@@ -37,18 +38,12 @@ public:
 
 private:
     [[nodiscard]] std::expected<void, SnapshotWriteFailure> persist(std::span<const application::Channel> channels, std::uint64_t generation) noexcept;
-    void warn_once(std::string_view reason) noexcept;
-    // Debug only; never a text naming a path or channel.
-    void note_cause(std::string_view cause) noexcept;
-    // Inside a handler only: notes the exception being handled.
-    void note_handled() noexcept;
 
     std::filesystem::path path_;
-    std::shared_ptr<spdlog::logger> logger_;
+    SnapshotLog log_;
     SnapshotWriter writer_;
     mutable std::mutex mutex_;
     std::atomic<std::uint64_t> generation_{0};
-    std::set<std::string> warned_;
 };
 
 } // namespace qvn::host

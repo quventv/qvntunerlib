@@ -19,7 +19,7 @@ public:
     /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::Tuner> tuner(std::size_t index) const override;
     /// @inheritdoc
-    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionSinks& sinks) const override;
+    [[nodiscard]] std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override;
     /// @inheritdoc
     [[nodiscard]] std::unique_ptr<application::DeviceInventory> inventory() const override;
 

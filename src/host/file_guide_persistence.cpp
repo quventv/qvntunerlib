@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -10,7 +11,6 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
-#include "application/handled_exception.hpp"
 #include "host/bounded_json.hpp"
 #include "host/snapshot_files.hpp"
 
@@ -20,11 +20,18 @@ namespace {
 using Json = nlohmann::json;
 using application::GuideEvent;
 
+/// @brief The largest snapshot read or written, so that a damaged or hostile file cannot fill the memory of the host.
 constexpr std::size_t maximum_bytes = 64 * 1024 * 1024;
+/// @brief The most events a snapshot holds, the capacity of the guide store of the host.
 constexpr std::size_t maximum_events = 200'000;
+/// @brief The longest text of a title or a description, far above what a broadcast event carries.
 constexpr std::size_t maximum_text = 65'536;
+/// @brief The most genres, ratings or components of one event, more than any descriptor loop holds.
 constexpr std::size_t maximum_entries = 256;
 constexpr unsigned version = 1;
+constexpr std::uint64_t largest_nibble = 15;
+constexpr std::uint64_t largest_byte = 255;
+constexpr std::uint64_t largest_word = 65'535;
 
 [[nodiscard]] std::uint64_t unsigned_value(const Json& value, std::uint64_t largest)
 {
@@ -48,13 +55,28 @@ constexpr unsigned version = 1;
     return text;
 }
 
-[[nodiscard]] std::string letters(const Json& value, bool upper, bool may_be_empty)
+/// @brief Reads a code of three letters of one range.
+/// @param value The stored string.
+/// @param lowest The first letter of the range.
+/// @param highest The last letter of the range.
+/// @return The code.
+/// @exception std::invalid_argument The string is not three letters of the range.
+[[nodiscard]] std::string three_letters(const Json& value, char lowest, char highest)
 {
     auto code = value.get<std::string>();
-    if (code.empty() && may_be_empty) { return code; }
-    const bool fits = code.size() == 3 && std::ranges::all_of(code, [upper](char each) { return upper ? (each >= 'A' && each <= 'Z') : (each >= 'a' && each <= 'z'); });
-    if (!fits) { throw std::invalid_argument("code outside snapshot range"); }
+    if (code.size() != 3 || !std::ranges::all_of(code, [=](char each) { return each >= lowest && each <= highest; })) {
+        throw std::invalid_argument("code outside snapshot range");
+    }
     return code;
+}
+
+/// @brief Reads a country code of three capital letters.
+[[nodiscard]] std::string country_code(const Json& value) { return three_letters(value, 'A', 'Z'); }
+
+/// @brief Reads a language code of three lower case letters, or none.
+[[nodiscard]] std::string language_code(const Json& value)
+{
+    return value.get<std::string>().empty() ? std::string() : three_letters(value, 'a', 'z');
 }
 
 [[nodiscard]] Json write_details(const domain::EventDetails& details)
@@ -77,25 +99,56 @@ constexpr unsigned version = 1;
     return value;
 }
 
+[[nodiscard]] std::uint8_t byte_of(const Json& value, std::uint64_t largest) { return static_cast<std::uint8_t>(unsigned_value(value, largest)); }
+
+[[nodiscard]] std::vector<domain::ContentNibble> read_genres(const Json& list)
+{
+    std::vector<domain::ContentNibble> genres;
+    for (const auto& each : bounded_array(list)) {
+        if (!each.is_array() || each.size() != 3) { throw std::invalid_argument("genre outside snapshot range"); }
+        genres.push_back({byte_of(each[0], largest_nibble), byte_of(each[1], largest_nibble), byte_of(each[2], largest_byte)});
+    }
+    return genres;
+}
+
+[[nodiscard]] std::vector<domain::ParentalRating> read_ratings(const Json& list)
+{
+    std::vector<domain::ParentalRating> ratings;
+    for (const auto& each : bounded_array(list)) { ratings.push_back({country_code(each.at("country")), byte_of(each.at("rating"), largest_byte)}); }
+    return ratings;
+}
+
+[[nodiscard]] std::vector<domain::EventComponent> read_components(const Json& list)
+{
+    std::vector<domain::EventComponent> components;
+    for (const auto& each : bounded_array(list)) {
+        components.push_back({byte_of(each.at("streamContent"), largest_nibble), byte_of(each.at("componentType"), largest_byte),
+            byte_of(each.at("tag"), largest_byte), language_code(each.at("language"))});
+    }
+    return components;
+}
+
 [[nodiscard]] domain::EventDetails read_details(const Json& document)
 {
     if (!document.is_object()) { throw std::invalid_argument("details outside snapshot range"); }
     domain::EventDetails details;
     details.extended_description = text_value(document.at("extendedDescription"));
-    for (const auto& each : bounded_array(document.at("content"))) {
-        if (!each.is_array() || each.size() != 3) { throw std::invalid_argument("genre outside snapshot range"); }
-        details.content.push_back({static_cast<std::uint8_t>(unsigned_value(each[0], 15)), static_cast<std::uint8_t>(unsigned_value(each[1], 15)),
-            static_cast<std::uint8_t>(unsigned_value(each[2], 255))});
-    }
-    for (const auto& each : bounded_array(document.at("ratings"))) {
-        details.ratings.push_back({letters(each.at("country"), true, false), static_cast<std::uint8_t>(unsigned_value(each.at("rating"), 255))});
-    }
-    for (const auto& each : bounded_array(document.at("components"))) {
-        details.components.push_back({static_cast<std::uint8_t>(unsigned_value(each.at("streamContent"), 15)),
-            static_cast<std::uint8_t>(unsigned_value(each.at("componentType"), 255)), static_cast<std::uint8_t>(unsigned_value(each.at("tag"), 255)),
-            letters(each.at("language"), false, true)});
-    }
+    details.content = read_genres(document.at("content"));
+    details.ratings = read_ratings(document.at("ratings"));
+    details.components = read_components(document.at("components"));
     return details;
+}
+
+[[nodiscard]] GuideEvent read_event(const Json& entry)
+{
+    const auto lasts = signed_value(entry.at("lasts"));
+    if (lasts <= 0) { throw std::invalid_argument("event length outside snapshot range"); }
+    GuideEvent event{static_cast<std::uint16_t>(unsigned_value(entry.at("network"), largest_word)), static_cast<std::uint16_t>(unsigned_value(entry.at("transport"), largest_word)),
+        domain::ServiceId(static_cast<std::uint16_t>(unsigned_value(entry.at("service"), largest_word))), static_cast<std::uint16_t>(unsigned_value(entry.at("event"), largest_word)),
+        std::chrono::sys_seconds(std::chrono::seconds(signed_value(entry.at("starts")))), std::chrono::seconds(lasts), text_value(entry.at("title")),
+        text_value(entry.at("description"))};
+    event.details = read_details(entry.at("details"));
+    return event;
 }
 
 [[nodiscard]] std::vector<GuideEvent> read_snapshot(const Json& document)
@@ -106,16 +159,7 @@ constexpr unsigned version = 1;
     if (!entries.is_array() || entries.size() > maximum_events) { throw std::invalid_argument("snapshot event count outside bound"); }
     std::vector<GuideEvent> events;
     events.reserve(entries.size());
-    for (const auto& entry : entries) {
-        const auto lasts = signed_value(entry.at("lasts"));
-        if (lasts <= 0) { throw std::invalid_argument("event length outside snapshot range"); }
-        GuideEvent event{static_cast<std::uint16_t>(unsigned_value(entry.at("network"), 65535)), static_cast<std::uint16_t>(unsigned_value(entry.at("transport"), 65535)),
-            domain::ServiceId(static_cast<std::uint16_t>(unsigned_value(entry.at("service"), 65535))), static_cast<std::uint16_t>(unsigned_value(entry.at("event"), 65535)),
-            std::chrono::sys_seconds(std::chrono::seconds(signed_value(entry.at("starts")))), std::chrono::seconds(lasts), text_value(entry.at("title")),
-            text_value(entry.at("description"))};
-        event.details = read_details(entry.at("details"));
-        events.push_back(std::move(event));
-    }
+    for (const auto& entry : entries) { events.push_back(read_event(entry)); }
     return events;
 }
 
@@ -130,30 +174,29 @@ constexpr unsigned version = 1;
     }
     return {{"version", version}, {"savedAt", saved.time_since_epoch().count()}, {"events", std::move(entries)}};
 }
+/// @brief Reads the events of a snapshot, or says that its bytes are refused.
+/// @param contents The bytes of the file.
+/// @param log Takes the cause of a refusal.
+/// @return The events, or nothing when the bytes are malformed or outside the contract; any other failure propagates.
+[[nodiscard]] std::optional<std::vector<GuideEvent>> restored(const std::string& contents, SnapshotLog& log)
+{
+    try {
+        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+        return read_snapshot(BoundedJson().parse(contents));
+    } catch (const Json::exception&) {
+        // Parser text quotes its input; only the kind is logged.
+        log.note_cause("malformed JSON");
+    } catch (const std::invalid_argument& refused) {
+        log.note_cause(refused.what());
+    }
+    return std::nullopt;
+}
 
 } // namespace
 
 FileGuidePersistence::FileGuidePersistence(std::filesystem::path directory, std::shared_ptr<spdlog::logger> logger, SnapshotWriter writer)
-    : path_(std::move(directory) / "guide.json"), logger_(std::move(logger)), writer_(std::move(writer))
+    : path_(std::move(directory) / "guide.json"), log_(std::move(logger), "Guide"), writer_(std::move(writer))
 {
-    if (!logger_) { throw std::invalid_argument("guide snapshot logger"); }
-}
-
-void FileGuidePersistence::warn_once(std::string_view reason) noexcept
-{
-    try {
-        if (warned_.insert(std::string(reason)).second) { SPDLOG_LOGGER_WARN(logger_, "Guide snapshot {}.", reason); }
-    } catch (...) {}
-}
-
-void FileGuidePersistence::note_cause(std::string_view cause) noexcept
-{
-    try { SPDLOG_LOGGER_DEBUG(logger_, "Guide snapshot cause: {}.", cause); } catch (...) {}
-}
-
-void FileGuidePersistence::note_handled() noexcept
-{
-    try { note_cause(application::HandledException().text()); } catch (...) {}
 }
 
 std::vector<GuideEvent> FileGuidePersistence::load() noexcept
@@ -161,28 +204,20 @@ std::vector<GuideEvent> FileGuidePersistence::load() noexcept
     try {
         const std::scoped_lock lock(mutex_);
         const auto read = SnapshotFiles().read(path_, maximum_bytes);
-        if (!read) { warn_once(code_of(read.error())); return {}; }
+        if (!read) { log_.warn_once(code_of(read.error())); return {}; }
         if (!*read) {
-            SPDLOG_LOGGER_DEBUG(logger_, "No guide snapshot was found.");
+            log_.debug("no snapshot was found");
             return {};
         }
-        const std::string& contents = **read;
-        try {
-            if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
-            auto events = read_snapshot(BoundedJson().parse(contents));
-            SPDLOG_LOGGER_INFO(logger_, "A guide snapshot of {} events was read.", events.size());
-            return events;
-        } catch (const Json::exception&) {
-            // Parser text quotes its input; only the kind is logged.
-            note_cause("malformed JSON");
-        } catch (const std::invalid_argument& refused) {
-            note_cause(refused.what());
+        if (auto events = restored(**read, log_)) {
+            log_.info(std::format("{} events were read", events->size()));
+            return std::move(*events);
         }
-        warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
+        log_.warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
     } catch (...) {
         // An operational failure does not make the stored contents malformed.
-        note_handled();
-        warn_once("could not be read; kept in place");
+        log_.note_handled();
+        log_.warn_once("could not be read; kept in place");
     }
     return {};
 }
@@ -196,13 +231,13 @@ std::expected<void, application::GuideSaveFailure> FileGuidePersistence::save(st
         if (contents.size() > maximum_bytes) { return std::unexpected(application::GuideSaveFailure::too_large); }
         const auto stored = writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
         if (!stored) {
-            warn_once(stored.error().replaced ? "was replaced, but could not be flushed" : "could not be written");
+            log_.warn_once(stored.error().replaced ? "was replaced, but could not be flushed" : "could not be written");
             return std::unexpected(stored.error().replaced ? application::GuideSaveFailure::not_flushed : application::GuideSaveFailure::not_written);
         }
-        SPDLOG_LOGGER_DEBUG(logger_, "A guide snapshot of {} events was written.", events.size());
+        log_.debug(std::format("{} events were written", events.size()));
         return {};
     } catch (...) {
-        note_handled();
+        log_.note_handled();
         return std::unexpected(application::GuideSaveFailure::not_prepared);
     }
 }

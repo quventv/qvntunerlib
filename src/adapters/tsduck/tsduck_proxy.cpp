@@ -315,13 +315,13 @@ private:
     std::optional<EventDetailsWire::Described> held_;
 };
 
-void store_event(const ReceptionSinks& sinks, const qvn_td_event& event, PendingDetails& pending)
+void store_event(const ReceptionParts& parts, const qvn_td_event& event, PendingDetails& pending)
 {
     GuideEvent value{event.network, event.transport, domain::ServiceId(event.service), event.event,
         std::chrono::sys_seconds(std::chrono::seconds(event.starts)), std::chrono::seconds(event.lasts),
         as_string(event.title), as_string(event.description)};
     value.details = pending.take(event);
-    static_cast<void>(sinks.events.put(std::move(value), sinks.clock.now()));
+    static_cast<void>(parts.events.put(std::move(value), parts.clock.now()));
 }
 
 /// @brief Hands the instant of a time table to its observer.
@@ -492,12 +492,12 @@ private:
 
 class EventProxy final : public EventReading {
 public:
-    explicit EventProxy(const ReceptionSinks& sinks) : sinks_(sinks),
+    explicit EventProxy(const ReceptionParts& parts) : parts_(parts),
         handle_(bridge(), bridge().event_reader_create(this, [](void* context, const qvn_td_event* event) noexcept {
             auto& self = *static_cast<EventProxy*>(context);
             if (self.failed_) { return; }
             if (!event) { self.failed_ = true; return; }
-            try { store_event(self.sinks_, *event, self.pending_); } catch (...) { self.failed_ = true; }
+            try { store_event(self.parts_, *event, self.pending_); } catch (...) { self.failed_ = true; }
         }))
     {
         if (!handle_) {
@@ -512,7 +512,7 @@ public:
             throw std::runtime_error("TSDuck event details receiver failed");
         }
         if (bridge().event_reader_set_time_cb(handle_.get(), this, [](void* context, const qvn_td_network_time* time) noexcept {
-                observe_time(static_cast<EventProxy*>(context)->sinks_.time, time);
+                observe_time(static_cast<EventProxy*>(context)->parts_.time, time);
             }) != QVN_TD_OK) {
             bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck event time receiver refused: {}.", bridge().diagnostic(handle_.get())); });
             throw std::runtime_error("TSDuck event time receiver failed");
@@ -530,7 +530,7 @@ public:
     }
 
 private:
-    ReceptionSinks sinks_;
+    ReceptionParts parts_;
     bool failed_ = false;
     PendingDetails pending_;
     NativeHandle<qvn_td_event_reader, &Bridge::event_reader_destroy> handle_;
@@ -538,8 +538,8 @@ private:
 
 class StreamProxy final : public MultiplexStream {
 public:
-    StreamProxy(const BackendRequest& request, bool file, PacketFanOut& packets, const ReceptionSinks& sinks, std::size_t tuner)
-        : packets_(packets), sinks_(sinks), tuner_(tuner),
+    StreamProxy(const BackendRequest& request, bool file, PacketFanOut& packets, const ReceptionParts& parts, std::size_t tuner)
+        : packets_(packets), parts_(parts), tuner_(tuner),
           handle_(bridge(), bridge().stream_create(as_text(request.source), wait_of(request.lock_wait), file ? QVN_TD_SOURCE_RECORDING : QVN_TD_SOURCE_DEVICE,
               this, on_packets, on_event, on_signal, on_end))
     {
@@ -602,7 +602,7 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (!event) { throw std::invalid_argument("TSDuck event callback"); }
-            store_event(self.sinks_, *event, self.pending_);
+            store_event(self.parts_, *event, self.pending_);
         });
     }
 
@@ -614,7 +614,7 @@ private:
 
     static void QVN_TD_CALL on_network_time(void* context, const qvn_td_network_time* time) noexcept
     {
-        observe_time(static_cast<StreamProxy*>(context)->sinks_.time, time);
+        observe_time(static_cast<StreamProxy*>(context)->parts_.time, time);
     }
 
     static void QVN_TD_CALL on_signal(void* context, const qvn_td_signal* signal) noexcept
@@ -622,14 +622,14 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (!signal) { throw std::invalid_argument("TSDuck signal callback"); }
-            self.sinks_.signal.publish(self.tuner_, SignalWire().read(*signal));
+            self.parts_.signal.publish(self.tuner_, SignalWire().read(*signal));
         });
     }
 
     static void QVN_TD_CALL on_end(void* context) noexcept
     {
         auto& self = *static_cast<StreamProxy*>(context);
-        try { self.sinks_.signal.clear(self.tuner_); self.packets_.close(); }
+        try { self.parts_.signal.clear(self.tuner_); self.packets_.close(); }
         catch (...) {
             self.delivery_.stop();
             bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_ERROR(&logger, "TSDuck stream could not be closed."); });
@@ -637,7 +637,7 @@ private:
     }
 
     PacketFanOut& packets_;
-    ReceptionSinks sinks_;
+    ReceptionParts parts_;
     std::size_t tuner_;
     PendingDetails pending_;
     DeliveryGuard delivery_;
@@ -646,13 +646,13 @@ private:
 
 class ReceptionProxy final : public ReceptionFactory {
 public:
-    ReceptionProxy(BackendRequest request, bool file, const ReceptionSinks& sinks)
-        : request_(std::move(request)), file_(file), sinks_(sinks) {}
+    ReceptionProxy(BackendRequest request, bool file, const ReceptionParts& parts)
+        : request_(std::move(request)), file_(file), parts_(parts) {}
 
     std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut& packets) override
     {
         if (tuner != 0) { throw std::out_of_range("TSDuck tuner index"); }
-        return std::make_unique<StreamProxy>(request_, file_, packets, sinks_, tuner);
+        return std::make_unique<StreamProxy>(request_, file_, packets, parts_, tuner);
     }
     std::unique_ptr<ServiceFilter> filter(domain::ServiceId service) override
     {
@@ -661,7 +661,7 @@ public:
 private:
     BackendRequest request_;
     bool file_;
-    ReceptionSinks sinks_;
+    ReceptionParts parts_;
 };
 
 } // namespace
@@ -672,9 +672,9 @@ std::unique_ptr<Tuner> TsduckBridgeBackend::tuner(std::size_t index) const
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
     return std::make_unique<TunerProxy>(request_, false);
 }
-std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const ReceptionSinks& sinks) const
+std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, false, sinks);
+    return std::make_unique<ReceptionProxy>(request_, false, parts);
 }
 std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(false); }
 
@@ -684,9 +684,9 @@ std::unique_ptr<Tuner> TsFileBackend::tuner(std::size_t index) const
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
     return std::make_unique<TunerProxy>(request_, true);
 }
-std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionSinks& sinks) const
+std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionParts& parts) const
 {
-    return std::make_unique<ReceptionProxy>(request_, true, sinks);
+    return std::make_unique<ReceptionProxy>(request_, true, parts);
 }
 std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(true); }
 
@@ -703,9 +703,9 @@ std::unique_ptr<ServiceFilter> TsduckDecoding::filter(domain::ServiceId service)
 {
     return std::make_unique<FilterProxy>(service);
 }
-std::unique_ptr<EventReading> TsduckDecoding::events(const ReceptionSinks& sinks) const
+std::unique_ptr<EventReading> TsduckDecoding::events(const ReceptionParts& parts) const
 {
-    return std::make_unique<EventProxy>(sinks);
+    return std::make_unique<EventProxy>(parts);
 }
 std::expected<std::vector<ScannedService>, TunerError> TsduckDecoding::services(std::span<const uint8_t> packets) const
 {

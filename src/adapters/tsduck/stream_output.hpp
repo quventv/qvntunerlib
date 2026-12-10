@@ -9,7 +9,7 @@
 
 #include "application/guide_store.hpp"
 #include "application/packet_fan_out.hpp"
-#include "application/reception_sinks.hpp"
+#include "application/reception_parts.hpp"
 #include "application/signal_board.hpp"
 #include "application/stream_diagnostic.hpp"
 #include "application/time_observer.hpp"
@@ -34,22 +34,22 @@ struct StreamOutput {
 
 /// @brief Connects reception callbacks to the application stores.
 /// @param packets The fan-out the packets are published to; it outlives the output.
-/// @param sinks What the reception feeds; each member outlives the output.
+/// @param parts What the reception feeds; each member outlives the output.
 /// @param tuner The index the signal board knows the tuner by.
 /// @param diagnostic The optional stream outcome sink.
 /// @return The callbacks.
-[[nodiscard]] inline StreamOutput stream_output(application::PacketFanOut& packets, const application::ReceptionSinks& sinks, std::size_t tuner,
+[[nodiscard]] inline StreamOutput stream_output(application::PacketFanOut& packets, const application::ReceptionParts& parts, std::size_t tuner,
     std::shared_ptr<application::StreamDiagnostic> diagnostic = {})
 {
-    auto& events = sinks.events;
-    auto& signal = sinks.signal;
-    const auto& clock = sinks.clock;
+    auto& events = parts.events;
+    auto& signal = parts.signal;
+    const auto& clock = parts.clock;
     return {
         .packets = [&packets](std::span<const std::uint8_t> read) { packets.publish(read); },
         .event = [&events, &clock](application::GuideEvent event) { static_cast<void>(events.put(std::move(event), clock.now())); },
         .signal = [&signal, tuner](const application::SignalReading& reading) { signal.publish(tuner, reading); },
         .end = [&signal, tuner, &packets] { signal.clear(tuner); packets.close(); },
-        .time = sinks.time,
+        .time = parts.time,
         .diagnostic = std::move(diagnostic),
     };
 }

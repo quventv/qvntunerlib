@@ -1,4 +1,4 @@
-#include "../support/quiet_sinks.hpp"
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <algorithm>
 #include <chrono>
@@ -222,8 +222,8 @@ TEST_CASE("A single recording backend refuses an out-of-range reception index", 
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    const qvn::testing::QuietSinks quiet(events, signal);
-    qvn::adapters::TsFileReception reception("unused", quiet.sinks());
+    const qvn::testing::QuietParts quiet(events, signal);
+    qvn::adapters::TsFileReception reception("unused", quiet.parts());
     CHECK_THROWS_AS(reception.stream(1, packets), std::out_of_range);
     CHECK(reception.stream(0, packets));
 }
@@ -237,8 +237,8 @@ TEST_CASE("A replay publishes the recording again and again until it is stopped,
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    const qvn::testing::QuietSinks quiet(events, signal);
-    TsFileMultiplexStream stream(recording.path(), packets, quiet.sinks(), 0);
+    const qvn::testing::QuietParts quiet(events, signal);
+    TsFileMultiplexStream stream(recording.path(), packets, quiet.parts(), 0);
     const auto reader = packets.subscribe();
 
     const auto began = std::chrono::steady_clock::now();
@@ -266,8 +266,8 @@ TEST_CASE("Stopping a slow recorded replay does not wait for its next packet dea
     qvn::testing::RecordingTelemetry telemetry;
     qvn::application::GuideStore events(8, telemetry);
     qvn::application::SignalBoard signal(1);
-    const qvn::testing::QuietSinks quiet(events, signal);
-    TsFileMultiplexStream stream(recording.path(), packets, quiet.sinks(), 0);
+    const qvn::testing::QuietParts quiet(events, signal);
+    TsFileMultiplexStream stream(recording.path(), packets, quiet.parts(), 0);
     const auto reader = packets.subscribe();
 
     REQUIRE(stream.start(any_carrier));
