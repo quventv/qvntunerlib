@@ -71,7 +71,7 @@ struct ScanReport {
     std::vector<ReceivedService> services;
     /// @brief Issues from failed or still-unasked groups, in scan order.
     std::vector<SkippedCarrier> skipped;
-    /// @brief Whether the scan was interrupted by a lost tuner or stop request.
+    /// @brief Whether the scan was interrupted by a lost or busy tuner or a stop request.
     bool interrupted = false;
     /// @brief Numbered occurrences without a carrier; a programming fault.
     std::size_t discarded = 0;
@@ -89,7 +89,7 @@ struct ScanReport {
 /// @brief Scans ordered carrier alternatives and numbers the services of the first lock per group.
 class ScanUseCase final {
 public:
-    /// @brief The times a busy tuner is asked again before its candidate is skipped.
+    /// @brief The times a busy tuner is asked again before the scan stops with its candidate pending.
     static constexpr int busy_retries = 3;
     /// @brief The most additional carrier groups admitted from the air.
     static constexpr std::size_t max_discovered_groups = 64;
@@ -111,7 +111,7 @@ public:
     /// @param on_progress Called after each consumed group.
     /// @param stop Asked before every tune and after reading a group.
     /// @param observer The optional scan-time signal receiver.
-    /// @return What was found. A disappeared device or cancellation leaves the interrupted group pending.
+    /// @return What was found. A disappeared or busy device or cancellation leaves the interrupted group pending.
     /// @details An auto-detecting device is recorded with the generation it reports, else the requested one.
     [[nodiscard]] ScanReport scan_groups(Tuner& tuner, std::vector<CarrierAlternatives>& groups, ScanCheckpoint& checkpoint,
         const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}, ScanSignalObserver* observer = nullptr) const;

@@ -264,8 +264,13 @@ public:
             if (reading) { context.observer->observed(context.carrier, SignalWire().read(*reading)); }
         } : nullptr;
         const auto status = bridge().tune_observed(handle_.get(), &written, &observation, callback);
-        if (status != QVN_TD_OK) { bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck tune refused: {}.", bridge().diagnostic(handle_.get())); }); }
-        return result_of(status);
+        auto result = result_of(status);
+        if (!result) {
+            bridge().report([&](spdlog::logger& logger) {
+                SPDLOG_LOGGER_WARN(&logger, "TSDuck tune refused ({}): {}.", code_of(result.error()), bridge().diagnostic(handle_.get()));
+            });
+        }
+        return result;
     }
     std::expected<std::vector<ScannedService>, TunerError> read_services() override
     {

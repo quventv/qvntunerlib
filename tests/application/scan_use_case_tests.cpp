@@ -129,21 +129,32 @@ TEST_CASE("A busy tuner is asked again after a wait, and its carrier is still re
     CHECK(rig.tuner.tunes.size() == 3);
 }
 
-TEST_CASE("A tuner that stays busy costs its carrier alone, after a bounded number of tries", "[application][scan]")
+TEST_CASE("A tuner that stays busy stops the scan with its carrier pending, losing none", "[application][scan]")
 {
     Rig rig;
+    rig.tuner.on(498'000'000, {std::vector{service(10, 2, 2)}});
     rig.tuner.on(546'000'000, {TunerError::busy});
     rig.tuner.on(562'000'000, {std::vector{service(12, 5, 5)}});
-    const Carriers carriers{546'000'000, 562'000'000};
+    const Carriers carriers{498'000'000, 546'000'000, 562'000'000};
+    std::vector<CarrierAlternatives> groups;
+    for (const auto* carrier : carriers.span()) { groups.emplace_back(std::shared_ptr<const domain::Multiplex>(std::shared_ptr<void>{}, carrier)); }
+    ScanCheckpoint checkpoint;
 
-    const auto report = rig.use_case.scan(rig.tuner, carriers.span(), {});
+    const auto report = rig.use_case.scan_groups(rig.tuner, groups, checkpoint, {});
 
-    CHECK(rig.tuner.tunes.size() == 5);
-    CHECK(rig.waits == 3);
-    REQUIRE(report.skipped.size() == 1);
-    CHECK(report.skipped[0].reason == TunerError::busy);
+    CHECK(report.interrupted);
+    CHECK(rig.waits == ScanUseCase::busy_retries);
+    CHECK(rig.tuner.tunes.size() == 1 + ScanUseCase::busy_retries + 1);
     CHECK(report.services.size() == 1);
-    CHECK_FALSE(report.interrupted);
+    REQUIRE(report.skipped.size() == 2);
+    CHECK(report.skipped[0].multiplex == key(546'000'000));
+    CHECK(report.skipped[0].reason == TunerError::busy);
+    CHECK(report.skipped[1].multiplex == key(562'000'000));
+    CHECK(report.skipped[1].reason == TunerError::busy);
+    CHECK(checkpoint.next_group == 1);
+    REQUIRE(checkpoint.pending_issue);
+    CHECK(checkpoint.pending_issue->reason == TunerError::busy);
+    CHECK_FALSE(report.tuner_left());
 }
 
 TEST_CASE("A device unplugged mid-scan keeps what was found and names every carrier left", "[application][scan]")

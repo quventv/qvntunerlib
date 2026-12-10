@@ -6,6 +6,16 @@
 
 namespace qvn::application {
 
+namespace {
+
+// A tuner gone or held by another program would refuse every carrier left.
+[[nodiscard]] constexpr bool halts_scan(TunerError error) noexcept
+{
+    return error == TunerError::gone || error == TunerError::busy;
+}
+
+} // namespace
+
 std::expected<ReceivedService, ReceivedServiceError> received_service(NumberedService service)
 {
     if (!service.service.carrier) { return std::unexpected(ReceivedServiceError::missing_carrier); }
@@ -55,7 +65,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
             if (!locked) {
                 if (locked.error() == TunerError::cancelled) { halted = TunerError::cancelled; break; }
                 issue = ScanIssue{reader.read(*candidate), locked.error()};
-                if (locked.error() == TunerError::gone) { halted = TunerError::gone; break; }
+                if (halts_scan(locked.error())) { halted = locked.error(); break; }
                 continue;
             }
             auto services = tuner.read_services();
@@ -90,7 +100,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
             break;
         }
         if (halted) {
-            if (halted == TunerError::gone && issue) { checkpoint.pending_issue = issue; }
+            if (halts_scan(*halted) && issue) { checkpoint.pending_issue = issue; }
             if (on_progress) { on_progress({checkpoint.next_group, groups.size(), checkpoint.found.size()}); }
             break;
         }
