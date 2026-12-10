@@ -10,7 +10,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Read a table of devices and the delivery systems they list and cannot tune with `--device-quirks`, so that a passport does not offer them; a refused table stops the host and names its line.
 - Tune cable carriers through the USB driver on macOS, and read the signal quality the driver states, with qvnusbdvb 0.2.0, which speaks bridge protocol 3 and lists the delivery systems each device supports.
 - Read the teletext of a channel from its transport stream, in a session opened by the first request, shared by every request for the channel and closed after thirty seconds without a user or ten seconds without a packet.
-- Answer `GET /api/v1/channels/<number>/teletext` with the pages received and their sub-codes, and `GET /api/v1/channels/<number>/teletext/<page>` with the latest transmission of a page or of one sub-code, each row as cells with character, colour and mosaic.
+- Answer `GET /api/v1/channels/<number>/teletext` with the pages received and their sub-codes, and `GET /api/v1/channels/<number>/teletext/<page>` with the latest transmission of a page or of one sub-code, each row as cells with character, colour and mosaic; a channel that is not a number from 1 to 4294967295 answers `400` with `channel.invalid` on every teletext path, and a channel that carries no teletext answers `404` with `teletext.absent`.
 - Stream the pages stored as they arrive at `GET /api/v1/channels/<number>/teletext/events`, and the subtitle cues of a page at `GET /api/v1/channels/<number>/teletext/subtitles/<page>`, both as `text/event-stream`.
 - Hold an empty answer until a page arrives with `?wait=<milliseconds>`, for at most ten seconds.
 - Limit the work teletext asks of the host to two channels at a time and four streams and four waits at once; a request past a limit answers `503` with `teletext.session_limit`, `teletext.opening` or `teletext.busy`.
@@ -23,8 +23,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Say `unrecognised`, with the notice `STATISTIC_SCALE_UNKNOWN`, for a signal statistic the Linux kernel reports in a scale this build does not know, where the passport read `not available`.
-- Build the Linux DVB frontend reader against the kernel headers of Ubuntu 22.04.
-- Answer `400` with `channel.invalid` for a channel that is not a number from 1 to 4294967295 on every teletext path, and `404` with `teletext.absent` for a channel that carries no teletext.
 - Keep a USB tuner start waiting for a lock while the driver says it has no signal yet, until the lock wait ends, where it failed at the first answer.
 - Let the HDHomeRun device tests wait for the protocol port when another run of the suite holds it.
 
@@ -60,7 +58,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Name the product version as `FirmwareVersion` in `discover.json`.
 - Choose the band plan a scan asks with `--plan`: `europe`, `uk`, `france` or `usa`. `--plan-file` reads a plan table of your own, which may hold cable plans that try several symbol rates on each channel.
 - Start a scan of a named plan with `POST /api/v1/scan` and `{"plan":"<name>"}`, without restarting the host; a body that is empty or `{}` keeps scanning the configured plan.
-- Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend.
+- Serve `GET /api/v1/devices/<n>/capabilities` on Linux, where the host reads the passport of each tuner from its frontend; the reader builds against the kernel headers of Ubuntu 22.04.
 
 ### Changed
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
