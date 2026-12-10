@@ -33,14 +33,14 @@ void GuideRoutes::mount(httplib::Server& server, const BearerToken&)
         const auto channels = lineup_.services();
         const auto events = events_.events();
         const auto answers = application::GuideNowReader().read(channels, events, clock_.now());
-        diagnostics_->debug("guide.guide_on_air_was", "The guide on the air was served for {} channels from {} events.", channels.size(), events.size());
+        diagnostics_->debug("guide.now_served", "The guide on the air was served for {} channels from {} events.", channels.size(), events.size());
         const JsonReply reply(response);
         reply.uncached();
         reply.document(GuideDocuments().now(answers));
     });
     server.Get(std::string(clock_path), [this](const httplib::Request&, httplib::Response& response) {
         const auto reading = network_.read();
-        diagnostics_->debug("guide.clock_comparison_was_served", "The clock comparison was served: known {}, suspect {}.", reading.has_value(), reading && reading->suspect());
+        diagnostics_->debug("guide.clock_served", "The clock comparison was served: known {}, suspect {}.", reading.has_value(), reading && reading->suspect());
         const JsonReply reply(response);
         reply.uncached();
         reply.document(GuideDocuments().clock(reading));

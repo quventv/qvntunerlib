@@ -281,6 +281,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     if (!child && !service) {
         listen_for_guide(*options, lineup, reception, events, *log, lifecycle);
     }
+    guide_services.start_saving();
     if (lifecycle.stop_requested()) {
         return 0;
     }

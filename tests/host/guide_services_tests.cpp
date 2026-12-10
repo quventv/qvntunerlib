@@ -21,6 +21,7 @@
 #include "delivery/scan_desk.hpp"
 #include "host/file_guide_persistence.hpp"
 #include "host/guide_services.hpp"
+#include "manual_steady_clock.hpp"
 #include "recording_telemetry.hpp"
 #include "scratch_path.hpp"
 
@@ -59,8 +60,9 @@ application::GuideEvent coming(std::uint16_t id)
 
 /// @brief What the host builds around the guide, in the order it builds it.
 struct Host {
-    explicit Host(const std::filesystem::path& data = {}, std::chrono::milliseconds interval = 1h)
-        : services(
+    explicit Host(const std::filesystem::path& data = {}, std::chrono::milliseconds interval = 1h, const application::SteadyClock* clock = nullptr)
+        : steady(clock ? *clock : system_steady),
+          services(
               {.lineup = lineup, .sharing = sharing, .events = events, .network = network, .wall = wall, .steady = steady,
                   .reception = reception, .diagnostics = diagnostics, .log = log},
               {.data = data, .most_events = 64, .save_interval = interval})
@@ -74,7 +76,8 @@ struct Host {
     testing::RecordingTelemetry telemetry;
     application::GuideStore events{64, telemetry};
     const application::SystemWallClock wall;
-    const application::SystemSteadyClock steady;
+    const application::SystemSteadyClock system_steady;
+    const application::SteadyClock& steady;
     application::NetworkClock network{wall, *diagnostics};
     UnusedReception reception;
     host::GuideServices services;
@@ -161,7 +164,7 @@ TEST_CASE("The guide of an earlier run is back before anything is served", "[hos
     Host host(folder.path());
 
     CHECK(host.services.restored() == 2);
-    CHECK(host.services.saving());
+    CHECK_FALSE(host.services.saving());
     CHECK(host.events.size() == 2);
     std::error_code ignored;
     std::filesystem::remove_all(folder.path(), ignored);
@@ -173,6 +176,7 @@ TEST_CASE("What the guide gathered is on disk when the services are destroyed", 
     std::filesystem::create_directories(folder.path());
     {
         Host host(folder.path());
+        host.services.start_saving();
         REQUIRE(host.events.put(coming(7), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())) == application::GuidePutResult::stored);
     }
 
@@ -185,9 +189,47 @@ TEST_CASE("What the guide gathered is on disk when the services are destroyed", 
     std::filesystem::remove_all(folder.path(), ignored);
 }
 
-TEST_CASE("Without a data folder no snapshot is kept and nothing is restored", "[host][guide][composition]")
+TEST_CASE("The events present when saving starts are on disk with the clock unmoved", "[host][guide][composition]")
+{
+    const testing::ScratchPath folder("qvn-guide-services");
+    std::filesystem::create_directories(folder.path());
+    testing::ManualSteadyClock clock;
+    Host host(folder.path(), 60s, &clock);
+    REQUIRE(host.events.put(coming(5), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())) == application::GuidePutResult::stored);
+
+    host.services.start_saving();
+    REQUIRE(clock.until_paused(1));
+
+    host::FileGuidePersistence reader(folder.path(), std::make_shared<spdlog::logger>("reader"));
+    const auto kept = reader.load();
+    REQUIRE(kept.size() == 1);
+    CHECK(kept.front().event == 5);
+    CHECK(host.services.saving());
+    std::error_code ignored;
+    std::filesystem::remove_all(folder.path(), ignored);
+}
+
+TEST_CASE("Starting to save twice keeps one saver", "[host][guide][composition]")
+{
+    const testing::ScratchPath folder("qvn-guide-services");
+    std::filesystem::create_directories(folder.path());
+    testing::ManualSteadyClock clock;
+    Host host(folder.path(), 60s, &clock);
+
+    host.services.start_saving();
+    host.services.start_saving();
+    REQUIRE(clock.until_paused(1));
+
+    CHECK_FALSE(clock.until_paused(2, 50ms));
+    std::error_code ignored;
+    std::filesystem::remove_all(folder.path(), ignored);
+}
+
+TEST_CASE("Without a data folder no snapshot is kept, nothing is restored and no saver starts", "[host][guide][composition]")
 {
     Host host;
+
+    host.services.start_saving();
 
     CHECK(host.services.restored() == 0);
     CHECK_FALSE(host.services.saving());
