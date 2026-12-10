@@ -81,7 +81,7 @@ public:
 
     /// @brief Gets the readers still attached and not cut off.
     /// @return Their number.
-    [[nodiscard]] std::size_t readers();
+    [[nodiscard]] std::size_t readers() const;
 
 private:
     std::size_t reader_capacity_;

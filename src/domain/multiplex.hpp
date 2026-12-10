@@ -1,5 +1,7 @@
 #pragma once
 
+#include <concepts>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -27,8 +29,8 @@ enum class Polarisation {
 };
 
 /// @brief Answers one question about a multiplex, once per kind of delivery.
-/// @tparam Result The type of the answer.
-template <typename Result>
+/// @tparam Result The type of the answer: a value, never `void` or a reference.
+template <std::movable Result>
 class MultiplexVisitor {
 public:
     virtual ~MultiplexVisitor() = default;
@@ -68,8 +70,8 @@ public:
     /// @param visitor The visitor.
     /// @return The visitor's answer.
     /// @exception std::logic_error A multiplex implementation did not dispatch.
-    template <typename Result>
-    Result accept(MultiplexVisitor<Result>& visitor) const
+    template <std::movable Result>
+    [[nodiscard]] Result accept(MultiplexVisitor<Result>& visitor) const
     {
         const Dispatch<Result> dispatch{visitor};
         dispatch_to(dispatch);
@@ -99,7 +101,7 @@ protected:
     virtual void dispatch_to(const DispatchBase& dispatch) const = 0;
 
 private:
-    template <typename Result>
+    template <std::movable Result>
     struct Dispatch final : DispatchBase {
         explicit Dispatch(MultiplexVisitor<Result>& target) noexcept : visitor(target) {}
 

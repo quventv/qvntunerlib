@@ -77,7 +77,7 @@ bool PacketFanOut::closed() const
     return closed_;
 }
 
-std::size_t PacketFanOut::readers()
+std::size_t PacketFanOut::readers() const
 {
     const std::scoped_lock lock(mutex_);
     return static_cast<std::size_t>(std::ranges::count_if(readers_, [](const std::weak_ptr<Reader>& held) {

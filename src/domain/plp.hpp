@@ -17,7 +17,16 @@ public:
     /// @brief Makes a pipe identifier from a number read outside the process.
     /// @param identifier The identifier, from 0 to 255.
     /// @return The identifier, or the refusal when it lies outside that range.
-    [[nodiscard]] static std::expected<Plp, ValueError> from(int identifier) noexcept;
+    [[nodiscard]] static constexpr std::expected<Plp, ValueError> from(int identifier) noexcept
+    {
+        if (identifier < 0) {
+            return std::unexpected(ValueError::below_range);
+        }
+        if (identifier > highest) {
+            return std::unexpected(ValueError::above_range);
+        }
+        return Plp(static_cast<std::uint8_t>(identifier));
+    }
 
     /// @brief Gets the identifier.
     /// @return A number from 0 to 255.

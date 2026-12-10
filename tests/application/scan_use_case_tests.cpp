@@ -1,6 +1,7 @@
 #include <deque>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <span>
 #include <variant>
 #include <vector>
@@ -135,9 +136,10 @@ TEST_CASE("A tuner that stays busy stops the scan with its carrier pending, losi
     rig.tuner.on(498'000'000, {std::vector{service(10, 2, 2)}});
     rig.tuner.on(546'000'000, {TunerError::busy});
     rig.tuner.on(562'000'000, {std::vector{service(12, 5, 5)}});
-    const Carriers carriers{498'000'000, 546'000'000, 562'000'000};
     std::vector<CarrierAlternatives> groups;
-    for (const auto* carrier : carriers.span()) { groups.emplace_back(std::shared_ptr<const domain::Multiplex>(std::shared_ptr<void>{}, carrier)); }
+    for (const std::uint64_t hertz : {498'000'000u, 546'000'000u, 562'000'000u}) {
+        groups.emplace_back(std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(hertz).value(), 8'000'000u, std::nullopt));
+    }
     ScanCheckpoint checkpoint;
 
     const auto report = rig.use_case.scan_groups(rig.tuner, groups, checkpoint, {});

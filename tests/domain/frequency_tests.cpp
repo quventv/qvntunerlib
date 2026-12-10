@@ -42,3 +42,11 @@ TEST_CASE("Frequencies order by their hertz", "[domain][frequency]")
     CHECK(lower < higher);
     CHECK(lower == Frequency::from_hertz(498'000'000).value());
 }
+
+TEST_CASE("A frequency is made and refused while compiling", "[domain][frequency]")
+{
+    static_assert(Frequency::from_hertz(474'000'000).value().hertz() == 474'000'000);
+    static_assert(Frequency::from_hertz(Frequency::lowest_hertz - 1).error() == ValueError::below_range);
+    static_assert(Frequency::from_hertz(Frequency::highest_hertz + 1).error() == ValueError::above_range);
+    SUCCEED();
+}

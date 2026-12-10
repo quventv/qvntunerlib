@@ -14,13 +14,22 @@ public:
     /// @brief The lowest frequency a broadcast tuner is asked for.
     static constexpr std::uint64_t lowest_hertz = 42'000'000;
 
-    /// @brief The highest frequency a broadcast tuner is asked for: the top of the satellite downlink band.
+    /// @brief The highest frequency a broadcast tuner is asked for: the top of the Ku satellite downlink band.
     static constexpr std::uint64_t highest_hertz = 12'750'000'000;
 
     /// @brief Makes a frequency from a count of hertz.
     /// @param hertz The frequency in hertz.
     /// @return The frequency, or the refusal when it lies outside the broadcast bands.
-    [[nodiscard]] static std::expected<Frequency, ValueError> from_hertz(std::uint64_t hertz) noexcept;
+    [[nodiscard]] static constexpr std::expected<Frequency, ValueError> from_hertz(std::uint64_t hertz) noexcept
+    {
+        if (hertz < lowest_hertz) {
+            return std::unexpected(ValueError::below_range);
+        }
+        if (hertz > highest_hertz) {
+            return std::unexpected(ValueError::above_range);
+        }
+        return Frequency(hertz);
+    }
 
     /// @brief Gets the frequency in hertz.
     /// @return The count of hertz.

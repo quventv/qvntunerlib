@@ -6,6 +6,8 @@
 #include <memory>
 #include <optional>
 #include <semaphore>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -45,6 +47,7 @@ struct Script {
     std::optional<std::uint64_t> gone_at;
     bool silent = false;
     std::optional<std::uint64_t> throw_at;
+    std::optional<std::string> throw_text;
     std::vector<std::string> names;
     bool hold_final_read = false;
     std::binary_semaphore final_reading{0};
@@ -72,7 +75,10 @@ public:
         script_.tuning.release();
         if (!script_.may_tune.try_acquire_for(2s)) { return std::unexpected(TunerError::failed); }
         ++script_.tunes;
-        if (script_.throw_at == multiplex.frequency().hertz()) { throw 1; }
+        if (script_.throw_at == multiplex.frequency().hertz()) {
+            if (script_.throw_text) { throw std::runtime_error(*script_.throw_text); }
+            throw 1;
+        }
         hertz_ = multiplex.frequency().hertz();
         if (script_.gone_at == hertz_) { return std::unexpected(TunerError::gone); }
         if (script_.refusal) {
@@ -742,6 +748,25 @@ TEST_CASE("A failed diagnostic receiver does not invalidate a completed scan wit
     CHECK(fixture.ended().outcome == ScanOutcome::completed);
     CHECK(fixture.lineup.services().size() == 2);
     CHECK(fixture.persistence.saves == 1);
+}
+
+TEST_CASE("A scan that throws tells telemetry what was thrown, and a thrown non-exception by a fixed word", "[application][scan][job]")
+{
+    const auto failure_of = [](std::optional<std::string> text) {
+        Fixture fixture;
+        fixture.script.throw_at = 546000000;
+        fixture.script.throw_text = std::move(text);
+        REQUIRE(fixture.job.start());
+        CHECK(fixture.ended().outcome == ScanOutcome::interrupted);
+        REQUIRE(fixture.telemetry.notices.size() == 1);
+        CHECK(fixture.telemetry.notices.front().level == TelemetryLevel::error);
+        CHECK(fixture.telemetry.notices.front().site == "scan.receive");
+        CHECK(fixture.script.alive == 0);
+        return fixture.telemetry.notices.front().message;
+    };
+
+    CHECK(failure_of("driver left the bus") == "Scan reception failed: driver left the bus");
+    CHECK(failure_of(std::nullopt) == "Scan reception failed: unknown");
 }
 
 TEST_CASE("An unavailable checkpoint clock refuses the start without reserving the tuner indefinitely", "[application][scan][job]")

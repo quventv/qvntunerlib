@@ -12,6 +12,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Name the files that stand in the way when a checkout is not clean enough to package.
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.
 - Keep the OpenSSL, TSDuck and driver of the macOS build in the folder `QVN_BUILD_CACHE` names, each built once for its version, architecture and oldest supported system.
+- Check frequencies and pipe identifiers while compiling where their value is known; the domain types are headers alone.
 
 ### Fixed
 - Start the Linux builder without a cache folder on a host whose shell predates Bash 4.4, as macOS ships.
@@ -19,6 +20,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Run the HDHomeRun device tests alone, as their protocol port can be taken by another test on Windows.
 - Stop a scan whose tuner stays busy, as another program holding it makes it refuse every frequency, and keep the frequency pending so the next scan resumes there; a busy tuner cost each frequency of the band before.
 - Name the failure of a refused tune in the log, such as `tuner.busy`, beside the diagnostic the bridge allows.
+- Say in the log what a scan threw when it fails to start, to receive or to complete.
 
 ## [0.5.4] - 2026-12-09
 

@@ -24,6 +24,15 @@ TEST_CASE("A pipe identifier outside the range is refused, never wrapped", "[dom
     CHECK(refusal_of(Plp::from(std::numeric_limits<int>::max())) == ValueError::above_range);
 }
 
+TEST_CASE("A pipe identifier is made and refused while compiling", "[domain][plp]")
+{
+    static_assert(Plp::from(0).value().value() == 0);
+    static_assert(Plp::from(Plp::highest).value().value() == 255);
+    static_assert(Plp::from(-1).error() == ValueError::below_range);
+    static_assert(Plp::from(Plp::highest + 1).error() == ValueError::above_range);
+    SUCCEED();
+}
+
 TEST_CASE("Every refusal carries a stable code", "[domain][value]")
 {
     CHECK(qvn::domain::code_of(ValueError::below_range) == "value.below_range");

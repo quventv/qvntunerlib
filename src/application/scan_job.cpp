@@ -1,9 +1,11 @@
 #include "application/scan_job.hpp"
 
-#include <stdexcept>
 #include <algorithm>
+#include <format>
+#include <stdexcept>
 #include <utility>
 
+#include "application/exception_text.hpp"
 #include "application/lineup_assembler.hpp"
 #include "application/scan_signal_observer.hpp"
 
@@ -91,8 +93,19 @@ std::expected<void, ScanStartError> ScanJob::start()
         }
         auto band = continuing ? status_.band : make_band(groups_);
         auto preview = continuing ? status_.preview : std::vector<std::string>{};
-        auto next = ScanStatus{true, checkpoint_.next_group, groups_.size(), checkpoint_.found.size(), status_.outcome,
-            continuing ? std::optional(checkpoint_.next_group) : std::nullopt, checkpoint_.reported_issues(), std::move(band), std::move(preview), *generation};
+        ScanStatus next{
+            .running = true,
+            .asked = checkpoint_.next_group,
+            .total = groups_.size(),
+            .services = checkpoint_.found.size(),
+            .outcome = status_.outcome,
+            .resumed_from = continuing ? std::optional(checkpoint_.next_group) : std::nullopt,
+            .issues = checkpoint_.reported_issues(),
+            .band = std::move(band),
+            .preview = std::move(preview),
+            .generation = *generation,
+            .start_refusal = std::nullopt,
+        };
         auto publication = signals_.begin_scan(lease->tuner(), *generation);
         status_ = std::move(next);
         committing_ = false;
@@ -105,7 +118,7 @@ std::expected<void, ScanStartError> ScanJob::start()
         interrupted_at_.reset();
         const auto failure = refuse(ScanStartError::worker_unavailable);
         lock.unlock();
-        report_condition(TelemetryLevel::error, "scan.worker", "scan worker could not be created");
+        report_failure("scan.worker", "Scan could not start");
         return failure;
     }
     return {};
@@ -161,6 +174,12 @@ void ScanJob::report_condition(TelemetryLevel level, std::string_view site, std:
     catch (...) { /* A failed diagnostic receiver cannot stop scan cleanup. */ }
 }
 
+void ScanJob::report_failure(std::string_view site, std::string_view what) noexcept
+{
+    try { report_condition(TelemetryLevel::error, site, std::format("{}: {}", what, exception_text())); }
+    catch (...) { report_condition(TelemetryLevel::error, site, what); }
+}
+
 void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication)
 {
     ScanReport report;
@@ -175,7 +194,7 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
     } catch (...) {
         checkpoint_valid = false;
         report.interrupted = true;
-        report_condition(TelemetryLevel::error, "scan.receive", "Scan reception failed");
+        report_failure("scan.receive", "Scan reception failed");
     }
     publication.close();
     // Close the tuner before releasing its reservation.
@@ -208,12 +227,12 @@ void ScanJob::run(std::stop_token stop, Lease<ScanClaim> lease, SignalBoard::Sca
             }
         }
     } catch (...) {
-        report_condition(TelemetryLevel::error, "scan.complete", "Scan completion failed");
+        report_failure("scan.complete", "Scan completion failed");
     }
     std::optional<std::chrono::steady_clock::time_point> interrupted;
     if (outcome == ScanOutcome::interrupted && checkpoint_valid) {
         try { interrupted = clock_(); }
-        catch (...) { report_condition(TelemetryLevel::error, "scan.clock", "Scan checkpoint clock failed"); }
+        catch (...) { report_failure("scan.clock", "Scan checkpoint clock failed"); }
     }
     const std::scoped_lock lock(mutex_);
     interrupted_at_ = interrupted;

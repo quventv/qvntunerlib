@@ -88,6 +88,8 @@ private:
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
     void publish_progress(const ScanProgress& step);
     void report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;
+    // Inside a handler only: the handled exception supplies the cause.
+    void report_failure(std::string_view site, std::string_view what) noexcept;
 
     const ScanUseCase& scan_;
     MultiplexSharing& sharing_;

@@ -151,7 +151,7 @@ public:
     [[nodiscard]] std::optional<MultiplexKey> locked_to(std::size_t tuner) const;
 
     /// @brief Takes a tuner nobody holds, for a scan that tunes it as it likes.
-    /// @return The lease, or <see cref="LeaseError::tuner_busy"/> when every tuner is held.
+    /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<ScanClaim>, LeaseError> reserve()
     {
         auto share = take_whole();

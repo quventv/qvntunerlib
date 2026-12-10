@@ -47,7 +47,7 @@ public:
 
     /// @brief Lists the services a stretch of the multiplex describes, with the numbers its network gives them.
     /// @param packets Whole 188-byte packets from one multiplex, enough to hold its description tables.
-    /// @return The services, or <see cref="TunerError::no_signal"/> when the packets describe none.
+    /// @return The services, or `TunerError::no_signal` when the packets describe none.
     [[nodiscard]] virtual std::expected<std::vector<ScannedService>, TunerError> services(std::span<const std::uint8_t> packets) const = 0;
 
 protected:

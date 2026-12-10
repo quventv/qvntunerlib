@@ -62,7 +62,7 @@ enum class ChannelOpenError {
     case ChannelOpenError::failed:
         return "tuner.failed";
     }
-    return "channel.failed";
+    return "channel.unknown";
 }
 
 /// @brief A viewer's channel stream; destruction releases its tuner claim.

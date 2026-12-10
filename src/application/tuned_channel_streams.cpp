@@ -394,18 +394,18 @@ void TunedChannelStreams::reap(std::stop_token stop)
     while (!stop.stop_requested()) {
         const auto now = read_clock();
         expire(now);
-        std::optional<Clock::time_point> latest;
+        std::optional<Clock::time_point> earliest;
         for (const auto& [id, recording] : recordings_) {
-            if (recording->active_streams == 0 && (!latest || recording->deadline < *latest)) {
-                latest = recording->deadline;
+            if (recording->active_streams == 0 && (!earliest || recording->deadline < *earliest)) {
+                earliest = recording->deadline;
             }
         }
         const auto generation = generation_;
         const auto changed = [&] { return generation_ != generation; };
-        if (!latest || !now) {
+        if (!earliest || !now) {
             changed_.wait(lock, stop, changed);
         } else {
-            const auto wait = *latest <= *now ? Clock::duration::zero() : std::min(*latest, expires_after(*now)) - *now;
+            const auto wait = *earliest <= *now ? Clock::duration::zero() : std::min(*earliest, expires_after(*now)) - *now;
             changed_.wait_for(lock, stop, wait, changed);
         }
     }
