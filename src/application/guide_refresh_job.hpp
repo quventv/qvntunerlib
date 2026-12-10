@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <stop_token>
+#include <string_view>
 #include <thread>
 
 #include "application/guide_refresh.hpp"
@@ -35,9 +36,19 @@ public:
     /// @param reception Makes the streams that read a carrier; it outlives the job and fills the store.
     /// @param store The guide the streams fill; it outlives the job.
     /// @param telemetry The receiver of faults; it outlives the job.
+    /// @details The waits are the ones `Timing` holds by default.
+    GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
+        Telemetry& telemetry);
+
+    /// @brief Makes a refresh with waits of its own.
+    /// @param carriers The carriers to visit; it outlives the job.
+    /// @param tuners The tuners to take; it outlives the job.
+    /// @param reception Makes the streams that read a carrier; it outlives the job and fills the store.
+    /// @param store The guide the streams fill; it outlives the job.
+    /// @param telemetry The receiver of faults; it outlives the job.
     /// @param timing The waits.
     GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
-        Telemetry& telemetry, Timing timing = {});
+        Telemetry& telemetry, Timing timing);
 
     /// @brief Stops a running refresh and waits for it.
     ~GuideRefreshJob() override;
@@ -62,6 +73,7 @@ private:
     [[nodiscard]] Visit visit(std::stop_token stop, const domain::Multiplex& carrier);
     [[nodiscard]] Waited wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease);
     void count(Visit visit);
+    void report(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;
     void finish(GuideRefreshOutcome outcome);
 
     const CarrierSource& carriers_;

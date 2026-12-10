@@ -37,6 +37,8 @@ private:
     void warn_once(std::string_view reason) noexcept;
     // Debug only; never a text naming a path or a programme.
     void note_cause(std::string_view cause) noexcept;
+    // Debug only; the text of the exception being handled.
+    void note_handled() noexcept;
 
     std::filesystem::path path_;
     std::shared_ptr<spdlog::logger> logger_;

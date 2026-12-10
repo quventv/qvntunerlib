@@ -47,11 +47,11 @@ struct Served {
 
     httplib::Result post(const std::string& sent = std::string("Bearer ") + secret)
     {
-        return httplib::Client("127.0.0.1", port).Post("/api/v1/guide/refresh", {{"Authorization", sent}}, "", "application/json");
+        return httplib::Client("127.0.0.1", port).Post("/api/v1/guide/refresh", httplib::Headers{{"Authorization", sent}}, "", "application/json");
     }
     httplib::Result remove(const std::string& sent = std::string("Bearer ") + secret)
     {
-        return httplib::Client("127.0.0.1", port).Delete("/api/v1/guide/refresh", {{"Authorization", sent}});
+        return httplib::Client("127.0.0.1", port).Delete("/api/v1/guide/refresh", httplib::Headers{{"Authorization", sent}});
     }
     httplib::Result get() { return httplib::Client("127.0.0.1", port).Get("/api/v1/guide/refresh"); }
 

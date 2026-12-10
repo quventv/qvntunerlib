@@ -151,6 +151,11 @@ void FileGuidePersistence::note_cause(std::string_view cause) noexcept
     try { SPDLOG_LOGGER_DEBUG(logger_, "Guide snapshot cause: {}.", cause); } catch (...) {}
 }
 
+void FileGuidePersistence::note_handled() noexcept
+{
+    try { note_cause(application::HandledException().text()); } catch (...) {}
+}
+
 std::vector<GuideEvent> FileGuidePersistence::load() noexcept
 {
     try {
@@ -176,8 +181,8 @@ std::vector<GuideEvent> FileGuidePersistence::load() noexcept
         warn_once(SnapshotFiles().set_aside(path_) ? "is malformed or unsupported; kept aside" : "is malformed or unsupported; could not keep it aside");
     } catch (...) {
         // An operational failure does not make the stored contents malformed.
-        try { note_cause(application::HandledException().text()); } catch (...) {}
-        try { SPDLOG_LOGGER_WARN(logger_, "Guide snapshot could not be read; kept in place."); } catch (...) {}
+        note_handled();
+        warn_once("could not be read; kept in place");
     }
     return {};
 }
@@ -196,7 +201,7 @@ std::expected<void, std::string_view> FileGuidePersistence::save(std::span<const
         SPDLOG_LOGGER_DEBUG(logger_, "A guide snapshot of {} events was written.", events.size());
         return {};
     } catch (...) {
-        try { note_cause(application::HandledException().text()); } catch (...) {}
+        note_handled();
         return std::unexpected("guide snapshot could not be prepared or written");
     }
 }

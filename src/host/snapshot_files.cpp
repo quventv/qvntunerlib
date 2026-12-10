@@ -39,7 +39,7 @@ bool SnapshotFiles::set_aside(const std::filesystem::path& path) const noexcept
             }
             if (error) { return false; }
         }
-    } catch (...) {}
+    } catch (...) { return false; }
     return false;
 }
 

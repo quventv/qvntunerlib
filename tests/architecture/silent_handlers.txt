@@ -6,6 +6,7 @@
 1 adapters/satip/satip_status.hpp
 2 adapters/tsduck/tuner_probe.cpp
 2 adapters/usbhost/usbhost_session.cpp
+1 application/guide_refresh_job.cpp
 2 application/guide_store.cpp
 1 application/lineup_guide.cpp
 1 application/scan_job.cpp
@@ -15,4 +16,5 @@
 4 delivery/satip_frontend_proxy.cpp
 6 delivery/satip_frontend.cpp
 1 host/built_in_backends.cpp
-5 host/file_lineup_persistence.cpp
+3 host/file_guide_persistence.cpp
+4 host/file_lineup_persistence.cpp

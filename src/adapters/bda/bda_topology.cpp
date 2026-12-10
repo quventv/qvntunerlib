@@ -4,8 +4,16 @@
 #include <string>
 
 #include <windows.h>
+#if defined(_MSC_VER)
+#pragma warning(push)
+// Justification: the SDK header combines enumerations of different types, which C5054 refuses under /WX.
+#pragma warning(disable : 5054)
+#endif
 #include <dshow.h>
 #include <bdaiface.h>
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 #include <wrl/client.h>
 
 namespace qvn::adapters {

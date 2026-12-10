@@ -14,6 +14,12 @@ constexpr std::size_t unread_packets_allowed = 1024 * 1024;
 }
 
 GuideRefreshJob::GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
+    Telemetry& telemetry)
+    : GuideRefreshJob(carriers, tuners, reception, store, telemetry, Timing{})
+{
+}
+
+GuideRefreshJob::GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
     Telemetry& telemetry, Timing timing)
     : carriers_(carriers), tuners_(tuners), reception_(reception), store_(store), telemetry_(telemetry), timing_(timing)
 {
@@ -74,7 +80,7 @@ void GuideRefreshJob::run(std::stop_token stop, std::vector<std::shared_ptr<cons
         }
         finish(stop.stop_requested() ? GuideRefreshOutcome::interrupted : GuideRefreshOutcome::completed);
     } catch (...) {
-        try { telemetry_.report(TelemetryLevel::error, "guide.refresh", "A guide refresh failed."); } catch (...) {}
+        report(TelemetryLevel::error, "guide.refresh", "A guide refresh failed.");
         finish(GuideRefreshOutcome::interrupted);
     }
 }
@@ -97,7 +103,7 @@ GuideRefreshJob::Visit GuideRefreshJob::visit(std::stop_token stop, const domain
     const auto stream = reception_.stream(lease->tuner(), packets);
     if (const auto started = stream->start(carrier); !started) {
         if (!tune_reported_.test_and_set()) {
-            try { telemetry_.report(TelemetryLevel::warning, "guide.refresh_tune", "A carrier did not lock for a guide refresh."); } catch (...) {}
+            report(TelemetryLevel::warning, "guide.refresh_tune", "A carrier did not lock for a guide refresh.");
         }
         return Visit::skipped;
     }
@@ -124,6 +130,11 @@ void GuideRefreshJob::count(Visit visit)
 {
     const std::scoped_lock lock(mutex_);
     if (visit == Visit::read) { ++status_.visited; } else { ++status_.skipped; }
+}
+
+void GuideRefreshJob::report(TelemetryLevel level, std::string_view site, std::string_view message) noexcept
+{
+    try { telemetry_.report(level, site, message); } catch (...) {}
 }
 
 void GuideRefreshJob::finish(GuideRefreshOutcome outcome)

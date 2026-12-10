@@ -170,7 +170,7 @@ TEST_CASE("One field outside its contract refuses the whole snapshot", "[host][g
 
 TEST_CASE("A snapshot with a repeated key, deep nesting or too many bytes is refused", "[host][guide][persistence][hostile]")
 {
-    for (const std::string text : {std::string(R"({"version":1,"version":1,"savedAt":0,"events":[]})"), std::string(40, '[') + std::string(40, ']'),
+    for (const std::string& text : {std::string(R"({"version":1,"version":1,"savedAt":0,"events":[]})"), std::string(40, '[') + std::string(40, ']'),
              std::string(64 * 1024 * 1024 + 1, ' ')}) {
         Fixture fixture;
         fixture.write(text);
