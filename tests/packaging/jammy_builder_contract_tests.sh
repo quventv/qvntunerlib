@@ -131,4 +131,13 @@ compiler_end=$(grep -n -E '^FROM scratch AS tsduck-source$' "$dockerfile" | cut 
 [[ -n "$compiler_end" && "$(sed -n "1,${compiler_end}p" "$dockerfile" | grep -c -E '^COPY ')" == 1 ]]
 [[ "$(sed -n "1,${compiler_end}p" "$dockerfile" | grep -E '^COPY ')" == 'COPY image-jobs.sh /opt/qvn-ci/image-jobs.sh' ]]
 if grep -q 'build-jobs\.sh' "$dockerfile"; then exit 1; fi
-echo 'Jammy builder contracts: 44 cases passed'
+# A build states a pre-release suffix only as -rcNN, or none.
+. "$(dirname "$1")/version-suffix.sh"
+[[ -z "$(QVN_VERSION_SUFFIX= qvn_version_suffix)" ]]
+for good in -rc01 -rc99; do
+    [[ "$(QVN_VERSION_SUFFIX=$good qvn_version_suffix)" == "$good" ]]
+done
+for bad in -rc1 -rc001 rc01 -beta -RC01 '-rc01 ' +rc01; do
+    if QVN_VERSION_SUFFIX=$bad qvn_version_suffix >/dev/null 2>&1; then exit 1; fi
+done
+echo 'Jammy builder contracts: 45 cases passed'
