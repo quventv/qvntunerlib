@@ -32,6 +32,8 @@ public:
     }
 
     /// @brief Starts the refresh when it is wanted and the scan is not running; does nothing otherwise.
+    /// @details The refresh starts at the first call after the scan ends, so it is late by at most the step of the wait the host
+    /// calls this in: 200 milliseconds in `main`, the step it also stops on.
     void poll();
 
 private:

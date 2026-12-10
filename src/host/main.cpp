@@ -62,6 +62,7 @@ namespace {
 using namespace qvn;
 
 constexpr std::chrono::seconds busy_wait{4};
+constexpr std::chrono::milliseconds stop_step{200};
 constexpr std::size_t viewer_backlog_bytes = 8 * 1024 * 1024;
 constexpr std::size_t most_guide_events = 200000;
 constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
@@ -149,7 +150,7 @@ void listen_for_guide(const host::HostOptions& options, const application::Lineu
         }
         const auto until = std::chrono::steady_clock::now() + options.guide_listen;
         while (!lifecycle.stop_requested() && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            std::this_thread::sleep_for(stop_step);
         }
         stream->stop();
         SPDLOG_LOGGER_INFO(&log, "The guide holds {} events.", events.size());
@@ -374,7 +375,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         initial == host::InitialScan::in_background && events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::this_thread::sleep_for(stop_step);
     }
     SPDLOG_LOGGER_INFO(log, "Stopping.");
     return 0;
