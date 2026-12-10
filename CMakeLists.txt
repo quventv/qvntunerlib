@@ -83,6 +83,13 @@ if(QVN_FUZZ)
 endif()
 include(QvnWarnings)
 
+# A C program that loads an instrumented library takes its sanitizers.
+string(REGEX MATCHALL "-fsanitize=[^ ]+" qvn_sanitizer_flags "${CMAKE_CXX_FLAGS}")
+list(JOIN qvn_sanitizer_flags " " qvn_sanitizer_flags)
+if(qvn_sanitizer_flags)
+    string(APPEND CMAKE_C_FLAGS " ${qvn_sanitizer_flags}")
+endif()
+
 # The C library links every static library; they need PIC.
 option(QVN_C_ABI "Build the shared library of the C interface with its tests and example." ON)
 if(QVN_C_ABI)

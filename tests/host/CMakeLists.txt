@@ -34,6 +34,10 @@ if(QVN_SENTRY)
     target_link_libraries(qvn_host_tests PRIVATE qvn::host_sentry)
     qvn_stage_sentry_runtime(qvn_host_tests)
 endif()
+# The host started with arguments that end it quickly.
+add_test(NAME host_process_cases COMMAND ${CMAKE_COMMAND} -DHOST=$<TARGET_FILE:qvntuner>
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/process_cases -P ${CMAKE_CURRENT_SOURCE_DIR}/RunHostCases.cmake)
+set_tests_properties(host_process_cases PROPERTIES TIMEOUT 90)
 # Each example answers --help and refuses an unreadable command line.
 if(TARGET qvn_example_scan)
     set(_qvn_example_files)
