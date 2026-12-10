@@ -122,6 +122,25 @@ std::optional<ClockComparison> Session::clock_check() const
     return ValueMapping().of(*reading);
 }
 
+std::expected<void, Error> Session::start_guide_refresh()
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return state_->start_guide_refresh();
+}
+
+void Session::stop_guide_refresh()
+{
+    QVN_EXPECTS(state_ != nullptr);
+    state_->guide_refresh.request_stop();
+}
+
+GuideRefreshStatus Session::guide_refresh_status() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).falling_back("guide refresh status read", GuideRefreshStatus{},
+        [this] { return ValueMapping().of(state_->guide_refresh.status()); });
+}
+
 std::vector<std::optional<SignalReading>> Session::signal() const
 {
     QVN_EXPECTS(state_ != nullptr);

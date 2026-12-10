@@ -61,6 +61,17 @@ Error ErrorMapping::of(application::ScanStartError error) const noexcept
     std::unreachable();
 }
 
+Error ErrorMapping::of(application::GuideRefreshStartError error) const noexcept
+{
+    using application::GuideRefreshStartError;
+    switch (error) {
+    case GuideRefreshStartError::already_running: return Error::guide_refresh_running;
+    case GuideRefreshStartError::empty_lineup: return Error::guide_refresh_empty_lineup;
+    case GuideRefreshStartError::worker_unavailable: return Error::guide_refresh_worker_unavailable;
+    }
+    std::unreachable();
+}
+
 Error ErrorMapping::of(application::LeaseError error) const noexcept
 {
     using application::LeaseError;

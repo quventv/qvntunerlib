@@ -57,6 +57,12 @@ enum class Error {
     passport_unavailable,
     /// @brief A frontend of the server could not listen on its address and port.
     listen_failed,
+    /// @brief A refresh of the guide is already running.
+    guide_refresh_running,
+    /// @brief The line-up names no carrier for a refresh of the guide to visit.
+    guide_refresh_empty_lineup,
+    /// @brief The thread of the guide refresh could not be created.
+    guide_refresh_worker_unavailable,
 };
 
 /// @brief Gets the stable code of an error.
@@ -89,6 +95,9 @@ enum class Error {
     case Error::unknown_device: return "device.unknown";
     case Error::passport_unavailable: return "device.passport_unavailable";
     case Error::listen_failed: return "server.listen_failed";
+    case Error::guide_refresh_running: return "guide.refresh_running";
+    case Error::guide_refresh_empty_lineup: return "guide.refresh_empty_lineup";
+    case Error::guide_refresh_worker_unavailable: return "guide.refresh_worker_unavailable";
     }
     return "error.unknown";
 }

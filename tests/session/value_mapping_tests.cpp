@@ -13,6 +13,7 @@
 #include "application/multiplex_key.hpp"
 #include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
+#include "domain/service_vocabulary.hpp"
 #include "session/value_mapping.hpp"
 
 using namespace qvn;
@@ -286,4 +287,150 @@ TEST_CASE("A comparison of the clocks keeps the skew, the instant and whether th
     CHECK(ValueMapping().of(ahead).suspect);
     CHECK(ValueMapping().of(behind).skew == std::chrono::seconds(121));
     CHECK(ValueMapping().of(ahead).observed == std::chrono::sys_seconds(std::chrono::seconds(9)));
+}
+
+TEST_CASE("Every closed vocabulary of a service reaches the public enumerator that carries its code", "[session][values][service]")
+{
+    const domain::ServiceVocabulary words;
+    for (const auto value : domain::every_service_kind) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == domain::code_of(value)); }
+    for (const auto value : domain::every_video_codec) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == words.name_of(value)); }
+    for (const auto value : domain::every_audio_codec) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == words.name_of(value)); }
+    for (const auto value : domain::every_audio_purpose) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == words.name_of(value)); }
+    for (const auto value : domain::every_subtitle_style) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == words.name_of(value)); }
+    for (const auto value : domain::every_teletext_purpose) { CHECK(qvntuner::code_of(ValueMapping().of(value)) == words.name_of(value)); }
+}
+
+TEST_CASE("The code of a value of the service vocabulary that this version does not name is unknown", "[session][values][service]")
+{
+    CHECK(qvntuner::code_of(static_cast<qvntuner::ServiceKind>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::VideoCodec>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::AudioCodec>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::AudioPurpose>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::SubtitleStyle>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::TeletextPurpose>(-1)) == "unknown");
+    CHECK(qvntuner::code_of(static_cast<qvntuner::GuideRefreshOutcome>(-1)) == "unknown");
+}
+
+TEST_CASE("A service keeps its kind, its type, its provider, its scrambling, its picture size and each stream in order", "[session][values][service]")
+{
+    using domain::PacketId;
+    domain::ServiceDetails details;
+    details.kind = domain::ServiceKind::television;
+    details.service_type = 0x19;
+    details.provider = "Rai";
+    details.scrambled = false;
+    details.high_definition = true;
+    details.components = std::vector<std::shared_ptr<const domain::ServiceComponent>>{
+        std::make_shared<const domain::VideoComponent>(PacketId(0x100), domain::VideoCodec::h264),
+        std::make_shared<const domain::AudioComponent>(PacketId(0x101), domain::AudioCodec::aac, domain::LanguageCode("ita"), domain::AudioPurpose::hearing_impaired),
+        std::make_shared<const domain::SubtitleComponent>(PacketId(0x102), domain::LanguageCode("fra"), domain::SubtitleStyle::hard_of_hearing, std::uint16_t{3}, std::uint16_t{7}),
+        std::make_shared<const domain::TeletextComponent>(PacketId(0x103), domain::LanguageCode("deu"), domain::TeletextPurpose::subtitles, domain::TeletextPage(777)),
+        std::make_shared<const domain::DataComponent>(PacketId(0x104), std::uint8_t{0x0B})};
+
+    const auto mapped = ValueMapping().of(details);
+
+    CHECK(mapped.kind == qvntuner::ServiceKind::television);
+    CHECK(mapped.service_type == std::optional<std::uint8_t>(0x19));
+    CHECK(mapped.provider == "Rai");
+    CHECK(mapped.scrambled == std::optional<bool>(false));
+    CHECK(mapped.high_definition == std::optional<bool>(true));
+    REQUIRE(mapped.streams.has_value());
+    REQUIRE(mapped.streams->size() == 5);
+    const auto& streams = *mapped.streams;
+    const auto& video = std::get<qvntuner::VideoStream>(streams[0]);
+    CHECK(video.pid == 0x100);
+    CHECK(video.codec == qvntuner::VideoCodec::h264);
+    const auto& audio = std::get<qvntuner::AudioStream>(streams[1]);
+    CHECK(audio.pid == 0x101);
+    CHECK(audio.codec == qvntuner::AudioCodec::aac);
+    CHECK(audio.language == "ita");
+    CHECK(audio.purpose == qvntuner::AudioPurpose::hearing_impaired);
+    const auto& subtitle = std::get<qvntuner::SubtitleStream>(streams[2]);
+    CHECK(subtitle.pid == 0x102);
+    CHECK(subtitle.language == "fra");
+    CHECK(subtitle.style == qvntuner::SubtitleStyle::hard_of_hearing);
+    CHECK(subtitle.composition_page == 3);
+    CHECK(subtitle.ancillary_page == 7);
+    const auto& teletext = std::get<qvntuner::TeletextStream>(streams[3]);
+    CHECK(teletext.pid == 0x103);
+    CHECK(teletext.language == "deu");
+    CHECK(teletext.purpose == qvntuner::TeletextPurpose::subtitles);
+    CHECK(teletext.page == 777);
+    const auto& data = std::get<qvntuner::DataStream>(streams[4]);
+    CHECK(data.pid == 0x104);
+    CHECK(data.stream_type == 0x0B);
+}
+
+TEST_CASE("A stream that names no language is mapped with an empty one", "[session][values][service]")
+{
+    const auto mapped = ValueMapping().of(domain::AudioComponent(domain::PacketId(0x101), domain::AudioCodec::mpeg, domain::LanguageCode{}, domain::AudioPurpose::unspecified));
+
+    CHECK(std::get<qvntuner::AudioStream>(mapped).language.empty());
+}
+
+TEST_CASE("A service the tables said nothing of is mapped with everything unstated", "[session][values][service]")
+{
+    const auto mapped = ValueMapping().of(domain::ServiceDetails{});
+
+    CHECK(mapped.kind == qvntuner::ServiceKind::unclassified);
+    CHECK_FALSE(mapped.service_type.has_value());
+    CHECK(mapped.provider.empty());
+    CHECK_FALSE(mapped.scrambled.has_value());
+    CHECK_FALSE(mapped.high_definition.has_value());
+    CHECK_FALSE(mapped.streams.has_value());
+}
+
+TEST_CASE("A programme map that lists no stream is a list with none, which is not a map that was not read", "[session][values][service]")
+{
+    domain::ServiceDetails details;
+    details.components = std::vector<std::shared_ptr<const domain::ServiceComponent>>{};
+
+    const auto mapped = ValueMapping().of(details);
+
+    REQUIRE(mapped.streams.has_value());
+    CHECK(mapped.streams->empty());
+}
+
+TEST_CASE("A channel carries the details of its service", "[session][values][service]")
+{
+    auto channel = channel_named("Rete Uno");
+    channel.numbered.service.details.kind = domain::ServiceKind::radio;
+    channel.numbered.service.details.provider = "Rai";
+
+    const auto mapped = ValueMapping().of(channel);
+
+    CHECK(mapped.details.kind == qvntuner::ServiceKind::radio);
+    CHECK(mapped.details.provider == "Rai");
+}
+
+TEST_CASE("The status of a refresh of the guide keeps its counters, its outcome and the refusal of the last start", "[session][values][guide]")
+{
+    application::GuideRefreshStatus status;
+    status.running = true;
+    status.total = 5;
+    status.visited = 3;
+    status.skipped = 1;
+    status.events = 1200;
+    status.outcome = application::GuideRefreshOutcome::interrupted;
+    status.start_refusal = application::GuideRefreshStartError::already_running;
+
+    const auto mapped = ValueMapping().of(status);
+
+    CHECK(mapped.running);
+    CHECK(mapped.total == 5);
+    CHECK(mapped.visited == 3);
+    CHECK(mapped.skipped == 1);
+    CHECK(mapped.events == 1200);
+    CHECK(mapped.outcome == qvntuner::GuideRefreshOutcome::interrupted);
+    CHECK(mapped.refusal == std::optional<qvntuner::Error>(qvntuner::Error::guide_refresh_running));
+}
+
+TEST_CASE("A refresh that was never refused has no refusal and every outcome maps to the one of its name", "[session][values][guide]")
+{
+    using application::GuideRefreshOutcome;
+    CHECK_FALSE(ValueMapping().of(application::GuideRefreshStatus{}).refusal.has_value());
+    CHECK(ValueMapping().of(GuideRefreshOutcome::none) == qvntuner::GuideRefreshOutcome::none);
+    CHECK(ValueMapping().of(GuideRefreshOutcome::completed) == qvntuner::GuideRefreshOutcome::completed);
+    CHECK(ValueMapping().of(GuideRefreshOutcome::interrupted) == qvntuner::GuideRefreshOutcome::interrupted);
+    CHECK(ValueMapping().of(GuideRefreshOutcome::failed) == qvntuner::GuideRefreshOutcome::failed);
 }

@@ -16,7 +16,8 @@ constexpr std::array every_error{Error::invalid_option, Error::unknown_backend, 
     Error::invalid_plan_table, Error::unknown_channel, Error::tuner_busy, Error::no_signal, Error::tuner_gone, Error::tuner_failed,
     Error::plp_required, Error::plp_unsupported, Error::cancelled, Error::scan_already_running, Error::scan_generation_exhausted,
     Error::scan_persistence_refused, Error::scan_worker_unavailable, Error::recording_disabled, Error::lease_unknown,
-    Error::lease_channel_mismatch, Error::unknown_device, Error::passport_unavailable, Error::listen_failed};
+    Error::lease_channel_mismatch, Error::unknown_device, Error::passport_unavailable, Error::listen_failed, Error::guide_refresh_running,
+    Error::guide_refresh_empty_lineup, Error::guide_refresh_worker_unavailable};
 
 constexpr std::string_view unknown_code = "error.unknown";
 
@@ -112,4 +113,17 @@ TEST_CASE("A plan table refusal is one error, and an unknown plan is another", "
     }
     // With unknown_plan the list covers the enumeration.
     CHECK(application::code_of(static_cast<BandPlanError>(table_refusals.size() + 1)) == "band_plan.unknown");
+}
+
+TEST_CASE("A refusal to refresh the guide keeps its code through the mapping", "[session][error]")
+{
+    using application::GuideRefreshStartError;
+    constexpr std::array all{GuideRefreshStartError::already_running, GuideRefreshStartError::empty_lineup, GuideRefreshStartError::worker_unavailable};
+    for (const GuideRefreshStartError error : all) {
+        INFO(application::code_of(error));
+        CHECK(qvntuner::code_of(ErrorMapping().of(error)) == application::code_of(error));
+    }
+    CHECK(ErrorMapping().of(GuideRefreshStartError::already_running) == Error::guide_refresh_running);
+    CHECK(ErrorMapping().of(GuideRefreshStartError::empty_lineup) == Error::guide_refresh_empty_lineup);
+    CHECK(ErrorMapping().of(GuideRefreshStartError::worker_unavailable) == Error::guide_refresh_worker_unavailable);
 }

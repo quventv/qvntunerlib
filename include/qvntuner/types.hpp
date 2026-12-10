@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "qvntuner/service.hpp"
+
 namespace qvntuner {
 
 /// @brief Describes one channel of the line-up.
@@ -26,6 +28,8 @@ struct Channel {
     std::uint16_t service;
     /// @brief The frequency of the carrier, in hertz.
     std::uint64_t frequency_hz;
+    /// @brief What the tables say of the service: its kind, its provider, its scrambling, its picture size and its streams.
+    ServiceDetails details{};
 };
 
 /// @brief Tells how the line-up came to be.
