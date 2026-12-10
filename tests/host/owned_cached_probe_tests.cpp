@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "../support/discard.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "host/owned_cached_probe.hpp"
 
@@ -49,11 +50,11 @@ TEST_CASE("The owned cache keeps what the probe it owns read until the lifetime 
     const host::OwnedCachedProbe probe(std::move(inner), clock, 1000ms);
     const application::TunerDevice device{"Tuner", "usb", {"DVB-T"}, std::uint16_t{0x2040}, std::uint16_t{0x8268}};
 
-    static_cast<void>(probe.probe(device, 0));
-    static_cast<void>(probe.probe(device, 0));
+    testing::discard(probe.probe(device, 0));
+    testing::discard(probe.probe(device, 0));
     CHECK(counted.reads == 1);
     clock->advance(1000ms);
-    static_cast<void>(probe.probe(device, 0));
+    testing::discard(probe.probe(device, 0));
 
     CHECK(counted.reads == 2);
 }

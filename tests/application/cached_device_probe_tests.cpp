@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "../support/discard.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "application/cached_device_probe.hpp"
 
@@ -52,7 +53,7 @@ TunerDevice device_named(const std::string& name)
 TEST_CASE("A passport read once is served again without reading the machine", "[passport][cache]")
 {
     qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const CountingProbe inner{};
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
     const auto first = cached.probe(device_named("A"), 0);
@@ -68,36 +69,36 @@ TEST_CASE("A passport read once is served again without reading the machine", "[
 TEST_CASE("A passport is read again once its lifetime has passed", "[passport][cache]")
 {
     qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const CountingProbe inner{};
     const CachedDeviceProbe cached(inner, clock, 1000ms);
 
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
     clock.advance(999ms);
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
     CHECK(inner.reads == 1);
     clock.advance(1ms);
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 2);
 }
 
 TEST_CASE("A different device at the same ordinal is read again", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const qvn::testing::ManualSteadyClock clock;
+    const CountingProbe inner{};
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
-    static_cast<void>(cached.probe(device_named("A"), 0));
-    static_cast<void>(cached.probe(device_named("B"), 0));
-    static_cast<void>(cached.probe(device_named("B"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("B"), 0));
+    qvn::testing::discard(cached.probe(device_named("B"), 0));
 
     CHECK(inner.reads == 2);
 }
 
 TEST_CASE("Each ordinal keeps its own passport", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const qvn::testing::ManualSteadyClock clock;
+    const CountingProbe inner{};
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
     const auto zero = cached.probe(device_named("A"), 0);
@@ -115,7 +116,7 @@ TEST_CASE("Each ordinal keeps its own passport", "[passport][cache]")
 
 TEST_CASE("A refusal is never kept", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
+    const qvn::testing::ManualSteadyClock clock;
     CountingProbe inner;
     inner.refusal = TunerError::busy;
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
@@ -123,7 +124,7 @@ TEST_CASE("A refusal is never kept", "[passport][cache]")
     const auto refused = cached.probe(device_named("A"), 0);
     inner.refusal.reset();
     const auto read = cached.probe(device_named("A"), 0);
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
 
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error() == TunerError::busy);
@@ -133,72 +134,72 @@ TEST_CASE("A refusal is never kept", "[passport][cache]")
 
 TEST_CASE("A passport with a failed step is never kept", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
+    const qvn::testing::ManualSteadyClock clock;
     CountingProbe inner;
     inner.step = ProbeResult::failed;
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
     inner.step = ProbeResult::ok;
-    static_cast<void>(cached.probe(device_named("A"), 0));
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 2);
 }
 
 TEST_CASE("A Linux passport that offers no statistic yet is read again, as the frontend states them only after a lock", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
+    const qvn::testing::ManualSteadyClock clock;
     CountingProbe inner;
     inner.platform = PassportPlatform::linux_dvb;
     inner.statistics = ProbeResult::unsupported;
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
     inner.statistics = ProbeResult::ok;
-    static_cast<void>(cached.probe(device_named("A"), 0));
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 2);
 }
 
 TEST_CASE("A passport without statistics is kept where the platform declares them for the model", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
+    const qvn::testing::ManualSteadyClock clock;
     CountingProbe inner;
     inner.statistics = ProbeResult::unsupported;
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
-    static_cast<void>(cached.probe(device_named("A"), 0));
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 1);
 }
 
 TEST_CASE("A lifetime of zero or less keeps nothing", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const qvn::testing::ManualSteadyClock clock;
+    const CountingProbe inner{};
     const CachedDeviceProbe none(inner, clock, 0ms);
     const CachedDeviceProbe negative(inner, clock, -5ms);
 
-    static_cast<void>(none.probe(device_named("A"), 0));
-    static_cast<void>(none.probe(device_named("A"), 0));
-    static_cast<void>(negative.probe(device_named("A"), 0));
-    static_cast<void>(negative.probe(device_named("A"), 0));
+    qvn::testing::discard(none.probe(device_named("A"), 0));
+    qvn::testing::discard(none.probe(device_named("A"), 0));
+    qvn::testing::discard(negative.probe(device_named("A"), 0));
+    qvn::testing::discard(negative.probe(device_named("A"), 0));
 
     CHECK(inner.reads == 4);
 }
 
 TEST_CASE("The cache holds at most the ordinals it was built for and still answers the others", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
-    CountingProbe inner;
+    const qvn::testing::ManualSteadyClock clock;
+    const CountingProbe inner{};
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
 
-    for (std::size_t ordinal = 0; ordinal <= CachedDeviceProbe::max_entries; ++ordinal) { static_cast<void>(cached.probe(device_named("A"), ordinal)); }
+    for (std::size_t ordinal = 0; ordinal <= CachedDeviceProbe::max_entries; ++ordinal) { qvn::testing::discard(cached.probe(device_named("A"), ordinal)); }
     const std::size_t read_so_far = inner.reads;
-    static_cast<void>(cached.probe(device_named("A"), 0));
+    qvn::testing::discard(cached.probe(device_named("A"), 0));
     CHECK(inner.reads == read_so_far);
     const auto beyond = cached.probe(device_named("A"), CachedDeviceProbe::max_entries);
 
@@ -208,7 +209,7 @@ TEST_CASE("The cache holds at most the ordinals it was built for and still answe
 
 TEST_CASE("The cache says what the wrapped probe says about passports and shows the probe", "[passport][cache]")
 {
-    qvn::testing::ManualSteadyClock clock;
+    const qvn::testing::ManualSteadyClock clock;
     CountingProbe inner;
     inner.support_ = PassportSupport::unsupported;
     const CachedDeviceProbe cached(inner, clock, CachedDeviceProbe::default_lifetime);
