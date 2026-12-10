@@ -62,6 +62,24 @@ public:
 
     /// @brief Holds what one scan collected from the packets of the multiplex.
     struct Scanned {
+        /// @brief Initializes the result.
+        /// @param taken The scanner.
+        /// @param seen The programme maps.
+        Scanned(std::unique_ptr<ts::TSScanner> taken, std::unique_ptr<ServiceProgrammes> seen);
+
+        /// @brief Moves the scanner and the maps.
+        /// @param other The result moved from.
+        Scanned(Scanned&& other) noexcept;
+        /// @brief Replaces the scanner and the maps by those of another result.
+        /// @param other The result moved from.
+        /// @return This object.
+        Scanned& operator=(Scanned&& other) noexcept;
+        Scanned(const Scanned&) = delete;
+        Scanned& operator=(const Scanned&) = delete;
+
+        /// @brief Destroys the scanner and the maps.
+        ~Scanned();
+
         /// @brief The scanner with the association, service and network tables.
         std::unique_ptr<ts::TSScanner> scanner;
         /// @brief The programme maps that arrived before the scanner completed, whole or not.

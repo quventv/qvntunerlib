@@ -232,6 +232,17 @@ public:
     bool started = false;
 };
 
+TsduckSession::Scanned::Scanned(std::unique_ptr<ts::TSScanner> taken, std::unique_ptr<ServiceProgrammes> seen)
+    : scanner(std::move(taken)), programmes(std::move(seen))
+{
+}
+
+TsduckSession::Scanned::Scanned(Scanned&& other) noexcept = default;
+
+TsduckSession::Scanned& TsduckSession::Scanned::operator=(Scanned&& other) noexcept = default;
+
+TsduckSession::Scanned::~Scanned() = default;
+
 TsduckSession::TsduckSession(std::string device, std::chrono::milliseconds lock_wait, const TsduckPlatform& platform)
     : state_(std::make_unique<State>(std::move(device), lock_wait, platform))
 {
