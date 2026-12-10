@@ -201,6 +201,7 @@ public:
 private:
     struct State;
     friend class Session;
+    friend class SessionAccess;
     explicit ChannelStream(std::unique_ptr<State> state) noexcept;
 
     std::unique_ptr<State> state_;

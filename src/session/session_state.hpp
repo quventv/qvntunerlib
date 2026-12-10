@@ -1,0 +1,66 @@
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <memory>
+
+#include <spdlog/logger.h>
+
+#include "application/carrier_plan.hpp"
+#include "application/channel_numbering.hpp"
+#include "application/guide_store.hpp"
+#include "application/lineup.hpp"
+#include "application/lineup_guide.hpp"
+#include "application/multiplex_sharing.hpp"
+#include "application/scan_job.hpp"
+#include "application/scan_use_case.hpp"
+#include "application/signal_board.hpp"
+#include "application/tuned_channel_streams.hpp"
+#include "qvntuner/session.hpp"
+#include "session/roles.hpp"
+#include "session/session_dependencies.hpp"
+#include "session/stream_registry.hpp"
+
+/// @brief Holds everything a session is made of, in the order it is made and the reverse of the order it is unmade.
+struct qvntuner::Session::State {
+    /// @brief The most guide events kept at once.
+    static constexpr std::size_t most_guide_events = 200000;
+    /// @brief The bytes a viewer may leave unread before it is cut off.
+    static constexpr std::size_t viewer_backlog_bytes = 8 * 1024 * 1024;
+    /// @brief How long a scan waits before it asks a busy tuner again.
+    static constexpr std::chrono::seconds busy_wait{4};
+
+    /// @brief Composes the session.
+    /// @param dependencies What it is made from; every required member must be set.
+    /// @param options The options it was opened with.
+    /// @param plan The plan a scan asks when none is named; it holds at least one carrier group.
+    State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan);
+
+    /// @brief Ends every open stream, then unmakes the rest.
+    ~State();
+
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+
+    std::shared_ptr<spdlog::logger> log;
+    std::unique_ptr<qvn::application::TunerBackend> backend;
+    std::unique_ptr<qvn::application::LineupPersistence> persistence;
+    std::unique_ptr<qvn::application::Telemetry> telemetry;
+    std::unique_ptr<qvn::application::RecordingLeaseIds> ids;
+    std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
+    std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
+    std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
+    qvn::application::Lineup lineup;
+    qvn::application::MultiplexSharing sharing;
+    qvn::application::GuideStore events;
+    qvn::application::SignalBoard signal;
+    std::unique_ptr<qvn::application::ReceptionFactory> receptions;
+    std::unique_ptr<qvn::application::DeviceInventory> inventory;
+    qvn::application::LineupGuide guide;
+    qvn::application::ChannelNumbering numbering;
+    qvn::application::ScanUseCase rescan;
+    qvn::application::ScanJob scans;
+    qvn::application::TunedChannelStreams streams;
+    std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
+    qvn::session::Roles roles;
+};

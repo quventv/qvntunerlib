@@ -1,5 +1,16 @@
-add_library(qvn_session STATIC error_mapping.cpp value_mapping.cpp)
+find_package(spdlog CONFIG REQUIRED)
+
+add_library(qvn_session STATIC
+    channel_stream.cpp
+    error_mapping.cpp
+    session.cpp
+    session_access.cpp
+    session_state.cpp
+    stream_registry.cpp
+    value_mapping.cpp
+    version.cpp)
 add_library(qvn::session ALIAS qvn_session)
 target_include_directories(qvn_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(qvn_session PUBLIC qvn::application)
+target_link_libraries(qvn_session PUBLIC qvn::application spdlog::spdlog)
+target_compile_definitions(qvn_session PRIVATE QVN_VERSION="${PROJECT_VERSION}")
 qvn_target_warnings(qvn_session)

@@ -1,0 +1,214 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <iterator>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "application/lineup_persistence.hpp"
+#include "application/recording_lease_ids.hpp"
+#include "application/telemetry.hpp"
+#include "application/tuner_backend.hpp"
+#include "domain/multiplex.hpp"
+#include "session/session_access.hpp"
+
+namespace qvn::testing {
+
+/// @brief Holds what a fake backend and the receptions it makes share with the case that drives them.
+struct FakeBackendState {
+    /// @brief Guards the members below while a scan thread and a case use them.
+    std::mutex mutex;
+    /// @brief The frequencies a tuner locks to, in hertz.
+    std::vector<std::uint64_t> lockable;
+    /// @brief The services a locked tuner reads.
+    std::vector<application::ScannedService> services;
+    /// @brief The devices the inventory lists.
+    std::vector<application::TunerDevice> devices;
+    /// @brief The failure the inventory answers instead of its devices, if any.
+    std::optional<application::TunerError> inventory_failure;
+    /// @brief Whether the inventory throws.
+    bool inventory_throws = false;
+    /// @brief Where the stream that is running publishes; null while none runs.
+    std::atomic<application::PacketFanOut*> publishing{nullptr};
+};
+
+/// @brief A tuner that locks to the frequencies a case names and reads the services it names.
+class FakeTuner final : public application::Tuner {
+public:
+    explicit FakeTuner(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+
+    std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver*) override
+    {
+        const std::scoped_lock lock(state_->mutex);
+        const auto found = std::ranges::find(state_->lockable, multiplex.frequency().hertz());
+        locked_ = found != state_->lockable.end();
+        if (!locked_) { return std::unexpected(application::TunerError::no_signal); }
+        return {};
+    }
+
+    std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override
+    {
+        const std::scoped_lock lock(state_->mutex);
+        if (!locked_) { return std::unexpected(application::TunerError::no_signal); }
+        return state_->services;
+    }
+
+private:
+    std::shared_ptr<FakeBackendState> state_;
+    bool locked_ = false;
+};
+
+/// @brief A stream that publishes where a case can reach it.
+class FakeStream final : public application::MultiplexStream {
+public:
+    FakeStream(std::shared_ptr<FakeBackendState> state, application::PacketFanOut& packets) : state_(std::move(state)), packets_(packets) {}
+    ~FakeStream() override { stop(); }
+
+    std::expected<void, application::TunerError> start(const domain::Multiplex&) override
+    {
+        state_->publishing = &packets_;
+        started_ = true;
+        return {};
+    }
+
+    void stop() noexcept override
+    {
+        if (started_) {
+            started_ = false;
+            state_->publishing = nullptr;
+            packets_.close();
+        }
+    }
+
+private:
+    std::shared_ptr<FakeBackendState> state_;
+    application::PacketFanOut& packets_;
+    bool started_ = false;
+};
+
+/// @brief Keeps every byte of its multiplex.
+class KeepAll final : public application::ServiceFilter {
+public:
+    void filter(std::span<const std::uint8_t> packets, std::vector<std::uint8_t>& kept) override
+    {
+        kept.insert(kept.end(), packets.begin(), packets.end());
+    }
+};
+
+class FakeFactory final : public application::ReceptionFactory {
+public:
+    explicit FakeFactory(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+    std::unique_ptr<application::MultiplexStream> stream(std::size_t, application::PacketFanOut& packets) override
+    {
+        return std::make_unique<FakeStream>(state_, packets);
+    }
+    std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) override { return std::make_unique<KeepAll>(); }
+
+private:
+    std::shared_ptr<FakeBackendState> state_;
+};
+
+class FakeInventory final : public application::DeviceInventory {
+public:
+    explicit FakeInventory(std::shared_ptr<FakeBackendState> state) : state_(std::move(state)) {}
+    std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
+    {
+        const std::scoped_lock lock(state_->mutex);
+        if (state_->inventory_throws) { throw std::runtime_error("fixture inventory failure"); }
+        if (state_->inventory_failure) { return std::unexpected(*state_->inventory_failure); }
+        return state_->devices;
+    }
+
+private:
+    std::shared_ptr<FakeBackendState> state_;
+};
+
+/// @brief A backend with a number of tuners whose behaviour the case sets through its state.
+class FakeBackend final : public application::TunerBackend {
+public:
+    FakeBackend(std::size_t tuners, std::shared_ptr<FakeBackendState> state) : tuners_(tuners), state_(std::move(state)) {}
+    std::size_t tuners() const override { return tuners_; }
+    std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
+    std::unique_ptr<application::ReceptionFactory> reception(application::GuideStore&, application::SignalBoard&) const override
+    {
+        return std::make_unique<FakeFactory>(state_);
+    }
+    std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
+
+private:
+    std::size_t tuners_;
+    std::shared_ptr<FakeBackendState> state_;
+};
+
+/// @brief Restores the channels a case names and keeps what a scan saves.
+class FakePersistence final : public application::LineupPersistence {
+public:
+    explicit FakePersistence(std::vector<application::Channel> restored = {}) : restored_(std::move(restored)) {}
+    std::vector<application::Channel> load() noexcept override { return restored_; }
+    std::expected<void, std::string_view> save(std::span<const application::Channel>) noexcept override
+    {
+        ++saved;
+        return {};
+    }
+    std::uint64_t generation() const noexcept override { return generation_; }
+    std::expected<std::uint64_t, application::ScanGenerationError> begin_scan(std::span<const application::Channel>) noexcept override
+    {
+        return ++generation_;
+    }
+
+    /// @brief The number of snapshots a scan saved.
+    std::atomic<unsigned> saved{0};
+
+private:
+    std::vector<application::Channel> restored_;
+    std::atomic<std::uint64_t> generation_{0};
+};
+
+class QuietTelemetry final : public application::Telemetry {
+public:
+    void report(application::TelemetryLevel, std::string_view, std::string_view) override {}
+};
+
+class CountingIds final : public application::RecordingLeaseIds {
+public:
+    std::optional<std::array<std::uint8_t, 16>> next() override
+    {
+        std::array<std::uint8_t, 16> bytes{};
+        bytes.back() = ++counter_;
+        return bytes;
+    }
+
+private:
+    std::uint8_t counter_ = 0;
+};
+
+/// @brief Makes the dependencies of a session over a fake backend.
+/// @param state What the fake backend and its receptions share with the case.
+/// @param restored The channels the persistence restores.
+/// @param tuners The number of tuners.
+/// @param table The text of the plan table.
+inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeBackendState>& state, std::vector<application::Channel> restored = {},
+    std::size_t tuners = 1, std::string_view table = "one terrestrial 546000000/8000000*1\n")
+{
+    session::SessionDependencies dependencies;
+    dependencies.backend = std::make_unique<FakeBackend>(tuners, state);
+    dependencies.persistence = std::make_unique<FakePersistence>(std::move(restored));
+    dependencies.telemetry = std::make_unique<QuietTelemetry>();
+    dependencies.ids = std::make_unique<CountingIds>();
+    dependencies.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value());
+    dependencies.log = std::make_shared<spdlog::logger>("session-test");
+    return dependencies;
+}
+
+} // namespace qvn::testing
