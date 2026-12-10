@@ -6,13 +6,13 @@
 #include <limits>
 #include "application/log_failure_reporter.hpp"
 
-namespace qvn::host {
+namespace qvn::application {
 
 /// @brief Counts logger failures without throwing or wrapping.
 /// @tparam Count The unsigned counter representation.
 template<std::unsigned_integral Count = std::uint64_t>
     requires (!std::same_as<Count, bool>)
-class LogFailureCounter final : public application::LogFailureReporter {
+class LogFailureCounter final : public LogFailureReporter {
 public:
     /// @brief Records one failure, saturating at the maximum value.
     void record() noexcept override
@@ -31,4 +31,4 @@ private:
     std::atomic<Count> count_{0};
 };
 
-} // namespace qvn::host
+} // namespace qvn::application

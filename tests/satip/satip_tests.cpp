@@ -1,3 +1,4 @@
+#include <format>
 #include <limits>
 #include <algorithm>
 #include <chrono>
@@ -14,6 +15,7 @@
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
 #include "adapters/spdlog_diagnostics.hpp"
+#include "application/log_failure_counter.hpp"
 #include "fake_satip.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "../support/rejecting_log_sink.hpp"
@@ -183,7 +185,8 @@ TEST_CASE("A diagnostics port over a logger writes each level with its site and 
     auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
     logger->set_pattern("%l %v");
     logger->set_level(spdlog::level::info);
-    adapters::SpdlogDiagnostics diagnostics(logger);
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
 
     CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::trace));
     CHECK_FALSE(diagnostics.enabled(application::DiagnosticLevel::debug));
@@ -196,7 +199,7 @@ TEST_CASE("A diagnostics port over a logger writes each level with its site and 
     diagnostics.error("satip.session", "Written {}.", 4);
 
     CHECK(text.str() == "info satip.session: Written 2.\nwarning satip.session: Written 3.\nerror satip.session: Written 4.\n");
-    CHECK(diagnostics.refused() == 0);
+    CHECK(failures->value() == 0);
 }
 
 TEST_CASE("A logger that throws costs a line and is counted, never an exception", "[satip][diagnostics]")
@@ -204,11 +207,31 @@ TEST_CASE("A logger that throws costs a line and is counted, never an exception"
     const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
     auto logger = std::make_shared<spdlog::logger>("bridge", sink);
     logger->set_error_handler([](const std::string&) { throw std::runtime_error("the log failed"); });
-    adapters::SpdlogDiagnostics diagnostics(logger);
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
 
     diagnostics.error("satip.session", "A line.");
     diagnostics.error("satip.session", "Another line.");
 
     CHECK(sink->attempts() == 2);
-    CHECK(diagnostics.refused() == 2);
+    CHECK(failures->value() == 2);
+}
+
+TEST_CASE("A diagnostics port over a logger keeps a bounded set of sites and refuses a missing logger or reporter", "[satip][diagnostics]")
+{
+    std::ostringstream text;
+    auto logger = std::make_shared<spdlog::logger>("bridge", std::make_shared<spdlog::sinks::ostream_sink_mt>(text));
+    logger->set_pattern("%v");
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    CHECK_THROWS_AS(adapters::SpdlogDiagnostics(nullptr, failures), std::invalid_argument);
+    CHECK_THROWS_AS(adapters::SpdlogDiagnostics(logger, nullptr), std::invalid_argument);
+
+    adapters::SpdlogDiagnostics diagnostics(logger, failures);
+    for (std::size_t each = 0; each < adapters::SpdlogDiagnostics::maximum_sites + 20; ++each) {
+        diagnostics.info(std::format("site.{}", each), "A line.");
+    }
+
+    CHECK(text.str().find("site.0: A line.") != std::string::npos);
+    CHECK(text.str().find("site.1043: A line.") != std::string::npos);
+    CHECK(failures->value() == 0);
 }

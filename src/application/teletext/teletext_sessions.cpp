@@ -142,7 +142,7 @@ void TeletextSession::finish(TeletextSessionEnd reason)
         ++observer_failures_;
         diagnostics_.warning(site, "The observer of the session of channel {} refused its report.", channel_);
     }
-    // Last, so that whoever sees the end finds the line written and the report given.
+    // Last: the end is seen only after its effects.
     {
         const std::scoped_lock lock(finished_mutex_);
         end_.store(reason);

@@ -43,7 +43,7 @@
 #include "host/host_lifecycles.hpp"
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
-#include "host/log_failure_counter.hpp"
+#include "application/log_failure_counter.hpp"
 #include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
@@ -191,7 +191,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     const auto log = std::make_shared<spdlog::logger>("qvntuner", capped);
     log->set_level(options->verbose ? spdlog::level::trace : spdlog::level::info);
     log->flush_on(spdlog::level::info);
-    const auto log_failures = std::make_shared<host::LogFailureCounter<>>();
+    const auto log_failures = std::make_shared<application::LogFailureCounter<>>();
     log->set_error_handler([log_failures](const std::string&) noexcept { log_failures->record(); });
     const DefaultLoggerScope default_logger(log);
     if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
