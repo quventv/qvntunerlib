@@ -1,4 +1,4 @@
-add_library(qvn_session STATIC error_mapping.cpp)
+add_library(qvn_session STATIC error_mapping.cpp value_mapping.cpp)
 add_library(qvn::session ALIAS qvn_session)
 target_include_directories(qvn_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(qvn_session PUBLIC qvn::application)

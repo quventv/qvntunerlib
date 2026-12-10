@@ -1,0 +1,68 @@
+#pragma once
+
+#include <cstddef>
+#include <optional>
+
+#include "application/channel_streams.hpp"
+#include "application/device_inventory.hpp"
+#include "application/lineup.hpp"
+#include "application/recording_leases.hpp"
+#include "application/scan_control.hpp"
+#include "application/signal_board.hpp"
+#include "qvntuner/types.hpp"
+
+namespace qvn::session {
+
+/// @brief Turns the values of the internal roles into the values the public interface hands out.
+/// @details Each overload that maps an enumeration is a switch with no default label, so an enumerator added inside
+/// stops the build until it is mapped here.
+class ValueMapping final {
+public:
+    /// @brief Maps a channel of the line-up.
+    /// @param channel The channel with its carrier.
+    /// @return The public channel; a channel with no carrier has frequency zero.
+    [[nodiscard]] qvntuner::Channel of(const application::Channel& channel) const;
+
+    /// @brief Maps the origin of the line-up.
+    /// @param origin The origin.
+    /// @return The public origin.
+    [[nodiscard]] qvntuner::LineupOrigin of(application::LineupOrigin origin) const noexcept;
+
+    /// @brief Maps how a scan ended.
+    /// @param outcome The outcome.
+    /// @return The public outcome.
+    [[nodiscard]] qvntuner::ScanOutcome of(application::ScanOutcome outcome) const noexcept;
+
+    /// @brief Maps where a scan stands.
+    /// @param status The status; its issues are not part of the public value.
+    /// @return The public status.
+    [[nodiscard]] qvntuner::ScanStatus of(const application::ScanStatus& status) const;
+
+    /// @brief Maps a unit of measure.
+    /// @param unit The unit.
+    /// @return The public unit.
+    [[nodiscard]] qvntuner::SignalMeasure::Unit of(application::SignalUnit unit) const noexcept;
+
+    /// @brief Maps what a tuner measures.
+    /// @param tuner The zero-based index of the tuner.
+    /// @param reading The reading, or nothing when the tuner is not open.
+    /// @return The public reading, or nothing when the tuner is not open.
+    [[nodiscard]] std::optional<qvntuner::SignalReading> of(std::size_t tuner, const std::optional<application::SignalReading>& reading) const;
+
+    /// @brief Maps a tuner of the machine.
+    /// @param device The device.
+    /// @return The public device.
+    [[nodiscard]] qvntuner::Device of(const application::TunerDevice& device) const;
+
+    /// @brief Maps the end of a stream.
+    /// @param end The end.
+    /// @return The public end.
+    [[nodiscard]] qvntuner::StreamEnd of(application::StreamEnd end) const noexcept;
+
+    /// @brief Maps a recording lease.
+    /// @param lease The lease.
+    /// @return The public lease.
+    [[nodiscard]] qvntuner::RecordingLease of(const application::RecordingLease& lease) const;
+};
+
+} // namespace qvn::session
