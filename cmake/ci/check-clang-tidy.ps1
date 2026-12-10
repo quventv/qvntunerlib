@@ -12,7 +12,8 @@ The baseline of cmake/ci/clang-tidy-baseline.txt was measured by this method, wh
    --extra-arg=-isystem --extra-arg=<folder> (one pair for each of the system include folders)
    --extra-arg=-Wno-unknown-warning-option --extra-arg=-Wno-unused-command-line-argument <file>`.
    The checks are those of the `.clang-tidy` that sits beside the file.
-3. A finding is a line `<file>:<line>:<column>: warning|error: <message> [<check>]`.
+3. A finding is a line `<file>:<line>:<column>: warning|error: <message> [<check>]`; clang-tidy-findings.ps1 reads it, and a key of no valid
+   form fails the run.
 4. The path is made relative to the root with forward slashes, and the same header reached by different paths is one file: while
    a path holds `src/<folder>/../` that piece becomes `src/`.
 5. A finding is counted once for its file, line, column and check, so the count is the number of distinct four-field keys.
@@ -40,6 +41,7 @@ param(
     [switch] $Update
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'clang-tidy-findings.ps1')
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path -replace '\\', '/'
 $commands = Join-Path $BuildDir 'compile_commands.json'
 if (-not (Test-Path $commands)) { throw "No compile_commands.json in $BuildDir; configure with CMAKE_EXPORT_COMPILE_COMMANDS=ON." }
@@ -68,14 +70,8 @@ $files | ForEach-Object -ThrottleLimit $Parallel -Parallel {
 $timeouts = @(Get-ChildItem $output -Filter '*.timeout').Count
 if ($timeouts -ne 0) { throw "clang-tidy timed out on $timeouts files; the count would be short." }
 
-$pattern = '^(?<file>(?:[A-Za-z]:)?[^:]+):(?<line>\d+):(?<column>\d+): (warning|error): .* \[(?<check>[^\]]+)\]$'
-$found = Get-ChildItem $output -Filter '*.txt' | ForEach-Object { Get-Content $_ } | ForEach-Object {
-    if ($_ -match $pattern) {
-        $path = ($Matches.file -replace '\\', '/').Replace("$root/", '')
-        while ($path -match '^src/[^/]+/\.\./') { $path = $path -replace '^src/[^/]+/\.\./', 'src/' }
-        '{0}:{1}:{2} {3}' -f $path, $Matches.line, $Matches.column, $Matches.check
-    }
-} | Sort-Object -Unique
+$lines = Get-ChildItem $output -Filter '*.txt' | ForEach-Object { Get-Content $_ }
+$found = @(Get-FindingKeys -Lines @($lines) -Root $root)
 Set-Content -Path $Report -Value $found
 $count = @($found).Count
 $areas = $found | ForEach-Object { ($_ -split '/')[0] } | Group-Object | Sort-Object Count -Descending

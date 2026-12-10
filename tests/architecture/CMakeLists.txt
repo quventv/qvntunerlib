@@ -19,3 +19,10 @@ foreach(_rule IN ITEMS comments defaults bare_macros long_functions trailing_ret
         -P "${CMAKE_CURRENT_SOURCE_DIR}/Census.cmake")
     set_tests_properties(architecture_census_${_rule}_samples PROPERTIES TIMEOUT 90)
 endforeach()
+
+# The key reader of the clang-tidy gate, over a sample.
+find_program(QVN_PWSH pwsh)
+if(QVN_PWSH)
+    add_test(NAME architecture_clang_tidy_findings COMMAND "${QVN_PWSH}" -NoProfile -File "${CMAKE_CURRENT_SOURCE_DIR}/ClangTidyFindings.Tests.ps1")
+    set_tests_properties(architecture_clang_tidy_findings PROPERTIES TIMEOUT 90)
+endif()
