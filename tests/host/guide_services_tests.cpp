@@ -77,7 +77,7 @@ struct Host {
 /// @brief Reads the routes the native interface document puts in its table, with the placeholders filled.
 std::vector<std::pair<std::string, std::string>> documented_routes()
 {
-    std::ifstream file(QVN_NATIVE_API_DOC);
+    const std::ifstream file(QVN_NATIVE_API_DOC);
     std::stringstream text;
     text << file.rdbuf();
     std::vector<std::pair<std::string, std::string>> routes;
@@ -106,7 +106,7 @@ TEST_CASE("Every route the native interface document describes is mounted on the
     devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
     const testing::EchoProbe probe;
     testing::ScriptedScans scans;
-    application::SignalBoard signal(1);
+    const application::SignalBoard signal(1);
     application::DisabledRecordingLeases recordings;
     const application::LineupGuide guide(host.lineup, host.events);
     auto groups = host.services.routes();
@@ -152,7 +152,7 @@ TEST_CASE("The guide of an earlier run is back before anything is served", "[hos
         REQUIRE(earlier.save(events, std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())));
     }
 
-    Host host(folder.path());
+    const Host host(folder.path());
 
     CHECK(host.services.restored() == 2);
     CHECK_FALSE(host.services.saving());

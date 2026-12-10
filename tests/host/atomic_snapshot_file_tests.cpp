@@ -34,7 +34,7 @@ public:
     [[nodiscard]] const fs::path& path() const noexcept { return scratch_.path(); }
 
     /// @brief Writes a file and dates it as long ago as asked.
-    fs::path file(const std::string& name, std::chrono::minutes age = std::chrono::minutes(10)) const
+    [[nodiscard]] fs::path file(const std::string& name, std::chrono::minutes age = std::chrono::minutes(10)) const
     {
         const auto made = path() / name;
         std::ofstream(made) << "x";

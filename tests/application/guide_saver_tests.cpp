@@ -71,7 +71,7 @@ TEST_CASE("The guide is saved when the saver starts, with no wait for the interv
     Fixture fixture;
     fixture.put(1);
 
-    GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
+    const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
 
     REQUIRE(fixture.clock.until_paused(1));
     CHECK(fixture.persistence.saves == 1);
@@ -82,7 +82,7 @@ TEST_CASE("A new event waits for the interval, which the clock measures and no r
 {
     Fixture fixture;
     fixture.put(1);
-    GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
+    const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
     REQUIRE(fixture.clock.until_paused(1));
     fixture.put(2);
 
@@ -100,7 +100,7 @@ TEST_CASE("An interval with nothing new writes nothing", "[application][guide][s
 {
     Fixture fixture;
     fixture.put(1);
-    GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
+    const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
     REQUIRE(fixture.clock.until_paused(1));
 
     fixture.clock.advance(60s);
@@ -115,7 +115,7 @@ TEST_CASE("Stopping the saver saves what arrived since the last snapshot", "[app
     Fixture fixture;
     fixture.put(1);
     {
-        GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
+        const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
         REQUIRE(fixture.clock.until_paused(1));
         fixture.put(2);
         fixture.put(3);
@@ -128,13 +128,14 @@ TEST_CASE("Stopping the saver saves what arrived since the last snapshot", "[app
 TEST_CASE("A saver stopped at once ends without waiting for the interval and has written the guide once", "[application][guide][saver]")
 {
     Fixture fixture;
-    { GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 1h); }
+    { const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 1h); }
 
     CHECK(fixture.persistence.saves == 1);
 }
 
 TEST_CASE("An interval of zero is a violated precondition", "[application][guide][saver][precondition]")
 {
+    const qvn::testing::PreconditionTrap trap;
     Fixture fixture;
 
     CHECK_THROWS_AS(GuideSaver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 0ms), qvn::testing::PreconditionViolation);
@@ -144,7 +145,7 @@ TEST_CASE("A save that faults is written and the saver goes on with the next one
     Fixture fixture;
     fixture.put(1);
     fixture.wall.failing = true;
-    GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
+    const GuideSaver saver(fixture.checkpoint, fixture.clock, fixture.diagnostics, 60s);
     REQUIRE(fixture.clock.until_paused(1));
     CHECK(fixture.diagnostics.count(DiagnosticLevel::error, "guide.saver_fault") == 1);
     CHECK(fixture.persistence.saves == 0);
