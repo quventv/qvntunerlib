@@ -8,6 +8,7 @@
 1 src/adapters/tsduck/tsduck_multiplex_stream.cpp
 1 src/adapters/tsduck/tuner_probe.cpp
 1 src/adapters/usbhost/usbhost_session.cpp
+1 src/application/channel_numbering.cpp
 1 src/application/scan_use_case.cpp
 1 src/application/teletext/page_renderer.cpp
 1 src/application/teletext/pes_reader.cpp
