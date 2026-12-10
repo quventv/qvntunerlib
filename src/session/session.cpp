@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "application/guide_now.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
 #include "domain/contract.hpp"
@@ -97,6 +98,31 @@ std::expected<std::string, Error> Session::guide_xmltv() const
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("guide writing", Error::tuner_failed,
         [this]() -> std::expected<std::string, Error> { return state_->guide.document(); });
+}
+
+std::expected<std::vector<ChannelGuide>, Error> Session::guide_now() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("guide reading", Error::tuner_failed,
+        [this]() -> std::expected<std::vector<ChannelGuide>, Error> {
+            const auto answers = qvn::application::GuideNowReader().read(state_->lineup.services(), state_->events.events(), state_->wall->now());
+            const ValueMapping mapping;
+            std::vector<ChannelGuide> guide;
+            guide.reserve(answers.size());
+            for (const auto& answer : answers) { guide.push_back(mapping.of(answer)); }
+            return guide;
+        });
+}
+
+std::expected<std::optional<ClockComparison>, Error> Session::clock_check() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("clock reading", Error::tuner_failed,
+        [this]() -> std::expected<std::optional<ClockComparison>, Error> {
+            const auto reading = state_->network.read();
+            if (!reading) { return std::optional<ClockComparison>{}; }
+            return std::optional<ClockComparison>(ValueMapping().of(*reading));
+        });
 }
 
 std::vector<std::optional<SignalReading>> Session::signal() const

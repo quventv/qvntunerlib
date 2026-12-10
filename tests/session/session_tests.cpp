@@ -593,6 +593,125 @@ TEST_CASE("A fault inside the session is written once as an error line with its 
     CHECK(state->diagnostics->count(DiagnosticLevel::error, "session.fault") == 1);
 }
 
+namespace {
+
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 10) + 12h;
+
+std::shared_ptr<const application::WallClock> fixed_wall()
+{
+    return std::make_shared<const application::CallableWallClock>([] { return noon; });
+}
+
+application::GuideEvent aired(std::uint16_t service, std::uint16_t id, std::chrono::seconds from_noon, std::chrono::seconds lasts, std::string title)
+{
+    return application::GuideEvent{1, 1, domain::ServiceId(service), id, noon + from_noon, lasts, std::move(title), "short", {}};
+}
+
+} // namespace
+
+TEST_CASE("The guide on the air is told for each channel in the order of the line-up, with what follows", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    state->wall = fixed_wall();
+    const auto session = make_session(state, three_channels());
+    auto on_air = aired(1, 10, -10min, 60min, "On");
+    on_air.details.content = {{4, 1, 0}, {1, 0, 0}, {4, 2, 0}, {11, 0, 0}};
+    on_air.details.ratings = {{domain::CountryCode::from("ITA").value(), 5}, {domain::CountryCode::from("DEU").value(), 0}};
+    on_air.details.extended_description = "long";
+    REQUIRE(state->events.load() != nullptr);
+    auto& store = *state->events.load();
+    REQUIRE(store.put(on_air, noon) == application::GuidePutResult::stored);
+    REQUIRE(store.put(aired(1, 11, 50min, 30min, "Next"), noon) == application::GuidePutResult::stored);
+    REQUIRE(store.put(aired(2, 20, 120min, 30min, "Later"), noon) == application::GuidePutResult::stored);
+
+    const auto guide = session.guide_now();
+
+    REQUIRE(guide);
+    REQUIRE(guide->size() == 3);
+    CHECK((*guide)[0].number == 3);
+    REQUIRE((*guide)[0].now);
+    CHECK((*guide)[0].now->title == "On");
+    CHECK((*guide)[0].now->description == "short");
+    CHECK((*guide)[0].now->extended_description == "long");
+    CHECK((*guide)[0].now->start == noon - 10min);
+    CHECK((*guide)[0].now->stop == noon + 50min);
+    CHECK((*guide)[0].now->genres == std::vector<std::string>{"Children's/Youth programmes", "Movie/Drama"});
+    REQUIRE((*guide)[0].now->ratings.size() == 1);
+    CHECK((*guide)[0].now->ratings[0].country == "ITA");
+    CHECK((*guide)[0].now->ratings[0].age == 8);
+    REQUIRE((*guide)[0].next);
+    CHECK((*guide)[0].next->title == "Next");
+    CHECK((*guide)[1].number == 12);
+    CHECK_FALSE((*guide)[1].now);
+    REQUIRE((*guide)[1].next);
+    CHECK((*guide)[1].next->title == "Later");
+    CHECK((*guide)[2].number == 40);
+    CHECK_FALSE((*guide)[2].now);
+    CHECK_FALSE((*guide)[2].next);
+}
+
+TEST_CASE("An empty line-up and a channel without an event are an answer, not a failure", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    state->wall = fixed_wall();
+    const auto empty = make_session(state);
+
+    const auto none = empty.guide_now();
+
+    REQUIRE(none);
+    CHECK(none->empty());
+    const auto bare_state = new_state();
+    bare_state->wall = fixed_wall();
+    const auto session = make_session(bare_state, three_channels());
+    const auto without = session.guide_now();
+    REQUIRE(without);
+    REQUIRE(without->size() == 3);
+    for (const auto& entry : *without) {
+        CHECK_FALSE(entry.now);
+        CHECK_FALSE(entry.next);
+    }
+}
+
+TEST_CASE("A fault while the guide is read is an error and not an empty guide", "[session][facade][guide]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = new_state();
+    state->wall = std::make_shared<const application::CallableWallClock>([]() -> std::chrono::sys_seconds { throw std::runtime_error("clock"); });
+    const auto session = make_session(state, three_channels());
+
+    const auto guide = session.guide_now();
+
+    REQUIRE_FALSE(guide);
+    CHECK(guide.error() == Error::tuner_failed);
+    CHECK(state->diagnostics->count(DiagnosticLevel::error, "session.fault") == 1);
+}
+
+TEST_CASE("The clock comparison is nothing until a time table is read, then how far the machine stands from it", "[session][facade][guide]")
+{
+    const auto state = new_state();
+    state->wall = fixed_wall();
+    const auto session = make_session(state, three_channels());
+    const auto before = session.clock_check();
+    REQUIRE(before);
+    CHECK_FALSE(before->has_value());
+    REQUIRE(state->time.load() != nullptr);
+
+    state->time.load()->observe(noon + 90s);
+    const auto near = session.clock_check();
+    state->time.load()->observe(noon + 3h);
+    const auto far = session.clock_check();
+
+    REQUIRE(near);
+    REQUIRE(near->has_value());
+    CHECK((*near)->skew == 90s);
+    CHECK((*near)->observed == noon);
+    CHECK_FALSE((*near)->suspect);
+    REQUIRE(far);
+    REQUIRE(far->has_value());
+    CHECK((*far)->skew == 3h);
+    CHECK((*far)->suspect);
+}
+
 TEST_CASE("A required part of a session cannot be null", "[session][facade][preconditions]")
 {
     const testing::PreconditionTrap trap;

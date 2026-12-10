@@ -1,5 +1,6 @@
 #include "session/value_mapping.hpp"
 
+#include "domain/event_vocabulary.hpp"
 #include "session/error_mapping.hpp"
 
 #include <string>
@@ -22,6 +23,31 @@ qvntuner::Channel ValueMapping::of(const application::Channel& channel) const
     const auto& service = channel.numbered.service;
     return qvntuner::Channel{channel.numbered.number, service.name, service.original_network, service.transport_stream,
         service.service.value(), channel.carrier ? channel.carrier->frequency().hertz() : 0};
+}
+
+qvntuner::GuideEvent ValueMapping::of(const application::GuideEvent& event) const
+{
+    const domain::EventVocabulary words;
+    qvntuner::GuideEvent mapped{event.event, event.starts, event.starts + event.lasts, event.title, event.description,
+        event.details.extended_description, {}, {}};
+    for (const auto genre : words.genres_of(event.details.content)) { mapped.genres.emplace_back(genre); }
+    for (const auto& rating : words.ages_of(event.details.ratings)) {
+        mapped.ratings.push_back({std::string(rating.country), static_cast<std::uint8_t>(rating.age)});
+    }
+    return mapped;
+}
+
+qvntuner::ChannelGuide ValueMapping::of(const application::ChannelNow& answer) const
+{
+    qvntuner::ChannelGuide mapped{answer.channel.number, answer.channel.service.name, std::nullopt, std::nullopt};
+    if (answer.now) { mapped.now = of(*answer.now); }
+    if (answer.next) { mapped.next = of(*answer.next); }
+    return mapped;
+}
+
+qvntuner::ClockComparison ValueMapping::of(const application::ClockReading& reading) const
+{
+    return qvntuner::ClockComparison{reading.skew, reading.observed, reading.suspect()};
 }
 
 qvntuner::LineupOrigin ValueMapping::of(application::LineupOrigin origin) const noexcept

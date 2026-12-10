@@ -52,6 +52,12 @@ inline void raise(Fault fault)
 
 /// @brief Holds what a fake backend and the receptions it makes share with the case that drives them.
 struct FakeBackendState {
+    /// @brief The time of day the session reads, the system one unless a case sets another.
+    std::shared_ptr<const application::WallClock> wall = std::make_shared<const application::SystemWallClock>();
+    /// @brief The store the session's reception feeds, once the reception is made; a case puts events in it.
+    std::atomic<application::GuideStore*> events{nullptr};
+    /// @brief The observer of broadcast time the session's reception feeds, once the reception is made.
+    std::atomic<application::TimeObserver*> time{nullptr};
     /// @brief The lines the session and the server wrote, for the case to read.
     std::shared_ptr<RecordingDiagnostics> diagnostics = std::make_shared<RecordingDiagnostics>();
     /// @brief The fault of the backend when it is asked for its tuners.
@@ -200,9 +206,11 @@ public:
         return tuners_;
     }
     std::unique_ptr<application::Tuner> tuner(std::size_t) const override { return std::make_unique<FakeTuner>(state_); }
-    std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts&) const override
+    std::unique_ptr<application::ReceptionFactory> reception(const application::ReceptionParts& parts) const override
     {
         raise(state_->reception_fault);
+        state_->events = &parts.events;
+        state_->time = &parts.time;
         return std::make_unique<FakeFactory>(state_);
     }
     std::unique_ptr<application::DeviceInventory> inventory() const override { return std::make_unique<FakeInventory>(state_); }
@@ -289,7 +297,8 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
         .plans = NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
             std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value())),
         .diagnostics = NotNull<std::shared_ptr<application::Diagnostics>>(state->diagnostics),
-        .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>())};
+        .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
+        .wall = NotNull<std::shared_ptr<const application::WallClock>>(state->wall)};
 }
 /// @brief Opens a session over dependencies, and stops the case when that fails.
 /// @param dependencies What the session is made from.

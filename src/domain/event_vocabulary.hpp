@@ -1,9 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <vector>
+
+#include "domain/event_details.hpp"
 
 namespace qvn::domain {
 
@@ -26,6 +31,39 @@ public:
     [[nodiscard]] constexpr std::optional<unsigned> minimum_age(std::uint8_t rating) const noexcept
     {
         return rating >= 1 && rating <= 15 ? std::optional<unsigned>(rating + 3u) : std::nullopt;
+    }
+
+    /// @brief Names the main genres of an event, each once.
+    /// @param content The content nibbles of the event.
+    /// @return The names in the order the nibbles come; a level that names no genre is left out.
+    [[nodiscard]] std::vector<std::string_view> genres_of(std::span<const ContentNibble> content) const
+    {
+        std::vector<std::string_view> named;
+        for (const auto& nibble : content) {
+            const auto name = genre(nibble.level1);
+            if (name && std::ranges::find(named, *name) == named.end()) { named.push_back(*name); }
+        }
+        return named;
+    }
+
+    /// @brief Gives the age a broadcaster recommends an event for in one country.
+    struct AgeRating {
+        /// @brief The ISO 3166 code of the country, which points into the ratings it was read from.
+        std::string_view country;
+        /// @brief The age, from 4 to 18.
+        unsigned age;
+    };
+
+    /// @brief Reads the ages the ratings of an event recommend.
+    /// @param held The ratings of the event.
+    /// @return One age for each rating that names one, in order; a rating with none is left out.
+    [[nodiscard]] std::vector<AgeRating> ages_of(std::span<const ParentalRating> held) const
+    {
+        std::vector<AgeRating> ages;
+        for (const auto& rating : held) {
+            if (const auto age = minimum_age(rating.rating)) { ages.push_back({rating.country.view(), *age}); }
+        }
+        return ages;
     }
 
 private:

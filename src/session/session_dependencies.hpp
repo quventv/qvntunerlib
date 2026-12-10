@@ -10,6 +10,7 @@
 #include "application/steady_clock.hpp"
 #include "application/telemetry.hpp"
 #include "application/tuner_backend.hpp"
+#include "application/wall_clock.hpp"
 #include "session/not_null.hpp"
 
 namespace qvn::session {
@@ -32,6 +33,8 @@ struct SessionDependencies {
     NotNull<std::shared_ptr<application::Diagnostics>> diagnostics;
     /// @brief Gives the instants the waits of the session end at.
     NotNull<std::shared_ptr<const application::SteadyClock>> clock;
+    /// @brief Gives the time of day the guide tells which events are on the air and which have ended by.
+    NotNull<std::shared_ptr<const application::WallClock>> wall;
     /// @brief Reads what a tuner can do; none where the platform has no probe.
     std::unique_ptr<application::DeviceCapabilityProbe> probe{};
 };

@@ -13,26 +13,16 @@ namespace qvn::delivery {
 
 std::string GuideDocuments::genres(std::span<const domain::ContentNibble> content) const
 {
-    const domain::EventVocabulary words;
-    std::vector<std::string_view> named;
     std::string document = "[";
-    for (const auto& nibble : content) {
-        const auto genre = words.genre(nibble.level1);
-        if (!genre || std::ranges::find(named, *genre) != named.end()) { continue; }
-        document += (named.empty() ? "" : ",") + JsonText().quoted(*genre);
-        named.push_back(*genre);
-    }
+    for (const auto genre : domain::EventVocabulary().genres_of(content)) { document += (document.size() > 1 ? "," : "") + JsonText().quoted(genre); }
     return document + ']';
 }
 
 std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held) const
 {
-    const domain::EventVocabulary words;
     std::string document = "[";
-    for (const auto& rating : held) {
-        if (const auto age = words.minimum_age(rating.rating)) {
-            document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country.view()), *age);
-        }
+    for (const auto& rating : domain::EventVocabulary().ages_of(held)) {
+        document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country), rating.age);
     }
     return document + ']';
 }

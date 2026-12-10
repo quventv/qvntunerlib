@@ -16,6 +16,7 @@
 
 #include "qvntuner/error.hpp"
 #include "qvntuner/export.hpp"
+#include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/types.hpp"
 
@@ -157,6 +158,17 @@ public:
     /// @return The document, or `Error::tuner_failed` when an internal fault stopped the writing, which is not an empty guide:
     /// a caller that replaces its own guide with the answer must not do so on an error.
     [[nodiscard]] std::expected<std::string, Error> guide_xmltv() const;
+
+    /// @brief Tells what each channel of the line-up shows now and what follows.
+    /// @return One entry for each channel, in the order of the line-up. An entry whose `now` and `next` are both empty is a
+    /// channel the guide holds no event for at this instant, and an empty list is an empty line-up: neither is a failure.
+    /// `Error::tuner_failed` says that an internal fault stopped the reading, which is not an empty guide.
+    [[nodiscard]] std::expected<std::vector<ChannelGuide>, Error> guide_now() const;
+
+    /// @brief Tells how the clock of the machine stood against the time the multiplexes broadcast when they were last compared.
+    /// @return The comparison, or nothing while no time table has been read, which is not a failure.
+    /// `Error::tuner_failed` says that an internal fault stopped the reading.
+    [[nodiscard]] std::expected<std::optional<ClockComparison>, Error> clock_check() const;
 
     /// @brief Reads what each tuner measures now.
     /// @return One entry for each tuner of the backend, in index order; a tuner that is not open has none, and neither has

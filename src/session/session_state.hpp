@@ -80,8 +80,8 @@ struct qvntuner::Session::State {
     qvn::application::MultiplexSharing sharing;
     qvn::application::GuideStore events;
     qvn::application::SignalBoard signal;
-    qvn::application::SystemWallClock wall;
-    qvn::application::NetworkClock network{wall, *diagnostics};
+    std::shared_ptr<const qvn::application::WallClock> wall;
+    qvn::application::NetworkClock network{*wall, *diagnostics};
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
     qvn::application::LineupGuide guide;

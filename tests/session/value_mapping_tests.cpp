@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/guide_now.hpp"
 #include "application/multiplex_key.hpp"
 #include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
@@ -237,4 +238,51 @@ TEST_CASE("Every closed vocabulary of the passport reaches the public enumerator
     expect_same_codes(std::array{ProbeResult::ok, ProbeResult::unsupported, ProbeResult::failed, ProbeResult::skipped});
     expect_same_codes(std::array{PassportNotice::bda_unknown, PassportNotice::bda_uncalibrated, PassportNotice::bda_malformed_id,
         PassportNotice::unknown_delivery_system, PassportNotice::statistics_not_reported});
+}
+TEST_CASE("An event of the guide keeps its times, its texts, each main genre once and the ratings that name an age", "[session][values][guide]")
+{
+    application::GuideEvent event{1, 2, domain::ServiceId(3), 77, std::chrono::sys_seconds(std::chrono::seconds(1'000)), std::chrono::seconds(600), "Title", "Short", {}};
+    event.details.extended_description = "Long";
+    event.details.content = {{6, 0, 0}, {6, 1, 0}, {0, 0, 0}, {12, 0, 0}, {10, 0, 0}};
+    event.details.ratings = {{domain::CountryCode::from("FRA").value(), 15}, {domain::CountryCode::from("ESP").value(), 16}, {domain::CountryCode::from("GBR").value(), 0}};
+
+    const auto mapped = ValueMapping().of(event);
+
+    CHECK(mapped.event == 77);
+    CHECK(mapped.start == std::chrono::sys_seconds(std::chrono::seconds(1'000)));
+    CHECK(mapped.stop == std::chrono::sys_seconds(std::chrono::seconds(1'600)));
+    CHECK(mapped.title == "Title");
+    CHECK(mapped.description == "Short");
+    CHECK(mapped.extended_description == "Long");
+    CHECK(mapped.genres == std::vector<std::string>{"Music/Ballet/Dance", "Leisure hobbies"});
+    REQUIRE(mapped.ratings.size() == 1);
+    CHECK(mapped.ratings[0].country == "FRA");
+    CHECK(mapped.ratings[0].age == 18);
+}
+
+TEST_CASE("A channel with only a next event keeps the absence of the event on the air", "[session][values][guide]")
+{
+    const application::GuideEvent next{1, 2, domain::ServiceId(3), 5, std::chrono::sys_seconds(std::chrono::seconds(50)), std::chrono::seconds(10), "Next", "", {}};
+    const application::ChannelNow answer{application::NumberedService{application::ScannedService{1, 2, domain::ServiceId(3), std::nullopt, "Rete"}, 9}, std::nullopt, next};
+
+    const auto mapped = ValueMapping().of(answer);
+
+    CHECK(mapped.number == 9);
+    CHECK(mapped.name == "Rete");
+    CHECK_FALSE(mapped.now);
+    REQUIRE(mapped.next);
+    CHECK(mapped.next->title == "Next");
+}
+
+TEST_CASE("A comparison of the clocks keeps the skew, the instant and whether the machine is called wrong", "[session][values][guide]")
+{
+    const application::ClockReading right{std::chrono::seconds(120), std::chrono::sys_seconds(std::chrono::seconds(7))};
+    const application::ClockReading behind{std::chrono::seconds(121), std::chrono::sys_seconds(std::chrono::seconds(8))};
+    const application::ClockReading ahead{std::chrono::seconds(-121), std::chrono::sys_seconds(std::chrono::seconds(9))};
+
+    CHECK_FALSE(ValueMapping().of(right).suspect);
+    CHECK(ValueMapping().of(behind).suspect);
+    CHECK(ValueMapping().of(ahead).suspect);
+    CHECK(ValueMapping().of(behind).skew == std::chrono::seconds(121));
+    CHECK(ValueMapping().of(ahead).observed == std::chrono::sys_seconds(std::chrono::seconds(9)));
 }

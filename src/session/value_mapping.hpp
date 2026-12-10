@@ -6,10 +6,13 @@
 #include "application/channel_streams.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
+#include "application/guide_now.hpp"
+#include "application/network_clock.hpp"
 #include "application/lineup.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/types.hpp"
 
@@ -110,6 +113,21 @@ public:
     /// @param passport The passport.
     /// @return The public passport.
     [[nodiscard]] qvntuner::Passport of(const application::DevicePassport& passport) const;
+
+    /// @brief Maps an event of the guide.
+    /// @param event The event.
+    /// @return The public event, with its main genres named once and the ratings that name an age.
+    [[nodiscard]] qvntuner::GuideEvent of(const application::GuideEvent& event) const;
+
+    /// @brief Maps what a channel shows now and what follows.
+    /// @param answer The answer of the guide for the channel.
+    /// @return The public entry.
+    [[nodiscard]] qvntuner::ChannelGuide of(const application::ChannelNow& answer) const;
+
+    /// @brief Maps a comparison of the local clock with the broadcast time.
+    /// @param reading The comparison.
+    /// @return The public comparison.
+    [[nodiscard]] qvntuner::ClockComparison of(const application::ClockReading& reading) const;
 
     /// @brief Maps the end of a stream.
     /// @param end The end.

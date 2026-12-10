@@ -18,6 +18,7 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/qvntuner.hpp` | The session, its values, its errors and the version. |
 | `qvntuner/session.hpp` | `Options`, `LogSink`, `Session`, `ChannelStream`. |
 | `qvntuner/types.hpp` | `Channel`, `ScanStatus`, `SignalReading`, `Device` and the enumerations they use. |
+| `qvntuner/guide.hpp` | `GuideEvent`, `GuideRating`, `ChannelGuide` and `ClockComparison`. |
 | `qvntuner/passport.hpp` | `Passport` and the enumerations of what a tuner can do. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
 | `qvntuner/version.hpp` | `version()`. |
@@ -53,7 +54,11 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 
 ## Functions that answer empty on a fault
 
-A fault of an internal role is written at error level with its cause. These functions then answer an empty value, which reads the same as an honest empty one: `channels` an empty line-up, `lineup_origin` `empty`, `scan_status` the status of a scan that never ran, `plans` no plan, `signal` an entry with no reading. `guide_xmltv` is the exception: it answers `Error::tuner_failed`, since a caller that replaces its own guide with the answer must not do so on a fault.
+A fault of an internal role is written at error level with its cause. These functions then answer an empty value, which reads the same as an honest empty one: `channels` an empty line-up, `lineup_origin` `empty`, `scan_status` the status of a scan that never ran, `plans` no plan, `signal` an entry with no reading. `guide_xmltv`, `guide_now` and `clock_check` are the exceptions: they answer `Error::tuner_failed`, since a caller that replaces its own guide, or acts on a clock called wrong, with the answer must not do so on a fault.
+
+## The guide as values
+
+`guide_now` answers one `ChannelGuide` for each channel of the line-up, in its order: the event on the air and the one that follows, as `GuideEvent` values with their times in universal time (`std::chrono::sys_seconds`), their texts, the names of their main genres, each once, and the ratings that name an age. An empty list is an empty line-up and an entry with no `now` and no `next` is a channel the guide holds nothing for at this instant; neither is a failure. `clock_check` answers how the clock of the machine stood against the time a multiplex broadcast, or nothing while no time table has been read; a skew of more than two minutes either way is `suspect`.
 
 ## Options
 
