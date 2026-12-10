@@ -114,15 +114,12 @@ std::expected<std::vector<ChannelGuide>, Error> Session::guide_now() const
         });
 }
 
-std::expected<std::optional<ClockComparison>, Error> Session::clock_check() const
+std::optional<ClockComparison> Session::clock_check() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(*state_->diagnostics).refusing("clock reading", Error::tuner_failed,
-        [this]() -> std::expected<std::optional<ClockComparison>, Error> {
-            const auto reading = state_->network.read();
-            if (!reading) { return std::optional<ClockComparison>{}; }
-            return std::optional<ClockComparison>(ValueMapping().of(*reading));
-        });
+    const auto reading = state_->network.read();
+    if (!reading) { return std::nullopt; }
+    return ValueMapping().of(*reading);
 }
 
 std::vector<std::optional<SignalReading>> Session::signal() const

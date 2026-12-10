@@ -166,9 +166,8 @@ public:
     [[nodiscard]] std::expected<std::vector<ChannelGuide>, Error> guide_now() const;
 
     /// @brief Tells how the clock of the machine stood against the time the multiplexes broadcast when they were last compared.
-    /// @return The comparison, or nothing while no time table has been read, which is not a failure.
-    /// `Error::tuner_failed` says that an internal fault stopped the reading.
-    [[nodiscard]] std::expected<std::optional<ClockComparison>, Error> clock_check() const;
+    /// @return The comparison, or nothing while no time table has been read.
+    [[nodiscard]] std::optional<ClockComparison> clock_check() const;
 
     /// @brief Reads what each tuner measures now.
     /// @return One entry for each tuner of the backend, in index order; a tuner that is not open has none, and neither has

@@ -691,9 +691,7 @@ TEST_CASE("The clock comparison is nothing until a time table is read, then how 
     const auto state = new_state();
     state->wall = fixed_wall();
     const auto session = make_session(state, three_channels());
-    const auto before = session.clock_check();
-    REQUIRE(before);
-    CHECK_FALSE(before->has_value());
+    CHECK_FALSE(session.clock_check());
     REQUIRE(state->time.load() != nullptr);
 
     state->time.load()->observe(noon + 90s);
@@ -702,14 +700,12 @@ TEST_CASE("The clock comparison is nothing until a time table is read, then how 
     const auto far = session.clock_check();
 
     REQUIRE(near);
-    REQUIRE(near->has_value());
-    CHECK((*near)->skew == 90s);
-    CHECK((*near)->observed == noon);
-    CHECK_FALSE((*near)->suspect);
+    CHECK(near->skew == 90s);
+    CHECK(near->observed == noon);
+    CHECK_FALSE(near->suspect);
     REQUIRE(far);
-    REQUIRE(far->has_value());
-    CHECK((*far)->skew == 3h);
-    CHECK((*far)->suspect);
+    CHECK(far->skew == 3h);
+    CHECK(far->suspect);
 }
 
 TEST_CASE("A required part of a session cannot be null", "[session][facade][preconditions]")
