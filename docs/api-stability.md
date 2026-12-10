@@ -14,9 +14,13 @@ The library is at version 0.x. A minor release may change a public surface, and 
 | C interface | `QVN_ABI_MAJOR` and `QVN_ABI_MINOR`, read with `qvn_abi_version` | Every function and constant, the layout of every structure up to the size it was released with, the number and the code of every status |
 | HTTP interface | The `/api/v1/` routes, version 1 | Routes, fields and error codes of version 1 |
 
-The C interface adds functions, constants and fields at the end of a structure in a minor release and raises `QVN_ABI_MINOR`. A caller built against an older header keeps working, since each structure carries its size and the library fills no more than the caller declared. A removal or a change of meaning needs a new major: `QVN_ABI_MAJOR` rises and so does the soname, `libqvntuner.so.1` becoming `libqvntuner.so.2`, so that a program built against one major never loads the other by mistake.
+The C interface adds functions, constants and fields at the end of a structure in a minor release and raises `QVN_ABI_MINOR`. A caller built against an older header keeps working, since each structure carries its size, the library reads no field past it and fills no more than the caller declared. A removal or a change of meaning needs a new major: `QVN_ABI_MAJOR` rises and so does the soname, `libqvntuner.so.1` becoming `libqvntuner.so.2`, so that a program built against one major never loads the other by mistake. On Windows the file name does not carry the major, so a program calls qvn_abi_version before anything else, as [c-api.md](c-api.md) says.
 
 A status keeps its number and its text for good. A new refusal gets a new number, one above the last, and a new value of `qvntuner::Error`; the two tables are the same list, one value apart. A program treats a status it does not know as a failure and may log `qvn_status_code` for it.
+
+The constants of a `QVN_*` group, such as the codecs or the kinds of component, may gain values in a minor release. A program treats a value it does not know as the unrecognised value of its group.
+
+The rules of ownership, of texts and of threads in [c-api.md](c-api.md) are part of the contract, and so are the codes of the statuses. The text of a log line and of an error message is not: it may change in any release.
 
 The C interface supports 64-bit targets only, and the layout of each structure is fixed by `static_assert` in the header.
 

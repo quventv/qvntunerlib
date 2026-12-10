@@ -34,6 +34,10 @@ public:
         catalogue_.add("empty", [state](const application::BackendRequest&) { return std::make_unique<qvn::testing::FakeBackend>(0, state); });
     }
 
+    /// @brief Makes the source over a catalogue of the case.
+    /// @param catalogue The backends the source holds.
+    explicit OpenerSource(session::BackendCatalogue catalogue) : catalogue_(std::move(catalogue)) {}
+
     /// @brief Lists the names of the fake backends.
     /// @return The names, in alphabetical order.
     [[nodiscard]] std::vector<std::string> names() const override { return catalogue_.names(); }

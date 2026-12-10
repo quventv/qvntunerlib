@@ -2,6 +2,7 @@ qvn_add_tests(qvn_cabi_tests
     SOURCES
         boundary_tests.cpp
         catalog_entries_tests.cpp
+        end_to_end_tests.cpp
         options_tests.cpp
         records_tests.cpp
         session_entries_tests.cpp
@@ -9,7 +10,7 @@ qvn_add_tests(qvn_cabi_tests
         status_tests.cpp
         stream_entries_tests.cpp
         $<TARGET_OBJECTS:qvn_cabi_objects>
-    LIBS qvn::host_library qvn::host_backends qvn::host_persistence)
+    LIBS qvn::host_library qvn::host_backends qvn::host_persistence qvn::simulated)
 target_include_directories(qvn_cabi_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
 
 # The header compiles alone as C11, C23 and C++.
