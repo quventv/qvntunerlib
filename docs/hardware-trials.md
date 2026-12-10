@@ -7,7 +7,7 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Device | System | Driver path | Version | Date |
 |---|---|---|---|---|
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.5.4 with the fixes of 0.5.5 | 2026-12-10 |
-| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.6.0 | 2026-12-10 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.8.0 | 2026-12-10 |
 
 The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one, first on the small antenna supplied with the stick and then on a wall socket of a roof antenna; each row says which.
 
@@ -31,7 +31,7 @@ The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. T
 
 The driver gives no calibrated strength or signal-to-noise ratio for this stick, so a reading carries the lock alone.
 
-### Version 0.6.0
+### Version 0.8.0
 
 | Trial | Result |
 |---|---|
