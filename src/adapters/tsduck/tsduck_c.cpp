@@ -5,6 +5,7 @@
 #include "adapters/tsduck/tsduck_observed_tune.hpp"
 #include "adapters/bounded_diagnostic.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
+#include "domain/transport_packet.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -347,7 +348,7 @@ std::filesystem::path file_path(const std::string& source)
 
 std::span<const uint8_t> packet_span(const uint8_t* data, uint64_t size)
 {
-    if ((!data && size != 0) || size > 128u * 1024u * 1024u || size % 188 != 0) {
+    if ((!data && size != 0) || size > 128u * 1024u * 1024u || size % domain::transport_packet_size != 0) {
         throw std::invalid_argument("packets");
     }
     return {data, static_cast<std::size_t>(size)};

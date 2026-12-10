@@ -163,6 +163,47 @@ TEST_CASE("A multiplex that omits a programme map is read until the time is spen
     CHECK(tuner.receiveTimeout() == 1000ms);
 }
 
+TEST_CASE("A programme map that is never sent ends the collection after a quiet of packets", "[tsduck][live]")
+{
+    ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
+    auto packets = stream_of(3, 2);
+    const auto needed = packets.size();
+    for (std::size_t at = 0; at < adapters::ServiceProgrammes::quiet_packets + 500; ++at) { packets.push_back(ts::NullPacket); }
+    const auto total = packets.size();
+    ScriptedTuner tuner(duck, std::move(packets), 64);
+    adapters::ServiceProgrammes programmes(duck);
+    const auto started = std::chrono::steady_clock::now();
+
+    const auto acquired = adapters::LiveAcquisition(tuner, 5s, diagnostics, none).run(programmes);
+
+    REQUIRE(acquired);
+    CHECK(programmes.complete());
+    CHECK(programmes.programmes().size() == 2);
+    CHECK(tuner.delivered() >= needed + adapters::ServiceProgrammes::quiet_packets - 10);
+    CHECK(tuner.delivered() < total);
+    CHECK(std::chrono::steady_clock::now() - started < 2s);
+}
+
+TEST_CASE("A programme map that comes late, within the quiet, is still collected", "[tsduck][live]")
+{
+    ts::DuckContext duck;
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const adapters::NoAbort none;
+    auto packets = stream_of(3, 2);
+    for (std::size_t at = 0; at < adapters::ServiceProgrammes::quiet_packets / 2; ++at) { packets.push_back(ts::NullPacket); }
+    const auto second = stream_of(3, 3);
+    packets.insert(packets.end(), second.begin(), second.end());
+    ScriptedTuner tuner(duck, std::move(packets), 64);
+    adapters::ServiceProgrammes programmes(duck);
+
+    REQUIRE(adapters::LiveAcquisition(tuner, 5s, diagnostics, none).run(programmes));
+
+    CHECK(programmes.complete());
+    CHECK(programmes.programmes().size() == 3);
+}
+
 TEST_CASE("The receive timeout is put back whatever ends the collection", "[tsduck][live]")
 {
     ts::DuckContext duck;

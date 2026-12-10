@@ -38,8 +38,11 @@ public:
     /// @param packet The packet.
     void feed(const ts::TSPacket& packet);
 
-    /// @brief Tells whether every service of the association table has its programme map.
-    /// @return False until the association table is read and each listed map has arrived.
+    /// @brief The packets with no new programme map that end the wait for the missing ones.
+    static constexpr std::uint64_t quiet_packets = 50'000;
+
+    /// @brief Tells whether the wait for programme maps is over.
+    /// @return True once the association table is read and every listed map has arrived or `quiet_packets` passed with no new map.
     [[nodiscard]] bool complete() const noexcept;
 
     /// @brief Gets the programme maps read so far.
@@ -64,6 +67,7 @@ private:
     std::optional<std::set<std::uint16_t>> listed_;
     std::map<std::uint16_t, ts::PID> pids_;
     std::map<std::uint16_t, std::shared_ptr<const ts::PMT>> programmes_;
+    std::uint64_t still_ = 0;
 };
 
 /// @brief Builds the description of each service of a multiplex from its service and programme tables.

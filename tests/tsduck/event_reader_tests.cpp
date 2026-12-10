@@ -255,6 +255,21 @@ TEST_CASE("Descriptors that claim more than their section holds end the section,
     CHECK(events[0].title == "Primo");
 }
 
+TEST_CASE("Each event claiming a descriptor loop past its section writes a debug line with the running count", "[tsduck][guide]")
+{
+    Air air;
+    air.section(0x4E, 1, {event(2, {0x14, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("Tronco")), 4000)});
+    air.section(0x4E, 2, {event(3, {0x14, 0x00, 0x00}, {0x01, 0x00, 0x00}, short_event(text("Tronco")), 4000)});
+    Rig rig;
+    TsduckEventReader reader(rig.parts());
+
+    reader.read(air.bytes);
+
+    CHECK(rig.store.size() == 0);
+    CHECK(rig.diagnostics.count(qvn::application::DiagnosticLevel::debug, "event.section") == 2);
+    CHECK(rig.diagnostics.last_message("event.section").contains("2 such events"));
+}
+
 TEST_CASE("A descriptor longer than its loop, or a title longer than its descriptor, leaves the event untitled", "[tsduck][guide]")
 {
     Air air;

@@ -94,6 +94,20 @@ void fill(Bytes& bytes, std::size_t packets)
     }
 }
 
+/// @brief Gets a descriptor 0x83 body preceded by a private data specifier.
+/// @param specifier The specifier.
+/// @param body The body.
+/// @return The bytes of both descriptors.
+Bytes under(std::uint32_t specifier, std::initializer_list<std::uint8_t> body)
+{
+    Bytes bytes{0x5F, 0x04, static_cast<std::uint8_t>(specifier >> 24), static_cast<std::uint8_t>(specifier >> 16),
+        static_cast<std::uint8_t>(specifier >> 8), static_cast<std::uint8_t>(specifier)};
+    bytes.insert(bytes.end(), body);
+    return bytes;
+}
+
+constexpr std::uint32_t eacem = 0x00000028;
+
 Bytes described_multiplex(std::span<const std::uint8_t> numbers, std::span<const std::uint8_t> other_network = {})
 {
     ts::DuckContext duck;
@@ -150,7 +164,7 @@ TEST_CASE("Independent recordings with the same label retain their own contents 
 }
 TEST_CASE("A recording lists the services it describes, numbered as its network says", "[tsduck][file]")
 {
-    constexpr std::array<std::uint8_t, 6> numbers{0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
+    const Bytes numbers = under(eacem, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
     const Recording recording(described_multiplex(numbers), "numbered");
     TsFileTuner tuner(recording.path());
 
@@ -169,8 +183,8 @@ TEST_CASE("A recording lists the services it describes, numbered as its network 
 
 TEST_CASE("Channel numbers belong to the original network as well as the transport and service", "[tsduck][file]")
 {
-    constexpr std::array<std::uint8_t, 6> own{0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01};
-    constexpr std::array<std::uint8_t, 10> other{0x83, 0x08, 0x06, 0x0F, 0xFC, 0x07, 0x06, 0x10, 0xFC, 0x08};
+    const Bytes own = under(eacem, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
+    const Bytes other = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0xFC, 0x07, 0x06, 0x10, 0xFC, 0x08});
     const Recording recording(described_multiplex(own, other), "other-network-lcn");
     const auto services = TsFileTuner(recording.path()).read_services();
     REQUIRE(services);
@@ -178,6 +192,38 @@ TEST_CASE("Channel numbers belong to the original network as well as the transpo
     REQUIRE((*services)[0].lcn);
     CHECK((*services)[0].lcn->value() == 1);
     CHECK_FALSE((*services)[1].lcn);
+}
+
+TEST_CASE("A descriptor 0x83 under another private data specifier or with no specifier numbers nothing", "[tsduck][file][numbering]")
+{
+    const Bytes foreign = under(0x00000099, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
+    const Bytes bare{0x83, 0x04, 0x06, 0x10, 0xFC, 0x02};
+    const Recording other(described_multiplex(foreign), "foreign-specifier");
+    const Recording none(described_multiplex(bare), "no-specifier");
+
+    const auto foreign_services = TsFileTuner(other.path()).read_services();
+    const auto bare_services = TsFileTuner(none.path()).read_services();
+
+    REQUIRE(foreign_services);
+    REQUIRE(bare_services);
+    REQUIRE(foreign_services->size() == 2);
+    REQUIRE(bare_services->size() == 2);
+    CHECK_FALSE((*foreign_services)[0].lcn);
+    CHECK_FALSE((*bare_services)[1].lcn);
+}
+
+TEST_CASE("A service the network marks as not visible gets no number from its entry", "[tsduck][file][numbering]")
+{
+    const Bytes hidden = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0x7C, 0x01, 0x06, 0x10, 0xFC, 0x02});
+    const Recording recording(described_multiplex(hidden), "hidden-lcn");
+
+    const auto services = TsFileTuner(recording.path()).read_services();
+
+    REQUIRE(services);
+    REQUIRE(services->size() == 2);
+    CHECK_FALSE((*services)[0].lcn);
+    REQUIRE((*services)[1].lcn);
+    CHECK((*services)[1].lcn->value() == 2);
 }
 
 TEST_CASE("A recording with no network table still lists its services, unnumbered", "[tsduck][file]")
@@ -331,7 +377,7 @@ TEST_CASE("Replay reports normal shutdown and callback failures without throwing
 
 TEST_CASE("Duplicate broadcast channel numbers resolve identically for both service orders", "[tsduck][file][numbering]")
 {
-    constexpr std::array<std::uint8_t, 10> duplicate{0x83, 0x08, 0x06, 0x0F, 0xFC, 0x01, 0x06, 0x10, 0xFC, 0x01};
+    const Bytes duplicate = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0xFC, 0x01, 0x06, 0x10, 0xFC, 0x01});
     const Recording recording(described_multiplex(duplicate), "duplicate-lcn");
     TsFileTuner tuner(recording.path());
     REQUIRE(tuner.tune(any_carrier, nullptr));

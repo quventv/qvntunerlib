@@ -36,14 +36,14 @@ constexpr std::size_t event_header = 12;
 class TsduckEventReader::Sections final : private ts::SectionHandlerInterface {
 public:
     explicit Sections(std::function<void(application::GuideEvent)> accept)
-        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
+        : accept_(std::move(accept)), diagnostics_(quiet_), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, quiet_)
     {
         demux_.addPID(event_information_pid);
     }
 
     Sections(std::function<void(application::GuideEvent)> accept, application::Diagnostics& diagnostics)
-        : accept_(std::move(accept)), demux_(duck_, nullptr, this),
+        : accept_(std::move(accept)), diagnostics_(diagnostics), demux_(duck_, nullptr, this),
           descriptors_([this](std::span<const std::uint8_t> text) { return decoded(text.data(), text.size()); }, diagnostics)
     {
         demux_.addPID(event_information_pid);
@@ -92,6 +92,7 @@ private:
             const std::size_t descriptors = word(event + 10) & 0x0FFFu;
             at += event_header;
             if (descriptors > size - at) {
+                diagnostics_.debug("event.section", "An event claimed a descriptor loop past the end of its section, which was left at it ({} such events so far).", ++overlong_loops_);
                 return;
             }
 
@@ -142,6 +143,8 @@ private:
     std::function<void(application::GuideEvent)> accept_;
     application::TimeObserver* time_ = nullptr;
     application::SilentDiagnostics quiet_;
+    application::Diagnostics& diagnostics_;
+    std::uint64_t overlong_loops_ = 0;
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     EventDescriptorReader descriptors_;

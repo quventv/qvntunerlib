@@ -796,3 +796,17 @@ TEST_CASE("The size of the snapshot holds at its limit and refuses one byte more
     CHECK_FALSE(refuses.save(channels).has_value());
     CHECK(refuses.load().empty());
 }
+TEST_CASE("A service name that is not UTF-8 does not refuse the save", "[host][persistence]")
+{
+    SnapshotFixture fixture;
+    auto broken = channel(1, 1, terrestrial());
+    broken.numbered.service.name = "Canale \xFF";
+    const std::vector<application::Channel> channels{broken, channel(2, 2, terrestrial())};
+
+    REQUIRE(fixture.store.save(channels).has_value());
+    const auto restored = fixture.store.load();
+
+    REQUIRE(restored.size() == 2);
+    CHECK(restored[0].numbered.service.name == "Canale \xEF\xBF\xBD");
+    CHECK(restored[1].numbered.service.name == channels[1].numbered.service.name);
+}
