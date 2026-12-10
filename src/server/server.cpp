@@ -1,20 +1,25 @@
 #include <expected>
+#include <iterator>
 #include <format>
 #include <memory>
 #include <optional>
 #include <utility>
 
 #include "delivery/device_routes.hpp"
+#include "delivery/guide_refresh_routes.hpp"
+#include "delivery/guide_routes.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
+#include "delivery/service_routes.hpp"
 #include "domain/contract.hpp"
 #include "qvntuner/server.hpp"
 #include "server/announced_tuners.hpp"
 #include "server/frontend_refusal.hpp"
 #include "server/satip_service.hpp"
 #include "server/start_requirements.hpp"
+#include "server/teletext_services.hpp"
 #include "session/fault_boundary.hpp"
 #include "session/session_access.hpp"
 
@@ -22,11 +27,19 @@ namespace qvntuner {
 
 namespace {
 
-/// @brief Makes the groups of routes the native interface serves beside its own.
-qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles)
+/// @brief Makes the groups of routes the native interface serves beside its own: the line-up, the guide and its refresh, the
+/// passports of the devices where the platform reads them, and the teletext. It is the one place the groups are composed.
+/// @param roles The roles of the session.
+/// @param teletext The teletext services, whose group is made once.
+qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles, qvn::server::TeletextServices& teletext)
 {
-    qvn::delivery::NativeApiFrontend::RouteGroups groups;
+    qvn::delivery::NativeApiFrontend::RouteGroups groups{
+        std::make_shared<qvn::delivery::ServiceRoutes>(roles.lineup, roles.diagnostics),
+        std::make_shared<qvn::delivery::GuideRoutes>(roles.lineup, roles.events, roles.network, roles.wall, roles.diagnostics),
+        std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics)};
     if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.inventory, *roles.probe, roles.diagnostics)); }
+    auto teletext_groups = teletext.routes();
+    groups.insert(groups.end(), std::make_move_iterator(teletext_groups.begin()), std::make_move_iterator(teletext_groups.end()));
     return groups;
 }
 
@@ -42,8 +55,10 @@ struct Server::State {
         : held(std::move(session)),
           roles(*held.roles),
           tuners(announced),
+          teletext({roles.channels, roles.lineup, roles.clock, roles.diagnostics}),
           api(roles.guide, roles.lineup, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
-              roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, {}, groups_of(roles)),
+              roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, roles.log_failures,
+              groups_of(roles, teletext)),
           hdhomerun(identity_of(roles, options), roles.lineup, roles.channels, roles.recordings, roles.scan_status, roles.diagnostics),
           satip(SatIpServiceMaker().make())
     {
@@ -89,6 +104,8 @@ struct Server::State {
     SessionAccess::Hold held;
     const qvn::session::Roles& roles;
     AnnouncedTuners tuners;
+    // Before the frontend, so it is destroyed after it.
+    qvn::server::TeletextServices teletext;
     qvn::delivery::NativeApiFrontend api;
     qvn::delivery::HdHomeRunFrontend hdhomerun;
     std::unique_ptr<SatIpService> satip;

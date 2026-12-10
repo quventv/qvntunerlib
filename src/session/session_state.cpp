@@ -31,10 +31,13 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
           qvn::session::BackendTuners(*backend)),
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
-      guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock),
+      guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock,
+          qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
+      log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(), .plans = *plans,
-          .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics}
+          .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
+          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures}
 {
     lineup.replace_restored(persistence->load());
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());

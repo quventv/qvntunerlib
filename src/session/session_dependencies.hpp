@@ -1,5 +1,8 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
 
 #include "application/band_plan_registry.hpp"
@@ -37,6 +40,10 @@ struct SessionDependencies {
     NotNull<std::shared_ptr<const application::WallClock>> wall;
     /// @brief Reads what a tuner can do; none where the platform has no probe.
     std::unique_ptr<application::DeviceCapabilityProbe> probe{};
+    /// @brief How long a refresh of the guide reads each carrier.
+    std::chrono::milliseconds guide_dwell{20000};
+    /// @brief Counts the lines the log failed to write, for the health of the native interface; empty where they are not counted.
+    std::function<std::uint64_t()> log_failures{};
 };
 
 } // namespace qvn::session

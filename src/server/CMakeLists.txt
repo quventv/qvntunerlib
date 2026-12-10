@@ -1,4 +1,4 @@
-add_library(qvn_server STATIC server.cpp frontend_refusal.cpp start_requirements.cpp)
+add_library(qvn_server STATIC server.cpp frontend_refusal.cpp start_requirements.cpp teletext_services.cpp)
 # The build holds the SAT>IP frontend or refuses it.
 if(TARGET qvn::satip)
     target_sources(qvn_server PRIVATE satip_service_live.cpp)

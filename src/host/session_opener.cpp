@@ -1,5 +1,6 @@
 #include "host/session_opener.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,8 @@
 #include "host/file_lineup_persistence.hpp"
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
+#include "domain/contract.hpp"
+#include "host/owned_quirked_probe.hpp"
 #include "host/platform_device_probe.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "session/error_mapping.hpp"
@@ -94,19 +97,37 @@ struct LinePort {
     LoggerDiagnostics diagnostics;
 };
 
+/// @brief Makes the probe of the platform, with the quirks of the host laid over it when it holds a table.
+std::unique_ptr<application::DeviceCapabilityProbe> probe_of(const std::shared_ptr<application::Diagnostics>& diagnostics, const qvntuner::Options& options,
+    const std::shared_ptr<const application::DeviceQuirkTable>& quirks)
+{
+    auto platform = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait});
+    if (!quirks) { return platform; }
+    return std::make_unique<OwnedQuirkedProbe>(std::move(platform), application::DeviceQuirkTable(*quirks));
+}
+
 } // namespace
 
 std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvntuner::Options& options) const
 {
-    const qvntuner::SessionAccess access;
-    if (const auto valid = access.validate(options); !valid) { return std::unexpected(valid.error()); }
+    if (const auto valid = qvntuner::SessionAccess().validate(options); !valid) { return std::unexpected(valid.error()); }
     auto plans = options.plan_table.empty() ? std::expected<application::BandPlanRegistry, application::BandPlanFailure>(application::BandPlanRegistry::embedded())
                                             : application::BandPlanRegistry::parse(options.plan_table);
     if (!plans) { return std::unexpected(session::ErrorMapping().of(plans.error().error)); }
-    const auto failures = std::make_shared<application::LogFailureCounter<>>();
-    const auto log = logger_of(options.log, failures);
+    HostParts parts;
+    parts.failures = std::make_shared<application::LogFailureCounter<>>();
+    parts.log = logger_of(options.log, parts.failures);
+    parts.plans = std::make_shared<const application::BandPlanRegistry>(std::move(*plans));
+    return open(options, parts);
+}
+
+std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvntuner::Options& options, const HostParts& parts) const
+{
+    QVN_EXPECTS(parts.log != nullptr && parts.failures != nullptr && parts.plans != nullptr);
+    const qvntuner::SessionAccess access;
+    if (const auto valid = access.validate(options); !valid) { return std::unexpected(valid.error()); }
     // The port may outlive the session; it keeps its telemetry.
-    const auto line_port = std::make_shared<LinePort>(log, failures);
+    const auto line_port = std::make_shared<LinePort>(parts.log, parts.failures);
     const std::shared_ptr<LoggerDiagnostics> diagnostics(line_port, &line_port->diagnostics);
     // A backend may throw as it is made.
     return session::FaultBoundary(*diagnostics).refusing("session open", qvntuner::Error::backend_unavailable, [&]() -> std::expected<qvntuner::Session, qvntuner::Error> {
@@ -119,19 +140,22 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open(const qvnt
             std::error_code made;
             std::filesystem::create_directories(options.data_folder, made);
             if (made) { diagnostics->warning("session.data", "The data folder could not be made, so the line-up is not kept: {}.", made.message()); }
-            persistence = std::make_unique<FileLineupPersistence>(options.data_folder, log);
+            persistence = std::make_unique<FileLineupPersistence>(options.data_folder, parts.log);
         }
+        const auto failures = parts.failures;
         session::SessionDependencies dependencies{
             .backend = session::NotNull<std::unique_ptr<application::TunerBackend>>(std::move(*backend)),
             .persistence = session::NotNull<std::unique_ptr<application::LineupPersistence>>(std::move(persistence)),
-            .telemetry = session::NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<LoggerTelemetry>(log, failures)),
+            .telemetry = session::NotNull<std::unique_ptr<application::Telemetry>>(std::make_unique<LoggerTelemetry>(parts.log, parts.failures)),
             .ids = session::NotNull<std::unique_ptr<application::RecordingLeaseIds>>(std::make_unique<delivery::SystemRecordingLeaseIds>()),
-            .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
-                std::make_shared<const application::BandPlanRegistry>(std::move(*plans))),
+            .plans = session::NotNull<std::shared_ptr<const application::BandPlanRegistry>>(parts.plans),
             .diagnostics = session::NotNull<std::shared_ptr<application::Diagnostics>>(diagnostics),
             .clock = session::NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
             .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
-            .probe = PlatformDeviceProbe().make({diagnostics, options.source, options.lock_wait})};
+            .probe = probe_of(diagnostics, options, parts.quirks),
+            .guide_dwell = parts.guide_dwell,
+            .log_failures = [failures]() noexcept { return static_cast<std::uint64_t>(failures->value()); }};
+        if (parts.carrier_plan) { return access.assemble(std::move(dependencies), options, parts.carrier_plan); }
         return access.assemble(std::move(dependencies), options);
     });
 }

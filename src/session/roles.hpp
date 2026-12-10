@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 
 #include "application/band_plan_registry.hpp"
@@ -8,13 +10,18 @@
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
 #include "application/device_inventory.hpp"
+#include "application/guide_refresh.hpp"
 #include "application/guide_source.hpp"
+#include "application/guide_store.hpp"
 #include "application/lineup.hpp"
 #include "application/multiplex_streams.hpp"
+#include "application/network_clock.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "application/steady_clock.hpp"
 #include "application/tuner_backend.hpp"
+#include "application/wall_clock.hpp"
 
 namespace qvn::session {
 
@@ -52,6 +59,18 @@ struct Roles {
     const application::TunerBackend& backend;
     /// @brief The port the session, the server and the frontends write their lines to.
     const std::shared_ptr<application::Diagnostics>& diagnostics;
+    /// @brief The events of the guide, which a host may restore and save.
+    application::GuideStore& events;
+    /// @brief Compares the local clock with the broadcast time.
+    const application::NetworkClock& network;
+    /// @brief Says which events have ended.
+    const application::WallClock& wall;
+    /// @brief Measures the waits of the session.
+    const application::SteadyClock& clock;
+    /// @brief Starts, stops and describes the refresh of the guide.
+    application::GuideRefreshControl& guide_refresh;
+    /// @brief Counts the lines the log failed to write; empty where they are not counted.
+    const std::function<std::uint64_t()>& log_failures;
 };
 
 } // namespace qvn::session

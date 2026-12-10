@@ -83,6 +83,8 @@ Each `Channel` carries `details`, a `ServiceDetails`: its `kind` (television, ra
 
 `ServerOptions::token` is empty, which refuses every request that changes the device, or at least sixteen characters. The HDHomeRun and native ports are distinct unless both are zero. The backend has from one to 255 tuners, which a discovery answer can name. `ServerOptions::discovery` answers discovery requests on the address of `DiscoveryOptions::address`, `0.0.0.0` by default, so a request that must stay on this machine names a loopback address. Anything else is `Error::invalid_option`.
 
+The native interface of a server serves every route [native-api.md](native-api.md) describes: the line-up, the guide and its refresh, the passports of the devices where the platform reads them, and the teletext of the channels. The refresh it starts is the refresh `Session::start_guide_refresh` starts, so the two never run at once.
+
 ## Errors
 
 `Error` lists every refusal and failure of the library. Values are only added, never renamed, removed or renumbered, so a `switch` without a default label keeps compiling until its compiler says a value is missing. `code_of` gives the stable code of a value, the one the HTTP interface writes in its refusals (`tuner.busy`, `scan.already_running`, `band_plan.unknown_plan`).

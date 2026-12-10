@@ -2,7 +2,9 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -101,6 +103,7 @@ struct qvntuner::Session::State {
     qvn::application::LineupCarriers carriers{lineup};
     qvn::application::SharingGuideTuners guide_tuners{sharing};
     qvn::application::GuideRefreshJob guide_refresh;
+    std::function<std::uint64_t()> log_failures;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
     qvn::session::Roles roles;
 };

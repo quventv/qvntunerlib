@@ -1,84 +1,58 @@
 /// @file Native tuner host composition root.
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
-#include <string>
 #include <format>
 #include <iostream>
 #include <memory>
 #include <optional>
-#include <set>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
-#include <spdlog/sinks/stdout_sinks.h>
-#include <spdlog/sinks/rotating_file_sink.h>
-#include <spdlog/spdlog.h>
 #include <spdlog/sinks/null_sink.h>
+#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/sinks/stdout_sinks.h>
+#include <spdlog/spdlog.h>
 
 #include "application/handled_exception.hpp"
-#include "application/lineup_guide.hpp"
-#include "application/lineup_persistence.hpp"
-#include "application/network_clock.hpp"
-#include "application/scan_job.hpp"
-#include "application/steady_clock.hpp"
-#include "delivery/native_api_frontend.hpp"
-#include "delivery/scan_desk.hpp"
-#include "application/lineup_assembler.hpp"
-#include "application/tuned_channel_streams.hpp"
-#include "application/wall_clock.hpp"
-#include "delivery/hdhomerun_discovery_responder.hpp"
-#include "delivery/hdhomerun_frontend.hpp"
-#if defined(QVN_HAS_SATIP_FRONTEND)
-#include "delivery/satip_frontend.hpp"
-#include "delivery/satip_announcement.hpp"
-#include "delivery/satip_description_frontend.hpp"
-#endif
-#include "delivery/system_recording_lease_ids.hpp"
-#include "host/built_in_backends.hpp"
-#include "host/file_lineup_persistence.hpp"
-#include "host/first_guide_refresh.hpp"
-#include "host/guide_services.hpp"
-#include "host/host_lifecycles.hpp"
-#include "host/initial_scan.hpp"
-#include "host/logger_telemetry.hpp"
 #include "application/log_failure_counter.hpp"
-#include "host/logger_diagnostics.hpp"
-#include "host/native_routes.hpp"
-#include "host/passport_services.hpp"
-#include "host/teletext_services.hpp"
+#include "delivery/native_api_frontend.hpp"
+#include "host/built_in_backends.hpp"
+#include "host/first_guide_refresh.hpp"
+#include "host/guide_keeper.hpp"
+#include "host/host_lifecycles.hpp"
+#include "host/host_options.hpp"
+#include "host/initial_scan.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
-#include "host/host_options.hpp"
 #include "host/service_management.hpp"
+#include "host/session_opener.hpp"
 #include "host/stop_deadline.hpp"
+#include "qvntuner/server.hpp"
+#include "session/backend_catalogue.hpp"
+#include "session/session_access.hpp"
 
 namespace {
 
 using namespace qvn;
 
-constexpr std::chrono::seconds busy_wait{4};
 constexpr std::chrono::milliseconds stop_step{200};
-constexpr std::size_t viewer_backlog_bytes = 8 * 1024 * 1024;
-constexpr std::size_t most_guide_events = 200000;
 constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
 
 static_assert(std::atomic_bool::is_always_lock_free);
 std::atomic_bool stop_asked = false;
 
-
-using Carriers = std::vector<std::shared_ptr<const domain::Multiplex>>;
-
-struct InitialScanResult {
-    std::vector<application::Channel> channels;
-    bool interrupted;
+/// @brief The logger of the host and the count of the lines it failed to write.
+struct Logging {
+    std::shared_ptr<spdlog::logger> log;
+    std::shared_ptr<application::LogFailureCounter<>> failures;
 };
-
 /// @brief Retains the process logger for the host lifetime.
 class DefaultLoggerScope final {
 public:
@@ -89,73 +63,38 @@ private:
     std::shared_ptr<spdlog::logger> previous_;
 };
 
-/// @brief Scans the configured carrier groups with a dedicated tuner.
-/// @param backend The selected tuner backend.
-/// @param groups The carrier alternatives to scan.
-/// @param log The host logger.
-/// @param lifecycle The host cancellation role.
-/// @return The resulting line-up and interruption state.
-InitialScanResult scan(const application::TunerBackend& backend, std::vector<application::CarrierAlternatives> groups, spdlog::logger& log,
-    const application::HostLifecycle& lifecycle)
-{
-    const std::unique_ptr<application::Tuner> tuner = backend.tuner(0);
-    const application::ChannelNumbering numbering;
-    const application::ScanUseCase use_case(numbering, [] { std::this_thread::sleep_for(busy_wait); });
-    application::ScanCheckpoint checkpoint;
-    const application::ScanReport report = use_case.scan_groups(*tuner, groups, checkpoint, [&log](const application::ScanProgress& step) {
-        SPDLOG_LOGGER_INFO(&log, "Scanned {} of {} carriers, {} services so far.", step.asked, step.total, step.services);
-    }, [&lifecycle] { return lifecycle.stop_requested(); });
-    for (const application::SkippedCarrier& skipped : report.skipped) {
-        // Most of a scanned band is silent.
-        SPDLOG_LOGGER_CALL(&log, skipped.reason == application::TunerError::no_signal ? spdlog::level::info : spdlog::level::warn,
-            "Carrier {} Hz gave nothing: {}.", skipped.multiplex.frequency.hertz(), application::code_of(skipped.reason));
-    }
-    if (report.tuner_left()) {
-        SPDLOG_LOGGER_ERROR(&log, "The tuner left during the scan.");
-    }
-    return {application::LineupAssembler().assemble(report, checkpoint.locked_carriers), report.interrupted};
-}
-
-/// @brief Collects initial guide events from the line-up carriers.
+/// @brief Makes the logger of the host: standard error, the rotating file of the data folder and the external telemetry.
 /// @param options The effective host configuration.
-/// @param lineup The scanned or restored line-up.
-/// @param reception The multiplex reception factory.
-/// @param events The guide store.
-/// @param log The host logger.
-/// @param lifecycle The host cancellation role.
-void listen_for_guide(const host::HostOptions& options, const application::Lineup& lineup,
-    application::ReceptionFactory& reception, const application::GuideStore& events, spdlog::logger& log,
-    const application::HostLifecycle& lifecycle)
+/// @return The logger and the count of its failures.
+Logging open_logging(const host::HostOptions& options)
 {
-    if (options.guide_listen == std::chrono::seconds::zero()) {
-        return;
-    }
-    Carriers carriers;
-    std::set<application::MultiplexKey> seen;
-    for (const auto& service : lineup.services()) {
-        const auto channel = lineup.channel(service.number);
-        if (channel && seen.insert(application::MultiplexKeyReader().read(*channel->carrier)).second) {
-            carriers.push_back(channel->carrier);
+    std::vector<spdlog::sink_ptr> sinks{std::make_shared<spdlog::sinks::stderr_sink_mt>()};
+    bool data_log_failed = false;
+    if (!options.data.empty()) {
+        std::error_code error;
+        std::filesystem::create_directories(options.data, error);
+        if (error) {
+            data_log_failed = true;
+        } else {
+            try {
+                const auto path = std::filesystem::path(options.data) / "qvntuner.log";
+                sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path.string(), 5 * 1024 * 1024, 3));
+            } catch (const spdlog::spdlog_ex&) {
+                data_log_failed = true;
+            }
         }
     }
-    for (const auto& carrier : carriers) {
-        if (lifecycle.stop_requested()) {
-            continue;
-        }
-
-        application::PacketFanOut unread(viewer_backlog_bytes);
-        const auto stream = reception.stream(0, unread);
-        if (const auto started = stream->start(*carrier); !started) {
-            SPDLOG_LOGGER_WARN(&log, "The guide of a carrier was not read: {}.", application::code_of(started.error()));
-            continue;
-        }
-        const auto until = std::chrono::steady_clock::now() + options.guide_listen;
-        while (!lifecycle.stop_requested() && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(stop_step);
-        }
-        stream->stop();
-        SPDLOG_LOGGER_INFO(&log, "The guide holds {} events.", events.size());
-    }
+    const char* sentry_dsn = std::getenv("QVNTUNER_SENTRY_DSN"); // NOLINT(concurrency-mt-unsafe) Justification: read before any thread starts.
+    const auto external = host::SentrySinkFactory().open(sentry_dsn ? sentry_dsn : "", options.data);
+    if (external && *external) { sinks.push_back(*external); }
+    const auto log = std::make_shared<spdlog::logger>("qvntuner", std::make_shared<host::RepeatLogSink>(std::move(sinks)));
+    log->set_level(options.verbose ? spdlog::level::trace : spdlog::level::info);
+    log->flush_on(spdlog::level::info);
+    const auto failures = std::make_shared<application::LogFailureCounter<>>();
+    log->set_error_handler([failures](const std::string&) noexcept { failures->record(); });
+    if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
+    if (data_log_failed) { SPDLOG_LOGGER_WARN(log, "Data log unavailable; continuing on stderr."); }
+    return {log, failures};
 }
 
 /// @brief Reads the optional authorization token.
@@ -172,214 +111,171 @@ std::string token_from_environment(spdlog::logger& log)
     return token;
 }
 
-int serve(const host::HostOptions& settings, application::HostLifecycle& lifecycle, host::HostMode mode)
+/// @brief Opens the session over the backend the host was asked for.
+/// @param options The effective host configuration.
+/// @param logging The logger of the host.
+/// @return The session, or the exit status of the host when it could not be opened.
+std::expected<qvntuner::Session, int> open_session(const host::HostOptions& options, const Logging& logging)
 {
-    const auto* options = &settings;
-    std::vector<spdlog::sink_ptr> sinks{std::make_shared<spdlog::sinks::stderr_sink_mt>()};
-    bool data_log_failed = false;
-    if (!options->data.empty()) {
-        std::error_code error;
-        std::filesystem::create_directories(options->data, error);
-        if (error) {
-            data_log_failed = true;
-        } else {
-            try {
-                const auto path = std::filesystem::path(options->data) / "qvntuner.log";
-                sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path.string(), 5 * 1024 * 1024, 3));
-            } catch (const spdlog::spdlog_ex&) {
-                data_log_failed = true;
-            }
-        }
-    }
-    const char* sentry_dsn = std::getenv("QVNTUNER_SENTRY_DSN"); // NOLINT(concurrency-mt-unsafe) Justification: read before any thread starts.
-    const auto external = host::SentrySinkFactory().open(sentry_dsn ? sentry_dsn : "", options->data);
-    if (external && *external) { sinks.push_back(*external); }
-    const auto capped = std::make_shared<host::RepeatLogSink>(std::move(sinks));
-    const auto log = std::make_shared<spdlog::logger>("qvntuner", capped);
-    log->set_level(options->verbose ? spdlog::level::trace : spdlog::level::info);
-    log->flush_on(spdlog::level::info);
-    const auto log_failures = std::make_shared<application::LogFailureCounter<>>();
-    log->set_error_handler([log_failures](const std::string&) noexcept { log_failures->record(); });
-    const DefaultLoggerScope default_logger(log);
-    if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
-    if (data_log_failed) {
-        SPDLOG_LOGGER_WARN(log, "Data log unavailable; continuing on stderr.");
-    }
-    const std::string token = token_from_environment(*log);
-    if (mode == host::HostMode::child && token.empty()) {
-        SPDLOG_LOGGER_ERROR(log, "Child mode requires QVNTUNER_TOKEN.");
-        return 2;
-    }
-
-    host::LoggerTelemetry telemetry(log, log_failures);
-    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
     session::BackendCatalogue catalogue;
-    const auto composed = host::BuiltInBackends().add_to(catalogue, log_failures);
+    const auto composed = host::BuiltInBackends().add_to(catalogue, logging.failures);
     if (!composed) {
-        SPDLOG_LOGGER_ERROR(log, "{}", composed.error());
-        return 1;
+        SPDLOG_LOGGER_ERROR(logging.log, "{}", composed.error());
+        return std::unexpected(1);
     }
-    if (!*composed) {
-        SPDLOG_LOGGER_INFO(log, "This build holds no multiplex decoder.");
+    if (!*composed) { SPDLOG_LOGGER_INFO(logging.log, "This build holds no multiplex decoder."); }
+    if (!catalogue.holds(options.backend)) {
+        SPDLOG_LOGGER_ERROR(logging.log, "{}: {} (this build holds: {})", session::code_of(session::BackendRefusal::unknown), options.backend, catalogue.listing());
+        return std::unexpected(2);
     }
-    const auto made = catalogue.make(options->backend, application::BackendRequest{diagnostics, options->device, options->lock_wait});
-    if (!made) {
-        SPDLOG_LOGGER_ERROR(log, "{}: {} (this build holds: {})", session::code_of(made.error()), options->backend, catalogue.listing());
-        return 2;
+    qvntuner::Options opening;
+    opening.backend = options.backend;
+    opening.source = options.device;
+    opening.data_folder = options.data;
+    opening.lock_wait = options.lock_wait;
+    const host::HostParts parts{.log = logging.log, .failures = logging.failures, .plans = options.plans, .carrier_plan = options.carrier_plan,
+        .quirks = options.quirks,
+        .guide_dwell = options.guide_listen > std::chrono::seconds::zero() ? std::chrono::duration_cast<std::chrono::milliseconds>(options.guide_listen)
+                                                                           : host::HostParts{}.guide_dwell};
+    auto opened = host::SessionOpener(std::move(catalogue)).open(opening, parts);
+    if (!opened) {
+        SPDLOG_LOGGER_ERROR(logging.log, "{}: {}", qvntuner::code_of(opened.error()), options.backend);
+        return std::unexpected(2);
     }
-    const application::TunerBackend& backend = **made;
+    return std::move(*opened);
+}
 
-    std::unique_ptr<application::LineupPersistence> persistence;
-    if (options->data.empty()) {
-        persistence = std::make_unique<application::DisabledLineupPersistence>();
-    } else {
-        persistence = std::make_unique<host::FileLineupPersistence>(options->data, log);
+/// @brief Scans before the host serves, since it has nothing to serve, and stops the scan when the host is asked to stop.
+/// @param session The session.
+/// @param lifecycle The host cancellation role.
+/// @param log The host logger.
+void scan_first(qvntuner::Session& session, const application::HostLifecycle& lifecycle, spdlog::logger& log)
+{
+    if (const auto started = session.start_scan(); !started) {
+        SPDLOG_LOGGER_WARN(&log, "The initial scan was refused: {}.", qvntuner::code_of(started.error()));
+        return;
     }
-    application::Lineup lineup;
-    lineup.replace_restored(persistence->load());
-    const auto initial = host::InitialScanChoice().of(mode, lineup.origin());
-    std::optional<application::ScanStartError> initial_refusal;
-    if (initial == host::InitialScan::before_serving) {
-        const auto generation = persistence->begin_scan(lineup.snapshot());
-        if (!generation) {
-            initial_refusal = application::scan_start_error(generation.error());
-            SPDLOG_LOGGER_WARN(log, "The initial scan was refused: {}.", application::code_of(*initial_refusal));
-        } else {
-            auto result = scan(backend, options->carrier_plan->groups(), *log, lifecycle);
-            if (!lifecycle.stop_requested() && !result.channels.empty()) {
-                if (!result.interrupted) {
-                    if (const auto stored = persistence->save(result.channels); !stored) {
-                        telemetry.report(application::TelemetryLevel::warning, "scan.persistence", stored.error());
-                    }
-                    lineup.replace(std::move(result.channels));
-                } else if (lineup.origin() == application::LineupOrigin::empty) {
-                    lineup.replace(std::move(result.channels));
-                }
-            }
+    std::size_t reported = 0;
+    for (auto status = session.scan_status(); status.running && !lifecycle.stop_requested(); status = session.scan_status()) {
+        if (status.asked != reported) {
+            reported = status.asked;
+            SPDLOG_LOGGER_INFO(&log, "Scanned {} of {} carriers, {} services so far.", status.asked, status.total, status.services);
         }
+        std::this_thread::sleep_for(stop_step);
     }
-    if (lifecycle.stop_requested()) {
-        return 0;
-    }
-    const std::size_t channels = lineup.services().size();
-    if (channels == 0 && initial == host::InitialScan::before_serving) {
-        SPDLOG_LOGGER_ERROR(log, "The scan found no channel: nothing to serve.");
-        return 1;
-    }
-    SPDLOG_LOGGER_INFO(log, "The line-up holds {} channels.", channels);
+    if (lifecycle.stop_requested()) { session.stop_scan(); }
+}
 
-    application::MultiplexSharing sharing(backend.tuners(), options->lock_wait);
-    application::GuideStore events(most_guide_events, telemetry);
-    application::SignalBoard signal(backend.tuners());
-    const application::SystemWallClock wall_clock;
-    const application::SystemSteadyClock monotonic;
-    application::NetworkClock network_clock(wall_clock, *diagnostics);
-    const std::unique_ptr<application::ReceptionFactory> receptions = backend.reception(
-        {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = *diagnostics});
-    const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
-    application::ReceptionFactory& reception = *receptions;
-    // Built after sharing and reception; destroyed after the frontend.
-    host::GuideServices guide_services(
-        {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
-            .reception = reception, .diagnostics = diagnostics, .log = log},
-        {.data = options->data, .most_events = most_guide_events});
-    if (initial == host::InitialScan::before_serving) {
-        listen_for_guide(*options, lineup, reception, events, *log, lifecycle);
+/// @brief Reads the guide of every carrier before the host serves, and stops the refresh when the host is asked to stop.
+/// @param session The session.
+/// @param lifecycle The host cancellation role.
+/// @param log The host logger.
+void read_guide(qvntuner::Session& session, const application::HostLifecycle& lifecycle, spdlog::logger& log)
+{
+    if (const auto started = session.start_guide_refresh(); !started) {
+        SPDLOG_LOGGER_WARN(&log, "The guide of the carriers was not read: {}.", qvntuner::code_of(started.error()));
+        return;
     }
-    guide_services.start_saving();
-    if (lifecycle.stop_requested()) {
-        return 0;
+    auto status = session.guide_refresh_status();
+    while (status.running && !lifecycle.stop_requested()) {
+        std::this_thread::sleep_for(stop_step);
+        status = session.guide_refresh_status();
     }
-    const application::LineupGuide guide(lineup, events);
-    const application::ChannelNumbering numbering;
-    const application::ScanUseCase rescan(numbering, [] { std::this_thread::sleep_for(busy_wait); });
-    SPDLOG_LOGGER_INFO(log, "A scan asks {} carrier groups; the plan table names {} plans.", options->carrier_plan->groups().size(), options->plans->names().size());
-    application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
-    delivery::SystemRecordingLeaseIds ids;
-    application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
-    // Built after the inventory; destroyed after the frontend.
-    host::PassportServices passports({*inventory, diagnostics}, {options->device, options->lock_wait, options->quirks});
-    // Built after the streams it opens, before the frontend.
-    // Its sessions then end before the streams do.
-    host::TeletextServices teletext({streams, lineup, monotonic, diagnostics});
-    delivery::NativeApiFrontend::RouteGroups groups = host::native_routes(guide_services, passports, teletext);
-    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, diagnostics,
-        delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
-    const auto api_port = api.start(options->listen, options->api_port);
-    if (!api_port) {
-        SPDLOG_LOGGER_ERROR(log, "The guide could not be served: {}.", delivery::code_of(api_port.error()));
-        return 1;
-    }
-#if defined(QVN_HAS_SATIP_FRONTEND)
-    delivery::SatIpFrontend satip(streams, signal, diagnostics);
-    std::optional<delivery::SatIpDeviceDescription> satip_description;
-    std::unique_ptr<delivery::SatIpDescriptionFrontend> satip_http;
-    std::optional<std::uint16_t> satip_http_port;
-    if (options->satip) {
-        const auto rtsp_port = satip.start(options->listen, options->satip_port);
-        if (!rtsp_port) {
-            SPDLOG_LOGGER_ERROR(log, "The SAT>IP frontend could not be served: {}.", delivery::code_of(rtsp_port.error()));
-            return 1;
-        }
-        satip_description = delivery::SatIpDeviceDescription::make(options->device_id, options->name, *rtsp_port, *options->carrier_plan, backend.tuners());
-        if (!satip_description) {
-            SPDLOG_LOGGER_ERROR(log, "The SAT>IP frontend has no supported carrier plan.");
-            return 2;
-        }
-        satip_http = std::make_unique<delivery::SatIpDescriptionFrontend>(*satip_description, diagnostics);
-        const auto description_port = satip_http->start(options->listen, options->satip_description_port);
-        if (!description_port) {
-            SPDLOG_LOGGER_ERROR(log, "The SAT>IP description could not be served: {}.", delivery::code_of(description_port.error()));
-            return 1;
-        }
-        satip_http_port = *description_port;
-    }
-#else
-    if (options->satip) {
-        SPDLOG_LOGGER_ERROR(log, "This build does not contain the SAT>IP frontend.");
-        return 2;
-    }
-#endif
-    delivery::HdHomeRunFrontend frontend(
-        delivery::DeviceIdentity{std::format("{:08X}", options->device_id), options->name, "", backend.tuners()}, lineup, streams, streams, scans, diagnostics);
-    const auto port = frontend.start(options->listen, options->port);
-    if (!port) {
-        SPDLOG_LOGGER_ERROR(log, "The device could not be served: {}.", delivery::code_of(port.error()));
-        return 1;
-    }
+    if (lifecycle.stop_requested()) { session.stop_guide_refresh(); }
+    SPDLOG_LOGGER_INFO(&log, "The guide holds {} events.", status.events);
+}
 
-    delivery::HdHomeRunDiscoveryResponder discovery(delivery::HdHomeRunDiscovery(options->device_id, static_cast<std::uint8_t>(backend.tuners())), *port, diagnostics);
-    if (options->discovery && !discovery.start("0.0.0.0", delivery::HdHomeRunDiscovery::port)) {
-        SPDLOG_LOGGER_WARN(log, "Discovery is off: clients add the device by its address.");
-    }
+/// @brief Makes what the frontends are made from out of the configuration of the host.
+qvntuner::ServerOptions server_options_of(const host::HostOptions& options, std::string token)
+{
+    qvntuner::ServerOptions served;
+    served.listen = options.listen;
+    served.port = options.port;
+    served.api_port = options.api_port;
+    served.token = std::move(token);
+    served.name = options.name;
+    served.device_id = options.device_id;
+    if (options.discovery) { served.discovery = qvntuner::DiscoveryOptions{}; }
+    if (options.satip) { served.satip = qvntuner::SatIpOptions{options.satip_port, options.satip_description_port}; }
+    return served;
+}
 
-#if defined(QVN_HAS_SATIP_FRONTEND)
-    std::optional<delivery::SatIpAnnouncement> satip_announcement;
-    if (satip_description && satip_http_port && options->discovery) {
-        satip_announcement.emplace(*satip_description, options->listen, *satip_http_port);
-        if (!satip_announcement->started()) {
-            SPDLOG_LOGGER_WARN(log, "SAT>IP discovery is off: clients add the device by its address.");
-        }
-    }
-#endif
-    lifecycle.ready(application::ReadyNotice{delivery::NativeApiFrontend::version, *port, *api_port});
+/// @brief Serves until the host is asked to stop, starting the scans the way the host was started asks for.
+/// @param session The session.
+/// @param roles The roles of the session.
+/// @param lifecycle The host cancellation role.
+/// @param initial How the host meets its first scan.
+/// @param log The host logger.
+void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles, application::HostLifecycle& lifecycle, host::InitialScan initial,
+    spdlog::logger& log)
+{
     if (initial == host::InitialScan::in_background && !lifecycle.stop_requested()) {
-        if (const auto started = scans.start(); !started) {
-            SPDLOG_LOGGER_WARN(log, "The host could not start its initial scan: {}.", application::code_of(started.error()));
+        if (const auto started = session.start_scan(); !started) {
+            SPDLOG_LOGGER_WARN(&log, "The host could not start its initial scan: {}.", qvntuner::code_of(started.error()));
         }
     }
-    host::FirstGuideRefresh first_refresh(scans, guide_services.refresh(), *diagnostics,
-        initial == host::InitialScan::in_background && events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
+    host::FirstGuideRefresh first_refresh(roles.scan_status, roles.guide_refresh, *roles.diagnostics,
+        initial == host::InitialScan::in_background && roles.events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
         std::this_thread::sleep_for(stop_step);
     }
-    SPDLOG_LOGGER_INFO(log, "Stopping.");
+    SPDLOG_LOGGER_INFO(&log, "Stopping.");
+}
+
+/// @brief Brings the host up over an open session: the first scan, the guide, the frontends, and waits for the stop.
+/// @param options The effective host configuration.
+/// @param lifecycle The host cancellation role.
+/// @param mode How the host was started.
+/// @param session The session.
+/// @param logging The logger of the host.
+/// @param token The authorization token, or empty for none.
+/// @return The exit status.
+int serve_session(const host::HostOptions& options, application::HostLifecycle& lifecycle, host::HostMode mode, qvntuner::Session& session,
+    const Logging& logging, std::string token)
+{
+    const auto held = qvntuner::SessionAccess().hold(session);
+    if (!held) { return 1; }
+    const auto& roles = *held->roles;
+    const auto initial = host::InitialScanChoice().of(mode, roles.lineup.origin());
+    if (initial == host::InitialScan::before_serving) { scan_first(session, lifecycle, *logging.log); }
+    if (lifecycle.stop_requested()) { return 0; }
+    const std::size_t channels = session.channels().size();
+    if (channels == 0 && initial == host::InitialScan::before_serving) {
+        SPDLOG_LOGGER_ERROR(logging.log, "The scan found no channel: nothing to serve.");
+        return 1;
+    }
+    SPDLOG_LOGGER_INFO(logging.log, "The line-up holds {} channels.", channels);
+    host::GuideKeeper keeper(session, logging.log, {.data = options.data});
+    if (initial == host::InitialScan::before_serving && options.guide_listen != std::chrono::seconds::zero()) { read_guide(session, lifecycle, *logging.log); }
+    keeper.start_saving();
+    if (lifecycle.stop_requested()) { return 0; }
+    SPDLOG_LOGGER_INFO(logging.log, "A scan asks {} carrier groups; the plan table names {} plans.", options.carrier_plan->groups().size(), options.plans->names().size());
+    const auto server = qvntuner::Server::start(session, server_options_of(options, std::move(token)));
+    if (!server) {
+        SPDLOG_LOGGER_ERROR(logging.log, "The frontends could not be served: {}.", qvntuner::code_of(server.error()));
+        return server.error() == qvntuner::Error::invalid_option ? 2 : 1;
+    }
+    lifecycle.ready(application::ReadyNotice{delivery::NativeApiFrontend::version, server->port(), server->api_port()});
+    serve_until_stopped(session, roles, lifecycle, initial, *logging.log);
     return 0;
 }
 
-} // namespace
+int serve(const host::HostOptions& options, application::HostLifecycle& lifecycle, host::HostMode mode)
+{
+    const auto logging = open_logging(options);
+    const DefaultLoggerScope default_logger(logging.log);
+    std::string token = token_from_environment(*logging.log);
+    if (mode == host::HostMode::child && token.empty()) {
+        SPDLOG_LOGGER_ERROR(logging.log, "Child mode requires QVNTUNER_TOKEN.");
+        return 2;
+    }
+    auto session = open_session(options, logging);
+    if (!session) { return session.error(); }
+    return serve_session(options, lifecycle, mode, *session, logging, std::move(token));
+}
 
+} // namespace
 int main(int argc, char* argv[]) try
 {
     const std::vector<std::string_view> arguments(argv + (argc > 0 ? 1 : 0), argv + argc);

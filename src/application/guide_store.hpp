@@ -71,6 +71,10 @@ public:
     /// @return The number of events.
     [[nodiscard]] std::size_t size() const;
 
+    /// @brief Gets the most events the store keeps at once.
+    /// @return The capacity the store was made with.
+    [[nodiscard]] std::size_t capacity() const noexcept { return capacity_; }
+
     /// @brief Gets how many times an event was stored or replaced.
     /// @return A count that only grows; two equal readings mean no event was stored between them.
     [[nodiscard]] std::uint64_t revision() const noexcept { return revision_.load(std::memory_order_acquire); }

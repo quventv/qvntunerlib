@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "application/carrier_plan.hpp"
 #include "application/channel_streams.hpp"
 #include "application/recording_leases.hpp"
 #include "qvntuner/error.hpp"
@@ -30,6 +31,14 @@ public:
     /// @return The session, or `Error::invalid_option` for an option out of range or a dependency that is missing,
     /// `Error::unknown_plan` or `Error::invalid_plan_table` for the plan the options name.
     [[nodiscard]] std::expected<Session, Error> assemble(qvn::session::SessionDependencies dependencies, const Options& options) const;
+
+    /// @brief Makes a session from what it is made of and a plan the caller already made, which the options do not name.
+    /// @param dependencies What it is made from; the members marked required must be set.
+    /// @param options The options of the session; `plan` is not read.
+    /// @param plan The plan a scan asks when none is named; it holds at least one carrier group.
+    /// @return The session, or `Error::invalid_option` for an option out of range or a dependency that is missing.
+    [[nodiscard]] std::expected<Session, Error> assemble(qvn::session::SessionDependencies dependencies, const Options& options,
+        std::shared_ptr<const qvn::application::CarrierPlan> plan) const;
 
     /// @brief Wraps a stream an internal role opened, and registers it with the session so that the session can end it.
     /// @param session The session that opened it.
@@ -75,6 +84,11 @@ public:
         std::weak_ptr<Session::State> session_;
         std::string id_;
     };
+
+private:
+    /// @brief Makes the state of a session once the plan is chosen and the dependencies are known to be whole.
+    [[nodiscard]] std::expected<Session, Error> compose(qvn::session::SessionDependencies dependencies, const Options& options,
+        std::shared_ptr<const qvn::application::CarrierPlan> plan) const;
 };
 
 } // namespace qvntuner

@@ -44,9 +44,25 @@ std::expected<Session, Error> SessionAccess::assemble(qvn::session::SessionDepen
         const std::string_view wanted = options.plan.empty() ? names.front() : std::string_view(options.plan);
         auto plan = dependencies.plans->make(wanted);
         if (!plan) { return std::unexpected(qvn::session::ErrorMapping().of(plan.error())); }
-        if (dependencies.backend->tuners() == 0) { return std::unexpected(Error::backend_unavailable); }
-        return Session(std::make_shared<Session::State>(std::move(dependencies), options, std::move(*plan)));
+        return compose(std::move(dependencies), options, std::move(*plan));
     });
+}
+
+std::expected<Session, Error> SessionAccess::assemble(qvn::session::SessionDependencies dependencies, const Options& options,
+    std::shared_ptr<const qvn::application::CarrierPlan> plan) const
+{
+    if (const auto valid = validate(options); !valid) { return std::unexpected(valid.error()); }
+    const auto diagnostics = dependencies.diagnostics.pointer();
+    return qvn::session::FaultBoundary(*diagnostics).refusing("session assembly", Error::backend_unavailable, [&]() -> std::expected<Session, Error> {
+        return compose(std::move(dependencies), options, std::move(plan));
+    });
+}
+
+std::expected<Session, Error> SessionAccess::compose(qvn::session::SessionDependencies dependencies, const Options& options,
+    std::shared_ptr<const qvn::application::CarrierPlan> plan) const
+{
+    if (dependencies.backend->tuners() == 0) { return std::unexpected(Error::backend_unavailable); }
+    return Session(std::make_shared<Session::State>(std::move(dependencies), options, std::move(plan)));
 }
 std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& session,
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const

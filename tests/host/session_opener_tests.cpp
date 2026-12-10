@@ -10,9 +10,13 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <spdlog/sinks/null_sink.h>
 
+#include "../support/discard.hpp"
 #include "fake_backend.hpp"
+#include "host/owned_quirked_probe.hpp"
 #include "host/session_opener.hpp"
+#include "precondition_trap.hpp"
 #include "scratch_path.hpp"
 
 using namespace qvn;
@@ -215,4 +219,69 @@ TEST_CASE("A data folder that cannot be made opens the session and says that the
     CHECK(told);
     std::error_code ignored;
     std::filesystem::remove(file.path(), ignored);
+}
+
+namespace {
+
+/// @brief What a host brings, with a log that writes nowhere and the compiled plan table.
+host::HostParts host_parts()
+{
+    host::HostParts parts;
+    parts.failures = std::make_shared<application::LogFailureCounter<>>();
+    parts.log = std::make_shared<spdlog::logger>("opener-test", std::make_shared<spdlog::sinks::null_sink_mt>());
+    parts.plans = std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::embedded());
+    return parts;
+}
+
+} // namespace
+
+TEST_CASE("A host opens a session with the plan, the quirks and the failure count it holds", "[host][opener][parts]")
+{
+    const Fixture fixture;
+    auto parts = host_parts();
+    auto plan = parts.plans->make(parts.plans->names().back());
+    REQUIRE(plan);
+    parts.carrier_plan = *plan;
+    parts.quirks = std::make_shared<const application::DeviceQuirkTable>();
+    parts.failures->record();
+
+    const auto opened = fixture.opener().open(options_for("fake"), parts);
+
+    REQUIRE(opened);
+    const auto held = qvntuner::SessionAccess().hold(*opened);
+    REQUIRE(held.has_value());
+    CHECK(&held->roles->carrier_plan == parts.carrier_plan.get());
+    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(held->roles->probe) != nullptr);
+    CHECK(held->roles->log_failures() == 1);
+}
+
+TEST_CASE("A host with no quirks and no plan of its own gets the platform probe and the first plan of its table", "[host][opener][parts]")
+{
+    const Fixture fixture;
+    const auto parts = host_parts();
+
+    const auto opened = fixture.opener().open(options_for("fake"), parts);
+
+    REQUIRE(opened);
+    const auto held = qvntuner::SessionAccess().hold(*opened);
+    REQUIRE(held.has_value());
+    CHECK(dynamic_cast<const host::OwnedQuirkedProbe*>(held->roles->probe) == nullptr);
+    CHECK(held->roles->log_failures() == 0);
+    CHECK(held->roles->carrier_plan.groups().size() == parts.plans->make(parts.plans->names().front()).value()->groups().size());
+}
+
+TEST_CASE("A host that brings no logger, no counter or no plan table is a violated precondition", "[host][opener][parts]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    const Fixture fixture;
+    auto no_log = host_parts();
+    no_log.log = nullptr;
+    auto no_counter = host_parts();
+    no_counter.failures = nullptr;
+    auto no_plans = host_parts();
+    no_plans.plans = nullptr;
+
+    CHECK_THROWS_AS(testing::discard(fixture.opener().open(options_for("fake"), no_log)), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(fixture.opener().open(options_for("fake"), no_counter)), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(testing::discard(fixture.opener().open(options_for("fake"), no_plans)), qvn::testing::PreconditionViolation);
 }
