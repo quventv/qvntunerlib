@@ -108,7 +108,7 @@ TEST_CASE("Every route the native interface document describes is mounted on the
     host.lineup.replace({channel(1)});
     testing::SettableDevices devices;
     devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
-    host::PassportServices passports({devices, host.diagnostics}, {"no-such-socket", 50ms, nullptr});
+    host::PassportServices passports({devices, host.system_steady, host.diagnostics}, {"no-such-socket", 50ms, nullptr});
     testing::ScriptedStreams channel_streams;
     host::TeletextServices teletext({channel_streams, host.lineup, host.system_steady, host.diagnostics}, host::TeletextServices::Options{testing::limits(), {}});
     testing::ScriptedScans scans;

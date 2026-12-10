@@ -5,24 +5,29 @@
 #include <optional>
 #include <string>
 
+#include "application/cached_device_probe.hpp"
 #include "application/device_capability_probe.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_quirks.hpp"
 #include "application/diagnostics.hpp"
+#include "application/steady_clock.hpp"
 #include "application/tuner.hpp"
 #include "delivery/native_api_frontend.hpp"
 
 namespace qvn::host {
 
-/// @brief What the passports of a host are made of: the probe of its platform, the quirks laid over it and the route that serves them.
+/// @brief What the passports of a host are made of: the probe of its platform, the quirks laid over it, the cache that keeps what it read and the route that serves them.
 /// @details The probe is the one `PlatformDeviceProbe` makes, never null; when the host was given a quirk table it is wrapped by
-/// `QuirkedDeviceProbe`, and without one the platform probe answers alone. Destroy it after the frontend that mounts its routes.
+/// `QuirkedDeviceProbe`, and without one the platform probe answers alone. A `CachedDeviceProbe` keeps what either read, so that a
+/// request does not read the machine again. Destroy it after the frontend that mounts its routes.
 class PassportServices final {
 public:
     /// @brief What the passports read from the host; the references outlive the services.
     struct Parts {
         /// @brief The devices whose positions the route uses.
         const application::DeviceInventory& inventory;
+        /// @brief The clock the lifetime of a kept passport is measured on.
+        const application::SteadyClock& steady;
         /// @brief Takes the lines of the probe and of the route.
         std::shared_ptr<application::Diagnostics> diagnostics;
     };
@@ -35,6 +40,8 @@ public:
         std::chrono::milliseconds wait{application::default_lock_wait};
         /// @brief The quirks laid over the probe; empty for none.
         std::shared_ptr<const application::DeviceQuirkTable> quirks;
+        /// @brief How long the passport of a tuner is kept; zero keeps none.
+        std::chrono::milliseconds lifetime{application::CachedDeviceProbe::default_lifetime};
     };
 
     /// @brief Makes the probe of the platform and the quirks over it.
@@ -59,6 +66,7 @@ private:
     Parts parts_;
     std::unique_ptr<application::DeviceCapabilityProbe> platform_;
     std::optional<application::QuirkedDeviceProbe> quirked_;
+    std::optional<application::CachedDeviceProbe> cached_;
 };
 
 } // namespace qvn::host

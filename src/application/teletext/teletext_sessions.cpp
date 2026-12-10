@@ -134,7 +134,12 @@ void TeletextSession::finish(TeletextSessionEnd reason)
 {
     stream_.reset();
     decoder_.flush();
-    decoder_.cache().close();
+    // A session nobody uses gives its pages back.
+    if (reason == TeletextSessionEnd::idle) {
+        decoder_.cache().release();
+    } else {
+        decoder_.cache().close();
+    }
     say_end(reason);
     try {
         observer_.ended(TeletextSessionReport{channel_, reason, decoder_.stats()});

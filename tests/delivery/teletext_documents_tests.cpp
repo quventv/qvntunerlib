@@ -119,3 +119,42 @@ TEST_CASE("A change and a cue are written with their numbers", "[delivery][telet
     CHECK(documents.cue(TeletextCue{90'000, 180'000, {"Hello", "\xC3\xA8 qui"}}) ==
           "{\"start\":90000,\"duration\":180000,\"lines\":[\"Hello\",\"\xC3\xA8 qui\"]}");
 }
+
+TEST_CASE("A page nobody changed is written once and served from the pages kept", "[delivery][teletext][documents]")
+{
+    const delivery::TeletextRenderedPages rendered{};
+    const auto page = page_with(90'000);
+
+    const auto first = rendered.page(page);
+    const auto again = rendered.page(page_with(90'000));
+
+    REQUIRE(first != nullptr);
+    CHECK(again == first);
+    CHECK(*first == documents.page(page));
+}
+
+TEST_CASE("A page that changed is written again", "[delivery][teletext][documents]")
+{
+    const delivery::TeletextRenderedPages rendered{};
+    auto changed = page_with();
+    changed.at(1, 0).character = U'x';
+
+    const auto before = rendered.page(page_with());
+    const auto after = rendered.page(changed);
+
+    CHECK(after != before);
+    CHECK(*after == documents.page(changed));
+    CHECK(rendered.page(page_with()) == before);
+}
+
+TEST_CASE("The pages kept are bounded and the ones used last stay", "[delivery][teletext][documents]")
+{
+    const delivery::TeletextRenderedPages rendered{};
+    const auto oldest = rendered.page(page_with(0));
+    for (std::uint64_t pts = 1; pts <= delivery::TeletextRenderedPages::capacity; ++pts) { static_cast<void>(rendered.page(page_with(pts))); }
+
+    const auto written_again = rendered.page(page_with(0));
+
+    CHECK(written_again != oldest);
+    CHECK(*written_again == *oldest);
+}

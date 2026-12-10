@@ -306,3 +306,40 @@ TEST_CASE("A page evicted from a full cache is written at Debug and a cache that
     cache.close();
     CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 2);
 }
+
+TEST_CASE("Releasing a cache closes it and gives its pages back", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    cache.page(page_of(1, 0x80));
+    cache.page(page_of(1, 0x81, 2));
+
+    cache.release();
+
+    CHECK(cache.closed());
+    CHECK(cache.keys().empty());
+    CHECK_FALSE(cache.latest(1, 0x80).has_value());
+    CHECK_FALSE(cache.find(key_of(1, 0x81, 2)).has_value());
+    cache.page(page_of(1, 0x82));
+    CHECK(cache.keys().empty());
+    CHECK(cache.sequence() == 2);
+}
+
+TEST_CASE("Releasing a cache wakes the readers that wait", "[teletext][cache]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+    std::atomic<bool> woken{true};
+    std::thread waiter([&] { woken = cache.wait_for_change(0, std::chrono::seconds(10)); });
+
+    cache.release();
+    waiter.join();
+
+    CHECK_FALSE(woken.load());
+}
+
+TEST_CASE("The cache holds a bounded number of bytes", "[teletext][cache]")
+{
+    CHECK(TeletextPageCache::max_pages * sizeof(TeletextPage) <= TeletextPageCache::max_bytes);
+    CHECK((TeletextPageCache::max_pages + 1) * sizeof(TeletextPage) > TeletextPageCache::max_bytes);
+}

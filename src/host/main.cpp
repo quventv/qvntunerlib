@@ -295,7 +295,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
     // Built after the inventory; destroyed after the frontend.
-    host::PassportServices passports({*inventory, diagnostics}, {options->device, options->lock_wait, options->quirks});
+    host::PassportServices passports({*inventory, monotonic, diagnostics}, {options->device, options->lock_wait, options->quirks});
     // Built after the streams it opens, before the frontend.
     // Its sessions then end before the streams do.
     host::TeletextServices teletext({streams, lineup, monotonic, diagnostics});

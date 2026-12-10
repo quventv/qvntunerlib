@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "application/cached_device_probe.hpp"
 #include "application/device_quirks.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
@@ -103,14 +104,17 @@ TEST_CASE("The passport services wrap the probe of the platform in the quirks on
     testing::SettableDevices devices;
     devices.present = {{"Any device", "", {"DVB-T"}}};
     const auto port = std::make_shared<application::SilentDiagnostics>();
+    const application::SystemSteadyClock steady;
     auto table = std::make_shared<application::DeviceQuirkTable>();
     REQUIRE(table->add(application::DeviceQuirk{0x2040, 0x8268, {application::DeliverySystem::dvb_c}}).has_value());
 
-    host::PassportServices plain({devices, port}, host::PassportServices::Options{"no-such-socket", 50ms, nullptr});
-    host::PassportServices quirked({devices, port}, host::PassportServices::Options{"no-such-socket", 50ms, table});
+    host::PassportServices plain({devices, steady, port}, host::PassportServices::Options{"no-such-socket", 50ms, nullptr});
+    host::PassportServices quirked({devices, steady, port}, host::PassportServices::Options{"no-such-socket", 50ms, table});
 
-    CHECK(dynamic_cast<const application::QuirkedDeviceProbe*>(&plain.probe()) == nullptr);
-    CHECK(dynamic_cast<const application::QuirkedDeviceProbe*>(&quirked.probe()) != nullptr);
+    const auto& plain_cache = dynamic_cast<const application::CachedDeviceProbe&>(plain.probe());
+    const auto& quirked_cache = dynamic_cast<const application::CachedDeviceProbe&>(quirked.probe());
+    CHECK(dynamic_cast<const application::QuirkedDeviceProbe*>(&plain_cache.inner()) == nullptr);
+    CHECK(dynamic_cast<const application::QuirkedDeviceProbe*>(&quirked_cache.inner()) != nullptr);
     CHECK(quirked.probe().support() == plain.probe().support());
 }
 
@@ -118,7 +122,8 @@ TEST_CASE("The passport services serve the device route and answer by what the p
 {
     testing::SettableDevices devices;
     devices.present = {{"Any device", "", {"DVB-T"}}};
-    host::PassportServices services({devices, std::make_shared<application::SilentDiagnostics>()},
+    const application::SystemSteadyClock steady;
+    host::PassportServices services({devices, steady, std::make_shared<application::SilentDiagnostics>()},
         host::PassportServices::Options{"no-such-socket", 50ms, nullptr});
     auto groups = services.routes();
     REQUIRE(groups.size() == 1U);
@@ -137,6 +142,7 @@ TEST_CASE("The passport services serve the device route and answer by what the p
 TEST_CASE("A wait nobody gave is the default lock wait and never zero", "[host][services][passport]")
 {
     CHECK(host::PassportServices::Options{}.wait == application::default_lock_wait);
+    CHECK(host::PassportServices::Options{}.lifetime == application::CachedDeviceProbe::default_lifetime);
     CHECK(host::DeviceProbeRequest{}.wait == application::default_lock_wait);
     CHECK(application::default_lock_wait > 0ms);
     CHECK(application::default_lock_wait.count() <= application::maximum_lock_wait_ms);
@@ -146,6 +152,7 @@ TEST_CASE("The passport services need a diagnostics port", "[host][services][pas
 {
     const qvn::testing::PreconditionTrap trap;
     testing::SettableDevices devices;
+    const application::SystemSteadyClock steady;
 
-    CHECK_THROWS_AS(host::PassportServices({devices, nullptr}, host::PassportServices::Options{"", 0ms, nullptr}), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(host::PassportServices({devices, steady, nullptr}, host::PassportServices::Options{"", 0ms, nullptr}), qvn::testing::PreconditionViolation);
 }

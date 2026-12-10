@@ -33,6 +33,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Limit the work teletext asks of the host to two channels at a time and four streams and four waits at once; a request past a limit answers `503` with `teletext.session_limit`, `teletext.opening` or `teletext.busy`.
 
 ### Changed
+- Keep the passport of a tuner for ten minutes while its device is unchanged, where every request read the machine again.
+- Keep at most eight mebibytes of teletext pages for a channel, and give them back when its session ends for want of a user.
+- Write the document of a teletext page once while the page is unchanged.
+- Read the transport packets of a teletext session where they arrive and receive from the USB driver without clearing a buffer each time.
 - Choose the MSYS2 environment of a Windows build with `build-windows.ps1 -Environment`: UCRT64 with GCC for x64, the default, or CLANGARM64 with clang for Arm64.
 - Name the files that stand in the way when a checkout is not clean enough to package.
 - Build and run the tests on every core of the machine in the Windows and macOS builders and the manual workflows, instead of a fixed count; the sanitizer tests stay serial.

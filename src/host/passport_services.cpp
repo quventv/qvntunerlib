@@ -26,12 +26,13 @@ PassportServices::PassportServices(const Parts& parts, const Options& options)
     : parts_(required(parts)), platform_(PlatformDeviceProbe().make({parts_.diagnostics, options.source, options.wait}))
 {
     if (options.quirks) { quirked_.emplace(*platform_, application::DeviceQuirkTable(*options.quirks)); }
+    const application::DeviceCapabilityProbe& read = quirked_ ? static_cast<const application::DeviceCapabilityProbe&>(*quirked_) : *platform_;
+    cached_.emplace(read, parts_.steady, options.lifetime);
 }
 
 const application::DeviceCapabilityProbe& PassportServices::probe() const noexcept
 {
-    if (quirked_) { return *quirked_; }
-    return *platform_;
+    return *cached_;
 }
 
 delivery::NativeApiFrontend::RouteGroups PassportServices::routes()

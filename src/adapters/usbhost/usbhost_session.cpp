@@ -4,6 +4,7 @@
 #include <array>
 #include <cerrno>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <thread>
@@ -91,7 +92,8 @@ public:
     }
     [[nodiscard]] bool send(const Json& message, Clock::time_point deadline)
     {
-        std::string text = message.dump() + "\n";
+        std::string text = message.dump();
+        text.push_back('\n');
         std::size_t sent = 0;
         while (sent < text.size() && ready(SocketWait::writable, deadline)) {
 #if defined(_WIN32)
@@ -256,11 +258,10 @@ private:
         if (ended_ || !ready(SocketWait::readable, deadline)) {
             return false;
         }
-        std::array<char, std::size_t{16} * 1024> chunk{};
 #if defined(_WIN32)
-        const int n = ::recv(socket_, chunk.data(), static_cast<int>(chunk.size()), 0);
+        const int n = ::recv(socket_, chunk_.get(), static_cast<int>(chunk_size), 0);
 #else
-        const auto n = ::recv(socket_, chunk.data(), chunk.size(), 0);
+        const auto n = ::recv(socket_, chunk_.get(), chunk_size, 0);
 #endif
         if (n < 0 && receive_again()) {
             return false;
@@ -269,15 +270,19 @@ private:
             ended_ = true;
             return false;
         }
-        pending_.append(chunk.data(), static_cast<std::size_t>(n));
+        pending_.append(chunk_.get(), static_cast<std::size_t>(n));
         return true;
     }
+
+    static constexpr std::size_t chunk_size = std::size_t{16} * 1024;
 
     NativeSocket socket_ = invalid_socket;
 #if defined(_WIN32)
     bool initialized_ = false;
 #endif
     std::string pending_;
+    // Unwritten: a receive fills it before it is read.
+    std::unique_ptr<char[]> chunk_ = std::make_unique_for_overwrite<char[]>(chunk_size);
     std::size_t returned_ = 0;
     bool ended_ = false;
 };

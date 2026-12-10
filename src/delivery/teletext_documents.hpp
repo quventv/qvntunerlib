@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <list>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -43,6 +47,30 @@ public:
     /// @param shown The cue.
     /// @return `{"start":ticks,"duration":ticks,"lines":["..."]}`.
     [[nodiscard]] std::string cue(const application::teletext::TeletextCue& shown) const;
+};
+
+/// @brief Keeps the documents of the pages written last, so that a page nobody changed is not written again.
+/// @details A page is found by comparing it with the pages kept, which costs far less than writing its thousand cells.
+/// The `capacity` pages used last are kept, a megabyte or so. It may be used from any thread; two requests for one new
+/// page may both write it.
+class TeletextRenderedPages final {
+public:
+    /// @brief The most pages kept.
+    static constexpr std::size_t capacity = 16;
+
+    /// @brief Gets the document of a page, kept or written now.
+    /// @param shown The page.
+    /// @return The document `TeletextDocuments::page` writes for it.
+    [[nodiscard]] std::shared_ptr<const std::string> page(const application::teletext::TeletextPage& shown) const;
+
+private:
+    struct Entry {
+        application::teletext::TeletextPage page;
+        std::shared_ptr<const std::string> document;
+    };
+
+    mutable std::mutex mutex_;
+    mutable std::list<Entry> kept_;
 };
 
 } // namespace qvn::delivery

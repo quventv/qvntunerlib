@@ -59,8 +59,11 @@ struct TeletextChanges {
 /// thread of the reception stores pages.
 class TeletextPageCache final : public TeletextPageSink {
 public:
-    /// @brief The most pages the cache holds.
-    static constexpr std::size_t max_pages = 1024;
+    /// @brief The most bytes of pages one cache holds.
+    static constexpr std::size_t max_bytes = std::size_t{8} * 1024 * 1024;
+    /// @brief The most pages the cache holds: what `max_bytes` allows.
+    static constexpr std::size_t max_pages = max_bytes / sizeof(TeletextPage);
+    static_assert(max_pages >= 64, "a cache must hold the pages of a service");
     /// @brief The most changes the cache remembers.
     static constexpr std::size_t max_changes = 256;
 
@@ -104,6 +107,10 @@ public:
 
     /// @brief Wakes every reader that waits and makes later waits end at once.
     void close();
+
+    /// @brief Closes the cache as `close` does and gives its pages back, for a session nobody uses.
+    /// @details Later pages are not stored.
+    void release();
 
     /// @brief Determines whether the cache was closed.
     /// @return `true` after `close`.

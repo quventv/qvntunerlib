@@ -21,6 +21,9 @@ struct TunerDevice {
     std::optional<std::uint16_t> vendor_id{};
     /// @brief The USB product, when the driver exposes a valid identifier.
     std::optional<std::uint16_t> product_id{};
+
+    /// @brief Tells whether two entries describe the same device.
+    [[nodiscard]] friend bool operator==(const TunerDevice&, const TunerDevice&) = default;
 };
 
 /// @brief Lists the tuners of a machine.

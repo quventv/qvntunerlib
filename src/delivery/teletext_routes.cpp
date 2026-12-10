@@ -275,7 +275,7 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
     if (!admitted.has_value()) { return; }
     const auto found = wait_for_page(admitted->lease->cache(), *wanted, match, admitted->wait.duration());
     if (!found.has_value()) { return refuse_page(response); }
-    JsonReply(response).document(TeletextDocuments().page(*found));
+    JsonReply(response).document(*rendered_.page(*found));
 }
 
 void TeletextRoutes::events(const httplib::Request& request, httplib::Response& response) const
