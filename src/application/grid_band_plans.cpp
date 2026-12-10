@@ -37,9 +37,9 @@ std::expected<CableGridPlan, BandPlanError> CableGridPlan::make(ChannelGrid grid
     if (symbol_rates.empty() || symbol_rates.size() > max_symbol_rates) { return std::unexpected(BandPlanError::range); }
     const auto narrowest = std::ranges::min(grid.channels() | std::views::transform(&GridChannel::width_hertz));
     for (std::size_t at = 0; at < symbol_rates.size(); ++at) {
-        const bool repeated = std::ranges::find(symbol_rates.begin(), symbol_rates.begin() + static_cast<std::ptrdiff_t>(at), symbol_rates[at]) !=
-                              symbol_rates.begin() + static_cast<std::ptrdiff_t>(at);
-        if (symbol_rates[at] == 0 || symbol_rates[at] >= narrowest || repeated) { return std::unexpected(BandPlanError::range); }
+        if (symbol_rates[at] == 0 || symbol_rates[at] >= narrowest || std::ranges::contains(std::span(symbol_rates).first(at), symbol_rates[at])) {
+            return std::unexpected(BandPlanError::range);
+        }
     }
     return CableGridPlan(std::move(grid), std::move(symbol_rates));
 }

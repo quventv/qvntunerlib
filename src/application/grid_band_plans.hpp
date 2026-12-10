@@ -49,6 +49,7 @@ public:
     /// @brief Makes a plan over a grid.
     /// @param grid The channels to ask.
     /// @param symbol_rates The rates to try on each channel, in symbols per second, most likely first.
+    /// @pre The grid holds a channel, which `ChannelGrid::make` always ensures.
     /// @return The plan, or `BandPlanError::range` when no rate is listed, more than `max_symbol_rates` are, a rate is
     /// zero, repeated, or not below the width of every channel.
     [[nodiscard]] static std::expected<CableGridPlan, BandPlanError> make(ChannelGrid grid, std::vector<std::uint32_t> symbol_rates);

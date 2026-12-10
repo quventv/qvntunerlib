@@ -9,6 +9,7 @@
 
 #include "application/decimal_text.hpp"
 #include "application/grid_band_plans.hpp"
+#include "application/plan_options.hpp"
 
 namespace qvn::application {
 
@@ -31,10 +32,10 @@ public:
 
     /// @brief Makes the plan.
     /// @param grid The channels of the plan.
-    /// @param symbol_rates The `symbols=` option of the line, when it has one.
+    /// @param options The options of the line; the kind takes the ones it reads.
     /// @return The plan, or the reason the line does not suit the kind.
     [[nodiscard]] virtual std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(
-        ChannelGrid grid, const std::optional<std::vector<std::uint32_t>>& symbol_rates) const = 0;
+        ChannelGrid grid, PlanOptions& options) const = 0;
 };
 
 /// @brief Makes DVB-T plans that fall back to DVB-T2.
@@ -44,10 +45,8 @@ public:
     [[nodiscard]] std::string_view name() const noexcept override { return "terrestrial"; }
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(
-        ChannelGrid grid, const std::optional<std::vector<std::uint32_t>>& symbol_rates) const override
+    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(ChannelGrid grid, PlanOptions&) const override
     {
-        if (symbol_rates) { return std::unexpected(BandPlanError::syntax); }
         return std::make_shared<TerrestrialGridPlan>(std::move(grid));
     }
 };
@@ -59,35 +58,11 @@ public:
     [[nodiscard]] std::string_view name() const noexcept override { return "atsc"; }
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(
-        ChannelGrid grid, const std::optional<std::vector<std::uint32_t>>& symbol_rates) const override
+    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(ChannelGrid grid, PlanOptions&) const override
     {
-        if (symbol_rates) { return std::unexpected(BandPlanError::syntax); }
         return std::make_shared<AtscGridPlan>(std::move(grid));
     }
 };
-
-/// @brief Makes DVB-C plans, which need the symbol rates to try.
-class CableKind final : public PlanKind {
-public:
-    /// @inheritdoc
-    [[nodiscard]] std::string_view name() const noexcept override { return "cable"; }
-
-    /// @inheritdoc
-    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(
-        ChannelGrid grid, const std::optional<std::vector<std::uint32_t>>& symbol_rates) const override
-    {
-        if (!symbol_rates) { return std::unexpected(BandPlanError::syntax); }
-        auto plan = CableGridPlan::make(std::move(grid), *symbol_rates);
-        if (!plan) { return std::unexpected(plan.error()); }
-        return std::make_shared<CableGridPlan>(std::move(*plan));
-    }
-};
-
-const TerrestrialKind terrestrial_kind;
-const AtscKind atsc_kind;
-const CableKind cable_kind;
-const std::array<const PlanKind*, 3> plan_kinds{&terrestrial_kind, &atsc_kind, &cable_kind};
 
 /// @brief Maps a number refusal to the refusal of a table.
 /// @param error The number refusal.
@@ -96,6 +71,48 @@ BandPlanError from(DecimalError error) noexcept
 {
     return error == DecimalError::range ? BandPlanError::range : BandPlanError::syntax;
 }
+
+/// @brief Makes DVB-C plans, which need the symbol rates to try.
+class CableKind final : public PlanKind {
+public:
+    /// @inheritdoc
+    [[nodiscard]] std::string_view name() const noexcept override { return "cable"; }
+
+    /// @inheritdoc
+    [[nodiscard]] std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> make(ChannelGrid grid, PlanOptions& options) const override
+    {
+        const auto list = options.take("symbols");
+        if (!list) { return std::unexpected(BandPlanError::syntax); }
+        auto rates = symbol_rates_of(*list);
+        if (!rates) { return std::unexpected(rates.error()); }
+        auto plan = CableGridPlan::make(std::move(grid), std::move(*rates));
+        if (!plan) { return std::unexpected(plan.error()); }
+        return std::make_shared<CableGridPlan>(std::move(*plan));
+    }
+
+private:
+    /// @brief Reads the list of a `symbols` option.
+    /// @param list The rates in symbols per second, separated by commas.
+    /// @return The rates, or the reason the list was refused.
+    [[nodiscard]] static std::expected<std::vector<std::uint32_t>, BandPlanError> symbol_rates_of(std::string_view list)
+    {
+        std::vector<std::uint32_t> rates;
+        for (;;) {
+            if (rates.size() == CableGridPlan::max_symbol_rates) { return std::unexpected(BandPlanError::range); }
+            const auto end = std::min(list.find(','), list.size());
+            const auto rate = DecimalText(list.substr(0, end)).as<std::uint32_t>();
+            if (!rate) { return std::unexpected(from(rate.error())); }
+            rates.push_back(*rate);
+            if (end == list.size()) { return rates; }
+            list.remove_prefix(end + 1);
+        }
+    }
+};
+
+const TerrestrialKind terrestrial_kind;
+const AtscKind atsc_kind;
+const CableKind cable_kind;
+const std::array<const PlanKind*, 3> plan_kinds{&terrestrial_kind, &atsc_kind, &cable_kind};
 
 /// @brief Determines whether a text is a valid plan name.
 /// @param text The text.
@@ -141,39 +158,18 @@ std::expected<ChannelBlock, BandPlanError> block_of(std::string_view field)
     return ChannelBlock{*first, *width, *channels};
 }
 
-/// @brief Reads the list of a `symbols=` option.
-/// @param list The rates in symbols per second, separated by commas.
-/// @return The rates, or the reason the list was refused.
-std::expected<std::vector<std::uint32_t>, BandPlanError> symbol_rates_of(std::string_view list)
-{
-    std::vector<std::uint32_t> rates;
-    for (;;) {
-        if (rates.size() == CableGridPlan::max_symbol_rates) { return std::unexpected(BandPlanError::range); }
-        const auto end = std::min(list.find(','), list.size());
-        const auto rate = DecimalText(list.substr(0, end)).as<std::uint32_t>();
-        if (!rate) { return std::unexpected(from(rate.error())); }
-        rates.push_back(*rate);
-        if (end == list.size()) { return rates; }
-        list.remove_prefix(end + 1);
-    }
-}
-
 /// @brief Makes the plan a table line describes.
-/// @param fields The fields of the line: name, kind, then blocks and options.
+/// @param fields The fields of the line: name, kind, then blocks and `key=text` options.
 /// @return The plan, or the reason the line was refused.
 std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> plan_of(std::span<const std::string_view> fields)
 {
-    constexpr std::string_view symbols_option = "symbols=";
     const auto kind = std::ranges::find_if(plan_kinds, [&fields](const PlanKind* each) { return each->name() == fields[1]; });
     if (kind == plan_kinds.end()) { return std::unexpected(BandPlanError::unknown_kind); }
     std::vector<ChannelBlock> blocks;
-    std::optional<std::vector<std::uint32_t>> symbol_rates;
+    std::vector<std::string_view> option_fields;
     for (const auto field : fields.subspan(2)) {
         if (field.contains('=')) {
-            if (!field.starts_with(symbols_option) || symbol_rates) { return std::unexpected(BandPlanError::syntax); }
-            auto rates = symbol_rates_of(field.substr(symbols_option.size()));
-            if (!rates) { return std::unexpected(rates.error()); }
-            symbol_rates = std::move(*rates);
+            option_fields.push_back(field);
             continue;
         }
         if (blocks.size() == ChannelGrid::max_blocks) { return std::unexpected(BandPlanError::range); }
@@ -181,9 +177,13 @@ std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> plan_of(std::sp
         if (!block) { return std::unexpected(block.error()); }
         blocks.push_back(*block);
     }
+    auto options = PlanOptions::parse(option_fields);
+    if (!options) { return std::unexpected(options.error()); }
     auto grid = ChannelGrid::make(blocks);
     if (!grid) { return std::unexpected(grid.error()); }
-    return (*kind)->make(std::move(*grid), symbol_rates);
+    auto plan = (*kind)->make(std::move(*grid), *options);
+    if (plan && !options->unread().empty()) { return std::unexpected(BandPlanError::syntax); }
+    return plan;
 }
 
 } // namespace

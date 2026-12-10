@@ -12,6 +12,7 @@ add_library(qvn_application STATIC
     lineup_guide.cpp
     multiplex_sharing.cpp
     packet_fan_out.cpp
+    plan_options.cpp
     scan_job.cpp
     scan_use_case.cpp
     tuned_channel_streams.cpp)

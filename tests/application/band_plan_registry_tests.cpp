@@ -217,6 +217,24 @@ TEST_CASE("A cable line takes the most rates a plan admits and a rate just under
     CHECK((*parsed->make("a"))->groups().front().candidates().size() == 8);
 }
 
+TEST_CASE("Every kind refuses an option it does not read and one that has no value or no key", "[band][registry]")
+{
+    const std::map<std::string_view, std::string_view> samples{
+        {"terrestrial", one_block}, {"atsc", one_block}, {"cable", "474000000/8000000*1 symbols=6900000"}};
+    for (const auto kind : BandPlanRegistry::kinds()) {
+        INFO(kind);
+        const auto line = "x " + std::string(kind) + " " + std::string(samples.at(kind));
+        CHECK(BandPlanRegistry::parse(line));
+        for (const auto extra : {" bogus=1", " bogus=", " =1", " bogus"}) {
+            INFO(extra);
+            const auto parsed = BandPlanRegistry::parse(line + extra);
+            REQUIRE_FALSE(parsed);
+            CHECK(parsed.error().error == BandPlanError::syntax);
+            CHECK(parsed.error().line == 1);
+        }
+    }
+}
+
 TEST_CASE("A table without a plan is empty, however much it holds", "[band][registry]")
 {
     for (const std::string text : {"", "\n", "# only a comment", "  \t \r\n# a\n\n   # b\n"}) {
