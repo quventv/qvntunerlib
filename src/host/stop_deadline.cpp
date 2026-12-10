@@ -5,7 +5,7 @@
 namespace qvn::host {
 
 StopDeadline::StopDeadline(std::function<bool()> stopping, std::function<void()> expired, std::chrono::milliseconds grace)
-    : watchdog_([stopping = std::move(stopping), expired = std::move(expired), grace](std::stop_token cancelled) {
+    : watchdog_([stopping = std::move(stopping), expired = std::move(expired), grace](const std::stop_token& cancelled) {
         while (!cancelled.stop_requested() && !stopping()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }

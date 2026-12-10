@@ -174,7 +174,7 @@ public:
         }
         ended_ = true;
         try {
-            worker_ = std::jthread([this](std::stop_token stop) { receive(stop); });
+            worker_ = std::jthread([this](const std::stop_token& stop) { receive(stop); });
         } catch (...) {
             try { session_.stop(); } catch (...) {}
             return std::unexpected(application::TunerError::failed);
@@ -192,7 +192,7 @@ public:
     }
 
 private:
-    void receive(std::stop_token stop)
+    void receive(const std::stop_token& stop)
     {
         using Clock = std::chrono::steady_clock;
         auto next_signal = Clock::now();

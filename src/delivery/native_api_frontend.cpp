@@ -199,7 +199,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
         response.set_content(document, json);
     });
     server.Get("/api/v1/signal", [this](const httplib::Request& request, httplib::Response& response) {
-        if (request.get_header_value("Accept").find("text/event-stream") == std::string::npos) {
+        if (!request.get_header_value("Accept").contains("text/event-stream")) {
             response.set_content(signal_document(), json);
             return;
         }

@@ -136,7 +136,7 @@ struct Snapshot {
             throw std::invalid_argument("duplicate or zero assigned channel number or identity");
         }
         auto name = entry.at("name").get<std::string>();
-        if (name.size() > maximum_name || name.find('\0') != std::string::npos) {
+        if (name.size() > maximum_name || name.contains('\0')) {
             throw std::invalid_argument("snapshot channel name outside bound");
         }
         std::optional<domain::Lcn> lcn;

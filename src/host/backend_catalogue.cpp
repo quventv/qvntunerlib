@@ -30,6 +30,7 @@ std::expected<std::unique_ptr<application::TunerBackend>, std::string> BackendCa
 std::vector<std::string> BackendCatalogue::names() const
 {
     std::vector<std::string> held;
+    held.reserve(makers_.size());
     for (const auto& [name, maker] : makers_) {
         held.push_back(name);
     }

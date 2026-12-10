@@ -70,7 +70,7 @@ public:
     /// @return True once the first alive notification left.
     [[nodiscard]] bool started() const noexcept { return started_; }
 private:
-    void listen_and_announce(std::stop_token stop);
+    void listen_and_announce(const std::stop_token& stop);
     void answer(const std::vector<std::uint8_t>& datagram, const sockaddr_in& sender);
 
     SatIpDeviceDescription device_;

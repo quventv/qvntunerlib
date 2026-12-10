@@ -46,7 +46,7 @@ public:
     /// @inheritdoc
     void ready(const application::ReadyNotice&) override
     {
-        std::scoped_lock lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         if (!stop_requested() && !status(SERVICE_RUNNING, 0)) {
             throw std::runtime_error("SCM rejected ready status");
         }
@@ -60,7 +60,7 @@ public:
 
     void finish(int outcome)
     {
-        std::scoped_lock lock(mutex_);
+        const std::scoped_lock lock(mutex_);
         static_cast<void>(status(SERVICE_STOPPED, outcome));
     }
 
@@ -68,7 +68,7 @@ private:
     static DWORD WINAPI control(DWORD code, DWORD, LPVOID, LPVOID context)
     {
         auto& self = *static_cast<ScmLifecycle*>(context);
-        std::scoped_lock lock(self.mutex_);
+        const std::scoped_lock lock(self.mutex_);
         if (code == SERVICE_CONTROL_STOP || code == SERVICE_CONTROL_SHUTDOWN) {
             self.stop_.store(true, std::memory_order_relaxed);
             static_cast<void>(self.status(SERVICE_STOP_PENDING, 0));

@@ -181,7 +181,7 @@ private:
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
     RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now)
     : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(now ? std::move(now) : throw std::invalid_argument("Missing lease clock")),
-      reaper_([this](std::stop_token stop) { reap(stop); })
+      reaper_([this](const std::stop_token& stop) { reap(stop); })
 {
 }
 
@@ -406,7 +406,7 @@ void TunedChannelStreams::wake()
     changed_.notify_all();
 }
 
-void TunedChannelStreams::reap(std::stop_token stop)
+void TunedChannelStreams::reap(const std::stop_token& stop)
 {
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
@@ -420,11 +420,11 @@ void TunedChannelStreams::reap(std::stop_token stop)
         }
         const auto generation = generation_;
         const auto changed = [&] { return generation_ != generation; };
-        if (!earliest || !now) {
-            changed_.wait(lock, stop, changed);
-        } else {
+        if (earliest && now) {
             const auto wait = *earliest <= *now ? Clock::duration::zero() : std::min(*earliest, expires_after(*now)) - *now;
             changed_.wait_for(lock, stop, wait, changed);
+        } else {
+            changed_.wait(lock, stop, changed);
         }
     }
 }

@@ -25,7 +25,7 @@ public:
     /// @param stream The channel stream to hold.
     /// @param deadline The longest one write may take.
     DeadlineStream(std::unique_ptr<application::ChannelStream> stream, std::chrono::milliseconds deadline)
-        : deadline_(deadline), stream_(std::move(stream)), watcher_([this](std::stop_token stop) { watch(std::move(stop)); }) {}
+        : deadline_(deadline), stream_(std::move(stream)), watcher_([this](const std::stop_token& stop) { watch(stop); }) {}
 
     DeadlineStream(const DeadlineStream&) = delete;
     DeadlineStream& operator=(const DeadlineStream&) = delete;
@@ -93,12 +93,14 @@ private:
         }
     };
 
-    void watch(std::stop_token stop)
+    void watch(const std::stop_token& stop)
     {
         std::unique_lock lock(mutex_);
         while (!stop.stop_requested()) {
             if (!changed_.wait(lock, stop, [this] { return due_.has_value(); })) { return; }
-            const auto due = *due_;
+            const auto pending = due_;
+            if (!pending) { continue; }
+            const auto due = *pending;
             if (changed_.wait_until(lock, stop, due, [this, due] { return due_ != due; }) || stop.stop_requested()) { continue; }
             auto released = std::move(stream_);
             expired_ = true;

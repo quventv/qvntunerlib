@@ -175,7 +175,7 @@ std::optional<sockaddr_in> UdpSocket::address(const std::string& host, std::uint
     sockaddr_in made{};
     made.sin_family = AF_INET;
     made.sin_port = htons(port);
-    if (host.find('\0') != std::string::npos || inet_pton(AF_INET, host.c_str(), &made.sin_addr) != 1) {
+    if (host.contains('\0') || inet_pton(AF_INET, host.c_str(), &made.sin_addr) != 1) {
         return std::nullopt;
     }
     return made;

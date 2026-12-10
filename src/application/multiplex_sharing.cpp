@@ -62,7 +62,7 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
     if (preempt_reservation) {
         slot->handoff = true;
         for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
-        bool closed;
+        bool closed = false;
         try { closed = released_.wait_for(lock, scan_release_wait_, [&] { return !slot->reservation; }); }
         catch (...) { slot->handoff = false; throw; }
         slot->handoff = false;

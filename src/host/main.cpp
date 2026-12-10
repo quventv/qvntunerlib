@@ -155,7 +155,7 @@ void listen_for_guide(const host::HostOptions& options, const application::Lineu
 /// @return The token, or an empty string if absent or too short.
 std::string token_from_environment(spdlog::logger& log)
 {
-    const char* const value = std::getenv("QVNTUNER_TOKEN");
+    const char* const value = std::getenv("QVNTUNER_TOKEN"); // NOLINT(concurrency-mt-unsafe) Justification: read before any thread starts.
     const std::string token = value == nullptr ? std::string() : std::string(value);
     if (!token.empty() && token.size() < shortest_token) {
         SPDLOG_LOGGER_WARN(&log, "QVNTUNER_TOKEN is shorter than {} characters and is not used.", shortest_token);
@@ -184,7 +184,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
             }
         }
     }
-    const char* sentry_dsn = std::getenv("QVNTUNER_SENTRY_DSN");
+    const char* sentry_dsn = std::getenv("QVNTUNER_SENTRY_DSN"); // NOLINT(concurrency-mt-unsafe) Justification: read before any thread starts.
     const auto external = host::SentrySinkFactory().open(sentry_dsn ? sentry_dsn : "", options->data);
     if (external && *external) { sinks.push_back(*external); }
     const auto capped = std::make_shared<host::RepeatLogSink>(std::move(sinks));

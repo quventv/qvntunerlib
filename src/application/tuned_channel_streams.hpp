@@ -72,7 +72,7 @@ private:
     [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
     void expire(std::optional<Clock::time_point> now);
     void wake();
-    void reap(std::stop_token stop);
+    void reap(const std::stop_token& stop);
 
     const Lineup& lineup_;
     MultiplexSharing& sharing_;

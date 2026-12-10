@@ -135,7 +135,7 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
     if (started_) {
         try {
-            worker_ = std::jthread([this](std::stop_token stop) { listen_and_announce(stop); });
+            worker_ = std::jthread([this](const std::stop_token& stop) { listen_and_announce(stop); });
         } catch (...) {
             socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
             started_ = false;
@@ -143,7 +143,7 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     }
 }
 
-void SatIpAnnouncement::listen_and_announce(std::stop_token stop)
+void SatIpAnnouncement::listen_and_announce(const std::stop_token& stop)
 {
     using namespace std::chrono_literals;
     auto next = std::chrono::steady_clock::now() + 30s;

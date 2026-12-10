@@ -341,7 +341,7 @@ namespace {
         }
         const auto prefix = "--config line " + std::to_string(line) + ": ";
         const auto separator = entry.find('=');
-        if (separator == std::string_view::npos || entry.find('\0') != std::string_view::npos) {
+        if (separator == std::string_view::npos || entry.contains('\0')) {
             return std::unexpected(prefix + "expected key=value");
         }
         const auto key = trim(entry.substr(0, separator));
