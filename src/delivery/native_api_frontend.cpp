@@ -12,6 +12,7 @@
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
 #include "delivery/recording_lease_documents.hpp"
+#include "delivery/usb_identifier_text.hpp"
 
 namespace qvn::delivery {
 
@@ -51,7 +52,8 @@ std::string described(const application::ScanStatus& status)
 
 std::string usb_id(std::optional<std::uint16_t> id)
 {
-    return id && *id != 0 ? std::format("\"{:04x}\"", *id) : "null";
+    const auto digits = UsbIdentifierText().written(id);
+    return digits ? '"' + *digits + '"' : std::string("null");
 }
 std::string refused(std::string_view code)
 {
