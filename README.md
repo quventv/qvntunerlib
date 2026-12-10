@@ -12,18 +12,48 @@
 ![XMLTV guide](https://img.shields.io/badge/guide-XMLTV-555555)
 ![Last commit](https://img.shields.io/github/last-commit/quventv/qvntunerlib)
 
-qvntuner serves the TV tuners of a computer over the network. It answers as an HDHomeRun device, publishes the programme guide it reads from the broadcast as XMLTV and has an HTTP interface for scanning, signal readings and recording leases. [Quven](https://quven.tv) runs it for live television, and other software that reads HDHomeRun devices can use it too.
+qvntuner receives digital television from the tuners of a computer and from tuners on the network. It is a C++ library with a C interface, and a daemon built on it that answers as an HDHomeRun device, publishes the guide it reads from the broadcast as XMLTV and serves an HTTP interface for scans, signal readings, teletext and recording leases. [Quven](https://quven.tv) uses it for live television; any program that reads HDHomeRun devices can use the daemon.
 
-The program is written in C++23. The repository is `qvntunerlib` and the binary is `qvntuner`.
+The repository is `qvntunerlib`, the library is `qvntuner` and so is the daemon binary. The source and the public headers are C++23.
 
-## Usage
+## What has been tried on a device
+
+The test suites run on synthetic streams and scripted peers, so a green build says nothing about a tuner. This table separates what a trial on hardware showed from what only the suites exercise.
+
+| Subject | State |
+|---|---|
+| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4 and 0.8.0: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)) |
+| DVB-C on a cable | Not tried |
+| Subtitles carried by teletext | Not tried; pages are served, cues are covered by the suites only |
+| Tuners on Linux and on macOS | Not tried; the Linux passport reader and the macOS USB path run against scripted frontends and bridges |
+| HDHomeRun devices | Suites only, against a scripted protocol peer |
+| SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
+| Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
+| Recorded transport stream (`--emulate`) | Replays a file; this is what the suites and the examples use without a tuner |
+
+The trials claim nothing about other hardware. The driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone.
+
+## Platforms
+
+| Platform | Build and packages |
+|---|---|
+| Windows x64 | Builds, tests and packages with GCC 16.2 in MSYS2 UCRT64, with the TSDuck and SAT>IP bridges built by MSVC |
+| Windows Arm64 | Builds with clang in MSYS2 CLANGARM64; not guaranteed and not packaged |
+| Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder with GCC 16.2 |
+| Linux arm64 | The same builder, started on an ARM host, builds, tests and packages for `linux-arm64`; no ARM host has run it, so nothing of it has been built or tried |
+| macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) with AppleClang for Apple silicon, and for Intel under Rosetta on the same Mac; signed and notarized when an identity is given |
+
+GCC 16.2 is the guaranteed compiler of the Windows x64 and Linux payloads. The macOS payload uses AppleClang, which the platform requires. Any other compiler is at the risk of the person who uses it.
+
+## Quick start
+
+### The daemon
 
 ```sh
 qvntuner --data ./tuner-data
 ```
 
-Started from a console, it scans the European VHF and UHF bands every time before serving, and keeps the line-up in the data
-directory. As a service it serves first and scans afterwards; as a child of Quven it scans only when asked.
+Started from a console, it scans the European VHF and UHF bands before it serves, and keeps the line-up in the data folder. A console start that finds a stored line-up serves it at once and scans in the background. As a service it serves first and scans afterwards; as a child of Quven it scans only when asked.
 
 ```sh
 # one carrier only
@@ -36,99 +66,133 @@ qvntuner --emulate capture.ts
 curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/api/v1/scan
 ```
 
-### Options
+The main options follow; service installation, the configuration file and the rest are in [docs/host-configuration.md](docs/host-configuration.md).
 
 | Option | Meaning | Default |
 |---|---|---|
 | `--backend <name>` | Source of reception: `tsduck` (local USB and PCIe tuners), `hdhomerun`, `satip` or `usbhost` | `tsduck` |
 | `--device <name>` | Device to open | `:0` |
-| `--carrier <spec>` | Carrier to receive, repeatable (see below) | European band plan |
+| `--carrier <spec>` | Carrier to receive, repeatable | European band plan |
 | `--emulate <file.ts>` | Receive from a recorded stream | |
 | `--plan <name>` | Band plan to scan: `europe`, `uk`, `france` or `usa` | `europe` |
 | `--plan-file <file>` | Plan table that takes the place of the built-in one | |
-| `--device-quirks <file>` | Table of devices and the delivery systems they cannot tune, kept out of their passport | |
-| `--data <folder>` | Line-up, logs and state | |
+| `--data <folder>` | Line-up, guide, logs and state | |
 | `--listen <ipv4>` | Address of the HTTP servers | `127.0.0.1` |
 | `--port`, `--api-port` | HDHomeRun port and HTTP interface port | 5004, 5005 |
 | `--discovery` | Answer HDHomeRun discovery on the network | off |
-| `--satip` | Also serve SAT>IP (`--satip-port`, `--satip-description-port`) | off; 8554, 8555 |
-| `--guide-seconds <n>` | Time spent reading the guide on a carrier | 20 |
-| `--name <text>` | Name announced to clients | `Quven tuner` |
-| `--lock-wait-ms <n>` | Time allowed for a tuner to lock, and for a reception to recover its signal | 8000 |
+| `--satip` | Also serve SAT>IP | off |
 | `--config <file>` | `key=value` file; the command line takes precedence | |
 | `--verbose` | Trace and debug logging | off |
 
-Service installation and the remaining options are described in [docs/host-configuration.md](docs/host-configuration.md).
+A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`, `t2:<hz>:<bandwidth>[:<plp>]`, `c:<hz>:<symbols/s>`, `s:<hz>:<h|v|l|r>:<symbols/s>[:2]` and `a:<hz>`. The HTTP interface is specified in [docs/native-api.md](docs/native-api.md), with the HDHomeRun routes on port 5004 (`discover.json`, `lineup.json`, `lineup_status.json`, `/auto/v<channel>`) and the interface under `/api/v1/` on port 5005, XMLTV at `/api/v1/guide.xml` included.
 
-A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`, `t2:<hz>:<bandwidth>[:<plp>]`, `c:<hz>:<symbols/s>`, `s:<hz>:<h|v|l|r>:<symbols/s>[:2]` and `a:<hz>`.
+Viewers of channels on the same multiplex share one tuner, and a recording lease has priority over a viewer. A stream that has delivered nothing for thirty seconds ends, so a silent carrier does not hold the tuner.
 
-## Endpoints
+### The C++ interface
 
-| URL | Content |
+A session is opened from a catalog of backends and answers with `std::expected`; nothing is thrown across the interface.
+
+```cpp
+#include <iostream>
+
+#include "qvntuner/catalog.hpp"
+#include "qvntuner/qvntuner.hpp"
+
+int main()
+{
+    qvntuner::Options options;
+    options.data_folder = "tuner-data";
+    const auto session = qvntuner::BackendCatalog().open(options);
+    if (!session) {
+        std::cerr << qvntuner::code_of(session.error()) << '\n';
+        return 1;
+    }
+    for (const auto& channel : session->channels()) { std::cout << channel.number << ' ' << channel.name << '\n'; }
+    return 0;
+}
+```
+
+The program prints the line-up kept in the data folder; `Session::start_scan` fills it. [docs/sdk.md](docs/sdk.md) states what the headers promise, from the rules for threads and lifetimes to the guide as values. Each program of [examples](examples) is built with the library as `qvntuner-<name>`:
+
+| Example | What it does |
 |---|---|
-| `http://127.0.0.1:5004/discover.json` | HDHomeRun device description |
-| `http://127.0.0.1:5004/lineup.json` | Channel line-up |
-| `http://127.0.0.1:5004/lineup_status.json` | Progress of a running scan |
-| `http://127.0.0.1:5004/auto/v<channel>` | Transport stream of a channel |
-| `http://127.0.0.1:5005/api/v1/guide.xml` | XMLTV guide |
-| `http://127.0.0.1:5005/api/v1/` | Health, line-up, devices, scan, signal and recording leases |
+| `channels` | Lists the line-up with the type, provider and streams of each service |
+| `scan` | Scans a plan and lists the channels found |
+| `signal` | Prints what each tuner measures, once a second |
+| `guide` | Writes the guide as XMLTV |
+| `now_and_next` | Prints the event on the air and the next one of each channel |
+| `guide_refresh` | Refreshes the guide on idle tuners and shows its progress |
+| `stream_to_file` | Records a channel to a file for a number of seconds |
 
-The HTTP interface is specified in [docs/native-api.md](docs/native-api.md).
+Each takes `--backend`, `--source` and `--data`.
 
-Viewers of channels on the same multiplex share one tuner, and a recording lease has priority over a viewer. A stream that has delivered nothing for thirty seconds ends, so a carrier that went silent does not hold the tuner. Trials on a real device are recorded in [docs/hardware-trials.md](docs/hardware-trials.md).
+### The C interface
+
+`include/qvntuner/qvntuner.h` declares opaque handles and structures that begin with their size, every function returns a status, and the shared library `qvntuner` implements it. A program calls `qvn_abi_version` first and compares its major number with `QVN_ABI_MAJOR`. [examples/c/list_channels.c](examples/c/list_channels.c) opens a session, scans when asked and prints each channel with its components; [docs/c-api.md](docs/c-api.md) states the contract and [docs/api-stability.md](docs/api-stability.md) the rules of change.
+
+## Documentation
+
+| Page | Content |
+|---|---|
+| [docs/sdk.md](docs/sdk.md) | C++ interface: requirements, threads, lifetimes, errors |
+| [docs/c-api.md](docs/c-api.md) | C interface: handles, statuses, building and linking |
+| [docs/api-stability.md](docs/api-stability.md) | What may change in a minor version and what may not |
+| [docs/native-api.md](docs/native-api.md) | The HTTP interface, version 1 |
+| [docs/guide.md](docs/guide.md) | The tables the guide and the services are read from |
+| [docs/host-configuration.md](docs/host-configuration.md) | Options, configuration file, services |
+| [docs/satip.md](docs/satip.md) | The SAT>IP server and client |
+| [docs/hardware-trials.md](docs/hardware-trials.md) | Trials on a real device and how to repeat them |
+| [docs/macos-tsduck.md](docs/macos-tsduck.md) | TSDuck and the macOS payload |
+| [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md) | Linux toolchain and packages |
 
 ## Network access
 
-The process listens on the local machine only. `--listen 0.0.0.0` opens it to the network.
+The daemon listens on the local machine only. `--listen 0.0.0.0` opens it to the network.
 
 > [!WARNING]
 > The stream port has no authentication. Open it only on a network you trust.
 
 Diagnostics leave the machine only when `QVNTUNER_SENTRY_DSN` is set, and crash dumps are never uploaded.
 
-## Running as a service
-
-qvntuner runs from a console, as a child process of Quven, or as a service under the Windows Service Control Manager or systemd. See [docs/host-configuration.md](docs/host-configuration.md).
-
-## Platforms
-
-| Platform | State |
-|---|---|
-| Windows x64 | Reception and guide verified on DVB-T with a Hauppauge WinTV-soloHD ([field trial](docs/f0-field-trial.md)) |
-| Windows Arm64 | Builds with clang in MSYS2 CLANGARM64, with the bridges built by MSVC for ARM64; not part of the packages, reception not verified |
-| Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder; reception not verified |
-| macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) for Apple silicon, and for Intel under Rosetta on the same Mac, signed and notarized when an identity is given; reception verified through [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) on a WinTV-soloHD with Apple silicon |
-| Linux arm64 | The pinned Ubuntu 22.04 builder builds and tests it on an ARM host; no package is made for this version, and reception is not verified |
-
-The Windows `LocalService` account and the systemd dynamic account have not been tried on physical hardware.
-
 ## Building
 
-The payloads of Windows x64 and Linux are guaranteed only when built with GCC 16.2; the macOS payload is built with AppleClang. Any other compiler, clang for Windows on Arm among them, is at the risk of the person who uses it. On Windows, TSDuck and LIVE555 are built first with MSVC behind C interfaces, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
+TSDuck and LIVE555 are built first with MSVC behind C interfaces on Windows, from a Visual Studio developer prompt with `VCPKG_ROOT` set:
 
 ```powershell
 cmake --preset msvc
 cmake --build --preset msvc --target qvn_tsduck_bridge qvn_satip_bridge
 ```
 
-Then configure GCC in MSYS2 UCRT64 (the `gcc` preset), or clang in MSYS2 CLANGARM64 for Arm64 (the `mingw-clang` preset, which reads the libraries of MSYS2 rather than vcpkg), with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics.
+Then configure GCC in MSYS2 UCRT64 (the `gcc` preset), or clang in MSYS2 CLANGARM64 for Arm64 (the `mingw-clang` preset), with `QVN_TSDUCK_BRIDGE_DIR` and `QVN_SATIP_BRIDGE_DIR` pointing at those outputs. `QVN_SENTRY=ON` with `QVN_SENTRY_PREFIX` adds diagnostics. On macOS, TSDuck is built first with AppleClang behind the same C interface; see [docs/macos-tsduck.md](docs/macos-tsduck.md). On Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md); the kernel headers of the build must be 5.15 or later.
 
-On macOS, TSDuck is built first with AppleClang behind the same C interface; see [docs/macos-tsduck.md](docs/macos-tsduck.md).
+The options `QVN_C_ABI` (the shared library of the C interface) and `QVN_EXAMPLES` (the C++ examples) are on by default. Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision, and LIVE555 is pinned in `third-party/live555` and checked by digest.
 
-For Linux see [docs/linux-build-prerequisites.md](docs/linux-build-prerequisites.md); the kernel headers of the build must be 5.15 or later.
+The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision, and publish nothing:
 
-Windows and Linux packages are built against the [signal quality fork of TSDuck](https://github.com/quventv/tsduck) at a pinned revision. LIVE555 is pinned in `third-party/live555` and checked by digest. The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 manifest from a clean checkout of one revision: `build-windows.ps1 -Environment <UCRT64|CLANGARM64>` in a Visual Studio developer environment for the same machine with MSYS2, keeping its work between runs (`CLANG64` takes the clang path on an x64 machine); `build-linux-docker.sh <platform> <work> <revision>` in the pinned Ubuntu 22.04 builder for `linux/amd64` or `linux/arm64`, with vcpkg and its caches kept in `QVN_BUILD_CACHE` when it is set; `build-macos.sh` on a Mac. The scripts publish nothing. The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets and the fuzz harnesses through `msvc-fuzz`, on a Windows machine, in the Linux builder and on a Mac.
+| Script | Where it runs |
+|---|---|
+| `build-windows.ps1 -Environment <UCRT64\|CLANGARM64>` | A Visual Studio developer environment with MSYS2; `CLANG64` takes the clang path on an x64 machine |
+| `build-linux-docker.sh <platform> <work> <revision>` | The pinned Ubuntu 22.04 builder, for `linux/amd64` or `linux/arm64` |
+| `build-macos.sh` | A Mac |
+
+The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets, and the fuzz harnesses through `msvc-fuzz`.
 
 ## Source layout
 
 ```text
-src/domain        carriers, services and tuner types
+src/domain        carriers, services and tuner types, contracts
 src/application   scanning, multiplex sharing, guide
 src/adapters      tsduck, bda, hdhomerun, satip, usbhost, packetinput
 src/delivery      HDHomeRun, HTTP interface and SAT>IP servers
+src/session       the session behind the C++ interface
+src/server        the server behind it
+src/cabi          the C interface
 src/host          options, configuration, service and logging
-tests             unit, contract, packaging and fuzz tests
+include/qvntuner  the public headers
+tests             unit, contract, architecture, packaging and fuzz tests
 ```
+
+A test refuses an include that crosses the layers against their direction.
 
 ## Licence
 
