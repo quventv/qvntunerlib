@@ -41,9 +41,11 @@ public:
     {
         const auto& details = service.details;
         std::vector<qvn_td_component> components;
-        components.reserve(details.components.size());
         ComponentWriter writer;
-        for (const auto& component : details.components) { components.push_back(component->accept(writer)); }
+        if (details.components) {
+            components.reserve(details.components->size());
+            for (const auto& component : *details.components) { components.push_back(component->accept(writer)); }
+        }
 
         qvn_td_service_details wire{};
         wire.size = sizeof(wire);
@@ -56,7 +58,6 @@ public:
         wire.provider = {details.provider.data(), details.provider.size()};
         wire.components = components.empty() ? nullptr : components.data();
         wire.component_count = components.size();
-        wire.skipped_descriptors = details.skipped_descriptors;
         wire.component_size = sizeof(qvn_td_component);
         receiver(static_cast<const qvn_td_service_details&>(wire));
     }
@@ -66,8 +67,9 @@ public:
     /// @return The service and its description, or nothing when a size, count, kind or value is outside the contract.
     [[nodiscard]] std::optional<Described> read(const qvn_td_service_details& wire) const
     {
+        const bool read = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
         if (wire.size < sizeof(wire) || wire.component_size < sizeof(qvn_td_component) || wire.component_count > most_components ||
-            (wire.component_count != 0 && !wire.components) || !text_fits(wire.provider)) {
+            (wire.component_count != 0 && (!wire.components || !read)) || !text_fits(wire.provider)) {
             return std::nullopt;
         }
         const auto kind = read_kind(wire.kind);
@@ -78,15 +80,14 @@ public:
         if ((wire.flags & QVN_TD_SERVICE_HAS_TYPE) != 0) { details.service_type = wire.service_type; }
         if ((wire.flags & QVN_TD_SERVICE_SCRAMBLED_KNOWN) != 0) { details.scrambled = (wire.flags & QVN_TD_SERVICE_SCRAMBLED) != 0; }
         if ((wire.flags & QVN_TD_SERVICE_HD_KNOWN) != 0) { details.high_definition = (wire.flags & QVN_TD_SERVICE_HD) != 0; }
-        details.programme_read = (wire.flags & QVN_TD_SERVICE_PROGRAMME_READ) != 0;
-        details.skipped_descriptors = wire.skipped_descriptors;
         details.provider = copy_of(wire.provider);
+        if (read) { details.components.emplace(); }
         const auto* bytes = reinterpret_cast<const std::byte*>(wire.components);
         for (std::uint64_t at = 0; at < wire.component_count; ++at) {
             const auto& component = *reinterpret_cast<const qvn_td_component*>(bytes + at * wire.component_size);
-            auto read = read_component(component);
-            if (!read) { return std::nullopt; }
-            details.components.push_back(std::move(read));
+            auto each = read_component(component);
+            if (!each) { return std::nullopt; }
+            details.components->push_back(std::move(each));
         }
         return described;
     }
@@ -199,7 +200,7 @@ private:
         if (details.service_type) { flags |= QVN_TD_SERVICE_HAS_TYPE; }
         if (details.scrambled) { flags |= QVN_TD_SERVICE_SCRAMBLED_KNOWN | (*details.scrambled ? QVN_TD_SERVICE_SCRAMBLED : 0u); }
         if (details.high_definition) { flags |= QVN_TD_SERVICE_HD_KNOWN | (*details.high_definition ? QVN_TD_SERVICE_HD : 0u); }
-        if (details.programme_read) { flags |= QVN_TD_SERVICE_PROGRAMME_READ; }
+        if (details.components) { flags |= QVN_TD_SERVICE_PROGRAMME_READ; }
         return flags;
     }
 

@@ -100,7 +100,6 @@ TEST_CASE("A video stream type names its codec and nothing else", "[tsduck][comp
         const auto reading = read(0x100, row.type, Loop{});
         CHECK(texts(reading) == std::vector<std::string>{"video 256 " + std::to_string(row.codec)});
         CHECK_FALSE(reading.conditional_access);
-        CHECK(reading.skipped == 0);
     }
 }
 
@@ -148,7 +147,6 @@ TEST_CASE("A language descriptor with a partial entry skips that entry and keeps
     const auto reading = read(0x101, 0x03, Loop{descriptor(0x0A, body)});
 
     CHECK(texts(reading) == std::vector<std::string>{"audio 257 0 'ita' 0"});
-    CHECK(reading.skipped == 1);
 }
 
 TEST_CASE("A private stream takes its sound coding from the descriptor that names it, in any order", "[tsduck][component]")
@@ -171,9 +169,7 @@ TEST_CASE("An extension descriptor of another kind names no sound and an empty o
     const auto empty = read(0x102, 0x06, Loop{descriptor(0x7F, Bytes{})});
 
     CHECK(texts(other) == std::vector<std::string>{"data 258 6"});
-    CHECK(other.skipped == 0);
     CHECK(texts(empty) == std::vector<std::string>{"data 258 6"});
-    CHECK(empty.skipped == 1);
 }
 
 TEST_CASE("A subtitling descriptor gives one component for each service and tells normal from hard of hearing", "[tsduck][component]")
@@ -187,7 +183,6 @@ TEST_CASE("A subtitling descriptor gives one component for each service and tell
     const auto reading = read(0x103, 0x06, Loop{descriptor(0x59, body)});
 
     CHECK(texts(reading) == std::vector<std::string>{"subtitle 259 'ita' 0 1 2", "subtitle 259 'ita' 1 3 3", "subtitle 259 'fra' 1 4 5"});
-    CHECK(reading.skipped == 0);
 }
 
 TEST_CASE("A subtitling entry of a type outside the DVB ranges is skipped and so is a partial one", "[tsduck][component]")
@@ -202,7 +197,6 @@ TEST_CASE("A subtitling entry of a type outside the DVB ranges is skipped and so
     const auto reading = read(0x103, 0x06, Loop{descriptor(0x59, body)});
 
     CHECK(texts(reading) == std::vector<std::string>{"subtitle 259 'ita' 0 7 7"});
-    CHECK(reading.skipped == 4);
 }
 
 TEST_CASE("A teletext descriptor gives the page a viewer types, with magazine zero standing for eight", "[tsduck][component]")
@@ -229,7 +223,6 @@ TEST_CASE("A teletext entry with a reserved type or a page that is not decimal i
     const auto reading = read(0x104, 0x06, Loop{descriptor(0x46, body)});
 
     CHECK(texts(reading) == std::vector<std::string>{"teletext 260 'ita' 1 123"});
-    CHECK(reading.skipped == 5);
 }
 
 TEST_CASE("A stream that no descriptor classifies is one data component of its own stream type", "[tsduck][component]")
@@ -264,9 +257,7 @@ TEST_CASE("A conditional access descriptor marks the stream and a short one is s
     const auto short_one = read(0x100, 0x1B, Loop{descriptor(0x09, Bytes{0x06, 0x04, 0xE1})});
 
     CHECK(marked.conditional_access);
-    CHECK(marked.skipped == 0);
     CHECK_FALSE(short_one.conditional_access);
-    CHECK(short_one.skipped == 1);
 }
 
 TEST_CASE("The programme information loop announces conditional access only through a well formed descriptor", "[tsduck][component]")

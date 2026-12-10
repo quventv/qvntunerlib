@@ -18,7 +18,7 @@ using application::TunerError;
 
 namespace {
 
-// Programme maps repeat several times a second; the cap bounds a multiplex that omits some.
+// Programme maps repeat often; the cap bounds an incomplete multiplex.
 constexpr std::chrono::milliseconds programme_budget{3000};
 
 } // namespace
@@ -73,7 +73,7 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
 
     std::shared_ptr<ts::SDT> sdt;
     scanner.getSDT(sdt);
-    // A refused restart leaves the descriptions to the service table alone.
+    // A refused restart leaves the descriptions to the SDT.
     const auto programmes = session_->read_programmes((std::min)(session_->lock_wait(), programme_budget));
     const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes ? programmes->get() : nullptr);
 

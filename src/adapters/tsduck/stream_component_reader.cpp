@@ -77,7 +77,6 @@ public:
         for (; body.size() >= language_entry; body = body.subspan(language_entry)) {
             facts.languages.push_back({language_of(body), purpose_of(body[3])});
         }
-        if (!body.empty()) { ++facts.skipped; }
     }
 
 private:
@@ -98,12 +97,11 @@ public:
     {
         for (; body.size() >= subtitling_entry; body = body.subspan(subtitling_entry)) {
             const auto type = body[3];
-            if (type < 0x10 || type > 0x2F) { ++facts.skipped; continue; }
+            if (type < 0x10 || type > 0x2F) { continue; }
             facts.subtitles.push_back({language_of(body),
                 type >= 0x20 ? domain::SubtitleStyle::hard_of_hearing : domain::SubtitleStyle::normal,
                 static_cast<std::uint16_t>((body[4] << 8) | body[5]), static_cast<std::uint16_t>((body[6] << 8) | body[7])});
         }
-        if (!body.empty()) { ++facts.skipped; }
     }
 };
 
@@ -122,11 +120,10 @@ public:
             const auto purpose = purpose_of(static_cast<std::uint8_t>(body[3] >> 3));
             const unsigned tens = body[4] >> 4;
             const unsigned units = body[4] & 0x0F;
-            if (!purpose || tens > 9 || units > 9) { ++facts.skipped; continue; }
+            if (!purpose || tens > 9 || units > 9) { continue; }
             const unsigned magazine = (body[3] & 0x07) == 0 ? 8 : (body[3] & 0x07);
             facts.teletext.push_back({language_of(body), *purpose, static_cast<std::uint16_t>(magazine * 100 + tens * 10 + units)});
         }
-        if (!body.empty()) { ++facts.skipped; }
     }
 
 private:
@@ -152,8 +149,7 @@ public:
 
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
-        if (body.size() < access_minimum) { ++facts.skipped; return; }
-        facts.conditional_access = true;
+        if (body.size() >= access_minimum) { facts.conditional_access = true; }
     }
 };
 
@@ -181,8 +177,7 @@ public:
 
     void read(std::span<const std::uint8_t> body, StreamFacts& facts) const override
     {
-        if (body.empty()) { ++facts.skipped; return; }
-        if (body.front() == ac4_extension) { facts.audio = AudioCodec::ac4; }
+        if (!body.empty() && body.front() == ac4_extension) { facts.audio = AudioCodec::ac4; }
     }
 };
 
@@ -261,7 +256,6 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
 
     StreamReading reading;
     reading.conditional_access = facts.conditional_access;
-    reading.skipped = facts.skipped;
     const auto row = std::ranges::find(stream_types, stream.stream_type, &StreamTypeRow::type);
     const auto kind = row == stream_types.end() ? StreamClass::other : row->kind;
     if (kind == StreamClass::video) {

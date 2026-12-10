@@ -110,7 +110,7 @@ int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* tuner, void* context,
 
     qvn_td_service_details television{sizeof(qvn_td_service_details),
         QVN_TD_SERVICE_HAS_TYPE | QVN_TD_SERVICE_SCRAMBLED_KNOWN | QVN_TD_SERVICE_HD_KNOWN | QVN_TD_SERVICE_HD | QVN_TD_SERVICE_PROGRAMME_READ,
-        1, 2, 101, 0x19, QVN_TD_SERVICE_TELEVISION, text_of("Scripted provider"), picture_and_sound, std::size(picture_and_sound), 3, 0,
+        1, 2, 101, 0x19, QVN_TD_SERVICE_TELEVISION, text_of("Scripted provider"), picture_and_sound, std::size(picture_and_sound), 0, 0,
         sizeof(qvn_td_component)};
     qvn_td_service_details radio{sizeof(qvn_td_service_details), QVN_TD_SERVICE_HAS_TYPE | QVN_TD_SERVICE_SCRAMBLED_KNOWN | QVN_TD_SERVICE_SCRAMBLED |
         QVN_TD_SERVICE_PROGRAMME_READ, 1, 2, 102, 0x02, QVN_TD_SERVICE_RADIO, {nullptr, 0}, sound, std::size(sound), 0, 0, sizeof(qvn_td_component)};

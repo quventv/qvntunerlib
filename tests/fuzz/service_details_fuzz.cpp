@@ -28,13 +28,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (size == 0) { return 0; }
     const std::size_t payload = std::min<std::size_t>(size, 4000);
 
-    // The bytes as a stream's descriptor loop, the first byte standing for its stream type.
+    // Bytes as a descriptor loop after a stream type.
     const auto split = qvn::adapters::split_descriptors({data + 1, payload - 1});
     const qvn::adapters::StreamComponentReader reader;
     static_cast<void>(reader.read({map_pid, data[0], split.descriptors}));
     static_cast<void>(reader.announces_conditional_access(split.descriptors));
 
-    // The bytes as the body of a programme map the association table points to.
+    // Bytes as the body of a listed programme map.
     ts::DuckContext duck;
     ts::PAT association(1, true, 1, ts::PID_NIT);
     association.pmts[1] = map_pid;

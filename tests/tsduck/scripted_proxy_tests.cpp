@@ -95,7 +95,7 @@ public:
 {
     std::vector<std::string> texts;
     ComponentText visitor;
-    for (const auto& component : details.components) { texts.push_back(component->accept(visitor)); }
+    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { texts.push_back(component->accept(visitor)); }
     return texts;
 }
 
@@ -231,8 +231,7 @@ TEST_CASE("A service keeps its kind, provider, picture size, scrambling and ever
     CHECK(television.provider == "Scripted provider");
     CHECK(television.high_definition == true);
     CHECK(television.scrambled == false);
-    CHECK(television.programme_read);
-    CHECK(television.skipped_descriptors == 3);
+    CHECK(television.components.has_value());
     CHECK(texts_of(television) == std::vector<std::string>{"video 256 1", "audio 257 1 ita 3", "subtitle 258 ita 1 1 2",
         "teletext 259 eng 1 777", "data 260 11"});
     const auto& radio = services.back().details;
@@ -241,7 +240,7 @@ TEST_CASE("A service keeps its kind, provider, picture size, scrambling and ever
     CHECK_FALSE(radio.high_definition.has_value());
     CHECK(radio.provider.empty());
     CHECK(texts_of(radio) == std::vector<std::string>{"audio 513 0  0"});
-    CHECK(scripted.log().find("debug TSDuck described 2 of 2 services, 2 with a programme map, 3 descriptor entries skipped.") != std::string::npos);
+    CHECK(scripted.log().find("debug TSDuck described 2 of 2 services, 2 with a programme map.") != std::string::npos);
 }
 
 TEST_CASE("Descriptions that cannot be read or matched leave the services as their identities gave them", "[tsduck][proxy][scripted]")
@@ -263,8 +262,7 @@ TEST_CASE("Descriptions that cannot be read or matched leave the services as the
         REQUIRE(services.size() == 2);
         CHECK(services.front().name == "Scripted one");
         CHECK(services.front().details.kind == domain::ServiceKind::unclassified);
-        CHECK(services.front().details.components.empty());
-        CHECK_FALSE(services.front().details.programme_read);
+        CHECK_FALSE(services.front().details.components.has_value());
         CHECK(scripted.log().find(each.logged) != std::string::npos);
     }
 }

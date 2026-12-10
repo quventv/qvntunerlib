@@ -252,7 +252,7 @@ void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) n
     } catch (...) { output.failed = true; }
 }
 
-// Descriptions refine a service list; a refusal leaves the list as the identities gave it.
+// A refused description leaves the plain service list.
 template<typename Call>
 void attach_descriptions(std::vector<ScannedService>& services, Call&& call, const std::function<std::string()>& diagnostic)
 {
@@ -267,18 +267,16 @@ void attach_descriptions(std::vector<ScannedService>& services, Call&& call, con
     for (auto& each : services) { by_identity.try_emplace(Identity{each.original_network, each.transport_stream, each.service.value()}, &each); }
     std::size_t attached = 0;
     std::size_t mapped = 0;
-    std::size_t skipped = 0;
     for (auto& each : output.read) {
         const auto found = by_identity.find(Identity{each.network, each.transport, each.service});
         if (found == by_identity.end()) { continue; }
         ++attached;
-        mapped += each.details.programme_read ? 1 : 0;
-        skipped += each.details.skipped_descriptors;
+        mapped += each.details.components.has_value() ? 1 : 0;
         found->second->details = std::move(each.details);
     }
     bridge().report([&](spdlog::logger& logger) {
-        SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map, {} descriptor entries skipped.",
-            attached, services.size(), mapped, skipped);
+        SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.",
+            attached, services.size(), mapped);
         if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
     });
 }

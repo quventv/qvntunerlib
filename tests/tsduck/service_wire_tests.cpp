@@ -42,7 +42,7 @@ struct Written {
                 static_cast<std::size_t>(wire.components[at].language.size));
         }
     });
-    // The borrowed texts and array were valid during the call; the copies stand in for them.
+    // The copies stand in for the borrowed texts and array.
     for (std::size_t at = 0; at < written.components.size(); ++at) {
         written.components[at].language = {written.languages[at].data(), written.languages[at].size()};
     }
@@ -78,7 +78,7 @@ private:
 {
     std::vector<std::string> listed;
     Text visitor;
-    for (const auto& component : details.components) { listed.push_back(component->accept(visitor)); }
+    for (const auto& component : details.components.value_or(std::vector<Component>{})) { listed.push_back(component->accept(visitor)); }
     return listed;
 }
 
@@ -92,25 +92,24 @@ private:
     details.provider = "Provider";
     details.scrambled = true;
     details.high_definition = false;
-    details.programme_read = true;
-    details.skipped_descriptors = 7;
+    auto& components = details.components.emplace();
     for (const auto codec : {VideoCodec::mpeg2, VideoCodec::h264, VideoCodec::hevc, VideoCodec::vvc, VideoCodec::unrecognised}) {
-        details.components.push_back(std::make_shared<const VideoComponent>(0x100, codec));
+        components.push_back(std::make_shared<const VideoComponent>(0x100, codec));
     }
     for (const auto codec : {AudioCodec::mpeg, AudioCodec::aac, AudioCodec::ac3, AudioCodec::eac3, AudioCodec::ac4, AudioCodec::dts, AudioCodec::unrecognised}) {
-        details.components.push_back(std::make_shared<const AudioComponent>(0x101, codec, "ita", AudioPurpose::unspecified));
+        components.push_back(std::make_shared<const AudioComponent>(0x101, codec, "ita", AudioPurpose::unspecified));
     }
     for (const auto purpose : {AudioPurpose::clean_effects, AudioPurpose::hearing_impaired, AudioPurpose::visual_commentary}) {
-        details.components.push_back(std::make_shared<const AudioComponent>(0x102, AudioCodec::mpeg, "eng", purpose));
+        components.push_back(std::make_shared<const AudioComponent>(0x102, AudioCodec::mpeg, "eng", purpose));
     }
     for (const auto style : {SubtitleStyle::normal, SubtitleStyle::hard_of_hearing}) {
-        details.components.push_back(std::make_shared<const SubtitleComponent>(0x103, "fra", style, 4, 5));
+        components.push_back(std::make_shared<const SubtitleComponent>(0x103, "fra", style, 4, 5));
     }
     for (const auto purpose : {TeletextPurpose::initial, TeletextPurpose::subtitles, TeletextPurpose::information, TeletextPurpose::schedule,
              TeletextPurpose::hearing_impaired_subtitles}) {
-        details.components.push_back(std::make_shared<const TeletextComponent>(0x104, "deu", purpose, 777));
+        components.push_back(std::make_shared<const TeletextComponent>(0x104, "deu", purpose, 777));
     }
-    details.components.push_back(std::make_shared<const DataComponent>(0x105, 0x0B));
+    components.push_back(std::make_shared<const DataComponent>(0x105, 0x0B));
     return details;
 }
 
@@ -132,8 +131,7 @@ TEST_CASE("Every enumerator of a description survives the boundary", "[tsduck][w
     CHECK(read->details.provider == "Provider");
     CHECK(read->details.scrambled == true);
     CHECK(read->details.high_definition == false);
-    CHECK(read->details.programme_read);
-    CHECK(read->details.skipped_descriptors == 7);
+    CHECK(read->details.components.has_value());
     CHECK(texts(read->details) == texts(sent));
 }
 
@@ -164,14 +162,13 @@ TEST_CASE("A description with no known fact writes no flag and reads back as non
     CHECK_FALSE(read->details.service_type.has_value());
     CHECK_FALSE(read->details.scrambled.has_value());
     CHECK_FALSE(read->details.high_definition.has_value());
-    CHECK_FALSE(read->details.programme_read);
-    CHECK(read->details.components.empty());
+    CHECK_FALSE(read->details.components.has_value());
 }
 
 TEST_CASE("A scrambled flag and a high definition flag are read only when their known bit is set", "[tsduck][wire]")
 {
     auto written = write(service_of(everything()));
-    written.wire.flags = QVN_TD_SERVICE_SCRAMBLED | QVN_TD_SERVICE_HD;
+    written.wire.flags = QVN_TD_SERVICE_SCRAMBLED | QVN_TD_SERVICE_HD | QVN_TD_SERVICE_PROGRAMME_READ;
 
     const auto read = ServiceDetailsWire().read(written.wire);
 
@@ -212,6 +209,7 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
         {"component stride smaller than the contract", [](Written& w) { w.wire.component_size = sizeof(qvn_td_component) - 1; }},
         {"too many components", [](Written& w) { w.wire.component_count = ServiceDetailsWire::most_components + 1; }},
         {"components counted but absent", [](Written& w) { w.wire.components = nullptr; }},
+        {"components counted without the programme flag", [](Written& w) { w.wire.flags &= ~QVN_TD_SERVICE_PROGRAMME_READ; }},
         {"provider counted but absent", [](Written& w) { w.wire.provider = {nullptr, 4}; }},
         {"provider beyond the text bound", [](Written& w) { w.wire.provider = {w.provider.data(), 1024 * 1024 + 1}; }},
         {"a service kind nobody lists", [](Written& w) { w.wire.kind = 200; }},
@@ -240,10 +238,26 @@ TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]
 TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
 {
     domain::ServiceDetails details;
-    details.components.push_back(std::make_shared<const domain::AudioComponent>(0x101, domain::AudioCodec::mpeg, std::string{}, domain::AudioPurpose::unspecified));
+    details.components.emplace().push_back(std::make_shared<const domain::AudioComponent>(0x101, domain::AudioCodec::mpeg, std::string{}, domain::AudioPurpose::unspecified));
 
     const auto read = ServiceDetailsWire().read(write(service_of(details)).wire);
 
     REQUIRE(read);
     CHECK(texts(read->details) == std::vector<std::string>{"audio 257 0  0"});
+}
+
+TEST_CASE("A programme map that lists no stream restores as empty and one never read as unknown", "[tsduck][wire]")
+{
+    domain::ServiceDetails listed_none;
+    listed_none.components.emplace();
+    const domain::ServiceDetails never_read;
+
+    const auto empty = ServiceDetailsWire().read(write(service_of(listed_none)).wire);
+    const auto unknown = ServiceDetailsWire().read(write(service_of(never_read)).wire);
+
+    REQUIRE(empty);
+    REQUIRE(unknown);
+    REQUIRE(empty->details.components.has_value());
+    CHECK(empty->details.components->empty());
+    CHECK_FALSE(unknown->details.components.has_value());
 }

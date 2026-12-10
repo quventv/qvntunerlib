@@ -37,7 +37,7 @@ struct qvn_td_tuner {
     application::CarrierDiscovery* discovery;
     std::function<std::string_view()> failure;
     adapters::BoundedDiagnostic<256> diagnostic;
-    // The services of the last read, which their descriptions are emitted from.
+    // Services of the last read, described on request.
     std::vector<application::ScannedService> listed;
 };
 struct qvn_td_stream {

@@ -74,8 +74,6 @@ struct StreamFacts {
     std::vector<Teletext> teletext;
     /// @brief True when a conditional access descriptor was read.
     bool conditional_access = false;
-    /// @brief The entries and descriptors that were too short or held reserved values and were skipped.
-    std::uint16_t skipped = 0;
 };
 
 /// @brief Reads the body of one kind of descriptor into the facts of its stream.
@@ -104,8 +102,6 @@ struct StreamReading {
     std::vector<std::shared_ptr<const domain::ServiceComponent>> components;
     /// @brief True when a conditional access descriptor sits in the stream's loop.
     bool conditional_access = false;
-    /// @brief The entries and descriptors that were skipped.
-    std::uint16_t skipped = 0;
 };
 
 /// @brief Turns the streams of a programme map into components, with one reader per descriptor tag.

@@ -60,7 +60,7 @@ std::vector<std::string> texts(const domain::ServiceDetails& details)
 {
     std::vector<std::string> listed;
     Text visitor;
-    for (const auto& component : details.components) { listed.push_back(component->accept(visitor)); }
+    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { listed.push_back(component->accept(visitor)); }
     return listed;
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("A recording's services come with their kind, provider, picture size, 
     CHECK(television.provider == "Rai");
     CHECK(television.high_definition == true);
     CHECK(television.scrambled == false);
-    CHECK(television.programme_read);
+    CHECK(television.components.has_value());
     CHECK((texts(television) == std::vector<std::string>{"video 257", "audio 258 ita", "teletext 259", "subtitle 259"}));
     const auto& radio = services[1].details;
     CHECK(radio.kind == domain::ServiceKind::radio);
@@ -131,8 +131,7 @@ TEST_CASE("A service whose programme map never arrives keeps what its service ta
     CHECK(unknown.service_type == 0x7E);
     CHECK(unknown.kind == domain::ServiceKind::unclassified);
     CHECK_FALSE(unknown.high_definition.has_value());
-    CHECK_FALSE(unknown.programme_read);
-    CHECK(unknown.components.empty());
+    CHECK_FALSE(unknown.components.has_value());
     CHECK(unknown.provider == "Other");
 }
 
@@ -230,7 +229,7 @@ TEST_CASE("A programme map for a service the service table omits still describes
     const auto described = adapters::ServiceDetailsReader().read(duck, &services, &programmes);
 
     REQUIRE(described.size() == 2);
-    CHECK(described.at(6).programme_read);
+    CHECK(described.at(6).components.has_value());
     CHECK(described.at(6).scrambled == true);
     CHECK_FALSE(described.at(6).service_type.has_value());
     CHECK((texts(described.at(6)) == std::vector<std::string>{"audio 305 "}));
@@ -316,4 +315,21 @@ TEST_CASE("A new association table forgets the maps of services it drops or move
 
     CHECK(programmes.programmes().empty());
     CHECK_FALSE(programmes.complete());
+}
+
+TEST_CASE("Without programme maps a service keeps what its service table says and its streams stay unknown", "[tsduck][details]")
+{
+    ts::SDT services(true, 1, true, transport, network);
+    describe(services, 1, 0x11, u"Rai", u"Uno HD", true);
+    ts::DuckContext duck;
+
+    const auto described = adapters::ServiceDetailsReader().read(duck, &services, nullptr);
+
+    REQUIRE(described.size() == 1);
+    const auto& details = described.at(1);
+    CHECK(details.kind == domain::ServiceKind::television);
+    CHECK(details.high_definition == true);
+    CHECK(details.scrambled == true);
+    CHECK(details.provider == "Rai");
+    CHECK_FALSE(details.components.has_value());
 }

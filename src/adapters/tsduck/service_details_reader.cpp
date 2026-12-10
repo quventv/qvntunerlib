@@ -22,7 +22,7 @@ struct ServiceTypeRow {
     std::optional<bool> high_definition;
 };
 
-// Type 0x01 and 0x1F name no picture size, so they leave it open.
+// Types 0x01 and 0x1F leave the picture size open.
 constexpr std::array service_types{
     ServiceTypeRow{0x01, ServiceKind::television, std::nullopt},
     ServiceTypeRow{0x02, ServiceKind::radio, std::nullopt},
@@ -123,15 +123,13 @@ std::map<std::uint16_t, domain::ServiceDetails> ServiceDetailsReader::read(ts::D
     if (!programmes) { return described; }
     for (const auto& [id, map] : programmes->programmes()) {
         auto& details = described[id];
-        details.programme_read = true;
+        auto& components = details.components.emplace();
         bool access = streams_.announces_conditional_access(views_of(map->descs));
         for (const auto& [pid, stream] : map->streams) {
             const auto loop = views_of(stream.descs);
             auto reading = streams_.read({pid, stream.stream_type, loop});
             access = access || reading.conditional_access;
-            details.skipped_descriptors = static_cast<std::uint16_t>(
-                (std::min)(static_cast<unsigned>(details.skipped_descriptors) + reading.skipped, 0xFFFFu));
-            std::ranges::move(reading.components, std::back_inserter(details.components));
+            std::ranges::move(reading.components, std::back_inserter(components));
         }
         if (access) { details.scrambled = true; }
     }

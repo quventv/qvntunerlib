@@ -82,9 +82,10 @@ typedef struct { uint32_t size; uint16_t pid; uint8_t kind, codec, purpose, rese
 /** @brief What a service is and carries; sent after the service list, one per service.
  * @details The size is the byte count of the structure as the bridge built it; read no field beyond it. Components are
  * an array of component_count elements, each component_size bytes apart; the array, the texts and the components are borrowed
- * during the call. */
+ * during the call. The programme-read flag says whether the programme map was read: without it the array is empty and the
+ * components are unknown, with it an empty array is a service that lists no stream. */
 typedef struct { uint32_t size, flags; uint16_t network, transport, service; uint8_t service_type, kind; qvn_td_text provider;
-    const qvn_td_component* components; uint64_t component_count; uint16_t skipped_descriptors, reserved; uint32_t component_size; } qvn_td_service_details;
+    const qvn_td_component* components; uint64_t component_count; uint16_t reserved, reserved_end; uint32_t component_size; } qvn_td_service_details;
 /** @brief One component descriptor of an event: stream content, component type and tag with the language. */
 typedef struct { uint8_t stream_content, component_type, component_tag, reserved; char language[4]; } qvn_td_event_component;
 /** @brief One parental rating of an event: the country code and the rating byte as broadcast. */
@@ -111,7 +112,7 @@ static_assert(sizeof(qvn_td_component) == 32 && offsetof(qvn_td_component, pid) 
 static_assert(sizeof(qvn_td_service_details) == 56 && offsetof(qvn_td_service_details, flags) == 4 && offsetof(qvn_td_service_details, network) == 8 &&
     offsetof(qvn_td_service_details, service) == 12 && offsetof(qvn_td_service_details, service_type) == 14 && offsetof(qvn_td_service_details, kind) == 15 &&
     offsetof(qvn_td_service_details, provider) == 16 && offsetof(qvn_td_service_details, components) == 32 &&
-    offsetof(qvn_td_service_details, component_count) == 40 && offsetof(qvn_td_service_details, skipped_descriptors) == 48 &&
+    offsetof(qvn_td_service_details, component_count) == 40 && offsetof(qvn_td_service_details, reserved) == 48 &&
     offsetof(qvn_td_service_details, component_size) == 52, "service details ABI");
 static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8, "event element ABI");
 static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&

@@ -23,13 +23,18 @@ enum class ServiceKind {
     unclassified,
 };
 
-/// @brief Gets the stable name a kind has in documents and logs.
+/// @brief Gets the stable code a kind has in documents and logs.
 /// @param kind The kind.
-/// @return The name, `television`, `radio`, `data` or `unclassified`.
-[[nodiscard]] constexpr std::string_view name_of(ServiceKind kind) noexcept
+/// @return The code, `television`, `radio`, `data` or `unclassified`.
+[[nodiscard]] constexpr std::string_view code_of(ServiceKind kind) noexcept
 {
-    constexpr std::string_view names[]{"television", "radio", "data", "unclassified"};
-    return names[static_cast<std::size_t>(kind)];
+    switch (kind) {
+    case ServiceKind::television: return "television";
+    case ServiceKind::radio: return "radio";
+    case ServiceKind::data: return "data";
+    case ServiceKind::unclassified: return "unclassified";
+    }
+    return "unclassified";
 }
 
 /// @brief Describes a service beyond its identity: what it is, who sends it and what it carries.
@@ -44,12 +49,8 @@ struct ServiceDetails {
     std::optional<bool> scrambled{};
     /// @brief Whether the service is high definition, or none when the announced type does not say.
     std::optional<bool> high_definition{};
-    /// @brief The elementary streams of the service, in the order of their packet identifiers.
-    std::vector<std::shared_ptr<const ServiceComponent>> components{};
-    /// @brief Whether the programme map of the service was read; without it the components are unknown, not absent.
-    bool programme_read = false;
-    /// @brief The descriptor entries the readers skipped because they were short or held reserved values.
-    std::uint16_t skipped_descriptors = 0;
+    /// @brief The elementary streams of the service in the order of their packet identifiers; none when its programme map was not read, empty when it was read and lists no stream.
+    std::optional<std::vector<std::shared_ptr<const ServiceComponent>>> components{};
 };
 
 } // namespace qvn::domain
