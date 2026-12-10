@@ -4,7 +4,7 @@ Three surfaces are public: the C++ interface in `include/qvntuner/*.hpp`, the C 
 
 ## Before 1.0.0
 
-The library is at version 0.x. A minor release may change a public surface, and its entry in the changelog says what changed. The interfaces take the rules below from 1.0.0 on.
+The library is at version 0.x, and the C interface is at version 1.0. A minor release of the library may change a public surface, and its entry in the changelog says what changed. The interfaces take the rules below from 1.0.0 on.
 
 ## From 1.0.0
 
@@ -24,9 +24,88 @@ The rules of ownership, of texts and of threads in [c-api.md](c-api.md) are part
 
 The C interface supports 64-bit targets only, and the layout of each structure is fixed by `static_assert` in the header.
 
+## The C++ interface
+
+The public names are those of namespace `qvntuner` that the headers in `include/qvntuner/*.hpp` declare. The C++ interface is supplied as static libraries with these headers, so a program links it into itself; the shared library `qvntuner` exports the functions of the C interface and nothing else, as `src/cabi/exports.txt` lists them. `QVNTUNER_API` marks the symbols of a build of the C++ interface as a shared library, which no build makes. Namespace `qvn`, the sources and every header outside `include/qvntuner/` are internal.
+
+From 1.0.0, within a major version, these stay as released: the names and signatures of the functions, classes and enumerations; the meaning of each function as [sdk.md](sdk.md) states it, threads and lifetimes included; the values of `Error` and the text `code_of` gives each one. An enumeration gains values at its end only. A structure of the interface gains a member only at its end and with a default value, so a caller that names its fields keeps compiling.
+
+The C++ interface is a source interface. Its signatures carry types of the standard library (`std::expected`, `std::string`, `std::vector`, `std::span`) and the layout of its classes may change in a release, so a program is built again against the headers of the library it links, with the compiler and the standard library the library was built with. Only the C interface keeps a binary promise.
+
+## The C interface: version and structures
+
+`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 0.9.0 is version 1.0.
+
+Each structure of the header starts with `struct_size`, which is its only version. The caller sets it to the `sizeof` of the structure in the header it compiled with, and `qvn_options_init` does it for the options. The library then follows these rules:
+
+- A `struct_size` smaller than the first version of the structure is refused with `QVN_STATUS_INVALID_ARGUMENT`.
+- A structure of the first version or any later one is accepted. The library reads no field that `struct_size` does not cover and fills no more than `struct_size` holds. A structure larger than the library knows is read as far as the library knows, and what lies past that changes nothing.
+- A later version adds fields at the end of a structure and never changes the first-version size, which is the number below. A collection never sits inside a structure.
+
+| Structure | Size of the first version, in bytes | Last field of the first version |
+|---|---|---|
+| `qvn_options` | 64 | `log_user` |
+| `qvn_component` | 40 | `language` |
+| `qvn_channel` | 72 | `provider` |
+| `qvn_scan_status` | 64 | `generation` |
+| `qvn_scan_band` | 24 | `services` |
+| `qvn_channel_guide` | 24 | `name` |
+| `qvn_guide_event` | 56 | `extended_description` |
+| `qvn_guide_rating` | 16 | `country` |
+| `qvn_clock_comparison` | 32 | `observed` |
+| `qvn_guide_refresh_status` | 56 | `events` |
+| `qvn_signal_reading` | 64 | `quality` |
+
+The header asserts each size with `QVN_STATIC_ASSERT`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
+
+## Error codes
+
+The numbers, the names of the constants and the codes of this table never change. A positive status is one plus the position of its `Error` value, and `code_of` and `qvn_status_code` give the same text, the one the HTTP interface writes in its refusals. A new refusal takes the next value, the next number and a new code.
+
+| C++ value | C status | Number | Code |
+|---|---|---|---|
+| `Error::invalid_option` | `QVN_STATUS_INVALID_OPTION` | 1 | `option.invalid` |
+| `Error::unknown_backend` | `QVN_STATUS_UNKNOWN_BACKEND` | 2 | `backend.unknown` |
+| `Error::backend_unavailable` | `QVN_STATUS_BACKEND_UNAVAILABLE` | 3 | `backend.unavailable` |
+| `Error::unknown_plan` | `QVN_STATUS_UNKNOWN_PLAN` | 4 | `band_plan.unknown_plan` |
+| `Error::invalid_plan_table` | `QVN_STATUS_INVALID_PLAN_TABLE` | 5 | `band_plan.invalid` |
+| `Error::unknown_channel` | `QVN_STATUS_UNKNOWN_CHANNEL` | 6 | `channel.unknown` |
+| `Error::tuner_busy` | `QVN_STATUS_TUNER_BUSY` | 7 | `tuner.busy` |
+| `Error::no_signal` | `QVN_STATUS_NO_SIGNAL` | 8 | `tuner.no_signal` |
+| `Error::tuner_gone` | `QVN_STATUS_TUNER_GONE` | 9 | `tuner.gone` |
+| `Error::tuner_failed` | `QVN_STATUS_TUNER_FAILED` | 10 | `tuner.failed` |
+| `Error::plp_required` | `QVN_STATUS_PLP_REQUIRED` | 11 | `tuner.plp_required` |
+| `Error::plp_unsupported` | `QVN_STATUS_PLP_UNSUPPORTED` | 12 | `tuner.plp_unsupported` |
+| `Error::cancelled` | `QVN_STATUS_CANCELLED` | 13 | `tuner.cancelled` |
+| `Error::scan_already_running` | `QVN_STATUS_SCAN_ALREADY_RUNNING` | 14 | `scan.already_running` |
+| `Error::scan_generation_exhausted` | `QVN_STATUS_SCAN_GENERATION_EXHAUSTED` | 15 | `scan.generation_exhausted` |
+| `Error::scan_persistence_refused` | `QVN_STATUS_SCAN_PERSISTENCE_REFUSED` | 16 | `scan.persistence_refused` |
+| `Error::scan_worker_unavailable` | `QVN_STATUS_SCAN_WORKER_UNAVAILABLE` | 17 | `scan.worker_unavailable` |
+| `Error::recording_disabled` | `QVN_STATUS_RECORDING_DISABLED` | 18 | `recording.disabled` |
+| `Error::lease_unknown` | `QVN_STATUS_LEASE_UNKNOWN` | 19 | `lease.unknown` |
+| `Error::lease_channel_mismatch` | `QVN_STATUS_LEASE_CHANNEL_MISMATCH` | 20 | `lease.channel_mismatch` |
+| `Error::unknown_device` | `QVN_STATUS_UNKNOWN_DEVICE` | 21 | `device.unknown` |
+| `Error::passport_unavailable` | `QVN_STATUS_PASSPORT_UNAVAILABLE` | 22 | `device.passport_unavailable` |
+| `Error::listen_failed` | `QVN_STATUS_LISTEN_FAILED` | 23 | `server.listen_failed` |
+| `Error::guide_refresh_running` | `QVN_STATUS_GUIDE_REFRESH_RUNNING` | 24 | `guide.refresh_running` |
+| `Error::guide_refresh_empty_lineup` | `QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP` | 25 | `guide.refresh_empty_lineup` |
+| `Error::guide_refresh_worker_unavailable` | `QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE` | 26 | `guide.refresh_worker_unavailable` |
+
+Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
+
+## The compiler
+
+| Target | Guarantee |
+|---|---|
+| Windows x64 and Linux, the C++ interface and the payload | Built with GCC 16.2. Any other compiler, clang for Windows on Arm among them, is at the risk of the person who uses it. |
+| macOS | The payload is built with AppleClang, which the platform requires. |
+| C interface | Any compiler for C11 or C23, or C++, on a 64-bit target; the header includes only `stdint.h`. |
+
+The guarantee on GCC 16.2 is the one the C++ interface needs, since its binary form depends on the compiler and the standard library. The C interface does not depend on either.
+
 ## Deprecation
 
-A function, constant or field is deprecated in a minor release: the header marks it, the changelog names it under Deprecated, and it keeps working until the next major release removes it. Nothing a documented use depends on is removed in a minor release.
+A function, constant or field is deprecated in a minor release: the header marks it, the changelog names it under Deprecated, and it keeps working until the next major release removes it. Nothing a documented use depends on is removed in a minor release. A deprecated item is removed no sooner than the next major version, whose changelog lists it under Removed. Nothing is deprecated in 0.9.0.
 
 ## What the C interface leaves out
 
