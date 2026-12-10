@@ -9,8 +9,8 @@ source=${1:?Folder of the TSDuck checkout}
 pin=${2:?File naming the pinned revision}
 revision=$(tr -d '[:space:]' < "$pin")
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-. "$(dirname "$0")/build-jobs.sh"
-jobs=$(qvn_build_jobs)
+. "$(dirname "$0")/image-jobs.sh"
+jobs=$(qvn_machine_jobs)
 
 mkdir -p "$source"
 if [[ -z "$(ls -A "$source")" ]]; then

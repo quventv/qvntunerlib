@@ -329,6 +329,11 @@ try {
     Assert-NativeManifest $stage @('qvntuner.exe')
     Complete-NativePackageStage $stage $destination
     Require ((Test-Path -LiteralPath $destination) -and -not (Test-Path -LiteralPath $stage)) 'Atomic publish failed'; $cases++
+    Assert-HostedDriverVersion 'qvnusbdvb 0.2.2' '0.2.2'; $cases++
+    Refuses {Assert-HostedDriverVersion 'qvnusbdvb 0.2.1' '0.2.2'} 'a driver of another version' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion 'usage: qvnusbdvb probe' '0.2.2'} 'a program that prints its usage' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion '' '0.2.2'} 'a program that says nothing' 'version mismatch'
+    Refuses {Assert-HostedDriverVersion 'qvnusbdvb 0.2.2' '0.2'} 'an expected value that is no version' 'is not a version'
     $shell=(Get-Process -Id $PID).Path
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     # A shell that has to start gets a wide deadline.

@@ -18,6 +18,9 @@ param(
     [string] $TsduckForkRoot, [string] $TsduckRevisionFile,
     [string] $SigningIdentity, [string] $NotaryProfile,
     [string] $HostedDriver,
+    # The version the driver at HostedDriverRevision says of itself, which the package checks, and its revision.
+    [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')] [string] $HostedDriverVersion,
+    [ValidatePattern('^[0-9a-f]{40}$')] [string] $HostedDriverRevision,
     # The MSYS2 environment that built a Windows host; it names the runtime's licences and the machine of the bridges.
     [string] $WindowsEnvironment = 'UCRT64'
 )
@@ -27,6 +30,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (($SigningIdentity -or $NotaryProfile) -and -not $Rid.StartsWith('osx-')) { throw 'Distribution signing applies to macOS payloads' }
 if ($NotaryProfile -and -not $SigningIdentity) { throw 'Notarization needs a signing identity' }
 if ($Rid.StartsWith('osx-') -ne [bool]$HostedDriver) { throw 'The hosted tuner driver belongs to every macOS payload and to no other' }
+if ([bool]$HostedDriver -and (-not $HostedDriverVersion -or -not $HostedDriverRevision)) { throw 'The hosted tuner driver needs its version and its revision' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw 'Executable is not a file' }
 if (($Rid.StartsWith('win-') -ne $IsWindows) -or ($Rid.StartsWith('linux-') -ne $IsLinux) -or ($Rid.StartsWith('osx-') -ne $IsMacOS)) { throw 'RID does not match the packaging OS' }
@@ -333,6 +337,7 @@ try {
     if ((Invoke-NativeProbe $packaged '--version') -cne "qvntuner $productVersion") { throw 'Packaged product version mismatch' }
     Assert-NativeBuildInfo (Invoke-NativeProbe $packaged '--build-info') $productVersion $SourceCommit
     if ((Invoke-NativeProbe $packaged '--check-runtime') -cne 'runtime ready') { throw 'Packaged backend runtime probe failed' }
+    if ($IsMacOS) { Assert-HostedDriverVersion (Invoke-NativeProbe (Join-Path $folder 'qvnusbdvb') '--version') $HostedDriverVersion }
     if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -match '^crashpad_handler') { throw 'Crashpad must not be packaged' }
     $submission = if ($NotaryProfile) { Invoke-MacNotarization $folder $NotaryProfile }
     $names = [string[]]@($files.Keys)
@@ -349,6 +354,7 @@ try {
     }
     if ($bridgeMetadata) { $tools.bridgeCompiler = $bridgeMetadata.Compiler }
     $tools.tsduckRevision = $tsduckRevision
+    if ($IsMacOS) { $tools.hostedDriver = [ordered]@{ version=$HostedDriverVersion; revision=$HostedDriverRevision } }
     $manifest = [ordered]@{schema=1;repository='https://github.com/quventv/qvntunerlib';rid=$Rid;sourceCommit=$SourceCommit;
         version=$productVersion;apiVersion=1;tools=$tools;files=@();closure=@()}
     if ($IsLinux) {

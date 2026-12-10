@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory)] [string] $TsduckRevisionFile,
     [Parameter(Mandatory)] [string] $OpenSslPrefix,
     [Parameter(Mandatory)] [string] $HostedDriver,
+    [Parameter(Mandatory)] [string] $HostedDriverVersion,
+    [Parameter(Mandatory)] [string] $HostedDriverRevision,
     [version] $MinimumMacOS = [version]'14.0',
     [string] $SigningIdentity,
     [string] $NotaryProfile
@@ -36,5 +38,7 @@ $package = @{
     SigningIdentity = $SigningIdentity
     NotaryProfile = $NotaryProfile
     HostedDriver = $HostedDriver
+    HostedDriverVersion = $HostedDriverVersion
+    HostedDriverRevision = $HostedDriverRevision
 }
 & (Join-Path $PSScriptRoot '../PackageNative.ps1') @package

@@ -14,6 +14,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Changed
 - Write the C of the project, the example, the smoke test of the shared library and the consumer of the package, in C23 (`nullptr`, `bool`, `constexpr`, `[[nodiscard]]`, empty initialisers). The header of the C interface needs C23, or C++: it uses `static_assert`, marks every function that returns a status `[[nodiscard]]` and gives the statuses the type of `qvn_status`; the layout of the structures and the exported names are unchanged.
 - Compile the project as C++23 on every compiler, with no step up to C++26 where one is offered; a precondition is always reported to the contract handler of the library, never to the contracts of a newer standard.
+- Check that the USB driver in the macOS package reports the version it was built from, and record that version and its revision in the manifest.
+- Suppress the stop flag race of libhdhomerun in the ThreadSanitizer run, with its reason in `tests/tsan.supp`; the race is in the library, which writes the flag before it joins the thread that reads it.
 
 ### Added
 - Install the library with `cmake --install`: the shared library of the C interface, the archives and headers of the C++ interface, `qvntunerConfig.cmake` with its version file (any version of the same major number), `qvntuner.pc`, and the targets `qvntuner::c_api`, `qvntuner::qvntuner` and `qvntuner::server`. A test installs the build and compiles a project outside the tree against it, in C and in C++. The shared library is installed with `$ORIGIN` (`@loader_path` on macOS) in its search path, and the bridges with the files the build stages beside its own programs.

@@ -115,7 +115,7 @@ the same kind is removed, and the host is built afresh in the work folder.
 | curl, zlib, libedit, libc++ | the system |
 
 Every reference that is not to the system reads `@loader_path/<file>`, no run path remains, and
-`manifest.json` states how each file is signed.
+`manifest.json` states how each file is signed, and under `tools.hostedDriver` the version and the revision of the driver. Packaging runs the packaged `qvnusbdvb --version` and refuses a payload whose driver says another version than the one `build-macos.sh` states beside the revision it pins.
 
 | Environment of `build-macos.sh` | Signature | `manifest.json` |
 |---|---|---|

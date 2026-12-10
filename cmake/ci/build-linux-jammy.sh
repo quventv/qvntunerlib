@@ -20,7 +20,13 @@ test_jobs=$(qvn_preset_test_jobs "$jobs" "$preset_divisor")
 export VCPKG_MAX_CONCURRENCY="$jobs"
 rid=$(qvn_rid_for_machine "$(uname -m)")
 qvn_assert_clean_checkout /src "$revision"
-if [[ "$preset_package" == 1 ]]; then
+incremental=${QVN_INCREMENTAL:-0}
+[[ "$incremental" =~ ^[01]$ ]]
+if [[ "$incremental" == 1 ]]; then
+    # The tree and the build of the preset stay between revisions; a package is never built over them.
+    [[ "$preset_package" == 0 ]]
+    work=$(qvn_prepare_incremental_work /work "$preset")
+elif [[ "$preset_package" == 1 ]]; then
     work=$(qvn_prepare_revision_work /work "$revision")
     mkdir -p /work/payloads
 else
@@ -28,7 +34,7 @@ else
 fi
 export HOME="$work/home"
 mkdir -p "$HOME"
-git config --global --add safe.directory /src
+git config --global --get-all safe.directory | grep -qx /src || git config --global --add safe.directory /src
 
 baseline=$(python3 -c 'import json; print(json.load(open("/src/vcpkg.json"))["builtin-baseline"])')
 [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
