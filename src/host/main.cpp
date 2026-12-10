@@ -215,7 +215,8 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
     host::LoggerTelemetry telemetry(log, log_failures);
     application::BackendRequest request{options->device, options->lock_wait};
-    request.diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
+    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
+    request.diagnostics = diagnostics;
     const auto made = catalogue.make(options->backend, std::move(request));
     if (!made) {
         SPDLOG_LOGGER_ERROR(log, "{}", made.error());
@@ -283,11 +284,11 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     const auto probe = host::PlatformDeviceProbe().make();
     delivery::NativeApiFrontend::RouteGroups groups;
     if (probe) {
-        groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, log));
+        groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, diagnostics));
     } else {
         SPDLOG_LOGGER_INFO(log, "This platform reads no tuner passport.");
     }
-    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, log,
+    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, diagnostics,
         delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
     const auto api_port = api.start(options->listen, options->api_port);
     if (!api_port) {
@@ -295,7 +296,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         return 1;
     }
 #if defined(QVN_HAS_SATIP_FRONTEND)
-    delivery::SatIpFrontend satip(streams, signal, log);
+    delivery::SatIpFrontend satip(streams, signal, diagnostics);
     std::optional<delivery::SatIpDeviceDescription> satip_description;
     std::unique_ptr<delivery::SatIpDescriptionFrontend> satip_http;
     std::optional<std::uint16_t> satip_http_port;
@@ -310,7 +311,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
             SPDLOG_LOGGER_ERROR(log, "The SAT>IP frontend has no supported carrier plan.");
             return 2;
         }
-        satip_http = std::make_unique<delivery::SatIpDescriptionFrontend>(*satip_description, log);
+        satip_http = std::make_unique<delivery::SatIpDescriptionFrontend>(*satip_description, diagnostics);
         const auto description_port = satip_http->start(options->listen, options->satip_description_port);
         if (!description_port) {
             SPDLOG_LOGGER_ERROR(log, "The SAT>IP description could not be served: {}.", delivery::code_of(description_port.error()));
@@ -325,14 +326,14 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     }
 #endif
     delivery::HdHomeRunFrontend frontend(
-        delivery::DeviceIdentity{std::format("{:08X}", options->device_id), options->name, "", backend.tuners()}, lineup, streams, streams, scans, log);
+        delivery::DeviceIdentity{std::format("{:08X}", options->device_id), options->name, "", backend.tuners()}, lineup, streams, streams, scans, diagnostics);
     const auto port = frontend.start(options->listen, options->port);
     if (!port) {
         SPDLOG_LOGGER_ERROR(log, "The device could not be served: {}.", delivery::code_of(port.error()));
         return 1;
     }
 
-    delivery::HdHomeRunDiscoveryResponder discovery(delivery::HdHomeRunDiscovery(options->device_id, static_cast<std::uint8_t>(backend.tuners())), *port, log);
+    delivery::HdHomeRunDiscoveryResponder discovery(delivery::HdHomeRunDiscovery(options->device_id, static_cast<std::uint8_t>(backend.tuners())), *port, diagnostics);
     if (options->discovery && !discovery.start("0.0.0.0", delivery::HdHomeRunDiscovery::port)) {
         SPDLOG_LOGGER_WARN(log, "Discovery is off: clients add the device by its address.");
     }

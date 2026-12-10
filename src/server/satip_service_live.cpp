@@ -17,17 +17,17 @@ public:
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
         if (!options.satip.has_value()) { return {}; }
-        frontend_ = std::make_unique<qvn::delivery::SatIpFrontend>(roles.multiplexes, roles.signal, roles.log);
+        frontend_ = std::make_unique<qvn::delivery::SatIpFrontend>(roles.multiplexes, roles.signal, roles.diagnostics);
         const auto rtsp_port = frontend_->start(options.listen, options.satip->rtsp_port);
-        if (!rtsp_port) { return FrontendRefusal().of(roles.diagnostics, "SAT>IP", rtsp_port.error()); }
+        if (!rtsp_port) { return FrontendRefusal().of(*roles.diagnostics, "SAT>IP", rtsp_port.error()); }
         description_ = qvn::delivery::SatIpDeviceDescription::make(options.device_id, options.name, *rtsp_port, roles.carrier_plan, roles.backend.tuners());
         if (!description_) {
-            roles.diagnostics.error("server.satip", "The SAT>IP frontend has no supported carrier plan.");
+            roles.diagnostics->error("server.satip", "The SAT>IP frontend has no supported carrier plan.");
             return std::unexpected(Error::invalid_option);
         }
-        description_frontend_ = std::make_unique<qvn::delivery::SatIpDescriptionFrontend>(*description_, roles.log);
+        description_frontend_ = std::make_unique<qvn::delivery::SatIpDescriptionFrontend>(*description_, roles.diagnostics);
         const auto http_port = description_frontend_->start(options.listen, options.satip->description_port);
-        if (!http_port) { return FrontendRefusal().of(roles.diagnostics, "SAT>IP description", http_port.error()); }
+        if (!http_port) { return FrontendRefusal().of(*roles.diagnostics, "SAT>IP description", http_port.error()); }
         if (options.discovery.has_value()) { announce(roles, options, *http_port); }
         return {};
     }
@@ -36,7 +36,7 @@ private:
     void announce(const qvn::session::Roles& roles, const ServerOptions& options, std::uint16_t http_port)
     {
         announcement_.emplace(*description_, options.listen, http_port);
-        if (!announcement_->started()) { roles.diagnostics.warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
+        if (!announcement_->started()) { roles.diagnostics->warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
     }
 
     std::unique_ptr<qvn::delivery::SatIpFrontend> frontend_;

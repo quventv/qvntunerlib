@@ -10,7 +10,7 @@ public:
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
         if (!options.satip.has_value()) { return {}; }
-        roles.diagnostics.error("server.satip", "This build does not contain the SAT>IP frontend.");
+        roles.diagnostics->error("server.satip", "This build does not contain the SAT>IP frontend.");
         return std::unexpected(Error::invalid_option);
     }
 };

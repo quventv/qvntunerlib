@@ -28,10 +28,10 @@ public:
     /// @param streams The viewer stream role; it outlives the frontend.
     /// @param recordings The recording stream role; it outlives the frontend.
     /// @param scans Where the scan of the device stands; it outlives the frontend.
-    /// @param logger The logger of the host.
+    /// @param diagnostics The port of the host.
     /// @param bounds The bounds of each channel stream.
     HdHomeRunFrontend(DeviceIdentity device, const application::LineupSource& lineup, application::ChannelStreams& streams, application::RecordingLeases& recordings,
-        const application::ScanStatusSource& scans, std::shared_ptr<spdlog::logger> logger, HdHomeRunStreamBounds bounds = {});
+        const application::ScanStatusSource& scans, std::shared_ptr<application::Diagnostics> diagnostics, HdHomeRunStreamBounds bounds = {});
 
     ~HdHomeRunFrontend() override;
 

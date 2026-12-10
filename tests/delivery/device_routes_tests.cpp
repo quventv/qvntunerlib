@@ -2,16 +2,16 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <httplib.h>
-#include <spdlog/sinks/base_sink.h>
-#include <spdlog/sinks/ostream_sink.h>
-#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/device_passport_documents.hpp"
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
+#include "recording_diagnostics.hpp"
 
 using namespace qvn;
 using application::TunerError;
@@ -65,26 +65,26 @@ private:
     int port_ = 0;
 };
 
-/// @brief Fails on every line it is given.
-class ThrowingSink final : public spdlog::sinks::base_sink<std::mutex> {
-protected:
-    void sink_it_(const spdlog::details::log_msg&) override { throw std::runtime_error("fixture sink failure"); }
-    void flush_() override {}
-};
-
-/// @brief Holds a logger that keeps its lines, and the inventory and the probe a group reads.
+/// @brief Holds a port that keeps its lines, and the inventory and the probe a group reads.
 struct Rig {
     Rig()
     {
-        logger->set_level(spdlog::level::trace);
+        diagnostics->take_from(application::DiagnosticLevel::trace);
         devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
     }
 
-    std::ostringstream lines;
-    std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("devices", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
+    /// @brief Gets every line the group wrote as text: the level in brackets, the site, the message.
+    [[nodiscard]] std::string lines() const
+    {
+        std::string text;
+        for (const auto& line : diagnostics->lines()) { text += "[" + std::string(application::name_of(line.level)) + "] " + line.site + ": " + line.message + "\n"; }
+        return text;
+    }
+
+    std::shared_ptr<testing::RecordingDiagnostics> diagnostics = std::make_shared<testing::RecordingDiagnostics>();
     testing::SettableDevices devices;
     ScriptedProbe probe;
-    delivery::DeviceRoutes routes{devices, probe, logger};
+    delivery::DeviceRoutes routes{devices, probe, diagnostics};
 };
 
 } // namespace
@@ -150,7 +150,7 @@ TEST_CASE("A failed inventory is a service refusal with the tuner code and the p
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.busy"})");
     CHECK(rig.probe.calls == 0);
-    CHECK(rig.lines.str().find("inventory tuner.busy") != std::string::npos);
+    CHECK(rig.lines().find("inventory tuner.busy") != std::string::npos);
 }
 
 TEST_CASE("An inventory that throws is a failure of the tuner and is logged as an error", "[delivery][devices][passport]")
@@ -165,8 +165,8 @@ TEST_CASE("An inventory that throws is a failure of the tuner and is logged as a
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.probe.calls == 0);
-    CHECK(rig.lines.str().find("[error]") != std::string::npos);
-    CHECK(rig.lines.str().find("fixture inventory failure") != std::string::npos);
+    CHECK(rig.lines().find("[error]") != std::string::npos);
+    CHECK(rig.lines().find("fixture inventory failure") != std::string::npos);
 }
 
 TEST_CASE("A probe that fails is a service refusal with the tuner code", "[delivery][devices][passport]")
@@ -180,7 +180,7 @@ TEST_CASE("A probe that fails is a service refusal with the tuner code", "[deliv
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.gone"})");
-    CHECK(rig.lines.str().find("[warning]") != std::string::npos);
+    CHECK(rig.lines().find("[warning]") != std::string::npos);
 }
 
 TEST_CASE("A probe that throws is a failure of the tuner and is logged as an error", "[delivery][devices][passport]")
@@ -194,8 +194,8 @@ TEST_CASE("A probe that throws is a failure of the tuner and is logged as an err
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
-    CHECK(rig.lines.str().find("[error]") != std::string::npos);
-    CHECK(rig.lines.str().find("fixture probe failure") != std::string::npos);
+    CHECK(rig.lines().find("[error]") != std::string::npos);
+    CHECK(rig.lines().find("fixture probe failure") != std::string::npos);
 }
 
 TEST_CASE("The log names a tuner by its position and never by its device node", "[delivery][devices][passport]")
@@ -208,7 +208,7 @@ TEST_CASE("The log names a tuner by its position and never by its device node", 
     rig.probe.result = std::unexpected(TunerError::busy);
     static_cast<void>(served.get("/api/v1/devices/1/capabilities"));
 
-    const auto text = rig.lines.str();
+    const auto text = rig.lines();
     CHECK(text.find("tuner 0") != std::string::npos);
     CHECK(text.find("tuner 1") != std::string::npos);
     CHECK(text.find("adapter") == std::string::npos);
@@ -230,7 +230,7 @@ TEST_CASE("The group is logged by one fixed route name", "[delivery][devices][pa
     CHECK_FALSE(rig.routes.log_route(request));
 }
 
-TEST_CASE("A group without a logger is refused", "[delivery][devices][passport]")
+TEST_CASE("A group without a diagnostics port is refused", "[delivery][devices][passport]")
 {
     testing::SettableDevices devices;
     ScriptedProbe probe;
@@ -238,15 +238,12 @@ TEST_CASE("A group without a logger is refused", "[delivery][devices][passport]"
     CHECK_THROWS_AS(delivery::DeviceRoutes(devices, probe, nullptr), std::invalid_argument);
 }
 
-TEST_CASE("A logger that throws does not change the answer of a route", "[delivery][devices][passport]")
+TEST_CASE("The answer of a route is the same whether the port takes its lines or none", "[delivery][devices][passport]")
 {
-    auto logger = std::make_shared<spdlog::logger>("throwing", std::make_shared<ThrowingSink>());
-    logger->set_level(spdlog::level::trace);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("fixture log failure"); });
     testing::SettableDevices devices;
     devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
     ScriptedProbe probe;
-    delivery::DeviceRoutes routes(devices, probe, logger);
+    delivery::DeviceRoutes routes(devices, probe, std::make_shared<application::SilentDiagnostics>());
     Served served(routes);
 
     const auto served_passport = served.get("/api/v1/devices/0/capabilities");

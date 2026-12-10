@@ -22,9 +22,9 @@ public:
     /// @brief Makes an opt-in RTSP frontend over the shared tuner and its signal readings.
     /// @param streams The shared multiplex viewer role.
     /// @param signal The role providing tuner signal readings.
-    /// @param logger The host logger.
+    /// @param diagnostics The port of the host.
     /// @param options The RTSP lifecycle options.
-    SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<spdlog::logger> logger, SatIpFrontendOptions options = {});
+    SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, SatIpFrontendOptions options = {});
     /// @brief Stops the serving runtime.
     ~SatIpFrontend() override;
 

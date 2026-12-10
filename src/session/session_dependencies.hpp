@@ -2,8 +2,6 @@
 
 #include <memory>
 
-#include <spdlog/logger.h>
-
 #include "application/band_plan_registry.hpp"
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
@@ -30,10 +28,8 @@ struct SessionDependencies {
     NotNull<std::unique_ptr<application::RecordingLeaseIds>> ids;
     /// @brief The plans a scan may ask.
     NotNull<std::shared_ptr<const application::BandPlanRegistry>> plans;
-    /// @brief Receives the lines the session and the server write about their own life and their faults.
+    /// @brief Receives the lines the session, the server and its frontends write.
     NotNull<std::shared_ptr<application::Diagnostics>> diagnostics;
-    /// @brief Receives the lines of the frontends, which write to a logger until they take the diagnostics port.
-    NotNull<std::shared_ptr<spdlog::logger>> log;
     /// @brief Gives the instants the waits of the session end at.
     NotNull<std::shared_ptr<const application::SteadyClock>> clock;
     /// @brief Reads what a tuner can do; none where the platform has no probe.

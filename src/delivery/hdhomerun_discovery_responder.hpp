@@ -6,7 +6,7 @@
 #include <string>
 #include <thread>
 
-#include <spdlog/logger.h>
+#include "application/diagnostics.hpp"
 
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/hdhomerun_discovery.hpp"
@@ -25,9 +25,9 @@ public:
     /// @brief Makes the responder of one device.
     /// @param codec What reads a request and writes the reply.
     /// @param http_port The port the device serves its documents on, named in every reply.
-    /// @param logger Where the start, the stop and each answer are logged.
+    /// @param diagnostics Where the start, the stop and each answer are written.
     /// @param budget The answers given in each window of time; a request past it gets none.
-    HdHomeRunDiscoveryResponder(HdHomeRunDiscovery codec, std::uint16_t http_port, std::shared_ptr<spdlog::logger> logger,
+    HdHomeRunDiscoveryResponder(HdHomeRunDiscovery codec, std::uint16_t http_port, std::shared_ptr<application::Diagnostics> diagnostics,
         application::RateWindow budget = default_budget);
 
     /// @brief Stops answering.
@@ -50,7 +50,7 @@ private:
 
     HdHomeRunDiscovery codec_;
     std::uint16_t http_port_;
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     application::RateWindow budget_;
     std::unique_ptr<UdpSocket> socket_;
     std::jthread answering_;

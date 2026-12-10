@@ -9,14 +9,13 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <spdlog/sinks/ostream_sink.h>
 #include <thread>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/spdlog.h>
 
 #include "adapters/satip/satip_session.hpp"
 #include "application/band_plan_registry.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "adapters/satip/satip_signal.hpp"
 #include "adapters/satip/satip_status.hpp"
 #include "application/tuned_channel_streams.hpp"
@@ -27,12 +26,20 @@
 #include "delivery/satip_transport.hpp"
 #include "delivery/satip_reception_report.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
-#include "rejecting_log_sink.hpp"
+#include "recording_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
+
+/// @brief Writes what a port took as text, one line each: the level name, then the message.
+std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
+{
+    std::string text;
+    for (const auto& line : diagnostics.lines()) { text += std::string(application::name_of(line.level)) + " " + line.message + "\n"; }
+    return text;
+}
 
 /// @brief Publishes whole TS packets until reception stops.
 class Reception final : public application::MultiplexStream {
@@ -101,7 +108,7 @@ private:
 
 struct Rig {
     Rig() : sharing(1, 100ms), factory(signal), streams(lineup, sharing, factory, ids, 128 * 1024),
-        frontend(streams, signal, spdlog::default_logger())
+        frontend(streams, signal, std::make_shared<application::SilentDiagnostics>())
     {
         lineup.replace({channel(1, first), channel(2, second)});
     }
@@ -258,11 +265,7 @@ TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed
     REQUIRE(recording);
     auto recorded = rig.streams.open(1, recording->id);
     REQUIRE(recorded);
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::trace);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    delivery::SatIpFrontend frontend(rig.streams, rig.signal, logger);
+    delivery::SatIpFrontend frontend(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 2s);
@@ -302,7 +305,7 @@ TEST_CASE("The real SAT>IP client shares a reception with a native recording and
     const auto port = rig.frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     CHECK_FALSE(rig.frontend.start("127.0.0.1", 0));
-    delivery::SatIpFrontend occupied(rig.streams, rig.signal, spdlog::default_logger());
+    delivery::SatIpFrontend occupied(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     CHECK_FALSE(occupied.start("127.0.0.1", *port));
     adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s);
     REQUIRE(viewer.present());
@@ -365,7 +368,7 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
     CHECK(alive.starts_with("NOTIFY * HTTP/1.1\r\n"));
     CHECK(alive.find("NTS: ssdp:alive\r\n") != alive.npos);
     CHECK(alive.find("LOCATION: http://192.0.2.1:5004/satip.xml") != alive.npos);
-    delivery::SatIpDescriptionFrontend description(*device, spdlog::default_logger());
+    delivery::SatIpDescriptionFrontend description(*device, std::make_shared<application::SilentDiagnostics>());
     auto port = description.start("127.0.0.1", 0);
     REQUIRE(port);
     httplib::Client client("127.0.0.1", *port);
@@ -499,7 +502,7 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
     Rig rig;
-    delivery::SatIpFrontend short_lived(rig.streams, rig.signal, spdlog::default_logger(), {.reclamation = 1s});
+    delivery::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
     const auto port = short_lived.start("127.0.0.1", 0);
     REQUIRE(port);
     RtpPorts receivers;
@@ -537,17 +540,15 @@ TEST_CASE("An internal viewer factory exception is forwarded once without its te
         }
     } streams;
     application::SignalBoard signal(1);
-    std::ostringstream messages;
-    const auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
-    logger->set_pattern("%l %v");
-    delivery::SatIpFrontend frontend(streams, signal, logger);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    delivery::SatIpFrontend frontend(streams, signal, diagnostics);
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
     adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 1s);
     CHECK_FALSE(viewer.start(carrier));
     frontend.stop();
-    const auto log = messages.str();
+    const auto log = text_of(*diagnostics);
 #if defined(_WIN32) && !defined(_MSC_VER)
     const std::string_view expected = "error SAT>IP bridge internal failure:";
 #else
@@ -561,16 +562,14 @@ TEST_CASE("An internal viewer factory exception is forwarded once without its te
 
 TEST_CASE("Unknown extreme SAT>IP wire statuses are refused before enum conversion", "[satip][server]")
 {
-    std::ostringstream messages;
-    spdlog::logger logger("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
-    logger.set_pattern("%v");
+    qvn::testing::RecordingDiagnostics diagnostics;
     const auto smallest = (std::numeric_limits<std::int32_t>::min)();
     const auto largest = (std::numeric_limits<std::int32_t>::max)();
-    CHECK(adapters::SatIpStatus().tuner(smallest, &logger) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().tuner(largest, &logger) == application::TunerError::failed);
+    CHECK(adapters::SatIpStatus().tuner(smallest, &diagnostics) == application::TunerError::failed);
+    CHECK(adapters::SatIpStatus().tuner(largest, &diagnostics) == application::TunerError::failed);
     CHECK(adapters::SatIpStatus().channel(smallest) == application::ChannelOpenError::failed);
     CHECK(adapters::SatIpStatus().stream(largest) == application::StreamEnd::source_ended);
-    const auto log = messages.str();
+    const auto log = text_of(diagnostics);
     const auto first = log.find("Unknown SAT>IP ABI status");
     REQUIRE(first != log.npos);
     CHECK(log.find("Unknown SAT>IP ABI status", first + 1) == log.npos);
@@ -643,9 +642,8 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
         bool first_ = true;
     } streams(rig.streams);
     rig.signal.publish(0, {true, std::nullopt, std::nullopt});
-    std::ostringstream messages;
-    const auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
-    delivery::SatIpFrontend frontend(streams, rig.signal, logger);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    delivery::SatIpFrontend frontend(streams, rig.signal, diagnostics);
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto origin = std::format("rtsp://127.0.0.1:{}", *port);
@@ -660,11 +658,11 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
     healthy.stop();
     frontend.stop();
 #if defined(_WIN32) && !defined(_MSC_VER)
-    CHECK(messages.str().find("bridge.transport_read_failed") != std::string::npos);
+    CHECK(text_of(*diagnostics).find("bridge.transport_read_failed") != std::string::npos);
 #else
-    CHECK(messages.str().find("SAT>IP transport reading failed.") != std::string::npos);
+    CHECK(text_of(*diagnostics).find("SAT>IP transport reading failed.") != std::string::npos);
 #endif
-    CHECK(messages.str().find("fixture transport diagnostic") == std::string::npos);
+    CHECK(text_of(*diagnostics).find("fixture transport diagnostic") == std::string::npos);
 }
 
 TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[satip][server]")
@@ -679,6 +677,7 @@ TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[
 }
 
 namespace {
+
 
 /// @brief Makes the description of a device with two systems, as the compiled `uk` plan holds.
 delivery::SatIpDeviceDescription uk_device()

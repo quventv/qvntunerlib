@@ -3,7 +3,6 @@
 #include <array>
 #include <algorithm>
 #include <format>
-#include <spdlog/spdlog.h>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -93,9 +92,9 @@ int status_of(application::BandPlanError error) noexcept
 
 NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup,
     ScanDesk scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
-    std::shared_ptr<spdlog::logger> logger,
+    std::shared_ptr<application::Diagnostics> diagnostics,
     std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
-    : HttpDeliveryFrontend(std::move(logger)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
+    : HttpDeliveryFrontend(std::move(diagnostics)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
       devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
 {
     if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
@@ -126,13 +125,13 @@ void NativeApiFrontend::mount(httplib::Server& server)
     for (const auto& group : groups_) { group->mount(server, token_); }
     server.Get("/api/v1/guide.xml", [this](const httplib::Request&, httplib::Response& response) {
         const std::string document = guide_.document();
-        diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "The guide was served: {} bytes.", document.size()); });
+        diagnostics().debug("native.guide_was_served", "The guide was served: {} bytes.", document.size());
         response.set_content(document, "application/xml; charset=utf-8");
     });
     server.Get("/api/v1/health", [this](const httplib::Request&, httplib::Response& response) {
         const auto origin = code_of(lineup_.origin());
         if (origin == "unknown") {
-            diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "The lineup returned an unknown origin."); });
+            diagnostics().error("native.lineup_returned_an", "The lineup returned an unknown origin.");
             JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "lineup.unknown");
             return;
         }
@@ -163,13 +162,13 @@ void NativeApiFrontend::mount(httplib::Server& server)
     server.Get("/api/v1/devices", [this](const httplib::Request&, httplib::Response& response) {
         std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
         try { devices = devices_.list(); }
-        catch (...) { diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "Tuner enumeration could not complete."); }); }
+        catch (...) { diagnostics().error("native.tuner_enumeration_could_not", "Tuner enumeration could not complete."); }
         if (!devices) {
-            diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "Tuner inventory failed: {}.", application::code_of(devices.error())); });
+            diagnostics().warning("native.tuner_inventory_failed", "Tuner inventory failed: {}.", application::code_of(devices.error()));
             JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));
             return;
         }
-        diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "{} tuners were listed.", devices->size()); });
+        diagnostics().debug("native.tuners_were_listed", "{} tuners were listed.", devices->size());
         std::string document = "[";
         for (const application::TunerDevice& device : *devices) {
             if (document.size() > 1) {
@@ -193,7 +192,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
         // A stream holds a worker: streams are capped.
         if (signal_streams_.fetch_add(1) >= most_signal_streams) {
             signal_streams_.fetch_sub(1);
-            diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A signal stream was refused: {} are open.", most_signal_streams); });
+            diagnostics().info("native.signal_stream_was", "A signal stream was refused: {} are open.", most_signal_streams);
             JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "signal.busy");
             return;
         }
@@ -207,7 +206,7 @@ void NativeApiFrontend::mount(httplib::Server& server)
                 const std::string event = ServerSentEvents().data(signal_document());
                 return sink.write(event.data(), event.size());
             } catch (...) {
-                diagnostic([&] { SPDLOG_LOGGER_ERROR(&log(), "Signal stream could not continue."); });
+                diagnostics().error("native.signal_stream_could_not", "Signal stream could not continue.");
                 return false;
             }
         }, [this](bool) { signal_streams_.fetch_sub(1); });
@@ -264,14 +263,14 @@ void NativeApiFrontend::mount(httplib::Server& server)
         }
         const auto asked = ScanRequestDocuments().plan(request.body);
         if (!asked) {
-            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan request was refused: {}.", code_of(asked.error())); });
+            diagnostics().debug("native.scan_request_was", "A scan request was refused: {}.", code_of(asked.error()));
             JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, code_of(asked.error()));
             return;
         }
         if (!start_scan(*asked, response)) {
             return;
         }
-        diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A scan was started."); });
+        diagnostics().info("native.scan_was_started", "A scan was started.");
         response.status = httplib::StatusCode::Accepted_202;
         JsonReply(response).document(described(scans_.control().status()));
     });
@@ -290,13 +289,13 @@ bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httpl
     } else {
         const auto& choice = scans_.choice();
         if (!choice) {
-            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan of a named plan was asked of a device that cannot choose one."); });
+            diagnostics().debug("native.scan_of_a", "A scan of a named plan was asked of a device that cannot choose one.");
             JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "scan.plan_unavailable");
             return false;
         }
         const auto made = choice->registry.make(*plan);
         if (!made) {
-            diagnostic([&] { SPDLOG_LOGGER_DEBUG(&log(), "A scan plan was refused: {}.", application::code_of(made.error())); });
+            diagnostics().debug("native.scan_plan_was", "A scan plan was refused: {}.", application::code_of(made.error()));
             JsonReply(response).refuse(status_of(made.error()), application::code_of(made.error()));
             return false;
         }
@@ -304,7 +303,7 @@ bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httpl
         started = choice->control.start(*made);
     }
     if (started) { return true; }
-    diagnostic([&] { SPDLOG_LOGGER_INFO(&log(), "A scan was not started: {}.", application::code_of(started.error())); });
+    diagnostics().info("native.scan_was_not", "A scan was not started: {}.", application::code_of(started.error()));
     JsonReply(response).refuse(status_of(started.error()), application::code_of(started.error()));
     return false;
 }
@@ -312,7 +311,7 @@ bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httpl
 bool NativeApiFrontend::permits_scan(const httplib::Request& request, httplib::Response& response) const
 {
     if (TokenGate(token_).admits(request, response, "scan.disabled")) { return true; }
-    diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "A scan control request without the token was refused."); });
+    diagnostics().warning("native.scan_control_request", "A scan control request without the token was refused.");
     return false;
 }
 

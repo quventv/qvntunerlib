@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
@@ -36,7 +37,7 @@ struct Served {
     Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {}, Plans plans_offered = Plans::configured_only)
         : signal(tuners), api(guide, lineup,
               plans_offered == Plans::named ? qvn::delivery::ScanDesk(scans, scans, plans) : qvn::delivery::ScanDesk(scans),
-              recordings, std::move(token), signal, devices, std::make_shared<spdlog::logger>("test"),
+              recordings, std::move(token), signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               NativeApiFrontend::default_signal_pace, std::move(failures))
     {
         port = api.start("127.0.0.1", 0).value();

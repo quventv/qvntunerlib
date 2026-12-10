@@ -45,14 +45,14 @@ public:
     /// @param token The secret a request that changes state carries; when empty such requests are refused.
     /// @param signal The readings of the tuners; it outlives this object.
     /// @param devices The tuners of the machine; it outlives this object.
-    /// @param logger The logger requests are written to.
+    /// @param diagnostics The port requests are written to.
     /// @param signal_pace The time between two events of the signal stream.
     /// @param log_failures The optional reader of the host's logger failure count.
     /// @param groups The route groups of other areas; none may be null.
     /// @exception std::invalid_argument A group is null.
     NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, ScanDesk scans, application::RecordingLeases& recordings,
         std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
-        std::shared_ptr<spdlog::logger> logger,
+        std::shared_ptr<application::Diagnostics> diagnostics,
         std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
         RouteGroups groups = {});
 

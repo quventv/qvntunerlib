@@ -10,9 +10,9 @@ class SatIpDescriptionFrontend final : public HttpDeliveryFrontend {
 public:
     /// @brief Makes the description endpoint.
     /// @param device The description of the server.
-    /// @param logger The host logger.
-    SatIpDescriptionFrontend(const SatIpDeviceDescription& device, std::shared_ptr<spdlog::logger> logger)
-        : HttpDeliveryFrontend(std::move(logger)), document_(device.xml()) {}
+    /// @param diagnostics The port of the host.
+    SatIpDescriptionFrontend(const SatIpDeviceDescription& device, std::shared_ptr<application::Diagnostics> diagnostics)
+        : HttpDeliveryFrontend(std::move(diagnostics)), document_(device.xml()) {}
     ~SatIpDescriptionFrontend() override { stop(); }
 
 protected:

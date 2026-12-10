@@ -26,7 +26,7 @@ namespace {
 qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles)
 {
     qvn::delivery::NativeApiFrontend::RouteGroups groups;
-    if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.inventory, *roles.probe, roles.log)); }
+    if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.inventory, *roles.probe, roles.diagnostics)); }
     return groups;
 }
 
@@ -43,8 +43,8 @@ struct Server::State {
           roles(*held.roles),
           tuners(announced),
           api(roles.guide, roles.lineup, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
-              roles.signal, roles.inventory, roles.log, qvn::delivery::NativeApiFrontend::default_signal_pace, {}, groups_of(roles)),
-          hdhomerun(identity_of(roles, options), roles.lineup, roles.channels, roles.recordings, roles.scan_status, roles.log),
+              roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, {}, groups_of(roles)),
+          hdhomerun(identity_of(roles, options), roles.lineup, roles.channels, roles.recordings, roles.scan_status, roles.diagnostics),
           satip(SatIpServiceMaker().make())
     {
     }
@@ -61,27 +61,27 @@ struct Server::State {
     std::expected<void, Error> start_native(const ServerOptions& options)
     {
         const auto bound = api.start(options.listen, options.api_port);
-        if (!bound) { return FrontendRefusal().of(roles.diagnostics, "native interface", bound.error()); }
+        if (!bound) { return FrontendRefusal().of(*roles.diagnostics, "native interface", bound.error()); }
         api_port = *bound;
-        roles.diagnostics.info("server.native", "The native interface listens on port {}.", api_port);
+        roles.diagnostics->info("server.native", "The native interface listens on port {}.", api_port);
         return {};
     }
 
     std::expected<void, Error> start_hdhomerun(const ServerOptions& options)
     {
         const auto bound = hdhomerun.start(options.listen, options.port);
-        if (!bound) { return FrontendRefusal().of(roles.diagnostics, "HDHomeRun", bound.error()); }
+        if (!bound) { return FrontendRefusal().of(*roles.diagnostics, "HDHomeRun", bound.error()); }
         port = *bound;
-        roles.diagnostics.info("server.hdhomerun", "The HDHomeRun frontend listens on port {}.", port);
+        roles.diagnostics->info("server.hdhomerun", "The HDHomeRun frontend listens on port {}.", port);
         return {};
     }
 
     std::expected<void, Error> start_discovery(const ServerOptions& options)
     {
         if (!options.discovery) { return {}; }
-        discovery.emplace(qvn::delivery::HdHomeRunDiscovery(options.device_id, tuners.count()), port, roles.log);
+        discovery.emplace(qvn::delivery::HdHomeRunDiscovery(options.device_id, tuners.count()), port, roles.diagnostics);
         if (!discovery->start(options.discovery->address, qvn::delivery::HdHomeRunDiscovery::port)) {
-            roles.diagnostics.warning("server.discovery", "Discovery is off: clients add the device by its address.");
+            roles.diagnostics->warning("server.discovery", "Discovery is off: clients add the device by its address.");
         }
         return {};
     }
@@ -105,14 +105,14 @@ Server& Server::operator=(Server&& other) noexcept = default;
 
 Server::~Server()
 {
-    if (state_) { state_->roles.diagnostics.info("server.stopped", "The server is stopping."); }
+    if (state_) { state_->roles.diagnostics->info("server.stopped", "The server is stopping."); }
 }
 
 std::expected<Server, Error> Server::start(Session& session, const ServerOptions& options)
 {
     const auto held = SessionAccess().hold(session);
     if (!held) { return std::unexpected(Error::invalid_option); }
-    auto& diagnostics = held->roles->diagnostics;
+    auto& diagnostics = *held->roles->diagnostics;
     return qvn::session::FaultBoundary(diagnostics).refusing("server start", Error::listen_failed, [&]() -> std::expected<Server, Error> {
         const auto announced = StartRequirements().met(options, held->roles->backend.tuners(), diagnostics);
         if (!announced) { return std::unexpected(announced.error()); }

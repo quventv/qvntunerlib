@@ -10,9 +10,9 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 
 #include "adapters/tsduck/tsduck_decoding.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
@@ -168,10 +168,8 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
     application::MultiplexSharing sharing(1, 200ms);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, factory, ids, 64 * packet_size);
-    std::ostringstream logs;
-    auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(logs));
     const qvn::testing::ScriptedScans scans;
-    delivery::HdHomeRunFrontend frontend({"10AB12CD", "Fixture", "", 1}, lineup, streams, streams, scans, logger);
+    delivery::HdHomeRunFrontend frontend({"10AB12CD", "Fixture", "", 1}, lineup, streams, streams, scans, std::make_shared<qvn::application::SilentDiagnostics>());
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port.has_value());
     ClientCapture first, second;

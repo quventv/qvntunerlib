@@ -5,12 +5,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
+#include "recording_diagnostics.hpp"
 #include "refusal.hpp"
-#include "rejecting_log_sink.hpp"
 #include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 
 using namespace qvn::delivery;
@@ -21,7 +20,15 @@ namespace {
 const auto& any_tuner = qvn::testing::HdHomeRunWireFixture::any_tuner;
 
 struct Rig {
-    Rig() { logger->set_level(spdlog::level::trace); }
+    Rig() { diagnostics->take_from(qvn::application::DiagnosticLevel::trace); }
+
+    /// @brief Gets the text of every line the responder wrote, the message of each on a line of its own.
+    [[nodiscard]] std::string written() const
+    {
+        std::string text;
+        for (const auto& line : diagnostics->lines()) { text += line.message + "\n"; }
+        return text;
+    }
 
     /// @brief Sends a discovery request and waits for its response.
     /// @param port The responder port.
@@ -35,11 +42,9 @@ struct Rig {
         return client.receive(wait, from);
     }
 
-    std::ostringstream written;
-    std::shared_ptr<spdlog::logger> logger =
-        std::make_shared<spdlog::logger>("test", std::make_shared<spdlog::sinks::ostream_sink_mt>(written));
+    std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     HdHomeRunDiscovery codec{0x10AB12CD, 2};
-    HdHomeRunDiscoveryResponder responder{codec, 5004, logger};
+    HdHomeRunDiscoveryResponder responder{codec, 5004, diagnostics};
     UdpSocket client;
 };
 
@@ -82,7 +87,7 @@ TEST_CASE("Requests past the answer budget get no reply, and a stranger's datagr
 {
     Rig rig;
     REQUIRE(rig.client.bind("127.0.0.1", 0).has_value());
-    HdHomeRunDiscoveryResponder bounded{rig.codec, 5004, rig.logger, qvn::application::RateWindow{2, std::chrono::hours(1)}};
+    HdHomeRunDiscoveryResponder bounded{rig.codec, 5004, rig.diagnostics, qvn::application::RateWindow{2, std::chrono::hours(1)}};
     const auto port = bounded.start("127.0.0.1", 0).value();
     auto flipped = any_tuner;
     flipped[5] ^= 0x01;
@@ -95,21 +100,21 @@ TEST_CASE("Requests past the answer budget get no reply, and a stranger's datagr
     CHECK_FALSE(rig.ask(port, any_tuner, 300).has_value());
 
     bounded.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("past the answer budget"));
+    CHECK_THAT(rig.written(), ContainsSubstring("past the answer budget"));
 }
 
 TEST_CASE("A discovery port that is taken is reported, and a malformed address binds nothing", "[delivery][discovery][socket]")
 {
     Rig rig;
     const auto port = rig.responder.start("127.0.0.1", 0).value();
-    HdHomeRunDiscoveryResponder second{rig.codec, 5004, rig.logger};
-    HdHomeRunDiscoveryResponder third{rig.codec, 5004, rig.logger};
+    HdHomeRunDiscoveryResponder second{rig.codec, 5004, rig.diagnostics};
+    HdHomeRunDiscoveryResponder third{rig.codec, 5004, rig.diagnostics};
 
     CHECK(refusal_of(second.start("127.0.0.1", port)) == FrontendError::bind_failed);
     CHECK(refusal_of(third.start("not an address", 0)) == FrontendError::bind_failed);
     CHECK(refusal_of(rig.responder.start("127.0.0.1", 0)) == FrontendError::already_started);
     rig.responder.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("could not bind"));
+    CHECK_THAT(rig.written(), ContainsSubstring("could not bind"));
 }
 
 TEST_CASE("A stopped responder gives its port back and can start again", "[delivery][discovery][socket]")
@@ -154,17 +159,15 @@ TEST_CASE("The UDP helper refuses invalid address strings and impossible wait or
     CHECK_FALSE(socket.send(std::vector<std::uint8_t>(65508), *destination));
 }
 
-TEST_CASE("A failed discovery diagnostic does not stop the responder or escape its destruction", "[delivery][discovery][socket]")
+TEST_CASE("The responder answers and stops cleanly, and no line is lost to a formatting failure", "[delivery][discovery][socket]")
 {
     Rig rig;
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    rig.logger->sinks() = {sink};
-    rig.logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
     REQUIRE(rig.client.bind("127.0.0.1", 0));
     const auto port = rig.responder.start("127.0.0.1", 0);
     REQUIRE(port);
     CHECK(rig.ask(*port, any_tuner).has_value());
     CHECK(rig.ask(*port, any_tuner).has_value());
     CHECK_NOTHROW(rig.responder.stop());
-    CHECK(sink->attempts() >= 4);
+    CHECK(rig.diagnostics->lost() == 0);
+    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::info, "discovery.hdhomerun_discovery_stopped") == 1);
 }

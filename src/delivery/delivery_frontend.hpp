@@ -10,7 +10,8 @@
 #include <utility>
 
 #include <httplib.h>
-#include <spdlog/logger.h>
+
+#include "application/diagnostics.hpp"
 
 namespace qvn::delivery {
 
@@ -55,25 +56,18 @@ public:
     void stop();
 
 protected:
-    /// @brief Makes a frontend that logs through a logger.
-    /// @param logger The logger of the host.
-    explicit DeliveryFrontend(std::shared_ptr<spdlog::logger> logger);
+    /// @brief Makes a frontend that writes its lines to a diagnostics port.
+    /// @param diagnostics The port of the host.
+    /// @exception std::invalid_argument The port is null.
+    explicit DeliveryFrontend(std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Gets the name the frontend is logged by.
     /// @return A short constant name.
     [[nodiscard]] virtual std::string_view name() const = 0;
 
-    /// @brief Gets the logger of the host.
-    /// @return The logger.
-    [[nodiscard]] spdlog::logger& log() const noexcept { return *logger_; }
-
-    /// @brief Contains diagnostic delivery failures without changing the protocol outcome.
-    /// @param action The synchronous logging operation.
-    template<typename Action>
-    void diagnostic(Action&& action) const noexcept
-    {
-        try { std::forward<Action>(action)(); } catch (...) { /* Logging is a side channel. */ }
-    }
+    /// @brief Gets the port of the host.
+    /// @return The port, which never throws and never changes the answer of a request.
+    [[nodiscard]] application::Diagnostics& diagnostics() const noexcept { return *diagnostics_; }
 
     /// @brief Binds and starts the protocol transport.
     [[nodiscard]] virtual std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) = 0;
@@ -81,7 +75,7 @@ protected:
     virtual void shutdown() = 0;
 
 private:
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     bool started_ = false;
 };
 

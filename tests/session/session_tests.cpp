@@ -598,7 +598,7 @@ TEST_CASE("A required part of a session cannot be null", "[session][facade][prec
     const testing::PreconditionTrap trap;
 
     CHECK_THROWS_AS(qvn::session::NotNull<std::unique_ptr<application::Telemetry>>(nullptr), testing::PreconditionViolation);
-    CHECK_THROWS_AS(qvn::session::NotNull<std::shared_ptr<spdlog::logger>>(nullptr), testing::PreconditionViolation);
+    CHECK_THROWS_AS(qvn::session::NotNull<std::shared_ptr<application::Diagnostics>>(nullptr), testing::PreconditionViolation);
     CHECK_NOTHROW(qvn::session::NotNull<std::shared_ptr<int>>(std::make_shared<int>(3)));
 }
 
@@ -667,6 +667,5 @@ TEST_CASE("The roles of a session each answer as the part they stand for", "[ses
     CHECK(roles->plans.names() == std::vector<std::string_view>{"one"});
     CHECK(roles->carrier_plan.groups().size() == 1);
     CHECK(roles->guide.document().find("<tv") != std::string::npos);
-    CHECK(roles->log != nullptr);
-    CHECK(&roles->diagnostics == state->diagnostics.get());
+    CHECK(roles->diagnostics.get() == state->diagnostics.get());
 }

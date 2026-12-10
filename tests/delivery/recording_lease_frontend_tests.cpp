@@ -9,7 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
-#include <spdlog/sinks/ostream_sink.h>
+#include "recording_diagnostics.hpp"
 
 #include "loopback_http_peer.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
@@ -130,15 +130,22 @@ private:
 
 struct Rig {
     explicit Rig(std::string secret)
-        : api(guide, lineup, scans, recordings, std::move(secret), signal, devices, logger),
-          hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, logger)
+        : api(guide, lineup, scans, recordings, std::move(secret), signal, devices, diagnostics),
+          hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, diagnostics)
     {
-        logger->set_level(spdlog::level::debug);
+        diagnostics->take_from(qvn::application::DiagnosticLevel::debug);
         api_port = api.start("127.0.0.1", 0).value();
         hdhr_port = hdhr.start("127.0.0.1", 0).value();
     }
-    std::ostringstream output;
-    std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("recordings", std::make_shared<spdlog::sinks::ostream_sink_mt>(output));
+    std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+
+    /// @brief Gets the message of every line written, one on each line of the text.
+    [[nodiscard]] std::string output() const
+    {
+        std::string text;
+        for (const auto& line : diagnostics->lines()) { text += line.message + "\n"; }
+        return text;
+    }
     Guide guide;
     Lineup lineup;
     Scans scans;
@@ -200,7 +207,7 @@ TEST_CASE("Recording lease HTTP documents follow the shared contract and never l
     }
     rig.api.stop();
     rig.hdhr.stop();
-    CHECK(rig.output.str().find(fixed_id) == std::string::npos);
+    CHECK(rig.output().find(fixed_id) == std::string::npos);
     CHECK(rig.recordings.list().empty());
     CHECK(rig.viewers.opened == 0);
 }
@@ -349,7 +356,7 @@ TEST_CASE("An unrecognized HTTP path is never copied verbatim into the log", "[d
     CHECK(response->status == 404);
     rig.api.stop();
     rig.hdhr.stop();
-    CHECK(rig.output.str().find("private-placeholder") == std::string::npos);
+    CHECK(rig.output().find("private-placeholder") == std::string::npos);
 }
 
 TEST_CASE("An HDHomeRun stream stays alive through a four second pause in a local reader", "[delivery][hostile]")

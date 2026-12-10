@@ -12,7 +12,6 @@ namespace qvntuner {
 
 Session::State::State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan)
     : diagnostics(std::move(dependencies.diagnostics).take()),
-      log(std::move(dependencies.log).take()),
       clock(std::move(dependencies.clock).take()),
       backend(std::move(dependencies.backend).take()),
       persistence(std::move(dependencies.persistence).take()),
@@ -33,7 +32,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(), .plans = *plans,
-          .carrier_plan = *default_plan, .backend = *backend, .diagnostics = *diagnostics, .log = log}
+          .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics}
 {
     lineup.replace_restored(persistence->load());
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());

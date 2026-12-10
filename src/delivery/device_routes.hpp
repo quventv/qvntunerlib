@@ -5,10 +5,8 @@
 #include <regex>
 #include <string_view>
 
-#include <spdlog/spdlog.h>
-
 #include "application/device_capability_probe.hpp"
-#include "delivery/diagnostic_channel.hpp"
+#include "application/diagnostics.hpp"
 #include "delivery/route_group.hpp"
 
 namespace qvn::delivery {
@@ -19,9 +17,10 @@ public:
     /// @brief Makes the group.
     /// @param devices The inventory whose ordinals the routes use; it must outlive the group.
     /// @param probe Reads the passport of a device; it must outlive the group.
-    /// @param logger The logger of the host.
-    /// @exception std::invalid_argument The logger is null.
-    DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe, std::shared_ptr<spdlog::logger> logger);
+    /// @param diagnostics The port the routes write their lines to.
+    /// @exception std::invalid_argument The port is null.
+    DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe,
+        std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `GET /api/v1/devices/<n>/capabilities`, where `<n>` is the position of the device in `GET /api/v1/devices`.
     /// @param server The server of the native interface.
@@ -35,9 +34,8 @@ private:
 
     const application::DeviceInventory& devices_;
     const application::DeviceCapabilityProbe& probe_;
-    std::shared_ptr<spdlog::logger> logger_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     std::regex capabilities_;
-    DiagnosticChannel diagnostic_;
 };
 
 } // namespace qvn::delivery

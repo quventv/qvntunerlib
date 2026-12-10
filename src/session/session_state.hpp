@@ -8,7 +8,6 @@
 #include <string_view>
 #include <vector>
 
-#include <spdlog/logger.h>
 
 #include "application/carrier_plan.hpp"
 #include "application/diagnostics.hpp"
@@ -67,7 +66,6 @@ struct qvntuner::Session::State {
     [[nodiscard]] std::expected<std::vector<qvn::application::TunerDevice>, Error> inventory_entries() const;
 
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;
-    std::shared_ptr<spdlog::logger> log;
     std::shared_ptr<const qvn::application::SteadyClock> clock;
     std::unique_ptr<qvn::application::TunerBackend> backend;
     std::unique_ptr<qvn::application::LineupPersistence> persistence;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <format>
 #include <atomic>
 #include <chrono>
@@ -11,11 +12,11 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
-#include "rejecting_log_sink.hpp"
 #include "native_api_doubles.hpp"
+#include "recording_diagnostics.hpp"
 #include "settable_lineup.hpp"
 
 using qvn::delivery::NativeApiFrontend;
@@ -25,8 +26,9 @@ namespace {
 constexpr const char* secret = "0123456789abcdef";
 
 struct Served {
-    explicit Served(std::string token = secret, std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("test"))
-        : api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::move(logger), std::chrono::milliseconds(5))
+    explicit Served(std::string token = secret,
+        std::shared_ptr<qvn::application::Diagnostics> diagnostics = std::make_shared<qvn::application::SilentDiagnostics>())
+        : api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::move(diagnostics), std::chrono::milliseconds(5))
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -323,15 +325,16 @@ TEST_CASE("The devices are listed with what they receive, as the machine has the
 
 TEST_CASE("The HTTP frontend reports an internal provider failure without exposing its diagnostic text", "[delivery][api]")
 {
-    std::ostringstream logged;
-    Served served(secret, std::make_shared<spdlog::logger>("fixture", std::make_shared<spdlog::sinks::ostream_sink_mt>(logged)));
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    Served served(secret, diagnostics);
     { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = true; }
     httplib::Client client("127.0.0.1", served.port);
     const auto failure = client.Get("/api/v1/guide.xml");
     REQUIRE(failure);
     CHECK(failure->status == 500);
     CHECK(failure->body == R"({"code":"frontend.failed"})");
-    CHECK(logged.str().find("The native API request failed: fixture private diagnostic.") != std::string::npos);
+    const auto lines = diagnostics->lines();
+    REQUIRE(std::ranges::any_of(lines, [](const auto& line) { return line.message == "The native API request failed: fixture private diagnostic."; }));
     { const std::scoped_lock lock(served.guide.mutex); served.guide.fail = false; }
     const auto healthy = client.Get("/api/v1/guide.xml");
     REQUIRE(healthy);
@@ -339,13 +342,9 @@ TEST_CASE("The HTTP frontend reports an internal provider failure without exposi
     CHECK(healthy->body == "<tv/>");
 }
 
-TEST_CASE("A native scan response preserves its outcome when the diagnostic receiver fails", "[delivery][api]")
+TEST_CASE("A native scan response is the same whether the port takes its lines or none", "[delivery][api]")
 {
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::trace);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    Served served(secret, logger);
+    Served served(secret, std::make_shared<qvn::application::SilentDiagnostics>());
     httplib::Client client("127.0.0.1", served.port);
     const auto guide = client.Get("/api/v1/guide.xml");
     REQUIRE(guide);
@@ -357,7 +356,6 @@ TEST_CASE("A native scan response preserves its outcome when the diagnostic rece
     REQUIRE(accepted);
     CHECK(accepted->status == 202);
     CHECK(served.scans.started == 1u);
-    CHECK(sink->attempts() > 3);
 }
 
 TEST_CASE("An unavailable signal event provider ends only the affected HTTP response", "[delivery][api]")
@@ -375,7 +373,7 @@ TEST_CASE("An unavailable signal event provider ends only the affected HTTP resp
     qvn::testing::ScriptedScans scans;
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
-    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<spdlog::logger>("fixture"));
+    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>());
     const auto port = api.start("127.0.0.1", 0);
     REQUIRE(port);
     httplib::Client client("127.0.0.1", *port);
@@ -407,16 +405,15 @@ public:
 
 TEST_CASE("A route group is served beside the native routes, asks for the token and is logged by its own name", "[delivery][api][group]")
 {
-    std::ostringstream lines;
-    auto logger = std::make_shared<spdlog::logger>("groups", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
-    logger->set_level(spdlog::level::trace);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(qvn::application::DiagnosticLevel::trace);
     qvn::testing::SettableGuide guide;
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::application::SignalBoard signal{1};
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
-    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, logger, std::chrono::milliseconds(5), {},
+    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, diagnostics, std::chrono::milliseconds(5), {},
         {std::make_shared<ProbeGroup>()});
     httplib::Client client("127.0.0.1", api.start("127.0.0.1", 0).value());
 
@@ -438,8 +435,9 @@ TEST_CASE("A route group is served beside the native routes, asks for the token 
     CHECK(changed->status == 204);
     REQUIRE(health);
     CHECK(health->status == 200);
-    CHECK(lines.str().find("/api/v1/probe") != std::string::npos);
-    CHECK(lines.str().find("<unmatched>") == std::string::npos);
+    const auto written = diagnostics->lines();
+    CHECK(std::ranges::any_of(written, [](const auto& line) { return line.message.find("/api/v1/probe") != std::string::npos; }));
+    CHECK(std::ranges::none_of(written, [](const auto& line) { return line.message.find("<unmatched>") != std::string::npos; }));
 }
 
 TEST_CASE("A null route group is refused when the frontend is made", "[delivery][api][group]")
@@ -451,7 +449,7 @@ TEST_CASE("A null route group is refused when the frontend is made", "[delivery]
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
 
-    CHECK_THROWS_AS(NativeApiFrontend(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<spdlog::logger>("null"),
+    CHECK_THROWS_AS(NativeApiFrontend(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
         std::chrono::milliseconds(5), {}, {nullptr}), std::invalid_argument);
 }
 

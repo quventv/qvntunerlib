@@ -289,7 +289,6 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
         .plans = NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
             std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value())),
         .diagnostics = NotNull<std::shared_ptr<application::Diagnostics>>(state->diagnostics),
-        .log = NotNull<std::shared_ptr<spdlog::logger>>(std::make_shared<spdlog::logger>("session-test")),
         .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>())};
 }
 /// @brief Opens a session over dependencies, and stops the case when that fails.

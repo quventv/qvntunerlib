@@ -19,7 +19,6 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
-#include <spdlog/spdlog.h>
 
 namespace qvn::delivery {
 namespace {
@@ -29,8 +28,8 @@ constexpr std::size_t frame_size = 7 * domain::transport_packet_size;
 
 class TransportSource final : public FramedSource {
 public:
-    TransportSource(UsageEnvironment& environment, std::unique_ptr<application::ChannelStream> stream, SatIpPids pids, std::function<void()> ended, spdlog::logger& logger)
-        : FramedSource(environment), stream_(std::move(stream)), pids_(std::move(pids)), ended_(std::move(ended)), logger_(logger) {}
+    TransportSource(UsageEnvironment& environment, std::unique_ptr<application::ChannelStream> stream, SatIpPids pids, std::function<void()> ended, application::Diagnostics& diagnostics)
+        : FramedSource(environment), stream_(std::move(stream)), pids_(std::move(pids)), ended_(std::move(ended)), diagnostics_(diagnostics) {}
     ~TransportSource() override { envir().taskScheduler().unscheduleDelayedTask(nextTask()); }
 
 private:
@@ -83,8 +82,7 @@ private:
             }
         } catch (...) {
             closing = true;
-            try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP transport reading failed."); }
-            catch (...) { /* The failed stream still needs to close. */ }
+            diagnostics_.error("satip.sat_ip_transport_reading", "SAT>IP transport reading failed.");
         }
         if (closing) { finish(); return; }
         afterGetting(this);
@@ -93,7 +91,7 @@ private:
     std::unique_ptr<application::ChannelStream> stream_;
     SatIpPids pids_;
     std::function<void()> ended_;
-    spdlog::logger& logger_;
+    application::Diagnostics& diagnostics_;
     std::vector<std::uint8_t> kept_;
     std::size_t offset_ = 0;
 };
@@ -101,8 +99,8 @@ private:
 class TransportSubsession final : public OnDemandServerMediaSubsession {
 public:
     TransportSubsession(UsageEnvironment& environment, application::MultiplexView view, SatIpPids pids,
-        const application::SignalReadings& signal, SatIpReceptionParameters report, std::function<void()> ended, spdlog::logger& logger)
-        : OnDemandServerMediaSubsession(environment, False), view_(std::move(view)), pids_(std::move(pids)), signal_(signal), report_(std::move(report)), ended_(std::move(ended)), logger_(logger) {}
+        const application::SignalReadings& signal, SatIpReceptionParameters report, std::function<void()> ended, application::Diagnostics& diagnostics)
+        : OnDemandServerMediaSubsession(environment, False), view_(std::move(view)), pids_(std::move(pids)), signal_(signal), report_(std::move(report)), ended_(std::move(ended)), diagnostics_(diagnostics) {}
     ~TransportSubsession() override { cancel_announcement(); }
     void release_pending() noexcept { view_.stream.reset(); }
 
@@ -110,7 +108,7 @@ private:
     FramedSource* createNewStreamSource(unsigned session_id, unsigned& bitrate) override
     {
         bitrate = 30'000;
-        return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_, logger_);
+        return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_, diagnostics_);
     }
 
     RTPSink* createNewRTPSink(Groupsock* groupsock, unsigned char, FramedSource*) override
@@ -164,8 +162,7 @@ private:
             static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
             announcement_ = envir().taskScheduler().scheduleDelayedTask(500'000, scheduled, this);
         } catch (...) {
-            try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP signal reporting failed."); }
-            catch (...) { /* The failed session still needs to close. */ }
+            diagnostics_.error("satip.sat_ip_signal_reporting", "SAT>IP signal reporting failed.");
             cancel_announcement();
             if (ended_) { ended_(); }
         }
@@ -176,7 +173,7 @@ private:
     const application::SignalReadings& signal_;
     SatIpReceptionParameters report_;
     std::function<void()> ended_;
-    spdlog::logger& logger_;
+    application::Diagnostics& diagnostics_;
     TaskToken announcement_ = nullptr;
     void* token_ = nullptr;
 };
@@ -199,15 +196,15 @@ private:
 struct SessionState {
     application::MultiplexStreams& streams;
     const application::SignalReadings& signal;
-    spdlog::logger& logger;
+    application::Diagnostics& diagnostics;
     unsigned sessions = 0;
 };
 
 class SatIpServer final : public RTSPServer {
 public:
     SatIpServer(UsageEnvironment& environment, int socket, Port port, application::MultiplexStreams& streams,
-        const application::SignalReadings& signal, spdlog::logger& logger, unsigned reclamation)
-        : RTSPServer(environment, socket, -1, port, nullptr, reclamation), state_(std::make_shared<SessionState>(SessionState{streams, signal, logger}))
+        const application::SignalReadings& signal, application::Diagnostics& diagnostics, unsigned reclamation)
+        : RTSPServer(environment, socket, -1, port, nullptr, reclamation), state_(std::make_shared<SessionState>(SessionState{streams, signal, diagnostics}))
     {
         disableStreamingRTPOverTCP();
     }
@@ -278,15 +275,13 @@ private:
             try {
                 view = state_->streams.open_multiplex(*tuning->multiplex);
             } catch (...) {
-                try { SPDLOG_LOGGER_ERROR(&state_->logger, "SAT>IP viewer creation failed."); }
-                catch (...) { /* Preserve the named refusal. */ }
+                state_->diagnostics.error("satip.sat_ip_viewer_creation", "SAT>IP viewer creation failed.");
             }
             if (view && (!view->stream || view->tuner >= state_->signal.tuners())) {
                 view = std::unexpected(application::ChannelOpenError::failed);
             }
             if (!view) {
-                try { SPDLOG_LOGGER_DEBUG(&state_->logger, "SAT>IP viewer refused: {}.", application::code_of(view.error())); }
-                catch (...) { /* Preserve the named refusal. */ }
+                state_->diagnostics.debug("satip.sat_ip_viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 setRTSPResponse(connection, view.error() == application::ChannelOpenError::tuner_busy
                     ? "503 Service Unavailable" : "404 Not Found");
                 schedule_end();
@@ -295,7 +290,7 @@ private:
             const auto name = std::format("stream={}", fOurSessionId);
             adapters::MediumOwner<ServerMediaSession> media(ServerMediaSession::createNew(envir(), name.c_str(), "SAT>IP", "Quven tuner"));
             adapters::MediumOwner<TransportSubsession> subsession(new TransportSubsession(envir(), std::move(*view),
-                std::move(tuning->pids), state_->signal, std::move(tuning->report), [this] { schedule_end(); }, state_->logger));
+                std::move(tuning->pids), state_->signal, std::move(tuning->report), [this] { schedule_end(); }, state_->diagnostics));
             if (!media || !media->addSubsession(subsession.get())) {
                 setRTSPResponse(connection, "500 Internal Server Error");
                 schedule_end();
@@ -412,8 +407,8 @@ private:
 
 class SatIpFrontend::Runtime final {
 public:
-    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, spdlog::logger& logger, SatIpFrontendOptions options)
-        : streams_(streams), signal_(signal), logger_(logger), options_(options) {}
+    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, application::Diagnostics& diagnostics, SatIpFrontendOptions options)
+        : streams_(streams), signal_(signal), diagnostics_(diagnostics), options_(options) {}
     ~Runtime()
     {
         worker_.request_stop();
@@ -430,7 +425,7 @@ public:
         if (socket < 0) {
             return std::nullopt;
         }
-        server_.reset(new SatIpServer(runtime_.environment(), socket, port, streams_, signal_, logger_, static_cast<unsigned>(options_.reclamation.count())));
+        server_.reset(new SatIpServer(runtime_.environment(), socket, port, streams_, signal_, diagnostics_, static_cast<unsigned>(options_.reclamation.count())));
         worker_ = std::jthread([this](std::stop_token stop) {
             try {
                 while (!stop.stop_requested()) {
@@ -440,8 +435,7 @@ public:
                     catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
                 }
             } catch (...) {
-                try { SPDLOG_LOGGER_ERROR(&logger_, "SAT>IP serving worker failed."); }
-                catch (...) { /* Closing the server releases all viewer claims. */ }
+                diagnostics_.error("satip.sat_ip_serving_worker", "SAT>IP serving worker failed.");
                 server_.reset();
             }
         });
@@ -452,15 +446,15 @@ private:
     UdpSocket winsock_;
     application::MultiplexStreams& streams_;
     const application::SignalReadings& signal_;
-    spdlog::logger& logger_;
+    application::Diagnostics& diagnostics_;
     SatIpFrontendOptions options_;
     adapters::Live555Environment runtime_;
     adapters::MediumOwner<SatIpServer> server_;
     std::jthread worker_;
 };
 
-SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<spdlog::logger> logger, SatIpFrontendOptions options)
-    : DeliveryFrontend(std::move(logger)), streams_(streams), signal_(signal), options_(options) {}
+SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, SatIpFrontendOptions options)
+    : DeliveryFrontend(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
 
 SatIpFrontend::~SatIpFrontend() { stop(); }
 
@@ -470,14 +464,13 @@ std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::strin
         return std::unexpected(FrontendError::bind_failed);
     }
     try {
-        auto runtime = std::make_unique<Runtime>(streams_, signal_, log(), options_);
+        auto runtime = std::make_unique<Runtime>(streams_, signal_, diagnostics(), options_);
         const auto bound = runtime->start(host, port);
         if (!bound) { return std::unexpected(FrontendError::bind_failed); }
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
-        try { SPDLOG_LOGGER_ERROR(&log(), "SAT>IP runtime could not start."); }
-        catch (...) { /* Preserve the named startup refusal. */ }
+        diagnostics().error("satip.runtime_not_started", "SAT>IP runtime could not start.");
         return std::unexpected(FrontendError::bind_failed);
     }
 }

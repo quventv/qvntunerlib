@@ -2,8 +2,6 @@
 
 #include <memory>
 
-#include <spdlog/logger.h>
-
 #include "application/band_plan_registry.hpp"
 #include "application/carrier_plan.hpp"
 #include "application/channel_streams.hpp"
@@ -52,10 +50,8 @@ struct Roles {
     const application::CarrierPlan& carrier_plan;
     /// @brief The backend, for the number of its tuners.
     const application::TunerBackend& backend;
-    /// @brief The port the session and the server write their lines to.
-    application::Diagnostics& diagnostics;
-    /// @brief The logger of the session, for the frontends that write to a logger.
-    const std::shared_ptr<spdlog::logger>& log;
+    /// @brief The port the session, the server and the frontends write their lines to.
+    const std::shared_ptr<application::Diagnostics>& diagnostics;
 };
 
 } // namespace qvn::session

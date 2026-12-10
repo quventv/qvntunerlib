@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "application/silent_diagnostics.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "hdhomerun_wire_fixture.hpp"
@@ -276,7 +277,7 @@ private:
     HdHomeRunWireFixture wire_;
     delivery::UdpSocket video_socket_;
     delivery::HdHomeRunDiscoveryResponder discovery_{delivery::HdHomeRunDiscovery(0x10AB12C5, 2), 5004,
-        std::make_shared<spdlog::logger>("fake")};
+        std::make_shared<application::SilentDiagnostics>()};
     Socket listener_ = invalid;
     std::atomic<bool> busy_{false};
     std::atomic<bool> omit_lock_{false};

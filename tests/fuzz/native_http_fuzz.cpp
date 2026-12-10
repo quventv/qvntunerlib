@@ -1,3 +1,4 @@
+#include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "frontend_probe.hpp"
 #include "frontend_roles.hpp"
@@ -18,7 +19,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         qvn::application::SignalBoard signal{1};
         Devices devices;
         NativeApiFrontend frontend{guide, lineup, scans, recordings, std::string(token), signal, devices,
-            std::make_shared<spdlog::logger>("fuzz"), std::chrono::milliseconds::zero()};
+            std::make_shared<qvn::application::SilentDiagnostics>(), std::chrono::milliseconds::zero()};
         FrontendProbe probe{frontend};
     };
     static Rig rig;

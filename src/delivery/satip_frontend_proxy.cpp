@@ -8,7 +8,6 @@
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_status.hpp"
 
-#include <spdlog/spdlog.h>
 
 namespace qvn::delivery {
 using adapters::SatIpBridge;
@@ -22,8 +21,8 @@ using namespace std::chrono_literals;
 
 class SatIpFrontend::Runtime final {
 public:
-    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, spdlog::logger& logger)
-        : streams_(streams), signal_(signal), logger_(logger),
+    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, application::Diagnostics& diagnostics)
+        : streams_(streams), signal_(signal), diagnostics_(diagnostics),
           server_(bridge_, bridge_.server_create({this, open, read, close, Runtime::signal, notice}, signal_.tuners())) {}
     ~Runtime()
     {
@@ -36,8 +35,7 @@ public:
     {
         std::uint16_t bound = 0;
         if (!server_ || bridge_.server_start(server_.get(), {host.data(), host.size()}, port, &bound) != QVN_SI_OK || bound == 0) {
-            try { SPDLOG_LOGGER_WARN(&logger_, "SAT>IP bridge bind refused: {}.", bridge_.diagnostic(nullptr, server_.get())); }
-            catch (...) { /* Preserve the named refusal. */ }
+            diagnostics_.warning("satip.bridge_bind_refused", "SAT>IP bridge bind refused: {}.", bridge_.diagnostic(nullptr, server_.get()));
             return std::nullopt;
         }
         return bound;
@@ -55,8 +53,7 @@ private:
             try { view = self.streams_.open_multiplex(*tuning); }
             catch (...) { return QVN_SI_INTERNAL_FAILURE; }
             if (!view) {
-                try { SPDLOG_LOGGER_DEBUG(&self.logger_, "SAT>IP viewer refused: {}.", application::code_of(view.error())); }
-                catch (...) { /* Preserve the named refusal. */ }
+                self.diagnostics_.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 return SatIpStatus().write(view.error());
             }
             if (!view->stream || view->tuner >= self.signal_.tuners()) { return QVN_SI_FAILED; }
@@ -116,10 +113,8 @@ private:
     static void report_failure(void* value, std::int32_t status, std::string_view message) noexcept
     {
         auto& self = *static_cast<Runtime*>(value);
-        try {
-            static_cast<void>(SatIpStatus().tuner(status, &self.logger_));
-            SPDLOG_LOGGER_WARN(&self.logger_, "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
-        } catch (...) { /* Diagnostic delivery must not cross the C ABI. */ }
+        static_cast<void>(SatIpStatus().tuner(status, &self.diagnostics_));
+        self.diagnostics_.warning("satip.callback_refused", "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
     }
 
     static void QVN_SI_CALL notice(void* value, std::int32_t status, qvn_native_text message) noexcept
@@ -128,8 +123,7 @@ private:
             const std::string_view diagnostic(message.data, static_cast<std::size_t>(message.size));
             if (status == QVN_SI_NOTICE_INTERNAL_FAILURE) {
                 auto& self = *static_cast<Runtime*>(value);
-                try { SPDLOG_LOGGER_ERROR(&self.logger_, "SAT>IP bridge internal failure: {}.", NativeDiagnosticText().safe(diagnostic)); }
-                catch (...) { /* Diagnostic delivery must not cross the C ABI. */ }
+                self.diagnostics_.error("satip.bridge_internal_failure", "SAT>IP bridge internal failure: {}.", NativeDiagnosticText().safe(diagnostic));
                 return;
             }
             report_failure(value, status, diagnostic);
@@ -139,12 +133,12 @@ private:
     SatIpBridge bridge_;
     application::MultiplexStreams& streams_;
     const application::SignalReadings& signal_;
-    spdlog::logger& logger_;
+    application::Diagnostics& diagnostics_;
     NativeHandle<qvn_si_server, &SatIpBridge::server_destroy> server_;
 };
 
-SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<spdlog::logger> logger, SatIpFrontendOptions options)
-    : DeliveryFrontend(std::move(logger)), streams_(streams), signal_(signal), options_(options) {}
+SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, SatIpFrontendOptions options)
+    : DeliveryFrontend(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
 
 SatIpFrontend::~SatIpFrontend() { stop(); }
 
@@ -154,13 +148,13 @@ std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::strin
         return std::unexpected(FrontendError::bind_failed);
     }
     try {
-        auto runtime = std::make_unique<Runtime>(streams_, signal_, log());
+        auto runtime = std::make_unique<Runtime>(streams_, signal_, diagnostics());
         const auto bound = runtime->start(host, port);
         if (!bound) { return std::unexpected(FrontendError::bind_failed); }
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
-        diagnostic([&] { SPDLOG_LOGGER_WARN(&log(), "SAT>IP bridge could not be opened."); });
+        diagnostics().warning("satip.bridge_not_opened", "SAT>IP bridge could not be opened.");
         return std::unexpected(FrontendError::bind_failed);
     }
 }

@@ -14,12 +14,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "refusal.hpp"
-#include "rejecting_log_sink.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
-#include <spdlog/sinks/ostream_sink.h>
 
+#include "application/diagnostics.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "native_api_doubles.hpp"
+#include "recording_diagnostics.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::delivery;
@@ -86,17 +86,28 @@ public:
     bool fail = false;
 };
 
+/// @brief Writes the lines a port took as text, one for each line: the level in brackets, the site, the message.
+std::string text_of(const qvn::testing::RecordingDiagnostics& diagnostics)
+{
+    std::string text;
+    for (const auto& line : diagnostics.lines()) {
+        text += "[" + std::string(qvn::application::name_of(line.level)) + "] " + line.site + ": " + line.message + "\n";
+    }
+    return text;
+}
+
 struct Rig {
     explicit Rig(HdHomeRunStreamBounds bounds = {})
-        : frontend(DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, scans, logger, bounds)
+        : frontend(DeviceIdentity{"10AB12CD", "Quven tuner", "", 1}, lineup, streams, recordings, scans, diagnostics, bounds)
     {
-        logger->set_level(spdlog::level::trace);
+        diagnostics->take_from(qvn::application::DiagnosticLevel::trace);
         lineup.listed.push_back(NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1});
     }
 
-    std::ostringstream written;
-    std::shared_ptr<spdlog::logger> logger =
-        std::make_shared<spdlog::logger>("test", std::make_shared<spdlog::sinks::ostream_sink_mt>(written));
+    std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+
+    [[nodiscard]] std::string written() const { return text_of(*diagnostics); }
+
     qvn::testing::SettableLineup lineup;
     FakeStreams streams;
     qvn::application::DisabledRecordingLeases recordings;
@@ -176,7 +187,7 @@ TEST_CASE("A host header that is no address is refused and never written into a 
     CHECK(oversized->status == 400);
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("[warning]"));
+    CHECK_THAT(rig.written(), ContainsSubstring("[warning]"));
 }
 
 TEST_CASE("An unknown path and a write to a document are refused", "[delivery][frontend]")
@@ -210,11 +221,11 @@ TEST_CASE("A second start is refused, a busy port is named, and stop is safe twi
     CHECK(code_of(FrontendError::bind_failed) == "frontend.bind_failed");
     // Serving ends first: its threads write the log read below.
     second.frontend.stop();
-    CHECK_THAT(second.written.str(), ContainsSubstring("[error]"));
+    CHECK_THAT(second.written(), ContainsSubstring("[error]"));
 
     first.frontend.stop();
     first.frontend.stop();
-    CHECK_THAT(first.written.str(), ContainsSubstring("[info]"));
+    CHECK_THAT(first.written(), ContainsSubstring("[info]"));
     CHECK_FALSE(httplib::Client("127.0.0.1", port).Get("/discover.json"));
 }
 
@@ -226,7 +237,7 @@ TEST_CASE("Each request is logged at debug with its status", "[delivery][fronten
     httplib::Client("127.0.0.1", port).Get("/discover.json");
     rig.frontend.stop();
 
-    CHECK_THAT(rig.written.str(), ContainsSubstring("[debug]") && ContainsSubstring("delivery_frontend.cpp:") && ContainsSubstring("HDHomeRun GET /discover.json -> 200"));
+    CHECK_THAT(rig.written(), ContainsSubstring("[debug]") && ContainsSubstring("frontend.request") && ContainsSubstring("HDHomeRun GET /discover.json -> 200"));
 }
 TEST_CASE("A channel is streamed as a transport stream until its source ends, and the tuner is given back", "[delivery][frontend][stream]")
 {
@@ -263,7 +274,7 @@ TEST_CASE("A channel whose tuners are all held is refused as an HDHomeRun refuse
     CHECK(std::chrono::steady_clock::now() - asked >= std::chrono::milliseconds(500));
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("tuner.busy"));
+    CHECK_THAT(rig.written(), ContainsSubstring("tuner.busy"));
 }
 
 TEST_CASE("A tuner a leaving viewer still holds is asked again before the channel is refused", "[delivery][frontend][stream]")
@@ -345,7 +356,7 @@ TEST_CASE("A channel that delivers nothing for its idle bound ends and gives the
     }
     CHECK(rig.streams.open_streams == 0);
     rig.frontend.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("Channel 1 ended for a viewer: stream.idle."));
+    CHECK_THAT(rig.written(), ContainsSubstring("Channel 1 ended for a viewer: stream.idle."));
 }
 
 TEST_CASE("A viewer who leaves an idle channel gives the tuner back", "[delivery][frontend][stream]")
@@ -381,7 +392,7 @@ TEST_CASE("A viewer cut off for being slow sees the stream end", "[delivery][fro
     CHECK(answer->body.size() == 188);
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
-    CHECK_THAT(rig.written.str(), ContainsSubstring("stream.too_slow"));
+    CHECK_THAT(rig.written(), ContainsSubstring("stream.too_slow"));
     CHECK(rig.streams.open_streams == 0);
 }
 
@@ -431,12 +442,9 @@ TEST_CASE("A published full-range channel number can be opened by a viewer", "[d
     CHECK(rig.streams.asked == std::vector<std::uint32_t>{4294967295u});
 }
 
-TEST_CASE("An unavailable request logger cannot prevent the HTTP listener from serving or stopping", "[delivery][frontend]")
+TEST_CASE("The listener serves, streams and stops, and no line is lost to a formatting failure", "[delivery][frontend]")
 {
     Rig rig;
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    rig.logger->sinks() = {sink};
-    rig.logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
     const auto port = rig.frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     httplib::Client client("127.0.0.1", *port);
@@ -449,9 +457,8 @@ TEST_CASE("An unavailable request logger cannot prevent the HTTP listener from s
     CHECK(stream->body.size() == 188);
     CHECK_NOTHROW(rig.frontend.stop());
     CHECK(rig.streams.open_streams == 0);
-    CHECK(sink->attempts() >= 3);
+    CHECK(rig.diagnostics->lost() == 0);
 }
-
 TEST_CASE("An unexpected stream reader failure closes that response and leaves the listener usable", "[delivery][frontend][stream]")
 {
     Rig rig;

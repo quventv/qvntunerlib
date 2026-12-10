@@ -1,3 +1,4 @@
+#include "application/silent_diagnostics.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "frontend_probe.hpp"
 #include "frontend_roles.hpp"
@@ -16,7 +17,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         Recordings recordings;
         Scans scans;
         HdHomeRunFrontend frontend{DeviceIdentity{"10AB12CD", "Fake", "", 1}, lineup, viewers, recordings, scans,
-            std::make_shared<spdlog::logger>("fuzz")};
+            std::make_shared<qvn::application::SilentDiagnostics>()};
         FrontendProbe probe{frontend};
     };
     static Rig rig;
