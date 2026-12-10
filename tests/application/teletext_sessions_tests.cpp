@@ -480,15 +480,17 @@ TEST_CASE("A request that waits for an opening longer than the open wait is refu
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
 
-    const auto started = std::chrono::steady_clock::now();
-    const auto second = rig.sessions.acquire(7);
-    const auto waited = std::chrono::steady_clock::now() - started;
+    auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
+    const bool refused = eventually([&] {
+        rig.clock.advance(100ms);
+        return second.wait_for(0ms) == std::future_status::ready;
+    });
     rig.streams.release(7);
 
-    REQUIRE_FALSE(second.has_value());
-    CHECK(second.error() == TeletextOpenError::opening);
-    CHECK(waited >= 90ms);
-    CHECK(waited < 4s);
+    REQUIRE(refused);
+    const auto answer = second.get();
+    REQUIRE_FALSE(answer.has_value());
+    CHECK(answer.error() == TeletextOpenError::opening);
     CHECK(first.get().has_value());
 }
 

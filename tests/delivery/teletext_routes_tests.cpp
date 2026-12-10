@@ -1,12 +1,14 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <fstream>
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 #include <spdlog/sinks/ostream_sink.h>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
@@ -242,12 +244,11 @@ TEST_CASE("A page number that cannot be one is unknown without opening the chann
     CHECK(rig.streams.opens == 0);
 }
 
-TEST_CASE("A channel number that is not one is not served and opens nothing", "[delivery][teletext][routes]")
+TEST_CASE("A path that is no teletext route is not served and opens nothing", "[delivery][teletext][routes]")
 {
     Rig rig;
     Served served(rig.routes);
-    const auto path = GENERATE(as<std::string>{}, "/api/v1/channels/abc/teletext", "/api/v1/channels//teletext",
-        "/api/v1/channels/1234567890/teletext", "/api/v1/channels/-1/teletext", "/api/v1/channels/7/teletext/");
+    const auto path = GENERATE(as<std::string>{}, "/api/v1/channels//teletext", "/api/v1/channels/1234567890/teletext", "/api/v1/channels/7/teletext/");
     INFO(path);
 
     const auto answer = served.get(path);
@@ -605,6 +606,26 @@ TEST_CASE("A request that waits for a channel to open too long is refused as ope
     CHECK(second->status == 503);
     CHECK(second->body == R"({"code":"teletext.opening"})");
     CHECK(first_status == 200);
+}
+
+TEST_CASE("Every channel the shared cases refuse is a bad request on every route and opens nothing", "[delivery][teletext][routes][contract]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/teletextCases.json");
+    const auto refused = Json::parse(file).at("refusedChannels").get<std::vector<std::string>>();
+    REQUIRE_FALSE(refused.empty());
+    Rig rig;
+    Served served(rig.routes);
+
+    for (const auto& channel : refused) {
+        for (const auto* tail : {"/teletext", "/teletext/110", "/teletext/events", "/teletext/subtitles/888"}) {
+            INFO(channel << tail);
+            const auto answer = served.get("/api/v1/channels/" + channel + tail);
+            REQUIRE(answer);
+            CHECK(answer->status == 400);
+            CHECK(answer->body == R"({"code":"channel.invalid"})");
+        }
+    }
+    CHECK(rig.streams.opens == 0);
 }
 
 TEST_CASE("A channel number that is not a channel number is a bad request on every route", "[delivery][teletext][routes]")

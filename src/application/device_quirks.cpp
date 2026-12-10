@@ -23,13 +23,6 @@ struct Directive {
     DirectiveReader read;
 };
 
-std::optional<DeliverySystem> system_named(std::string_view word)
-{
-    const auto found = std::ranges::find_if(all_delivery_systems, [word](DeliverySystem each) { return code_of(each) == word; });
-    if (found == all_delivery_systems.end()) { return std::nullopt; }
-    return *found;
-}
-
 std::optional<std::pair<std::uint16_t, std::uint16_t>> identifiers_of(std::string_view word)
 {
     if (word.size() != 9 || word[4] != ':') { return std::nullopt; }
@@ -44,7 +37,7 @@ std::expected<void, QuirkFault> read_without(DeviceQuirk& quirk, std::span<const
 {
     if (arguments.empty()) { return std::unexpected(QuirkFault::no_systems); }
     for (const auto word : arguments) {
-        const auto system = system_named(word);
+        const auto system = delivery_system_named(word);
         if (!system.has_value()) { return std::unexpected(QuirkFault::system); }
         if (!std::ranges::contains(quirk.unusable, *system)) { quirk.unusable.push_back(*system); }
     }

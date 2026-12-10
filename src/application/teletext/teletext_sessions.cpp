@@ -200,7 +200,7 @@ TeletextSessions::Claim TeletextSessions::claim(std::uint32_t channel)
 {
     EndedSessions ended;
     std::unique_lock lock(mutex_);
-    std::optional<std::chrono::steady_clock::time_point> give_up;
+    std::optional<SteadyClock::time_point> give_up;
     for (;;) {
         ended.take(sweep());
         if (const auto found = sessions_.find(channel); found != sessions_.end()) {
@@ -210,10 +210,9 @@ TeletextSessions::Claim TeletextSessions::claim(std::uint32_t channel)
             continue;
         }
         if (opening_.contains(channel)) {
-            if (!give_up.has_value()) { give_up = std::chrono::steady_clock::now() + limits_.open_wait; }
-            if (opened_.wait_until(lock, *give_up) == std::cv_status::timeout && opening_.contains(channel)) {
-                return Claim{TeletextOpenError::opening, std::move(ended)};
-            }
+            if (!give_up.has_value()) { give_up = clock_.now() + limits_.open_wait; }
+            if (clock_.now() >= *give_up) { return Claim{TeletextOpenError::opening, std::move(ended)}; }
+            opened_.wait_for(lock, limits_.read_wait);
             continue;
         }
         const auto pid = pids_.pid_of(channel);

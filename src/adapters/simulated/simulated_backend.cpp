@@ -133,7 +133,7 @@ std::unique_ptr<application::Tuner> SimulatedBackend::tuner(std::size_t index) c
     return std::make_unique<SimulatedTuner>(air_, index);
 }
 
-std::unique_ptr<application::ReceptionFactory> SimulatedBackend::reception(application::GuideStore&, application::SignalBoard&) const
+std::unique_ptr<application::ReceptionFactory> SimulatedBackend::reception(const application::ReceptionParts&) const
 {
     return std::make_unique<SimulatedReception>(air_);
 }

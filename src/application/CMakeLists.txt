@@ -31,6 +31,7 @@ add_library(qvn_application STATIC
     teletext/subtitle_extractor.cpp
     teletext/teletext_decoder.cpp
     teletext/teletext_sessions.cpp
+    topology_passport_probe.cpp
     tuned_channel_streams.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cstddef>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -341,6 +341,16 @@ inline constexpr auto all_delivery_systems = [] {
     for (std::size_t at = 0; at < systems.size(); ++at) { systems[at] = delivery_traits[at].system; }
     return systems;
 }();
+
+/// @brief Finds the delivery system a code names.
+/// @param code A code as `code_of` writes it.
+/// @return The system, or nothing when no system has that code.
+[[nodiscard]] inline std::optional<DeliverySystem> delivery_system_named(std::string_view code) noexcept
+{
+    const auto found = std::ranges::find_if(all_delivery_systems, [code](DeliverySystem each) { return code_of(each) == code; });
+    if (found == all_delivery_systems.end()) { return std::nullopt; }
+    return *found;
+}
 /// @brief Names a modulation a frontend is stated to receive.
 enum class Modulation {
     /// @brief QPSK.

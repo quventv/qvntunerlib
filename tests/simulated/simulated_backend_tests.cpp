@@ -7,6 +7,7 @@
 #include "adapters/simulated/simulated_backend.hpp"
 #include "application/guide_store.hpp"
 #include "application/signal_board.hpp"
+#include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "simulated_fixtures.hpp"
 
@@ -135,7 +136,8 @@ TEST_CASE("A reception starts a stream that publishes the packets of the carrier
     testing::RecordingTelemetry telemetry;
     application::GuideStore events(8, telemetry);
     application::SignalBoard signal(2);
-    const auto reception = backend->reception(events, signal);
+    const testing::QuietParts quiet(events, signal);
+    const auto reception = backend->reception(quiet.parts());
     application::PacketFanOut fan_out(1024);
     const auto reader = fan_out.subscribe();
     auto stream = reception->stream(0, fan_out);
@@ -156,7 +158,8 @@ TEST_CASE("A stream refuses a carrier the device cannot tune and publishes nothi
     testing::RecordingTelemetry telemetry;
     application::GuideStore events(8, telemetry);
     application::SignalBoard signal(2);
-    const auto reception = backend->reception(events, signal);
+    const testing::QuietParts quiet(events, signal);
+    const auto reception = backend->reception(quiet.parts());
     application::PacketFanOut fan_out(1024);
     const auto reader = fan_out.subscribe();
     auto stream = reception->stream(1, fan_out);
@@ -174,7 +177,8 @@ TEST_CASE("The service filter keeps every packet it is given", "[simulated][back
     testing::RecordingTelemetry telemetry;
     application::GuideStore events(8, telemetry);
     application::SignalBoard signal(2);
-    const auto filter = backend->reception(events, signal)->filter(domain::ServiceId(7));
+    const testing::QuietParts quiet(events, signal);
+    const auto filter = backend->reception(quiet.parts())->filter(domain::ServiceId(7));
     std::vector<std::uint8_t> kept{9};
 
     filter->filter(std::vector<std::uint8_t>{1, 2, 3}, kept);
@@ -214,7 +218,8 @@ TEST_CASE("A tuner destroyed on the index of an active stream does not free the 
     testing::RecordingTelemetry telemetry;
     application::GuideStore events(8, telemetry);
     application::SignalBoard signal(2);
-    const auto reception = backend->reception(events, signal);
+    const testing::QuietParts quiet(events, signal);
+    const auto reception = backend->reception(quiet.parts());
     application::PacketFanOut fan_out(1024);
     auto stream = reception->stream(0, fan_out);
     REQUIRE(stream->start(mux()).has_value());

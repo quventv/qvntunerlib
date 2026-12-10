@@ -122,11 +122,11 @@ struct TeletextSessionLimits {
     std::size_t max_sessions = 2;
     /// @brief How long a session with no user is kept.
     std::chrono::milliseconds idle_time{30'000};
-    /// @brief The longest a read of the stream waits; it is also how often a session looks at the clock.
+    /// @brief The longest a read of the stream waits; it is also how often a session, or a request waiting for an opening, looks at the clock.
     std::chrono::milliseconds read_wait{250};
     /// @brief The longest the stream may stay silent before the session is given up, as `ReceptionWatch` decides it.
     std::chrono::milliseconds silence_patience{10'000};
-    /// @brief The longest a request waits for another request to finish opening the same channel.
+    /// @brief The longest a request waits for another request to finish opening the same channel, measured on the clock of the sessions.
     std::chrono::milliseconds open_wait{10'000};
 };
 

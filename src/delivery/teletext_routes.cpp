@@ -10,6 +10,7 @@
 #include <utility>
 #include <variant>
 
+#include "application/channel_number.hpp"
 #include "application/decimal_text.hpp"
 #include "application/handled_exception.hpp"
 #include "application/hex_text.hpp"
@@ -20,6 +21,7 @@ namespace qvn::delivery {
 
 namespace {
 
+using application::ChannelNumber;
 using application::DecimalText;
 using application::teletext::TeletextLease;
 using application::teletext::TeletextOpenError;
@@ -27,7 +29,7 @@ using application::teletext::TeletextPageKey;
 
 constexpr const char* stream_type = "text/event-stream";
 
-constexpr std::string_view channel_path = R"(/api/v1/channels/(\d{1,20})/teletext)";
+constexpr std::string_view channel_path = R"(/api/v1/channels/([^/]+)/teletext)";
 constexpr std::string_view page_label = "([1-8][0-9a-fA-F]{2})";
 
 /// @brief Gets the status a refusal of a session answers with.
@@ -162,17 +164,18 @@ std::optional<std::string_view> TeletextRoutes::log_route(const httplib::Request
 
 std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& request, httplib::Response& response) const
 {
-    const auto number = DecimalText(request.matches[1].str()).as<std::uint32_t>();
+    const auto number = ChannelNumber::from_text(request.matches[1].str());
     if (!number.has_value()) {
         JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
         return std::nullopt;
     }
-    if (!sessions_.carries(*number)) {
-        diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was refused: {}.", *number, application::teletext::code_of(TeletextOpenError::absent)); });
+    const std::uint32_t channel = number->value();
+    if (!sessions_.carries(channel)) {
+        diagnostic_.run([&] { SPDLOG_LOGGER_DEBUG(logger_, "Teletext of channel {} was refused: {}.", channel, application::teletext::code_of(TeletextOpenError::absent)); });
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, application::teletext::code_of(TeletextOpenError::absent));
         return std::nullopt;
     }
-    return *number;
+    return channel;
 }
 
 std::optional<TeletextLease> TeletextRoutes::open_channel(std::uint32_t channel, httplib::Response& response) const
