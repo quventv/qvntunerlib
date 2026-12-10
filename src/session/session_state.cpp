@@ -39,7 +39,6 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures}
 {
-    lineup.replace_restored(persistence->load());
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
 

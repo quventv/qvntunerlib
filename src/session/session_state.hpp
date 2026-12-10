@@ -28,6 +28,7 @@
 #include "application/tuned_channel_streams.hpp"
 #include "application/wall_clock.hpp"
 #include "qvntuner/session.hpp"
+#include "session/lineup_restore.hpp"
 #include "session/roles.hpp"
 #include "session/scan_pause.hpp"
 #include "session/session_dependencies.hpp"
@@ -86,6 +87,8 @@ struct qvntuner::Session::State {
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
     qvn::application::Lineup lineup;
+    // Restores before the scan job reads its generation.
+    qvn::session::LineupRestore restore{lineup, *persistence};
     qvn::application::MultiplexSharing sharing;
     qvn::application::GuideStore events;
     qvn::application::SignalBoard signal;

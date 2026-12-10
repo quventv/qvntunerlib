@@ -3,6 +3,8 @@
 #include <chrono>
 #include <expected>
 #include <memory>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -866,4 +868,40 @@ TEST_CASE("Destroying a session does not wait for the dwell of a refresh of the 
     session.reset();
 
     CHECK(std::chrono::steady_clock::now() - began < 2s);
+}
+
+namespace {
+
+/// @brief A snapshot that knows its generation only once it has been loaded, as a file does.
+class GenerationAfterLoad final : public qvn::application::LineupPersistence {
+public:
+    std::vector<qvn::application::Channel> load() noexcept override
+    {
+        generation_ = 7;
+        return {restored_channel(5, 1, 546'000'000)};
+    }
+    std::expected<void, std::string_view> save(std::span<const qvn::application::Channel>) noexcept override { return {}; }
+    [[nodiscard]] std::uint64_t generation() const noexcept override { return generation_; }
+    std::expected<std::uint64_t, qvn::application::ScanGenerationError> begin_scan(std::span<const qvn::application::Channel>) noexcept override
+    {
+        return ++generation_;
+    }
+
+private:
+    std::uint64_t generation_ = 0;
+};
+
+} // namespace
+
+TEST_CASE("The generation of the snapshot is the one the session reports as soon as it is open", "[session][facade]")
+{
+    const auto state = new_state();
+    auto dependencies = testing::dependencies_for(state);
+    dependencies.persistence = qvn::session::NotNull<std::unique_ptr<qvn::application::LineupPersistence>>(std::make_unique<GenerationAfterLoad>());
+
+    const auto session = testing::session_from(std::move(dependencies));
+
+    CHECK(session.scan_status().generation == 7);
+    CHECK(session.channels().size() == 1);
+    CHECK_FALSE(session.scan_status().running);
 }
