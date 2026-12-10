@@ -6,13 +6,25 @@
 using qvn::application::DecimalError;
 using qvn::application::DecimalText;
 
+namespace {
+
+template <typename Integer>
+Integer read(std::string_view text)
+{
+    const auto parsed = DecimalText(text).as<Integer>();
+    REQUIRE(parsed.has_value());
+    return *parsed;
+}
+
+} // namespace
+
 TEST_CASE("A decimal text is read whole or refused", "[decimal]")
 {
-    CHECK(DecimalText("0").as<std::uint8_t>() == 0);
-    CHECK(DecimalText("255").as<std::uint8_t>() == 255);
-    CHECK(DecimalText("007").as<std::uint8_t>() == 7);
-    CHECK(DecimalText("18446744073709551615").as<std::uint64_t>() == 18446744073709551615ULL);
-    CHECK(DecimalText("2147483647").as<int>() == 2147483647);
+    CHECK(read<std::uint8_t>("0") == 0);
+    CHECK(read<std::uint8_t>("255") == 255);
+    CHECK(read<std::uint8_t>("007") == 7);
+    CHECK(read<std::uint64_t>("18446744073709551615") == 18446744073709551615ULL);
+    CHECK(read<int>("2147483647") == 2147483647);
 }
 
 TEST_CASE("A decimal that does not fit is a range error and anything else a syntax error", "[decimal]")

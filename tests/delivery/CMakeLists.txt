@@ -3,7 +3,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 qvn_add_tests(qvn_delivery_tests
     SOURCES
         deadline_stream_tests.cpp
+        device_passport_cases_tests.cpp
         device_passport_documents_tests.cpp
+        device_routes_tests.cpp
         hdhomerun_discovery_cases_tests.cpp
         hdhomerun_discovery_responder_tests.cpp
         hdhomerun_discovery_tests.cpp

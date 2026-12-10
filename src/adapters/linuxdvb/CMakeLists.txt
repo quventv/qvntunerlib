@@ -1,0 +1,11 @@
+find_package(spdlog CONFIG REQUIRED)
+
+add_library(qvn_linuxdvb STATIC frontend_node.cpp linux_frontend_probe.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(qvn_linuxdvb PRIVATE kernel_frontend.cpp posix_kernel_calls.cpp)
+endif()
+add_library(qvn::linuxdvb ALIAS qvn_linuxdvb)
+target_include_directories(qvn_linuxdvb PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(qvn_linuxdvb PUBLIC qvn::application PRIVATE spdlog::spdlog)
+target_compile_definitions(qvn_linuxdvb PRIVATE SPDLOG_ACTIVE_LEVEL=SPDLOG_LEVEL_TRACE)
+qvn_target_warnings(qvn_linuxdvb)
