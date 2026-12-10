@@ -48,7 +48,7 @@ public:
     /// @param name The name a command line asks it by.
     /// @param maker Makes it.
     /// @return True for a new nonempty name and callable maker; otherwise false.
-    bool add(std::string name, Maker maker);
+    bool add(std::string name, const Maker& maker);
 
     /// @brief Makes the backend of a name.
     /// @param name The name, matched exactly.
