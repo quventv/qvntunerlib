@@ -161,7 +161,7 @@ std::expected<void, std::string> PlatformService::install(const ServiceDefinitio
     return {};
 }
 
-std::expected<void, std::string> PlatformService::validate_environment(const ServiceDefinition&, bool) const
+std::expected<void, std::string> PlatformService::validate_environment(const ServiceDefinition&, ServiceScope) const
 {
     return {};
 }

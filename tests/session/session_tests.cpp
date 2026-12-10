@@ -597,9 +597,21 @@ namespace {
 
 constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 10) + 12h;
 
+/// @brief Reads the same instant every time.
+class FixedWall final : public application::WallClock {
+public:
+    [[nodiscard]] std::chrono::sys_seconds now() const override { return noon; }
+};
+
+/// @brief Fails when it is read, as a clock that could not be read would.
+class FailingWall final : public application::WallClock {
+public:
+    [[nodiscard]] std::chrono::sys_seconds now() const override { throw std::runtime_error("clock"); }
+};
+
 std::shared_ptr<const application::WallClock> fixed_wall()
 {
-    return std::make_shared<const application::CallableWallClock>([] { return noon; });
+    return std::make_shared<const FixedWall>();
 }
 
 application::GuideEvent aired(std::uint16_t service, std::uint16_t id, std::chrono::seconds from_noon, std::chrono::seconds lasts, std::string title)
@@ -676,7 +688,7 @@ TEST_CASE("A fault while the guide is read is an error and not an empty guide", 
 {
     using qvn::application::DiagnosticLevel;
     const auto state = new_state();
-    state->wall = std::make_shared<const application::CallableWallClock>([]() -> std::chrono::sys_seconds { throw std::runtime_error("clock"); });
+    state->wall = std::make_shared<const FailingWall>();
     const auto session = make_session(state, three_channels());
 
     const auto guide = session.guide_now();

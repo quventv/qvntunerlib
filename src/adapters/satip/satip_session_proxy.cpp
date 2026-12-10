@@ -8,11 +8,30 @@
 #include "adapters/satip/satip_status.hpp"
 
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <spdlog/spdlog.h>
 
+#include "application/diagnostics.hpp"
+
 namespace qvn::adapters {
 using application::TunerError;
+
+/// @brief Carries the unknown-status warning of `SatIpStatus` to the logger of the session.
+class LoggerPort final : public application::Diagnostics {
+public:
+    explicit LoggerPort(spdlog::logger& logger) noexcept : logger_(logger) {}
+
+    /// @inheritdoc
+    [[nodiscard]] bool enabled(application::DiagnosticLevel level) const noexcept override { return level >= application::DiagnosticLevel::warning; }
+
+protected:
+    /// @inheritdoc
+    void write(application::DiagnosticLevel, std::string_view, std::string_view message) noexcept override { logger_.warn("{}", message); }
+
+private:
+    spdlog::logger& logger_;
+};
 
 class SatIpSession::Connection final {
 public:
@@ -26,7 +45,7 @@ public:
         const auto status = bridge_.client_present(handle_.get());
         if (status == QVN_SI_OK) { return {}; }
         diagnostic([&] { SPDLOG_LOGGER_DEBUG(&logger_, "SAT>IP probe refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); });
-        return std::unexpected(SatIpStatus().tuner(status, &logger_));
+        return std::unexpected(SatIpStatus().tuner(status, &port_));
     }
 
     [[nodiscard]] std::expected<void, TunerError> start(const domain::Multiplex& multiplex)
@@ -43,7 +62,7 @@ public:
                 if (status == QVN_SI_CANCELLED) { SPDLOG_LOGGER_DEBUG(&logger_, "SAT>IP tuning cancelled."); }
                 else { SPDLOG_LOGGER_WARN(&logger_, "SAT>IP tuning refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
             });
-            return std::unexpected(SatIpStatus().tuner(status, &logger_));
+            return std::unexpected(SatIpStatus().tuner(status, &port_));
         }
         return {};
     }
@@ -57,7 +76,7 @@ public:
             if (status == QVN_SI_OK && batch.valid()) {
                 bytes_ = std::move(batch.bytes);
             } else if (status != QVN_SI_IDLE) {
-                static_cast<void>(SatIpStatus().tuner(status, &logger_));
+                static_cast<void>(SatIpStatus().tuner(status, &port_));
                 diagnostic([&] { SPDLOG_LOGGER_WARN(&logger_, "SAT>IP packet read refused: {}.", status == QVN_SI_OK ? "bridge.invalid_batch" : bridge_.diagnostic(handle_.get(), nullptr)); });
             }
         }
@@ -71,7 +90,7 @@ public:
         const auto status = bridge_.client_signal(handle_.get(), &reading);
         if (status != QVN_SI_OK) {
             diagnostic([&] { SPDLOG_LOGGER_DEBUG(&logger_, "SAT>IP signal unavailable: {}.", bridge_.diagnostic(handle_.get(), nullptr)); });
-            return std::unexpected(SatIpStatus().tuner(status, &logger_));
+            return std::unexpected(SatIpStatus().tuner(status, &port_));
         }
         return SignalWire().read(reading);
     }
@@ -87,6 +106,7 @@ private:
     NativeHandle<qvn_si_client, &SatIpBridge::client_destroy> handle_;
     std::vector<std::uint8_t> bytes_;
     spdlog::logger& logger_;
+    mutable LoggerPort port_{logger_};
 };
 
 SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait)

@@ -19,17 +19,26 @@
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "device_passport_fixtures.hpp"
-#include "fake_backend.hpp"
 #include "host/file_guide_persistence.hpp"
 #include "host/guide_services.hpp"
 #include "manual_steady_clock.hpp"
 #include "precondition_trap.hpp"
+#include "recording_telemetry.hpp"
 #include "scratch_path.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
+
+/// @brief Answers every probe with a full passport.
+class FullProbe final : public application::DeviceCapabilityProbe {
+public:
+    std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
+    {
+        return testing::full_passport();
+    }
+};
 
 /// @brief Reads nothing: a refresh is never started in these cases.
 class UnusedReception final : public application::ReceptionFactory {
@@ -65,7 +74,7 @@ struct Host {
     std::shared_ptr<spdlog::logger> log = std::make_shared<spdlog::logger>("guide-services");
     application::Lineup lineup;
     application::MultiplexSharing sharing{1, 4s};
-    testing::QuietTelemetry telemetry;
+    testing::RecordingTelemetry telemetry;
     application::GuideStore events{64, telemetry};
     const application::SystemWallClock wall;
     const application::SystemSteadyClock system_steady;
@@ -105,7 +114,7 @@ TEST_CASE("Every route the native interface document describes is mounted on the
     host.lineup.replace({channel(1)});
     testing::SettableDevices devices;
     devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}};
-    const testing::EchoProbe probe;
+    const FullProbe probe;
     testing::ScriptedScans scans;
     const application::SignalBoard signal(1);
     application::DisabledRecordingLeases recordings;
