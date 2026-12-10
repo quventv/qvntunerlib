@@ -1,0 +1,76 @@
+#pragma once
+
+/// @file
+/// @brief Declares the server, which puts the network frontends in front of a session.
+
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <string>
+
+#include "qvntuner/error.hpp"
+#include "qvntuner/export.hpp"
+#include "qvntuner/session.hpp"
+
+namespace qvntuner {
+
+/// @brief Holds what the network frontends of a session are made from.
+struct ServerOptions {
+    /// @brief The IPv4 address every frontend listens on.
+    std::string listen = "127.0.0.1";
+    /// @brief The port of the HDHomeRun documents and channels; zero takes a free port.
+    std::uint16_t port = 5004;
+    /// @brief The port of the native interface; zero takes a free port.
+    std::uint16_t api_port = 5005;
+    /// @brief The secret a request that changes the device carries, of sixteen characters or more; empty refuses those requests.
+    std::string token;
+    /// @brief The name a person reads, in the documents of every frontend.
+    std::string name = "Quven tuner";
+    /// @brief The identifier HDHomeRun clients keep the device by.
+    std::uint32_t device_id = 0x10AB12CD;
+    /// @brief Whether discovery requests on the network are answered.
+    bool discovery = false;
+    /// @brief Whether the SAT>IP frontend is served; its ports are `satip_port` and `satip_description_port`.
+    bool satip = false;
+    /// @brief The RTSP port of the SAT>IP frontend; zero takes a free port.
+    std::uint16_t satip_port = 8554;
+    /// @brief The HTTP port of the SAT>IP device description; zero takes a free port.
+    std::uint16_t satip_description_port = 8555;
+};
+
+/// @brief The HDHomeRun, native HTTP and SAT>IP frontends of a session.
+/// @details The session is not owned: it must outlive the server. A server is destroyed from one thread, after which
+/// none of its frontends answers.
+class QVNTUNER_API Server {
+public:
+    /// @brief Starts the frontends.
+    /// @param session The session the frontends serve.
+    /// @param options What the frontends are made from.
+    /// @return The server, or `Error::invalid_option` or `Error::listen_failed`.
+    [[nodiscard]] static std::expected<Server, Error> start(Session& session, const ServerOptions& options);
+
+    /// @brief Takes over the frontends of another server, which is left empty and may only be destroyed or assigned to.
+    Server(Server&& other) noexcept;
+    /// @brief Takes over the frontends of another server after stopping the ones this server holds.
+    Server& operator=(Server&& other) noexcept;
+    Server(const Server&) = delete;
+    Server& operator=(const Server&) = delete;
+    /// @brief Stops every frontend and waits for the requests under way.
+    ~Server();
+
+    /// @brief Gets the port the HDHomeRun frontend listens on.
+    /// @return The port, which is the one found when the options asked for zero.
+    [[nodiscard]] std::uint16_t port() const noexcept;
+
+    /// @brief Gets the port the native interface listens on.
+    /// @return The port, which is the one found when the options asked for zero.
+    [[nodiscard]] std::uint16_t api_port() const noexcept;
+
+private:
+    struct State;
+    explicit Server(std::unique_ptr<State> state) noexcept;
+
+    std::unique_ptr<State> state_;
+};
+
+} // namespace qvntuner

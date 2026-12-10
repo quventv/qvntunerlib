@@ -1,0 +1,96 @@
+#pragma once
+
+/// @file
+/// @brief Defines the error every operation of the library reports.
+
+#include <string_view>
+
+namespace qvntuner {
+
+/// @brief Names why an operation did not complete.
+/// @details Values are only ever added, never renamed, removed or renumbered. A caller that switches over the
+/// enumeration without a default label is told by its compiler when one is added.
+enum class Error {
+    /// @brief An option is out of range, repeated or contradicts another.
+    invalid_option,
+    /// @brief No receiving backend has the name that was asked for.
+    unknown_backend,
+    /// @brief The receiving backend exists but could not be made, for instance because its device is missing.
+    backend_unavailable,
+    /// @brief No plan of the plan table has the name that was asked for.
+    unknown_plan,
+    /// @brief The plan table could not be read.
+    invalid_plan_table,
+    /// @brief The line-up holds no channel with the number that was asked for.
+    unknown_channel,
+    /// @brief Every tuner is held on another multiplex and none may be taken.
+    tuner_busy,
+    /// @brief The tuner did not lock to the multiplex.
+    no_signal,
+    /// @brief The tuner left, or the device was unplugged.
+    tuner_gone,
+    /// @brief The tuner failed for a reason this version does not name.
+    tuner_failed,
+    /// @brief The carrier needs a physical layer pipe that the request did not name.
+    plp_required,
+    /// @brief The device cannot select the physical layer pipe.
+    plp_unsupported,
+    /// @brief The operation was cancelled before it finished.
+    cancelled,
+    /// @brief A scan is already running.
+    scan_already_running,
+    /// @brief The generation counter of the scans cannot be advanced.
+    scan_generation_exhausted,
+    /// @brief The generation of the scan could not be stored.
+    scan_persistence_refused,
+    /// @brief The thread of the scan could not be created.
+    scan_worker_unavailable,
+    /// @brief The session offers no recording leases.
+    recording_disabled,
+    /// @brief The recording lease does not exist, was released, or expired.
+    lease_unknown,
+    /// @brief The recording lease holds a channel other than the one asked for.
+    lease_channel_mismatch,
+    /// @brief The list of devices has no device at the position that was asked for.
+    unknown_device,
+    /// @brief This platform cannot read the capabilities of the device.
+    passport_unavailable,
+    /// @brief A frontend of the server could not listen on its address and port.
+    listen_failed,
+};
+
+/// @brief Gets the stable code of an error.
+/// @param error The error.
+/// @return A lowercase code in the form `area.name`, the one the HTTP interface writes in its refusals, with static
+/// storage. An unknown value gives `error.unknown`.
+[[nodiscard]] constexpr std::string_view code_of(Error error) noexcept
+{
+    switch (error) {
+    case Error::invalid_option: return "option.invalid";
+    case Error::unknown_backend: return "backend.unknown";
+    case Error::backend_unavailable: return "backend.unavailable";
+    case Error::unknown_plan: return "band_plan.unknown_plan";
+    case Error::invalid_plan_table: return "band_plan.invalid";
+    case Error::unknown_channel: return "channel.unknown";
+    case Error::tuner_busy: return "tuner.busy";
+    case Error::no_signal: return "tuner.no_signal";
+    case Error::tuner_gone: return "tuner.gone";
+    case Error::tuner_failed: return "tuner.failed";
+    case Error::plp_required: return "tuner.plp_required";
+    case Error::plp_unsupported: return "tuner.plp_unsupported";
+    case Error::cancelled: return "tuner.cancelled";
+    case Error::scan_already_running: return "scan.already_running";
+    case Error::scan_generation_exhausted: return "scan.generation_exhausted";
+    case Error::scan_persistence_refused: return "scan.persistence_refused";
+    case Error::scan_worker_unavailable: return "scan.worker_unavailable";
+    case Error::recording_disabled: return "recording.disabled";
+    case Error::lease_unknown: return "lease.unknown";
+    case Error::lease_channel_mismatch: return "lease.channel_mismatch";
+    case Error::unknown_device: return "device.unknown";
+    case Error::passport_unavailable: return "device.passport_unavailable";
+    case Error::listen_failed: return "server.listen_failed";
+    }
+    return "error.unknown";
+}
+
+} // namespace qvntuner
