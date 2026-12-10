@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include "delivery/device_passport_documents.hpp"
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
@@ -67,13 +68,12 @@ private:
 struct Rig {
     Rig()
     {
-        logger = std::make_shared<spdlog::logger>("devices", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
         logger->set_level(spdlog::level::trace);
         devices.present = {{"/dev/dvb/adapter0/frontend0", "", {"DVB-T"}}, {"/dev/dvb/adapter1/frontend0", "", {"DVB-C"}}};
     }
 
     std::ostringstream lines;
-    std::shared_ptr<spdlog::logger> logger;
+    std::shared_ptr<spdlog::logger> logger = std::make_shared<spdlog::logger>("devices", std::make_shared<spdlog::sinks::ostream_sink_mt>(lines));
     testing::SettableDevices devices;
     ScriptedProbe probe;
     delivery::DeviceRoutes routes{devices, probe, logger};
@@ -104,13 +104,13 @@ TEST_CASE("A position past the inventory is unknown and the probe is not asked",
 
     CHECK(served.get("/api/v1/devices/1/capabilities")->status == 200);
     const auto past = served.get("/api/v1/devices/2/capabilities");
-    const auto far = served.get("/api/v1/devices/9999/capabilities");
+    const auto beyond = served.get("/api/v1/devices/9999/capabilities");
 
     REQUIRE(past);
     CHECK(past->status == 404);
     CHECK(past->body == R"({"code":"device.unknown"})");
-    REQUIRE(far);
-    CHECK(far->status == 404);
+    REQUIRE(beyond);
+    CHECK(beyond->status == 404);
     CHECK(rig.probe.calls == 1);
 }
 
