@@ -7,8 +7,8 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/spdlog.h>
 
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
 
@@ -17,7 +17,8 @@ using namespace std::chrono_literals;
 
 TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket")
 {
-    adapters::UsbHostSession bridge("not a socket", 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge("not a socket", 0, 10ms, diagnostics);
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     const auto width = bridge.start(domain::TerrestrialMultiplex(frequency, 9'000'000, std::nullopt));
     const auto cable = bridge.start(domain::CableMultiplex(frequency, 6'900'000));
@@ -30,7 +31,8 @@ TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket
 TEST_CASE("A bridge that is not running is reported absent without waiting for it")
 {
     const auto path = std::filesystem::temp_directory_path() / "qvn-no-bridge.sock";
-    adapters::UsbHostSession bridge(path.string(), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(path.string(), 0, 10ms, diagnostics);
     const auto asked = std::chrono::steady_clock::now();
     const auto inventory = bridge.device();
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
@@ -43,7 +45,8 @@ TEST_CASE("A bridge that is not running is reported absent without waiting for i
 
 TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 {
-    adapters::UsbHostSession bridge(std::string(4096, 'x'), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(std::string(4096, 'x'), 0, 10ms, diagnostics);
     const auto inventory = bridge.device();
     REQUIRE(inventory);
     CHECK_FALSE(*inventory);
@@ -56,27 +59,11 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 #include <atomic>
 #include <thread>
 #include "fake_bridge.hpp"
-#include "rejecting_log_sink.hpp"
 
 namespace {
 
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":2,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
 
-class RejectingDiagnostics final {
-public:
-    RejectingDiagnostics() : previous_(spdlog::default_logger()), sink_(std::make_shared<testing::RejectingLogSink>())
-    {
-        auto logger = std::make_shared<spdlog::logger>("fixture", sink_);
-        logger->set_level(spdlog::level::debug);
-        logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-        spdlog::set_default_logger(std::move(logger));
-    }
-    ~RejectingDiagnostics() { spdlog::set_default_logger(std::move(previous_)); }
-    [[nodiscard]] unsigned attempts() const noexcept { return sink_->attempts(); }
-private:
-    std::shared_ptr<spdlog::logger> previous_;
-    std::shared_ptr<testing::RejectingLogSink> sink_;
-};
 
 }
 
@@ -105,7 +92,8 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
         fake.close(stream);
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 1s);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     REQUIRE(bridge.start(carrier));
     std::vector<std::uint8_t> data;
@@ -152,7 +140,8 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
         fake.close(stream);
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 1s);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
     REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(658'000'000), 8'000'000, std::nullopt)));
     const auto stated = bridge.signal();
     REQUIRE(stated);
@@ -171,9 +160,9 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
     peer.join();
 }
 
-TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnostics fail")
+TEST_CASE("The USB bridge refuses the wrong protocol version and says so")
 {
-    const RejectingDiagnostics diagnostics;
+    testing::RecordingDiagnostics diagnostics;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([](testing::FakeBridge& fake) {
@@ -182,17 +171,17 @@ TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnosti
         fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+    adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
     REQUIRE_FALSE(tuned);
     CHECK(tuned.error() == application::TunerError::failed);
     peer.join();
-    CHECK(diagnostics.attempts() == 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 1);
 }
 
-TEST_CASE("A USB bridge stream closure ends reception for each documented reason even when diagnostics fail")
+TEST_CASE("A USB bridge stream closure ends reception for each documented reason and is told at its level")
 {
-    const RejectingDiagnostics diagnostics;
+    testing::RecordingDiagnostics diagnostics;
     for (const std::string_view reason : {"client_left", "slow_consumer", "unexpected_data"}) {
         testing::FakeBridge peer;
         REQUIRE(peer.listening());
@@ -213,7 +202,7 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
             fake.close(stream);
             fake.close(control);
         });
-        adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+        adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
         const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
         REQUIRE(bridge.start(carrier));
         const auto lost = bridge.signal();
@@ -221,7 +210,8 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
         CHECK(lost.error() == application::TunerError::gone);
         peer.join();
     }
-    CHECK(diagnostics.attempts() == 3);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 2);
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "usbhost.bridge") == 1);
 }
 
 TEST_CASE("A second-generation USB tune without a pipe does not inherit the previous pipe")
@@ -246,7 +236,8 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
             fake.close(control);
         }
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 500ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     REQUIRE(bridge.start(domain::TerrestrialMultiplex(frequency, 8'000'000, *domain::Plp::from(7))));
     bridge.stop();
@@ -277,7 +268,8 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
         fake.send(anonymous, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\"}\n");
         fake.close(anonymous);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
     const auto idle = bridge.device();
     const auto busy = bridge.device();
     const auto unnamed = bridge.device();

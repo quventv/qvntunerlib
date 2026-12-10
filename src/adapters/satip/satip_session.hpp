@@ -8,10 +8,9 @@
 #include <span>
 #include <string>
 
+#include "application/diagnostics.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner.hpp"
-
-namespace spdlog { class logger; }
 
 namespace qvn::adapters {
 
@@ -24,13 +23,8 @@ public:
     /// @param source The configured RTSP server address.
     /// @param index The local tuner index; one configured session uses index zero.
     /// @param wait The longest wait for setup, play and lock.
-    SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait);
-    /// @brief Initializes an unopened session with an explicit diagnostic sink.
-    /// @param source The configured RTSP server address.
-    /// @param index The local tuner index.
-    /// @param wait The longest wait for setup, play and lock.
-    /// @param logger The diagnostic sink.
-    SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, std::shared_ptr<spdlog::logger> logger);
+    /// @param diagnostics Takes the lines the session writes; it must outlive the session.
+    SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics);
     ~SatIpSession();
 
     SatIpSession(const SatIpSession&) = delete;
@@ -58,7 +52,7 @@ private:
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;
-    std::shared_ptr<spdlog::logger> logger_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::adapters

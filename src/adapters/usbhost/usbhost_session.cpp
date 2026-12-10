@@ -5,12 +5,12 @@
 #include <cerrno>
 #include <cstring>
 #include <optional>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
-#include <spdlog/spdlog.h>
 
 #if defined(_WIN32)
 #include <winsock2.h>
@@ -28,7 +28,10 @@ namespace {
 
 using Json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
+using application::Diagnostics;
 using application::TunerError;
+
+constexpr std::string_view site = "usbhost.bridge";
 using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
 constexpr std::size_t packet_size = 188;
@@ -287,7 +290,8 @@ std::optional<application::TunerDevice> described(const Json& message)
 }
 
 // Opens one role; `refusal` receives a busy bridge's answer.
-std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Json* refusal = nullptr)
+std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& path, std::string_view role, Diagnostics& diagnostics,
+    Json* refusal = nullptr)
 {
     if (!socket.connect(path)) {
         return std::unexpected(TunerError::gone);
@@ -298,7 +302,7 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
     }
     const auto message = socket.line(deadline);
     if (!message || !message->contains("protocol") || (*message)["protocol"] != 2) {
-        SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge protocol version two was not accepted.");
+        diagnostics.warning(site, "The bridge did not accept protocol version two.");
         return std::unexpected(TunerError::failed);
     }
     if (message->contains("ok") && (*message)["ok"] == true && message->contains("server") && (*message)["server"] == "qvnusbdvb") {
@@ -316,6 +320,8 @@ std::expected<void, TunerError> greet(LocalSocket& socket, const std::string& pa
 } // namespace
 
 struct UsbHostSession::Connection {
+    explicit Connection(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
+
     LocalSocket control;
     LocalSocket stream;
     std::uint64_t next_id = 0;
@@ -340,11 +346,11 @@ struct UsbHostSession::Connection {
                     if (reply->contains("reason")) {
                         const auto& reason = (*reply)["reason"];
                         if (reason == "slow_consumer") {
-                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: slow_consumer.");
+                            diagnostics_.warning(site, "The bridge closed the stream: slow_consumer.");
                         } else if (reason == "unexpected_data") {
-                            SPDLOG_LOGGER_WARN(spdlog::default_logger(), "USB bridge closed the stream: unexpected_data.");
+                            diagnostics_.warning(site, "The bridge closed the stream: unexpected_data.");
                         } else if (reason == "client_left") {
-                            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "USB bridge closed the stream: client_left.");
+                            diagnostics_.debug(site, "The bridge closed the stream: client_left.");
                         }
                     }
                 }
@@ -360,10 +366,13 @@ struct UsbHostSession::Connection {
         }
         return std::unexpected(TunerError::failed);
     }
+
+private:
+    Diagnostics& diagnostics_;
 };
 
-UsbHostSession::UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait)
-    : source_(std::move(source)), index_(index), wait_(wait) {}
+UsbHostSession::UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait, Diagnostics& diagnostics)
+    : source_(std::move(source)), index_(index), wait_(wait), diagnostics_(diagnostics) {}
 
 UsbHostSession::~UsbHostSession() { stop(); }
 
@@ -374,8 +383,8 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
     if (index_ != 0 || !request) {
         return std::unexpected(TunerError::failed);
     }
-    auto opened = std::make_unique<Connection>();
-    if (auto control = greet(opened->control, source_, "control"); !control) {
+    auto opened = std::make_unique<Connection>(diagnostics_);
+    if (auto control = greet(opened->control, source_, "control", diagnostics_); !control) {
         return control;
     }
     if (auto tuned = opened->request(*request); !tuned) {
@@ -390,7 +399,7 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
             return std::unexpected(status.error());
         }
         if (status->locked) {
-            if (auto stream = greet(connection_->stream, source_, "stream"); !stream) {
+            if (auto stream = greet(connection_->stream, source_, "stream", diagnostics_); !stream) {
                 stop();
                 return stream;
             }
@@ -439,9 +448,9 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
 
 std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
-    Connection probe;
+    Connection probe(diagnostics_);
     Json turned_away;
-    if (auto opened = greet(probe.control, source_, "control", &turned_away); !opened) {
+    if (auto opened = greet(probe.control, source_, "control", diagnostics_, &turned_away); !opened) {
         if (opened.error() == TunerError::busy) {
             if (auto tuner = described(turned_away)) {
                 return tuner;

@@ -3,6 +3,7 @@
 #include "adapters/satip/satip_c.h"
 #include "adapters/native_status_map.hpp"
 #include "application/channel_streams.hpp"
+#include "application/diagnostics.hpp"
 #include "application/tuner.hpp"
 
 #include <algorithm>
@@ -78,6 +79,16 @@ public:
     [[nodiscard]] Tuner tuner(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
         return decode(tuner_table, status, Tuner::failed, logger);
+    }
+    /// @brief Decodes a tuner refusal and reports unknown wire values once on the diagnostics port.
+    /// @param status The wire code.
+    /// @param diagnostics Where an unknown code is reported.
+    /// @return The application status; a failure for an unknown code.
+    [[nodiscard]] Tuner tuner(std::int32_t status, application::Diagnostics& diagnostics) const noexcept
+    {
+        static std::atomic_flag reported{};
+        if (!known(status) && !reported.test_and_set()) { diagnostics.warning("satip.status", "Unknown SAT>IP ABI status {}.", status); }
+        return decode(tuner_table, status, Tuner::failed, nullptr);
     }
     /// @brief Decodes a channel refusal.
     /// @param status The wire code.

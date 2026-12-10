@@ -12,7 +12,6 @@
 
 #include <BasicUsageEnvironment.hh>
 #include <liveMedia.hh>
-#include <spdlog/spdlog.h>
 
 #include "adapters/packetinput/packet_batch.hpp"
 #include "adapters/satip/satip_query.hpp"
@@ -300,14 +299,8 @@ private:
     std::chrono::seconds keepalive_{15};
 };
 
-SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait)
-    : SatIpSession(std::move(source), index, wait, spdlog::default_logger()) {}
-
-SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, std::shared_ptr<spdlog::logger> logger)
-    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger))
-{
-    if (!logger_) { throw std::invalid_argument("SAT>IP logger"); }
-}
+SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
+    : source_(std::move(source)), index_(index), wait_(wait), diagnostics_(diagnostics) {}
 
 SatIpSession::~SatIpSession() { stop(); }
 
@@ -325,14 +318,14 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query));
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
-        if (result.error() == TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "SAT>IP reception cancelled."); }
-        else { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error())); }
+        if (result.error() == TunerError::cancelled) { diagnostics_.debug("satip.session", "The reception was cancelled."); }
+        else { diagnostics_.warning("satip.session", "The reception was refused: {}.", application::code_of(result.error())); }
         return result;
     }
     connection_ = std::move(connection);
     return {};
 } catch (...) {
-    SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception could not be opened.");
+    diagnostics_.warning("satip.session", "The reception could not be opened.");
     return std::unexpected(TunerError::failed);
 }
 
@@ -354,7 +347,7 @@ std::expected<void, TunerError> SatIpSession::present() const try
     Connection probe(*endpoint, endpoint->root());
     return probe.probe();
 } catch (...) {
-    SPDLOG_LOGGER_WARN(logger_, "SAT>IP server could not be probed.");
+    diagnostics_.warning("satip.session", "The server could not be probed.");
     return std::unexpected(TunerError::failed);
 }
 

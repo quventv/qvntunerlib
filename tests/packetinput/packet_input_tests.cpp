@@ -9,7 +9,7 @@
 
 #include "adapters/packetinput/packet_input.hpp"
 #include "refusal.hpp"
-#include "rejecting_log_sink.hpp"
+#include "../support/recording_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -46,7 +46,7 @@ public:
 
 class Session final {
 public:
-    Session(const std::string&, std::size_t, std::chrono::milliseconds) {}
+    Session(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) {}
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
     void stop() {}
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
@@ -83,7 +83,7 @@ public:
 /// @brief Stays locked and delivers one batch, thirty silent reads, one batch, then silence.
 class FadingSession final {
 public:
-    FadingSession(const std::string&, std::size_t, std::chrono::milliseconds) { bytes_.fill(0x47); }
+    FadingSession(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) { bytes_.fill(0x47); }
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
     void stop() {}
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
@@ -174,7 +174,7 @@ namespace {
 
 class ScriptedSession final {
 public:
-    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds) : script_(std::move(source)) {}
+    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds, application::Diagnostics&) : script_(std::move(source)) {}
     std::expected<void, application::TunerError> start(const domain::Multiplex&)
     {
         if (script_ == "busy") {
@@ -246,26 +246,19 @@ const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000))
 
 }
 
-TEST_CASE("An unavailable packet diagnostic does not change scan success or normal reception shutdown")
+TEST_CASE("A scan and a reception that drop batches say so and keep their results")
 {
-    struct RestoreLogger final {
-        std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
-        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
-    } restore;
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::debug);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    spdlog::set_default_logger(logger);
-
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     const auto scan_decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<Session> tuner({"fake", 10ms, scan_decoder}, 0, {200ms, 2ms, 5ms, 1ms});
+    application::BackendRequest scan_request{"fake", 10ms, scan_decoder};
+    scan_request.diagnostics = diagnostics;
+    adapters::PacketInputTuner<Session> tuner(scan_request, 0, {200ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
-    CHECK(sink->attempts() == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 1);
 
     const auto decoder = std::make_shared<Decoder>();
     const auto outcome = std::make_shared<StreamOutcome>();
@@ -274,11 +267,13 @@ TEST_CASE("An unavailable packet diagnostic does not change scan success or norm
     application::SignalBoard board(1);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<Session> stream({"fake", 2s, decoder, outcome}, 0, packets, guide, board);
+    application::BackendRequest stream_request{"fake", 2s, decoder, outcome};
+    stream_request.diagnostics = diagnostics;
+    adapters::PacketInputStream<Session> stream(stream_request, 0, packets, guide, board);
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(1s));
     stream.stop();
-    CHECK(sink->attempts() == 2);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 2);
     CHECK(outcome->normal == 1);
     CHECK(outcome->failures == 0);
     CHECK_FALSE(board.read(0));
@@ -520,5 +515,35 @@ TEST_CASE("A cancelled reception is logged at Debug, a fault at Error and a cond
     static_assert(level.of(TunerError::gone) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_required) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_unsupported) == spdlog::level::warn);
+    static_assert(level.diagnostic_of(TunerError::cancelled) == application::DiagnosticLevel::debug);
+    static_assert(level.diagnostic_of(TunerError::failed) == application::DiagnosticLevel::error);
+    static_assert(level.diagnostic_of(TunerError::busy) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::no_signal) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::gone) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::plp_required) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::plp_unsupported) == application::DiagnosticLevel::warning);
     SUCCEED();
+}
+
+TEST_CASE("A reception that fails with no outcome receiver writes the failure at the level of its cause")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    auto decoder = std::make_shared<Decoder>();
+    decoder->fail = true;
+    application::BackendRequest request{"fake", 2s, decoder};
+    request.diagnostics = diagnostics;
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    adapters::PacketInputStream<Session> stream(request, 0, packets, guide, board);
+
+    REQUIRE(stream.start(carrier));
+    REQUIRE_FALSE(reader->read(1s));
+    stream.stop();
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::error, "packetinput") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 0);
+    CHECK(diagnostics->last_message("packetinput").find("failed") != std::string::npos);
 }

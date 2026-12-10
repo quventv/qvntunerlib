@@ -64,8 +64,8 @@ struct HdHomeRunSession::Device {
     bool streaming = false;
 };
 
-HdHomeRunSession::HdHomeRunSession(std::string source, std::size_t index, std::chrono::milliseconds wait)
-    : source_(std::move(source)), index_(index), wait_(wait)
+HdHomeRunSession::HdHomeRunSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
+    : source_(std::move(source)), index_(index), wait_(wait), diagnostics_(diagnostics)
 {
 }
 
@@ -85,7 +85,10 @@ std::expected<void, TunerError> HdHomeRunSession::start(const domain::Multiplex&
                        .and_then([this, &channel] { return tune_channel(*channel); })
                        .and_then([this] { return await_lock(); })
                        .and_then([this] { return start_stream(); });
-    if (!started) { stop(); }
+    if (!started) {
+        diagnostics_.debug("hdhomerun.session", "The tuner could not be started: {}.", application::code_of(started.error()));
+        stop();
+    }
     return started;
 }
 

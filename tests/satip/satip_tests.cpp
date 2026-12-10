@@ -5,14 +5,14 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/spdlog.h>
 
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_signal.hpp"
+#include "adapters/satip/satip_status.hpp"
 #include "fake_satip.hpp"
-#include "rejecting_log_sink.hpp"
+#include "../support/recording_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -68,7 +68,8 @@ TEST_CASE("The real RTSP client follows the loopback SAT>IP stream ID, media loc
 {
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    adapters::SatIpSession session(server.origin(), 0, 1200ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
     CHECK(session.present());
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     server.busy(true);
@@ -115,16 +116,17 @@ TEST_CASE("The real RTSP client follows the loopback SAT>IP stream ID, media loc
 TEST_CASE("An invalid SAT>IP source and out-of-range local tuner index refuse before opening a session")
 {
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
-    adapters::SatIpSession invalid("rtsp://127.0.0.1/?unexpected=1", 0, 1ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession invalid("rtsp://127.0.0.1/?unexpected=1", 0, 1ms, diagnostics);
     CHECK_FALSE(invalid.present());
     const auto bad = invalid.start(carrier);
     REQUIRE_FALSE(bad);
     CHECK(bad.error() == application::TunerError::failed);
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    adapters::SatIpSession out_of_range(server.origin(), 1, 1ms);
+    adapters::SatIpSession out_of_range(server.origin(), 1, 1ms, diagnostics);
     CHECK_FALSE(out_of_range.present());
-    adapters::SatIpSession extreme(server.origin(), (std::numeric_limits<std::size_t>::max)(), 1ms);
+    adapters::SatIpSession extreme(server.origin(), (std::numeric_limits<std::size_t>::max)(), 1ms, diagnostics);
     CHECK_FALSE(extreme.present());
     const auto refused = out_of_range.start(carrier);
     REQUIRE_FALSE(refused);
@@ -141,22 +143,31 @@ TEST_CASE("SAT>IP inventory preserves a configuration refusal rather than report
     CHECK(devices.error() == application::TunerError::failed);
 }
 
-TEST_CASE("SAT>IP client preserves its named tuning refusal when diagnostics fail", "[satip][wire]")
+TEST_CASE("SAT>IP client preserves its named tuning refusal and tells it", "[satip][wire]")
 {
     testing::FakeSatIp server;
     REQUIRE(server.ready());
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::debug);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    adapters::SatIpSession session(server.origin(), 0, 1200ms, logger);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     server.busy(true);
     const auto refused = session.start(carrier);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
-    CHECK(sink->attempts() >= 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning) >= 1);
     server.busy(false);
     REQUIRE(session.start(carrier));
     session.stop();
+}
+
+TEST_CASE("An unknown SAT>IP wire status reads as a failure and is reported at most once on the diagnostics port", "[satip][status]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    const adapters::SatIpStatus status;
+
+    CHECK(status.tuner(QVN_SI_CANCELLED + 100, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(-1, diagnostics) == application::TunerError::failed);
+    CHECK(status.tuner(QVN_SI_BUSY, diagnostics) == application::TunerError::busy);
+
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.status") <= 1);
 }

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "application/device_inventory.hpp"
+#include "application/diagnostics.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner.hpp"
 
@@ -21,7 +22,12 @@ public:
     /// @param source The local socket path.
     /// @param index The tuner index; the bridge serves only index zero.
     /// @param wait The longest wait for lock.
-    UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait);
+    /// @brief Makes a session on a bridge socket.
+    /// @param source The path of the socket.
+    /// @param index The tuner index.
+    /// @param wait The longest wait for a lock.
+    /// @param diagnostics Takes the lines the session writes; it must outlive the session.
+    UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics);
     ~UsbHostSession();
 
     /// @brief Opens control, tunes the bridge and opens the stream.
@@ -47,6 +53,7 @@ private:
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::adapters

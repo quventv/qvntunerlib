@@ -2,6 +2,7 @@
 
 #include <spdlog/common.h>
 
+#include "application/diagnostics.hpp"
 #include "application/tuner.hpp"
 
 namespace qvn::adapters {
@@ -17,6 +18,15 @@ public:
     {
         if (reason == application::TunerError::cancelled) { return spdlog::level::debug; }
         return application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn;
+    }
+
+    /// @brief Gets the level of a failure on the diagnostics port.
+    /// @param reason The failure.
+    /// @return The same choice as `of`, as a diagnostic level.
+    [[nodiscard]] constexpr application::DiagnosticLevel diagnostic_of(application::TunerError reason) const noexcept
+    {
+        if (reason == application::TunerError::cancelled) { return application::DiagnosticLevel::debug; }
+        return application::is_fault(reason) ? application::DiagnosticLevel::error : application::DiagnosticLevel::warning;
     }
 };
 

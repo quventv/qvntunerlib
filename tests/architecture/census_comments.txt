@@ -9,12 +9,10 @@
 1 cmake/triplets/x64-osx.cmake
 1 src/adapters/bda/CMakeLists.txt
 1 src/adapters/hdhomerun/CMakeLists.txt
-1 src/adapters/linuxdvb/kernel_frontend.cpp
 2 src/adapters/tsduck/CMakeLists.txt
 1 src/adapters/tsduck/ts_file_reception.cpp
 1 src/adapters/tsduck/tsduck_c.cpp
 1 src/adapters/usbhost/CMakeLists.txt
-5 src/adapters/usbhost/usbhost_session.cpp
 1 src/application/multiplex_sharing.cpp
 2 src/application/scan_use_case.cpp
 1 src/application/tuned_channel_streams.cpp
@@ -25,13 +23,11 @@
 1 src/host/atomic_snapshot_file_posix.cpp
 1 src/host/host_lifecycles_posix.cpp
 1 tests/application/scan_use_case_tests.cpp
-1 tests/application/teletext_assembler_tests.cpp
 1 tests/application/text_encoding_tests.cpp
 2 tests/application/tuned_channel_streams_tests.cpp
 2 tests/architecture/IncludeDirection.cmake
 2 tests/architecture/SilentHandlers.cmake
 1 tests/fuzz/CMakeLists.txt
-1 tests/fuzz/band_plan_fuzz.cpp
 1 tests/fuzz/host_options_fuzz.cpp
 1 tests/hdhomerun/CMakeLists.txt
 1 tests/hdhomerun/fake_hdhomerun.hpp

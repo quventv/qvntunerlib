@@ -2,8 +2,6 @@
 
 #include <utility>
 
-#include <spdlog/spdlog.h>
-
 namespace qvn::adapters {
 
 namespace {
@@ -15,7 +13,7 @@ public:
 
     std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
-        SatIpSession session(request_.source, 0, request_.lock_wait);
+        SatIpSession session(request_.source, 0, request_.lock_wait, *request_.diagnostics);
         std::vector<application::TunerDevice> devices;
         const auto present = session.present();
         if (present) {
@@ -36,7 +34,7 @@ private:
 SatIpBackend::SatIpBackend(application::BackendRequest request) : request_(std::move(request))
 {
     if (!request_.decoding) {
-        SPDLOG_LOGGER_WARN(spdlog::default_logger(), "The build has no multiplex decoder for SAT>IP reception.");
+        request_.diagnostics->warning("satip.backend", "The build has no multiplex decoder for SAT>IP reception.");
     }
 }
 

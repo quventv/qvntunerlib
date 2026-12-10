@@ -89,3 +89,15 @@ TEST_CASE("Touching, ranking and erasing among a thousand keys costs a logarithm
     CHECK(worst <= 64);
     CHECK(index.size() == 1024);
 }
+
+TEST_CASE("Keys that compare equal are one key", "[teletext][recency]")
+{
+    CHECK(CountingKey{3} == CountingKey{3});
+    CHECK_FALSE(CountingKey{3} == CountingKey{4});
+
+    RecencyIndex<CountingKey> index;
+    index.touch(CountingKey{3});
+    index.touch(CountingKey{3});
+
+    CHECK(index.size() == 1);
+}

@@ -7,11 +7,10 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include <spdlog/spdlog.h>
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/packetinput/packet_batch.hpp"
@@ -22,9 +21,12 @@
 
 namespace qvn::adapters {
 
+/// @brief The site the packet input writes its lines under.
+inline constexpr std::string_view site = "packetinput";
+
 /// @brief A transport session reads bytes and status from a tuned carrier.
 template <typename S>
-concept PacketInputSession = std::constructible_from<S, std::string, std::size_t, std::chrono::milliseconds> &&
+concept PacketInputSession = std::constructible_from<S, std::string, std::size_t, std::chrono::milliseconds, application::Diagnostics&> &&
     requires(S session, const domain::Multiplex& multiplex) {
         { session.start(multiplex) } -> std::same_as<std::expected<void, application::TunerError>>;
         { session.stop() } -> std::same_as<void>;
@@ -54,7 +56,8 @@ public:
     /// @param index The tuner index.
     /// @param timing The collection and polling intervals.
     PacketInputTuner(const application::BackendRequest& request, std::size_t index, PacketInputTiming timing = {})
-        : session_(request.source, index, request.lock_wait), decoder_(request.decoding), timing_(timing) {}
+        : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), decoder_(request.decoding),
+          timing_(timing) {}
 
     /// @inheritdoc
     [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override
@@ -123,7 +126,7 @@ public:
         session_.stop();
         tuned_ = false;
         if (dropped != 0) {
-            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during scan.", dropped);
+            diagnostics_->debug(site, "Discarded {} invalid packet batches during scan.", dropped);
         }
         if (!signal) {
             return std::unexpected(signal.error());
@@ -134,6 +137,7 @@ public:
     }
 
 private:
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     Session session_;
     std::shared_ptr<const application::MultiplexDecoding> decoder_;
     PacketInputTiming timing_;
@@ -155,9 +159,9 @@ public:
     /// @param timing The polling intervals.
     PacketInputStream(const application::BackendRequest& request, std::size_t index, application::PacketFanOut& packets,
         application::GuideStore& events, application::SignalBoard& signal, PacketInputTiming timing = {})
-        : session_(request.source, index, request.lock_wait), index_(index), packets_(packets), signal_(signal),
-          reader_(request.decoding ? request.decoding->events(events) : nullptr), diagnostic_(request.stream_diagnostic), timing_(timing),
-          patience_(request.lock_wait) {}
+        : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), index_(index),
+          packets_(packets), signal_(signal), reader_(request.decoding ? request.decoding->events(events) : nullptr),
+          diagnostic_(request.stream_diagnostic), timing_(timing), patience_(request.lock_wait) {}
 
     ~PacketInputStream() override { stop(); }
 
@@ -224,7 +228,7 @@ private:
             }
         } catch (...) { failure = application::TunerError::failed; }
         if (dropped != 0) {
-            SPDLOG_LOGGER_DEBUG(spdlog::default_logger(), "Discarded {} invalid packet batches during reception.", dropped);
+            diagnostics_->debug(site, "Discarded {} invalid packet batches during reception.", dropped);
         }
         try { session_.stop(); } catch (...) { failure = application::TunerError::failed; }
         try { signal_.clear(index_); } catch (...) { failure = application::TunerError::failed; }
@@ -233,11 +237,24 @@ private:
             if (failure) { diagnostic_->failed(*failure); }
             else { diagnostic_->ended(); }
         } else if (failure) {
-            SPDLOG_LOGGER_CALL(spdlog::default_logger(), FailureLogLevel().of(*failure), "Packet input reception failed: {}.",
-                application::code_of(*failure));
+            say_failure(*failure);
         }
     }
 
+    /// @brief Writes the end of a reception that failed, at the level its cause deserves.
+    void say_failure(application::TunerError failure) const noexcept
+    {
+        const auto code = application::code_of(failure);
+        switch (FailureLogLevel().diagnostic_of(failure)) {
+        case application::DiagnosticLevel::debug: diagnostics_->debug(site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::error: diagnostics_->error(site, "Packet input reception failed: {}.", code); break;
+        case application::DiagnosticLevel::trace:
+        case application::DiagnosticLevel::info:
+        case application::DiagnosticLevel::warning: diagnostics_->warning(site, "Packet input reception failed: {}.", code); break;
+        }
+    }
+
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     Session session_;
     std::size_t index_;
     application::PacketFanOut& packets_;
