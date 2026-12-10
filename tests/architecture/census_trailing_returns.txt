@@ -1,17 +1,17 @@
-# A return after a switch of code_of, name_of or of, as "<count> <file>". A count only goes down.
+# A return after a switch of code_of, name_of or of, as "<count> <file> [reason]". A row with a reason stays; one without only goes down.
 1 src/adapters/tsduck/tsduck_session.cpp
 1 src/application/band_plan_error.hpp
 1 src/application/carrier_grammar.hpp
-1 src/application/channel_streams.hpp
+1 src/application/channel_streams.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
 10 src/application/device_passport.hpp
 1 src/application/multiplex_key.hpp
-1 src/application/multiplex_sharing.hpp
-1 src/application/packet_fan_out.hpp
-2 src/application/scan_control.hpp
+1 src/application/multiplex_sharing.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+1 src/application/packet_fan_out.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+2 src/application/scan_control.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
 1 src/application/signal_board.hpp
 2 src/application/teletext/teletext_sessions.hpp
 1 src/application/tuner.hpp
-1 src/delivery/delivery_frontend.hpp
-1 src/delivery/lineup_origin_text.hpp
-1 src/delivery/scan_request_documents.hpp
+1 src/delivery/delivery_frontend.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+1 src/delivery/lineup_origin_text.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
+1 src/delivery/scan_request_documents.hpp an enumerator added later reads unknown, visibly, and not as undefined behaviour.
 1 src/domain/value_error.hpp
