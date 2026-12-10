@@ -17,7 +17,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-const std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
+constexpr std::chrono::sys_seconds noon = std::chrono::sys_days(std::chrono::year(2026) / 12 / 7) + 12h;
 
 application::GuideEvent event(std::uint16_t id)
 {
@@ -41,10 +41,10 @@ TEST_CASE("The text a codec writes is read back as the events it was made of", "
     const auto text = rig.codec.written(events, noon);
     const auto read = rig.codec.restored(text, rig.log);
 
-    REQUIRE(read.has_value());
-    REQUIRE(read->size() == 2);
-    CHECK((*read)[0].title == "Titolo");
-    CHECK((*read)[1].event == 2);
+    const auto& restored = qvn::testing::present(read);
+    REQUIRE(restored.size() == 2);
+    CHECK(restored[0].title == "Titolo");
+    CHECK(restored[1].event == 2);
 }
 
 TEST_CASE("Text that is not a snapshot is refused whole, whatever it holds", "[host][guide][codec]")

@@ -7,6 +7,7 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Device | System | Driver path | Version | Date |
 |---|---|---|---|---|
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.5.4 with the fixes of 0.5.5 | 2026-12-10 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.8.0 | 2026-12-10 |
 
 The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one, first on the small antenna supplied with the stick and then on a wall socket of a roof antenna; each row says which.
 
@@ -29,6 +30,21 @@ The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. T
 | Another program holding the tuner, on 0.5.4 | Every carrier refused as `tuner.busy` for the whole band; stopping at the first refusal is proved by the suite, not yet on the device |
 
 The driver gives no calibrated strength or signal-to-noise ratio for this stick, so a reading carries the lock alone.
+
+### Version 0.8.0
+
+| Trial | Result |
+|---|---|
+| Band scan | 37 carriers and 314 to 320 services in about 600 s |
+| Guide after the scan | 1,364 to 1,909 programmes, long descriptions of up to 927 characters, with age ratings and genres |
+| `GET /api/v1/channels/<number>`, `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` | Answered with the services, the events on the air and the clock comparison |
+| Refresh of the guide with the token | `POST` answered 202, a second start 409, `DELETE` 204 and the outcome `interrupted`; without the token 401 |
+| Restart | 1,317 of the 1,364 events came back from `guide.json`; the other 47 had ended |
+| Teletext of channel 1 | 162 to 163 pages in 20 s, page 100 served with its rows and attributes |
+| Passports of the two filters | Driver "Hauppauge Computer Works" 5.2025.1120.43324 and tuner group 1 for both |
+| Log | No error during the trials |
+
+Not tried on this version: DVB-C on a cable, the subtitles of the teletext, and a tuner on macOS or on Linux.
 
 ## Repeating a trial
 
