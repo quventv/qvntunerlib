@@ -43,7 +43,8 @@ public:
 
     /// @brief Gets the last comparison.
     /// @return The reading, or nothing before the first time table was read.
-    [[nodiscard]] std::optional<ClockReading> read() const;
+    /// @details The copy of the reading allocates nothing, so a refusal of the lock is all that could end it, as in observe.
+    [[nodiscard]] std::optional<ClockReading> read() const noexcept;
 
 private:
     const WallClock& clock_;
