@@ -1,6 +1,7 @@
 # gcovr and what it needs on Python 3.10 (Ubuntu 22.04), each pinned to one release with the SHA-256 of every wheel pip may take
 # for linux x86_64 and aarch64. The versions were the newest on PyPI on 2026-12-10. The pins live here and not in tool-pins.sh, which the release image copies.
-# Installed with: pip install --require-hashes --only-binary=:all: --no-deps --target /opt/gcovr -r gcovr-requirements.txtgcovr==8.9 \
+# Installed with: pip install --require-hashes --only-binary=:all: --no-deps --target /opt/gcovr -r gcovr-requirements.txt
+gcovr==8.9 \
     --hash=sha256:d57511c97b6e10bd0f9fabc19abf073be7e63087b5aa0e383a0bc4e5f9f125bc
 colorlog==6.12.0 \
     --hash=sha256:30d392604e9110045a2c2aeefc27d7a017abbab63f3a8aee594eac0801df784e
