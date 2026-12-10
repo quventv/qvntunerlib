@@ -285,6 +285,16 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::millidecibel};
 }
 
+// A share the bridge states, a whole number from 0 to 100.
+std::optional<application::SignalMeasure> percentage(const Json& status, const char* name)
+{
+    const auto found = status.find(name);
+    if (found == status.end() || !found->is_number_unsigned() || found->get<std::uint64_t>() > 100) {
+        return std::nullopt;
+    }
+    return application::SignalMeasure{found->get<long long>(), application::SignalUnit::percent};
+}
+
 // The systems this client knows, by their bridge names.
 constexpr std::array<std::pair<std::string_view, application::DeliverySystem>, 3> bridge_systems{{
     {"DVBT", application::DeliverySystem::dvb_t}, {"DVBT2", application::DeliverySystem::dvb_t2}, {"DVBC", application::DeliverySystem::dvb_c}}};
@@ -514,7 +524,8 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
         return std::unexpected(TunerError::no_signal);
     }
     if (state == "locked" || state == "tuning") {
-        return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb")};
+        return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb"),
+            percentage(*status, "quality_percent")};
     }
     return std::unexpected(TunerError::failed);
 }

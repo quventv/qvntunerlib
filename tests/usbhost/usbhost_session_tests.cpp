@@ -252,6 +252,43 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
 }
+TEST_CASE("The quality the bridge states is a share from 0 to 100 and anything else is left out")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        int id = 2;
+        for (const std::string_view quality : {"87", "0", "100", "101", "-1", "\"87\"", "87.5", "null"}) {
+            static_cast<void>(fake.line(control));
+            fake.send(control, "{\"id\":" + std::to_string(++id) + ",\"ok\":true,\"state\":\"locked\",\"quality_percent\":" + std::string(quality) + "}\n");
+        }
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    std::vector<std::optional<long long>> read;
+    for (int each = 0; each < 8; ++each) {
+        const auto reading = bridge.signal();
+        REQUIRE(reading);
+        read.push_back(reading->quality ? std::optional<long long>(reading->quality->value) : std::nullopt);
+        if (reading->quality) { CHECK(reading->quality->unit == application::SignalUnit::percent); }
+    }
+    bridge.stop();
+    peer.join();
+    CHECK(read == std::vector<std::optional<long long>>{87, 0, 100, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt});
+}
 TEST_CASE("A cable tune names its symbol rate and no bandwidth")
 {
     std::string request;
