@@ -148,7 +148,7 @@ private:
     template <typename Value, std::size_t Count>
     [[nodiscard]] constexpr std::optional<Value> find(const std::array<Value, Count>& all, std::string_view name) const noexcept
     {
-        const auto found = std::ranges::find_if(all, [name](Value value) { return name_of(value) == name; });
+        const auto found = std::ranges::find_if(all, [this, name](Value value) { return name_of(value) == name; });
         return found == all.end() ? std::nullopt : std::optional<Value>(*found);
     }
 };

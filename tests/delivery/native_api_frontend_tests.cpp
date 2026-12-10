@@ -81,7 +81,16 @@ TEST_CASE("The native interface answers its health and nothing outside its versi
 TEST_CASE("The line-up is listed with each channel's identity, and its names escaped", "[delivery][api]")
 {
     Served served;
-    { const std::scoped_lock lock(served.lineup.mutex); served.lineup.listed = {{{8572, 203, qvn::domain::ServiceId(1551), std::nullopt, "Rai \"1\"\n"}, 1}}; }
+    qvn::domain::ServiceDetails described;
+    described.kind = qvn::domain::ServiceKind::television;
+    described.provider = "Rai \"S\"";
+    described.scrambled = false;
+    described.high_definition = true;
+    {
+        const std::scoped_lock lock(served.lineup.mutex);
+        served.lineup.listed = {{{8572, 203, qvn::domain::ServiceId(1551), std::nullopt, "Rai \"1\"\n"}, 1},
+            {{8572, 203, qvn::domain::ServiceId(1552), std::nullopt, "Rai 2", std::nullopt, std::move(described)}, 2}};
+    }
     httplib::Client client("127.0.0.1", served.port);
 
     const auto listed = client.Get("/api/v1/lineup");
@@ -89,7 +98,8 @@ TEST_CASE("The line-up is listed with each channel's identity, and its names esc
     const auto empty = client.Get("/api/v1/lineup");
 
     REQUIRE(listed);
-    CHECK(listed->body == R"([{"number":1,"name":"Rai \"1\"\u000a","originalNetwork":8572,"transportStream":203,"service":1551}])");
+    CHECK(listed->body == R"([{"number":1,"name":"Rai \"1\"\u000a","originalNetwork":8572,"transportStream":203,"service":1551,"kind":"unclassified","provider":"","scrambled":null,"highDefinition":null},)"
+        R"({"number":2,"name":"Rai 2","originalNetwork":8572,"transportStream":203,"service":1552,"kind":"television","provider":"Rai \"S\"","scrambled":false,"highDefinition":true}])");
     REQUIRE(empty);
     CHECK(empty->body == "[]");
 }
