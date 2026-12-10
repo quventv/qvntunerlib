@@ -76,6 +76,7 @@ void TeletextPageAssembler::header(const TeletextPacket& packet)
     Building building{};
     building.content.header = parsed;
     building.content.rows[0] = packet.data;
+    building.content.pts = packet.pts;
     magazines_[packet.magazine - 1U].building = std::move(building);
 }
 

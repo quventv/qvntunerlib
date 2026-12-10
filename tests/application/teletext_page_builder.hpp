@@ -13,6 +13,19 @@
 
 namespace qvn::testing {
 
+/// @brief The flags and national option a header can carry, as their bit values.
+struct TeletextHeaderControls {
+    bool erase = false;
+    bool newsflash = false;
+    bool subtitle = false;
+    bool suppress_header = false;
+    bool update = false;
+    bool interrupted = false;
+    bool inhibit_display = false;
+    bool serial = false;
+    unsigned national_option = 0;
+};
+
 /// @brief Keeps the pages an assembler hands over.
 class CollectingPageSink final : public application::teletext::TeletextPageSink {
 public:
@@ -24,18 +37,8 @@ public:
 /// @brief Writes the packets and the page content of teletext the way a broadcaster codes them.
 class TeletextPageBuilder final {
 public:
-    /// @brief The flags and national option a header can carry, as their bit values.
-    struct Controls {
-        bool erase = false;
-        bool newsflash = false;
-        bool subtitle = false;
-        bool suppress_header = false;
-        bool update = false;
-        bool interrupted = false;
-        bool inhibit_display = false;
-        bool serial = false;
-        unsigned national_option = 0;
-    };
+    /// @brief The flags and national option a header can carry.
+    using Controls = TeletextHeaderControls;
 
     /// @brief Codes a row of text: odd parity on each code, padded with spaces to 40 bytes.
     /// @param codes The seven bit codes.

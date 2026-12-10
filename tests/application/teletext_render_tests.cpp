@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <utility>
 #include <vector>
 
@@ -102,7 +103,7 @@ TEST_CASE("An alpha colour takes effect from the next position", "[teletext][ren
 
 TEST_CASE("Each alpha colour code gives its colour", "[teletext][render]")
 {
-    const auto code = GENERATE(range(1, 8));
+    const auto code = GENERATE(Catch::Generators::range(1, 8));
     const auto page = show_row(Codes{static_cast<std::uint8_t>(code), a});
 
     CHECK(static_cast<int>(page.at(1, 1).foreground) == code);
@@ -150,7 +151,7 @@ TEST_CASE("Mosaic colours switch to mosaics and an alpha colour switches back", 
 
 TEST_CASE("Each mosaic colour code gives its colour", "[teletext][render]")
 {
-    const auto code = GENERATE(range(0x11, 0x18));
+    const auto code = GENERATE(Catch::Generators::range(0x11, 0x18));
     const auto page = show_row(Codes{static_cast<std::uint8_t>(code), 0x21});
 
     CHECK(static_cast<int>(page.at(1, 1).foreground) == code - 0x10);
@@ -400,7 +401,7 @@ TEST_CASE("A packet X/26 puts a letter with a mark at a position and keeps the a
 
 TEST_CASE("Every mark of column 4 reaches the cell as its combining character", "[teletext][render]")
 {
-    const auto mark = GENERATE(range(1, 16));
+    const auto mark = GENERATE(Catch::Generators::range(1, 16));
     auto content = build.content(build.plain_header());
     content.enhancements[0] = build.enhancement_data(0, {build.triplet(41, 0x04, 0), build.triplet(0, 0x10U + static_cast<unsigned>(mark), 'a')});
     TeletextRenderStats stats;

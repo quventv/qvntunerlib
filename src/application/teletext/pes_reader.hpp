@@ -42,7 +42,7 @@ private:
     void complete_if_stated();
     void finish();
     void drop() noexcept;
-    void process(std::span<const std::uint8_t> pes) const;
+    void process(std::span<const std::uint8_t> pes);
 
     std::uint16_t pid_;
     TeletextReadStats& stats_;

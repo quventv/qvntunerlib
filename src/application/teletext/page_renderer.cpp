@@ -148,7 +148,7 @@ TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, Te
     }
     const SetDesignation designation = sets_.designate(group, option_bits);
     if (!designation.latin_g0.has_value()) { ++stats.unsupported_character_sets; }
-    TeletextPage page(content.header);
+    TeletextPage page(content.header, content.pts);
     render_text(content, designation.latin_g0.value_or(NationalOption::english), page, stats);
     enhance(content, page, stats, designation.latin_g2);
     return page;

@@ -18,7 +18,12 @@ constexpr std::size_t block_at = 4;
 
 } // namespace
 
-void TeletextDataUnitReader::read(std::span<const std::uint8_t> data) const
+void TeletextDataUnitReader::read(std::span<const std::uint8_t> data)
+{
+    read(data, std::nullopt);
+}
+
+void TeletextDataUnitReader::read(std::span<const std::uint8_t> data, std::optional<std::uint64_t> pts)
 {
     if (data.empty()) { return; }
     if (data[0] < first_data_identifier || data[0] > last_data_identifier) {
@@ -38,12 +43,12 @@ void TeletextDataUnitReader::read(std::span<const std::uint8_t> data) const
         at += length;
         if (id == teletext_unit || id == teletext_subtitle_unit) {
             ++stats_.data_units;
-            read_unit(unit, id == teletext_subtitle_unit);
+            read_unit(unit, id == teletext_subtitle_unit, pts);
         }
     }
 }
 
-void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, bool subtitle) const
+void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, bool subtitle, std::optional<std::uint64_t> pts)
 {
     if (unit.size() != teletext_unit_size || unit[framing_at] != framing_code) {
         ++stats_.malformed_data_units;
@@ -57,7 +62,7 @@ void TeletextDataUnitReader::read_unit(std::span<const std::uint8_t> unit, bool 
     }
     const unsigned address = *low | (unsigned{*high} << 4);
     TeletextPacket packet{.magazine = static_cast<std::uint8_t>((address & 7U) == 0 ? 8U : (address & 7U)),
-        .row = static_cast<std::uint8_t>(address >> 3), .subtitle = subtitle, .data = {}};
+        .row = static_cast<std::uint8_t>(address >> 3), .subtitle = subtitle, .data = {}, .pts = pts};
     for (std::size_t at = 0; at < TeletextPacket::data_size; ++at) { packet.data[at] = bits_.reverse(unit[block_at + at]); }
     ++stats_.packets;
     sink_.packet(packet);

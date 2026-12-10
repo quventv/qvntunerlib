@@ -28,6 +28,8 @@ struct TeletextPageContent {
     std::array<std::optional<TeletextRow>, enhancement_count> enhancements;
     /// @brief The seven bits of the designation of default sets of the page or the magazine (table 32), when one was received.
     std::optional<std::uint8_t> designation;
+    /// @brief The presentation time stamp of the header packet, in 90 kHz ticks of 33 bits, when it had one.
+    std::optional<std::uint64_t> pts;
 };
 
 /// @brief Counts what the rendering of pages could not use, for the caller to report.

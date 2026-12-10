@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -98,9 +99,18 @@ public:
     /// @param header The header.
     explicit TeletextPage(const TeletextPageHeader& header) noexcept : header_(header) {}
 
+    /// @brief Makes a page of spaces that carries the time stamp of its header.
+    /// @param header The header.
+    /// @param pts The presentation time stamp of the header packet, in 90 kHz ticks of 33 bits, or nothing.
+    TeletextPage(const TeletextPageHeader& header, std::optional<std::uint64_t> pts) noexcept : header_(header), pts_(pts) {}
+
     /// @brief Gets the header.
     /// @return The header.
     [[nodiscard]] const TeletextPageHeader& header() const noexcept { return header_; }
+
+    /// @brief Gets the presentation time stamp of the header packet.
+    /// @return The time stamp in 90 kHz ticks of 33 bits, or nothing when the PES packet had none.
+    [[nodiscard]] std::optional<std::uint64_t> pts() const noexcept { return pts_; }
 
     /// @brief Gets a cell.
     /// @param row The row, 0 to 24.
@@ -137,11 +147,12 @@ public:
     /// @brief Compares two pages.
     /// @param left The first page.
     /// @param right The second page.
-    /// @return `true` if the headers and every cell are equal.
+    /// @return `true` if the headers, the time stamps and every cell are equal.
     [[nodiscard]] friend bool operator==(const TeletextPage& left, const TeletextPage& right) noexcept = default;
 
 private:
     TeletextPageHeader header_;
+    std::optional<std::uint64_t> pts_;
     std::array<TeletextCell, rows * columns> cells_{};
 };
 

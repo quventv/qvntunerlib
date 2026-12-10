@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <array>
 #include <set>
 #include <string>
 
@@ -37,7 +38,7 @@ TEST_CASE("A national option sub-set replaces the 13 positions and leaves every 
 TEST_CASE("Every national option sub-set leaves letters, digits and the space as they are", "[teletext][charset]")
 {
     for (unsigned option = 0; option < 13; ++option) {
-        for (const std::uint8_t code : {0x20, 0x30, 0x39, 0x41, 0x5A, 0x61, 0x7A, 0x21, 0x2A}) {
+        for (const std::uint8_t code : std::array<std::uint8_t, 9>{0x20, 0x30, 0x39, 0x41, 0x5A, 0x61, 0x7A, 0x21, 0x2A}) {
             CHECK(sets.national(static_cast<NationalOption>(option), code) == static_cast<char32_t>(code));
         }
         CHECK(sets.national(static_cast<NationalOption>(option), 0x7F) == 0x25A0);

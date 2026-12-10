@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "application/teletext/bit_reversal.hpp"
@@ -21,12 +22,17 @@ public:
     /// @param stats Counts what was read; it must outlive the reader.
     TeletextDataUnitReader(TeletextPacketSink& sink, TeletextReadStats& stats) noexcept : sink_(sink), stats_(stats) {}
 
+    /// @brief Reads the data units of one PES packet that has no time stamp.
+    /// @param data The PES packet data, from the data identifier on.
+    void read(std::span<const std::uint8_t> data);
+
     /// @brief Reads the data units of one PES packet.
     /// @param data The PES packet data, from the data identifier on.
-    void read(std::span<const std::uint8_t> data) const;
+    /// @param pts The presentation time stamp of the PES packet, given to every packet read from it.
+    void read(std::span<const std::uint8_t> data, std::optional<std::uint64_t> pts);
 
 private:
-    void read_unit(std::span<const std::uint8_t> unit, bool subtitle) const;
+    void read_unit(std::span<const std::uint8_t> unit, bool subtitle, std::optional<std::uint64_t> pts);
 
     TeletextPacketSink& sink_;
     TeletextReadStats& stats_;

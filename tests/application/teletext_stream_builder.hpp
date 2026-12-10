@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "application/teletext/bit_reversal.hpp"
@@ -52,12 +53,22 @@ public:
     /// @brief Writes the PES packet that carries units.
     /// @param units The data units, in order.
     /// @param stated_length Whether the PES packet states its length, as broadcasters do.
-    /// @param header_filler The bytes the PES header holds beyond its fixed part, such as a time stamp.
+    /// @param header_filler The bytes the PES header holds beyond its fixed part and its time stamp.
+    /// @param pts The presentation time stamp to put in the header, or nothing.
     /// @return The PES packet.
     [[nodiscard]] std::vector<std::uint8_t> pes(const std::vector<std::vector<std::uint8_t>>& units, bool stated_length = true,
-        std::size_t header_filler = 0) const
+        std::size_t header_filler = 0, std::optional<std::uint64_t> pts = std::nullopt) const
     {
-        std::vector<std::uint8_t> body{0x80, 0x00, static_cast<std::uint8_t>(header_filler)};
+        const std::size_t header_bytes = header_filler + (pts.has_value() ? 5 : 0);
+        std::vector<std::uint8_t> body{0x80, static_cast<std::uint8_t>(pts.has_value() ? 0x80 : 0x00), static_cast<std::uint8_t>(header_bytes)};
+        if (pts.has_value()) {
+            const std::uint64_t value = *pts;
+            body.push_back(static_cast<std::uint8_t>(0x21 | (((value >> 30) & 7U) << 1)));
+            body.push_back(static_cast<std::uint8_t>((value >> 22) & 0xFFU));
+            body.push_back(static_cast<std::uint8_t>((((value >> 15) & 0x7FU) << 1) | 1U));
+            body.push_back(static_cast<std::uint8_t>((value >> 7) & 0xFFU));
+            body.push_back(static_cast<std::uint8_t>(((value & 0x7FU) << 1) | 1U));
+        }
         body.insert(body.end(), header_filler, 0x55);
         body.push_back(0x10);
         for (const auto& each : units) { body.insert(body.end(), each.begin(), each.end()); }

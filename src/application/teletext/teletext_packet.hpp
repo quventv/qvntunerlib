@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace qvn::application::teletext {
 
@@ -21,6 +22,8 @@ struct TeletextPacket {
     bool subtitle;
     /// @brief The data block.
     std::array<std::uint8_t, data_size> data;
+    /// @brief The presentation time stamp of the PES packet that carried the packet, in 90 kHz ticks of 33 bits, when it had one.
+    std::optional<std::uint64_t> pts;
 
     /// @brief Compares two packets.
     /// @param left The first packet.

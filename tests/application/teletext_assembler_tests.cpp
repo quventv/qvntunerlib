@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include "application/teletext/page_assembler.hpp"
 #include "teletext_page_builder.hpp"
@@ -82,7 +83,7 @@ TEST_CASE("The page number is read from its two digits", "[teletext][assembler]"
 
 TEST_CASE("Each control bit of the header is read from its place", "[teletext][assembler]")
 {
-    const auto flag = GENERATE(range(0, 8));
+    const auto flag = GENERATE(Catch::Generators::range(0, 8));
     Controls controls;
     bool* const named[] = {&controls.erase, &controls.newsflash, &controls.subtitle, &controls.suppress_header, &controls.update,
         &controls.interrupted, &controls.inhibit_display, &controls.serial};
@@ -102,7 +103,7 @@ TEST_CASE("Each control bit of the header is read from its place", "[teletext][a
 
 TEST_CASE("The three national option bits are read as one number with C12 first", "[teletext][assembler]")
 {
-    const auto option = GENERATE(range(0, 8));
+    const auto option = GENERATE(Catch::Generators::range(0, 8));
     Controls controls;
     controls.national_option = static_cast<unsigned>(option);
     Rig rig;
@@ -196,7 +197,7 @@ TEST_CASE("A header with two wrong bits is left out and the page in progress goe
 
 TEST_CASE("A header with one wrong bit in any of its eight bytes is mended", "[teletext][assembler]")
 {
-    const auto byte = GENERATE(range(0, 8));
+    const auto byte = GENERATE(Catch::Generators::range(0, 8));
     Rig rig;
     auto header = build.header(1, 0x37, 0x1234 & 0x3F7F);
     header.data[static_cast<std::size_t>(byte)] ^= 0x10;
@@ -408,4 +409,22 @@ TEST_CASE("The rendering counts of a page reach the caller", "[teletext][assembl
     rig.assembler.flush();
 
     CHECK(rig.rendering.parity_errors == 1);
+}
+TEST_CASE("The time stamp of the header packet is the time stamp of the page", "[teletext][assembler][pts]")
+{
+    Rig rig;
+    auto stamped = build.header(1, 0x10);
+    stamped.pts = 123'456;
+    rig.feed(stamped);
+    auto row = build.packet(1, 1, build.text("a"));
+    row.pts = 999;
+    rig.feed(row);
+    rig.feed(build.header(1, 0x11));
+    rig.assembler.flush();
+
+    REQUIRE(rig.sink.pages.size() == 2);
+    const auto first = rig.sink.pages[0].pts();
+    REQUIRE(first.has_value());
+    CHECK(*first == 123'456);
+    CHECK_FALSE(rig.sink.pages[1].pts().has_value());
 }
