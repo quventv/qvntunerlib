@@ -58,7 +58,7 @@ target_link_libraries(qvn_host_persistence PUBLIC qvn::application spdlog::spdlo
 qvn_target_warnings(qvn_host_persistence)
 
 # The guide of a host: snapshot, refresh and routes.
-add_library(qvn_host_guide STATIC guide_services.cpp)
+add_library(qvn_host_guide STATIC first_guide_refresh.cpp guide_services.cpp)
 add_library(qvn::host_guide ALIAS qvn_host_guide)
 target_include_directories(qvn_host_guide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(qvn_host_guide PUBLIC qvn::host_persistence qvn::delivery qvn::application spdlog::spdlog)

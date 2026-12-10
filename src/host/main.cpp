@@ -43,6 +43,7 @@
 #include "delivery/system_recording_lease_ids.hpp"
 #include "host/backend_catalogue.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "host/first_guide_refresh.hpp"
 #include "host/guide_services.hpp"
 #include "host/host_lifecycles.hpp"
 #include "host/initial_scan.hpp"
@@ -369,7 +370,10 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
             SPDLOG_LOGGER_WARN(log, "The host could not start its initial scan: {}.", application::code_of(started.error()));
         }
     }
+    host::FirstGuideRefresh first_refresh(scans, guide_services.refresh(), *diagnostics,
+        initial == host::InitialScan::in_background && events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
     while (!lifecycle.stop_requested()) {
+        first_refresh.poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     SPDLOG_LOGGER_INFO(log, "Stopping.");

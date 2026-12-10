@@ -3,7 +3,7 @@ qvn_add_tests(qvn_host_tests
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe)
 qvn_add_tests(qvn_host_guide_tests
     SERIAL
-    SOURCES guide_services_tests.cpp
+    SOURCES guide_services_tests.cpp first_guide_refresh_tests.cpp
     LIBS qvn::host_guide qvn::host_persistence)
 target_compile_definitions(qvn_host_guide_tests PRIVATE QVN_NATIVE_API_DOC="${PROJECT_SOURCE_DIR}/docs/native-api.md")
 qvn_stage_tsduck_runtime(qvn_host_tests)

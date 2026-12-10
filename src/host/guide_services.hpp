@@ -84,6 +84,10 @@ public:
     /// @exception std::system_error The thread that saves could not be created.
     void start_saving();
 
+    /// @brief Gets the control of the refresh, the one the routes start.
+    /// @return The control, valid while the services live.
+    [[nodiscard]] application::GuideRefreshControl& refresh() noexcept { return refresh_; }
+
     /// @brief Tells whether the guide is being saved.
     /// @return `false` before `start_saving` and without a data folder, where no thread is started to try.
     [[nodiscard]] bool saving() const noexcept { return saver_.has_value(); }
