@@ -187,22 +187,23 @@ std::vector<GuideEvent> FileGuidePersistence::load() noexcept
     return {};
 }
 
-std::expected<void, std::string_view> FileGuidePersistence::save(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) noexcept
+std::expected<void, application::GuideSaveFailure> FileGuidePersistence::save(std::span<const GuideEvent> events, std::chrono::sys_seconds saved) noexcept
 {
     try {
         const std::scoped_lock lock(mutex_);
+        if (events.size() > maximum_events) { return std::unexpected(application::GuideSaveFailure::too_large); }
         const auto contents = write_events(events, saved).dump(-1, ' ', false, Json::error_handler_t::replace);
-        if (contents.size() > maximum_bytes) { throw std::invalid_argument("snapshot oversized"); }
+        if (contents.size() > maximum_bytes) { return std::unexpected(application::GuideSaveFailure::too_large); }
         const auto stored = writer_ ? writer_(path_, contents) : AtomicSnapshotFile(path_).replace(contents);
         if (!stored) {
             warn_once(stored.error().replaced ? "was replaced, but could not be flushed" : "could not be written");
-            return std::unexpected(stored.error().reason);
+            return std::unexpected(stored.error().replaced ? application::GuideSaveFailure::not_flushed : application::GuideSaveFailure::not_written);
         }
         SPDLOG_LOGGER_DEBUG(logger_, "A guide snapshot of {} events was written.", events.size());
         return {};
     } catch (...) {
         note_handled();
-        return std::unexpected("guide snapshot could not be prepared or written");
+        return std::unexpected(application::GuideSaveFailure::not_prepared);
     }
 }
 

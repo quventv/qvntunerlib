@@ -1,14 +1,15 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string_view>
+#include <utility>
 
+#include "application/diagnostics.hpp"
 #include "application/guide_persistence.hpp"
 #include "application/guide_store.hpp"
+#include "application/wall_clock.hpp"
 
 namespace qvn::application {
 
@@ -32,7 +33,7 @@ enum class GuideSaveOutcome {
     case GuideSaveOutcome::unchanged: return "unchanged";
     case GuideSaveOutcome::refused: return "refused";
     }
-    return "refused";
+    std::unreachable();
 }
 
 /// @brief Keeps the guide through a restart: restores it into its store and saves what the store holds.
@@ -41,8 +42,12 @@ public:
     /// @brief Makes the checkpoint of a store.
     /// @param store The store; it outlives this object.
     /// @param persistence Where snapshots go; it outlives this object.
-    /// @param clock Answers the present instant, in universal time.
-    GuideCheckpoint(GuideStore& store, GuidePersistence& persistence, std::function<std::chrono::sys_seconds()> clock);
+    /// @param clock Answers the present instant; it outlives this object.
+    /// @param diagnostics Takes the lines of the checkpoint; it outlives this object.
+    GuideCheckpoint(GuideStore& store, GuidePersistence& persistence, const WallClock& clock, Diagnostics& diagnostics) noexcept
+        : store_(store), persistence_(persistence), clock_(clock), diagnostics_(diagnostics)
+    {
+    }
 
     /// @brief Puts the events of the last snapshot into the store, those that have not ended first.
     /// @return The number of events the store took.
@@ -55,7 +60,8 @@ public:
 private:
     GuideStore& store_;
     GuidePersistence& persistence_;
-    std::function<std::chrono::sys_seconds()> clock_;
+    const WallClock& clock_;
+    Diagnostics& diagnostics_;
     std::optional<std::uint64_t> written_;
 };
 

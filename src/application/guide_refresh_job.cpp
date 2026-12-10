@@ -1,27 +1,31 @@
 #include "application/guide_refresh_job.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
+#include "application/handled_exception.hpp"
 #include "application/packet_fan_out.hpp"
 
 namespace qvn::application {
 
 namespace {
 
-constexpr std::size_t unread_packets_allowed = 1024 * 1024;
+/// @brief The capacity of the fan-out a refresh gives its stream: nobody subscribes, as the events reach the guide through
+/// the reader the stream owns, so the fan-out holds nothing and the figure is never reached.
+constexpr std::size_t no_reader_capacity = 0;
 
-}
+} // namespace
 
 GuideRefreshJob::GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
-    Telemetry& telemetry)
-    : GuideRefreshJob(carriers, tuners, reception, store, telemetry, Timing{})
+    Diagnostics& diagnostics)
+    : GuideRefreshJob(carriers, tuners, reception, store, diagnostics, Timing{})
 {
 }
 
 GuideRefreshJob::GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
-    Telemetry& telemetry, Timing timing)
-    : carriers_(carriers), tuners_(tuners), reception_(reception), store_(store), telemetry_(telemetry), timing_(timing)
+    Diagnostics& diagnostics, Timing timing)
+    : carriers_(carriers), tuners_(tuners), reception_(reception), store_(store), diagnostics_(diagnostics), timing_(timing)
 {
 }
 
@@ -35,6 +39,7 @@ std::expected<void, GuideRefreshStartError> GuideRefreshJob::start()
     std::unique_lock lock(mutex_);
     const auto refuse = [this](GuideRefreshStartError error) {
         status_.start_refusal = error;
+        diagnostics_.info("guide.refresh_refused", "A guide refresh was not started: {}.", code_of(error));
         return std::unexpected(error);
     };
     if (status_.running) { return refuse(GuideRefreshStartError::already_running); }
@@ -46,11 +51,13 @@ std::expected<void, GuideRefreshStartError> GuideRefreshJob::start()
     status_.running = true;
     status_.total = carriers.size();
     status_.outcome = previous;
-    tune_reported_.clear();
+    lock_failures_ = 0;
+    faults_ = 0;
     try {
         worker_ = std::jthread([this, carriers = std::move(carriers)](std::stop_token stop) mutable { run(stop, std::move(carriers)); });
     } catch (...) {
         status_.running = false;
+        diagnostics_.error("guide.refresh_worker", "The worker of a guide refresh could not be created: {}.", HandledException().text());
         return refuse(GuideRefreshStartError::worker_unavailable);
     }
     return {};
@@ -73,68 +80,97 @@ GuideRefreshStatus GuideRefreshJob::status() const
 
 void GuideRefreshJob::run(std::stop_token stop, std::vector<std::shared_ptr<const domain::Multiplex>> carriers)
 {
+    diagnostics_.info("guide.refresh", "A guide refresh of {} carriers began.", carriers.size());
+    auto outcome = GuideRefreshOutcome::completed;
     try {
         for (const auto& carrier : carriers) {
             if (stop.stop_requested()) { break; }
             count(visit(stop, *carrier));
         }
-        finish(stop.stop_requested() ? GuideRefreshOutcome::interrupted : GuideRefreshOutcome::completed);
+        if (stop.stop_requested()) { outcome = GuideRefreshOutcome::interrupted; }
     } catch (...) {
-        report(TelemetryLevel::error, "guide.refresh", "A guide refresh failed.");
-        finish(GuideRefreshOutcome::interrupted);
+        outcome = GuideRefreshOutcome::failed;
+        diagnostics_.error("guide.refresh_failed", "A guide refresh failed: {}.", HandledException().text());
     }
+    finish(outcome);
+    summarize(outcome);
 }
 
 GuideRefreshJob::Visit GuideRefreshJob::visit(std::stop_token stop, const domain::Multiplex& carrier)
 {
-    std::unique_ptr<GuideTunerLease> lease;
+    const auto lease = reserved(stop);
+    if (!lease) { return stop.stop_requested() ? Visit::stopped : Visit::skipped; }
+    return read(stop, carrier, *lease);
+}
+
+std::unique_ptr<GuideTunerLease> GuideRefreshJob::reserved(std::stop_token stop)
+{
     const auto deadline = std::chrono::steady_clock::now() + timing_.patience;
     for (;;) {
         auto taken = tuners_.reserve();
         if (taken) {
-            lease = std::move(*taken);
-            break;
+            diagnostics_.debug("guide.refresh_tuner", "Tuner {} was taken for a carrier.", (*taken)->tuner());
+            return std::move(*taken);
         }
-        if (stop.stop_requested() || std::chrono::steady_clock::now() >= deadline || wait(stop, timing_.poll, nullptr) == Waited::stopped) {
-            return Visit::skipped;
+        if (stop.stop_requested()) { return nullptr; }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            diagnostics_.debug("guide.refresh_patience", "No tuner came free in time; the carrier is given up.");
+            return nullptr;
         }
+        diagnostics_.trace("guide.refresh_wait", "Every tuner is held; asking again.");
+        if (wait(stop, timing_.poll, nullptr) == Waited::stopped) { return nullptr; }
     }
-    PacketFanOut packets(unread_packets_allowed);
-    const auto stream = reception_.stream(lease->tuner(), packets);
-    if (const auto started = stream->start(carrier); !started) {
-        if (!tune_reported_.test_and_set()) {
-            report(TelemetryLevel::warning, "guide.refresh_tune", "A carrier did not lock for a guide refresh.");
-        }
-        return Visit::skipped;
-    }
-    const auto waited = wait(stop, timing_.dwell, lease.get());
-    stream->stop();
-    return waited == Waited::revoked ? Visit::skipped : Visit::read;
 }
 
-GuideRefreshJob::Waited GuideRefreshJob::wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease)
+GuideRefreshJob::Visit GuideRefreshJob::read(std::stop_token stop, const domain::Multiplex& carrier, const GuideTunerLease& lease)
 {
-    std::unique_lock lock(mutex_);
+    try {
+        PacketFanOut packets(no_reader_capacity);
+        const auto stream = reception_.stream(lease.tuner(), packets);
+        if (const auto started = stream->start(carrier); !started) {
+            ++lock_failures_;
+            diagnostics_.debug("guide.refresh_lock", "A carrier did not lock: {}.", code_of(started.error()));
+            return Visit::skipped;
+        }
+        const auto waited = wait(stop, timing_.dwell, &lease);
+        stream->stop();
+        switch (waited) {
+        case Waited::elapsed: return Visit::read;
+        case Waited::stopped: return Visit::stopped;
+        case Waited::revoked:
+            diagnostics_.debug("guide.refresh_revoked", "The tuner was taken away from a carrier.");
+            return Visit::skipped;
+        }
+        std::unreachable();
+    } catch (...) {
+        ++faults_;
+        diagnostics_.warning("guide.refresh_carrier", "A carrier was given up on a fault: {}.", HandledException().text());
+        return Visit::skipped;
+    }
+}
+
+GuideRefreshJob::Waited GuideRefreshJob::wait(std::stop_token stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const
+{
     const auto until = std::chrono::steady_clock::now() + time;
     for (;;) {
         if (stop.stop_requested()) { return Waited::stopped; }
         if (lease && lease->revoked()) { return Waited::revoked; }
         const auto now = std::chrono::steady_clock::now();
         if (now >= until) { return Waited::elapsed; }
-        const auto slice = (std::min)(timing_.poll, std::chrono::duration_cast<std::chrono::milliseconds>(until - now) + std::chrono::milliseconds(1));
-        wake_.wait_for(lock, stop, slice, [] { return false; });
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - now) + std::chrono::milliseconds(1);
+        std::this_thread::sleep_for((std::min)(timing_.poll, left));
     }
 }
 
-void GuideRefreshJob::count(Visit visit)
+void GuideRefreshJob::count(Visit how)
 {
     const std::scoped_lock lock(mutex_);
-    if (visit == Visit::read) { ++status_.visited; } else { ++status_.skipped; }
-}
-
-void GuideRefreshJob::report(TelemetryLevel level, std::string_view site, std::string_view message) noexcept
-{
-    try { telemetry_.report(level, site, message); } catch (...) {}
+    switch (how) {
+    case Visit::read: ++status_.visited; return;
+    case Visit::skipped: ++status_.skipped; return;
+    case Visit::stopped: return;
+    }
+    std::unreachable();
 }
 
 void GuideRefreshJob::finish(GuideRefreshOutcome outcome)
@@ -142,6 +178,16 @@ void GuideRefreshJob::finish(GuideRefreshOutcome outcome)
     const std::scoped_lock lock(mutex_);
     status_.running = false;
     status_.outcome = outcome;
+}
+
+void GuideRefreshJob::summarize(GuideRefreshOutcome outcome)
+{
+    const auto current = status();
+    diagnostics_.info("guide.refresh_end", "A guide refresh ended {}: {} of {} carriers read, {} given up, {} events held.", code_of(outcome),
+        current.visited, current.total, current.skipped, current.events);
+    if (lock_failures_ != 0 || faults_ != 0) {
+        diagnostics_.warning("guide.refresh_gave_up", "A guide refresh gave up {} carriers that did not lock and {} that failed.", lock_failures_, faults_);
+    }
 }
 
 } // namespace qvn::application

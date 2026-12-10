@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/multiplex_sharing.hpp"
@@ -32,7 +33,7 @@ enum class GuideRefreshStartError {
     case GuideRefreshStartError::empty_lineup: return "guide.refresh_empty_lineup";
     case GuideRefreshStartError::worker_unavailable: return "guide.refresh_worker_unavailable";
     }
-    return "guide.refresh_unknown";
+    std::unreachable();
 }
 
 /// @brief Names how the last refresh ended.
@@ -43,6 +44,8 @@ enum class GuideRefreshOutcome {
     completed,
     /// @brief The caller stopped the refresh.
     interrupted,
+    /// @brief A fault ended the refresh before it had visited every carrier.
+    failed,
 };
 
 /// @brief Gets the stable code of an outcome.
@@ -54,8 +57,9 @@ enum class GuideRefreshOutcome {
     case GuideRefreshOutcome::none: return "none";
     case GuideRefreshOutcome::completed: return "completed";
     case GuideRefreshOutcome::interrupted: return "interrupted";
+    case GuideRefreshOutcome::failed: return "failed";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Describes where a guide refresh stands.

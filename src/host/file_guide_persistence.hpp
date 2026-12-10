@@ -31,7 +31,7 @@ public:
     [[nodiscard]] std::vector<application::GuideEvent> load() noexcept override;
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<void, std::string_view> save(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) noexcept override;
+    [[nodiscard]] std::expected<void, application::GuideSaveFailure> save(std::span<const application::GuideEvent> events, std::chrono::sys_seconds saved) noexcept override;
 
 private:
     void warn_once(std::string_view reason) noexcept;

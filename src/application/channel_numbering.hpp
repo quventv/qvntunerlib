@@ -10,6 +10,7 @@
 #include "domain/lcn.hpp"
 #include "domain/service_details.hpp"
 #include "domain/service_id.hpp"
+#include "domain/service_identity.hpp"
 
 namespace qvn::application {
 
@@ -29,6 +30,10 @@ struct ScannedService {
     std::optional<MultiplexKey> carrier{};
     /// @brief What the service is and carries; empty of facts when no table described it.
     domain::ServiceDetails details{};
+
+    /// @brief Names the service by its DVB triple.
+    /// @return The identity.
+    [[nodiscard]] constexpr domain::ServiceIdentity identity() const noexcept { return {original_network, transport_stream, service}; }
 };
 
 /// @brief Pairs a scanned service with the one number a viewer reaches it by.

@@ -109,3 +109,61 @@ TEST_CASE("No channel is no answer, and the answers keep the order of the line-u
     CHECK(answers[0].channel.number == 20);
     CHECK(answers[1].channel.number == 10);
 }
+
+TEST_CASE("An event of the same service number on another network or stream is not the service's", "[application][guide][now]")
+{
+    const std::vector lineup{channel(1, 1)};
+    GuideEvent other_network{1, 203, ServiceId(1), 1, noon - 1h, 2h, "Other network", ""};
+    GuideEvent other_stream{8572, 204, ServiceId(1), 2, noon - 1h, 2h, "Other stream", ""};
+    const std::vector events{other_network, other_stream, event(1, 3, noon - 1h, 2h, "Own")};
+
+    const auto answers = GuideNowReader().read(lineup, events, noon);
+
+    REQUIRE(answers[0].now);
+    CHECK(answers[0].now->title == "Own");
+    CHECK_FALSE(answers[0].next);
+}
+
+TEST_CASE("A service listed under two numbers answers under both with the same events", "[application][guide][now]")
+{
+    const std::vector lineup{channel(1, 1), channel(1, 2)};
+    const std::vector events{event(1, 1, noon - 1h, 2h, "On")};
+
+    const auto answers = GuideNowReader().read(lineup, events, noon);
+
+    REQUIRE(answers.size() == 2);
+    REQUIRE(answers[0].now);
+    REQUIRE(answers[1].now);
+    CHECK(answers[0].now->title == "On");
+    CHECK(answers[1].now->title == "On");
+    CHECK(answers[0].channel.number == 1);
+    CHECK(answers[1].channel.number == 2);
+}
+
+TEST_CASE("An event that ends at the instant is neither on the air nor next, and one that starts there is on the air", "[application][guide][now]")
+{
+    const std::vector lineup{channel(1, 1)};
+    const std::vector ended{event(1, 1, noon - 1h, 1h, "Ended")};
+    const std::vector starting{event(1, 2, noon, 1h, "Starting")};
+
+    const auto after = GuideNowReader().read(lineup, ended, noon);
+    const auto at = GuideNowReader().read(lineup, starting, noon);
+
+    CHECK_FALSE(after[0].now);
+    CHECK_FALSE(after[0].next);
+    REQUIRE(at[0].now);
+    CHECK(at[0].now->title == "Starting");
+    CHECK_FALSE(at[0].next);
+}
+
+TEST_CASE("Of many events after the instant the one that starts first is next, whatever the order they arrive in", "[application][guide][now]")
+{
+    const std::vector lineup{channel(1, 1)};
+    const std::vector events{event(1, 1, noon + 3h, 1h, "Third"), event(1, 2, noon + 1h, 1h, "First"), event(1, 3, noon + 2h, 1h, "Second")};
+
+    const auto answers = GuideNowReader().read(lineup, events, noon);
+
+    CHECK_FALSE(answers[0].now);
+    REQUIRE(answers[0].next);
+    CHECK(answers[0].next->title == "First");
+}

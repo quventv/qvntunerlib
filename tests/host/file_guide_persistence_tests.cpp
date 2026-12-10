@@ -203,7 +203,7 @@ TEST_CASE("A refused write names its reason, leaves the earlier snapshot and war
     const auto second = refusing.save(std::vector{event(3)}, noon);
 
     REQUIRE_FALSE(first.has_value());
-    CHECK(first.error() == "fixture refusal");
+    CHECK(first.error() == application::GuideSaveFailure::not_written);
     CHECK_FALSE(second.has_value());
     CHECK(fixture.bytes() == before);
     const auto log = fixture.messages.str();
@@ -232,7 +232,7 @@ TEST_CASE("A writer that throws leaves a named refusal and no exception", "[host
     const auto refused = throwing.save(std::vector{event(1)}, noon);
 
     REQUIRE_FALSE(refused.has_value());
-    CHECK(refused.error() == "guide snapshot could not be prepared or written");
+    CHECK(refused.error() == application::GuideSaveFailure::not_prepared);
 }
 
 TEST_CASE("The log never names a path or a programme", "[host][guide][persistence]")

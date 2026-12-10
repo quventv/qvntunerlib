@@ -8,6 +8,7 @@
 
 #include "domain/event_details.hpp"
 #include "domain/service_id.hpp"
+#include "domain/service_identity.hpp"
 
 namespace qvn::application {
 
@@ -37,6 +38,10 @@ struct GuideEvent {
     std::string description;
     /// @brief What the event says beyond its title and short description.
     domain::EventDetails details{};
+
+    /// @brief Names the service the event belongs to by its DVB triple.
+    /// @return The identity.
+    [[nodiscard]] constexpr domain::ServiceIdentity identity() const noexcept { return {original_network, transport_stream, service}; }
 
     /// @brief Determines whether the positive event fits the XMLTV calendar.
     /// @return True when both endpoints lie between years 1 and 9999 inclusive.
