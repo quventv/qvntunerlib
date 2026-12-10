@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <utility>
 
+#include <spdlog/spdlog.h>
 
 namespace qvn::adapters {
 
@@ -44,14 +45,12 @@ class SatIpStatus final {
     }
 
     template<ScopedStatus Role, std::size_t N>
-    [[nodiscard]] Role decode(const std::array<std::pair<Role, Wire>, N>& table, std::int32_t status, Role fallback, application::Diagnostics* diagnostics) const noexcept
+    [[nodiscard]] Role decode(const std::array<std::pair<Role, Wire>, N>& table, std::int32_t status, Role fallback, spdlog::logger* logger) const noexcept
     {
         if (!known(status)) {
-            if (diagnostics != nullptr) {
+            if (logger) {
                 static std::atomic_flag reported{};
-                if (!reported.test_and_set()) {
-                    diagnostics->warning("satip.unknown_status", "Unknown SAT>IP ABI status {}.", status);
-                }
+                if (!reported.test_and_set()) { SPDLOG_LOGGER_WARN(logger, "Unknown SAT>IP ABI status {}.", status); }
             }
             return fallback;
         }
@@ -75,27 +74,37 @@ public:
     [[nodiscard]] std::int32_t write(End value) const noexcept { return encode(stream_table, value, QVN_SI_SOURCE_ENDED); }
     /// @brief Decodes a tuner refusal and reports unknown wire values once.
     /// @param status The wire code.
-    /// @param diagnostics Where an unknown code is reported, or null.
+    /// @param logger Where an unknown code is reported, or null.
     /// @return The application status; a failure for an unknown code.
-    [[nodiscard]] Tuner tuner(std::int32_t status, application::Diagnostics* diagnostics = nullptr) const noexcept
+    [[nodiscard]] Tuner tuner(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
-        return decode(tuner_table, status, Tuner::failed, diagnostics);
+        return decode(tuner_table, status, Tuner::failed, logger);
+    }
+    /// @brief Decodes a tuner refusal and reports unknown wire values once on the diagnostics port.
+    /// @param status The wire code.
+    /// @param diagnostics Where an unknown code is reported.
+    /// @return The application status; a failure for an unknown code.
+    [[nodiscard]] Tuner tuner(std::int32_t status, application::Diagnostics& diagnostics) const noexcept
+    {
+        static std::atomic_flag reported{};
+        if (!known(status) && !reported.test_and_set()) { diagnostics.warning("satip.status", "Unknown SAT>IP ABI status {}.", status); }
+        return decode(tuner_table, status, Tuner::failed, nullptr);
     }
     /// @brief Decodes a channel refusal.
     /// @param status The wire code.
-    /// @param diagnostics Where an unknown code is reported, or null.
+    /// @param logger Where an unknown code is reported, or null.
     /// @return The application status; a failure for an unknown code.
-    [[nodiscard]] Channel channel(std::int32_t status, application::Diagnostics* diagnostics = nullptr) const noexcept
+    [[nodiscard]] Channel channel(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
-        return decode(channel_table, status, Channel::failed, diagnostics);
+        return decode(channel_table, status, Channel::failed, logger);
     }
     /// @brief Decodes a stream end.
     /// @param status The wire code.
-    /// @param diagnostics Where an unknown code is reported, or null.
+    /// @param logger Where an unknown code is reported, or null.
     /// @return The application status; the end of the source for an unknown code.
-    [[nodiscard]] End stream(std::int32_t status, application::Diagnostics* diagnostics = nullptr) const noexcept
+    [[nodiscard]] End stream(std::int32_t status, spdlog::logger* logger = nullptr) const noexcept
     {
-        return decode(stream_table, status, End::source_ended, diagnostics);
+        return decode(stream_table, status, End::source_ended, logger);
     }
     /// @brief Determines whether the status belongs to this ABI.
     /// @param status The wire code.

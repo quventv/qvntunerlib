@@ -24,7 +24,8 @@ namespace qvn::delivery {
 namespace {
 
 using namespace std::chrono_literals;
-constexpr std::size_t frame_size = 7 * domain::transport_packet_size;
+constexpr std::size_t packet_size = domain::transport_packet_size;
+constexpr std::size_t frame_size = 7 * packet_size;
 
 class TransportSource final : public FramedSource {
 public:

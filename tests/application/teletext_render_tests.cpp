@@ -226,16 +226,41 @@ TEST_CASE("Conceal hides from its own position until a colour code", "[teletext]
     CHECK_FALSE(page.at(1, 3).concealed);
 }
 
-TEST_CASE("Start box and end box take effect after their code", "[teletext][render]")
+TEST_CASE("A start box sent twice opens the box after the second code and an end box closes it", "[teletext][render]")
 {
-    const auto page = show_row(Codes{0x0B, a, 0x0A, b});
+    const auto page = show_row(Codes{0x0B, 0x0B, a, 0x0A, b});
 
     CHECK_FALSE(page.at(1, 0).boxed);
-    CHECK(page.at(1, 1).boxed);
+    CHECK_FALSE(page.at(1, 1).boxed);
     CHECK(page.at(1, 2).boxed);
-    CHECK_FALSE(page.at(1, 3).boxed);
+    CHECK(page.at(1, 3).boxed);
+    CHECK_FALSE(page.at(1, 4).boxed);
 }
 
+TEST_CASE("A start box sent once, or twice with a character between, opens no box", "[teletext][render]")
+{
+    const auto once = show_row(Codes{0x0B, a, b});
+    const auto apart = show_row(Codes{0x0B, a, 0x0B, b});
+
+    for (std::size_t column = 0; column < 4; ++column) {
+        CHECK_FALSE(once.at(1, column).boxed);
+        CHECK_FALSE(apart.at(1, column).boxed);
+    }
+}
+
+TEST_CASE("A third start box in a row keeps the box open", "[teletext][render]")
+{
+    const auto page = show_row(Codes{0x0B, 0x0B, 0x0B, a});
+
+    CHECK(page.at(1, 3).boxed);
+}
+
+TEST_CASE("A box ends with its row", "[teletext][render]")
+{
+    const auto page = show_row(Codes{0x0B, 0x0B, a});
+
+    CHECK(page.at(2, 0).boxed == false);
+}
 TEST_CASE("Double height stretches the characters after its code and the row below shows their lower half", "[teletext][render]")
 {
     auto content = build.content(build.plain_header());

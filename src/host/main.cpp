@@ -27,7 +27,6 @@
 #include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
 #include "application/steady_clock.hpp"
-#include "delivery/device_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "application/lineup_assembler.hpp"
@@ -47,10 +46,12 @@
 #include "host/guide_services.hpp"
 #include "host/host_lifecycles.hpp"
 #include "host/initial_scan.hpp"
-#include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
-#include "host/log_failure_counter.hpp"
-#include "host/platform_device_probe.hpp"
+#include "application/log_failure_counter.hpp"
+#include "host/logger_diagnostics.hpp"
+#include "host/native_routes.hpp"
+#include "host/passport_services.hpp"
+#include "host/teletext_services.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/host_options.hpp"
@@ -197,7 +198,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     const auto log = std::make_shared<spdlog::logger>("qvntuner", capped);
     log->set_level(options->verbose ? spdlog::level::trace : spdlog::level::info);
     log->flush_on(spdlog::level::info);
-    const auto log_failures = std::make_shared<host::LogFailureCounter<>>();
+    const auto log_failures = std::make_shared<application::LogFailureCounter<>>();
     log->set_error_handler([log_failures](const std::string&) noexcept { log_failures->record(); });
     const DefaultLoggerScope default_logger(log);
     if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
@@ -210,6 +211,8 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         return 2;
     }
 
+    host::LoggerTelemetry telemetry(log, log_failures);
+    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
     host::BackendCatalogue catalogue;
     const auto composed = host::BuiltInBackends().add_to(catalogue, log_failures);
     if (!composed) {
@@ -219,11 +222,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     if (!*composed) {
         SPDLOG_LOGGER_INFO(log, "This build holds no multiplex decoder.");
     }
-    host::LoggerTelemetry telemetry(log, log_failures);
-    application::BackendRequest request{options->device, options->lock_wait};
-    const auto diagnostics = std::make_shared<host::LoggerDiagnostics>(log, telemetry, log_failures);
-    request.diagnostics = diagnostics;
-    const auto made = catalogue.make(options->backend, std::move(request));
+    const auto made = catalogue.make(options->backend, application::BackendRequest{diagnostics, options->device, options->lock_wait});
     if (!made) {
         SPDLOG_LOGGER_ERROR(log, "{}", made.error());
         return 2;
@@ -279,8 +278,7 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
         {.events = events, .signal = signal, .time = network_clock, .clock = wall_clock, .diagnostics = *diagnostics});
     const std::unique_ptr<application::DeviceInventory> inventory = backend.inventory();
     application::ReceptionFactory& reception = *receptions;
-    // Built after the reception and the sharing it reads.
-    // Destroyed after the frontend that mounts its routes.
+    // Built after sharing and reception; destroyed after the frontend.
     host::GuideServices guide_services(
         {.lineup = lineup, .sharing = sharing, .events = events, .network = network_clock, .wall = wall_clock, .steady = monotonic,
             .reception = reception, .diagnostics = diagnostics, .log = log},
@@ -299,13 +297,12 @@ int serve(const host::HostOptions& settings, application::HostLifecycle& lifecyc
     application::ScanJob scans(rescan, sharing, lineup, signal, *persistence, telemetry, options->carrier_plan->groups(), [&backend](std::size_t tuner) { return backend.tuner(tuner); }, std::chrono::steady_clock::now, initial_refusal);
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams(lineup, sharing, reception, ids, viewer_backlog_bytes);
-    const auto probe = host::PlatformDeviceProbe().make();
-    delivery::NativeApiFrontend::RouteGroups groups = guide_services.routes();
-    if (probe) {
-        groups.push_back(std::make_shared<delivery::DeviceRoutes>(*inventory, *probe, diagnostics));
-    } else {
-        SPDLOG_LOGGER_INFO(log, "This platform reads no tuner passport.");
-    }
+    // Built after the inventory; destroyed after the frontend.
+    host::PassportServices passports({*inventory, diagnostics}, {options->device, options->lock_wait, options->quirks});
+    // Built after the streams it opens, before the frontend.
+    // Its sessions then end before the streams do.
+    host::TeletextServices teletext({streams, lineup, monotonic, diagnostics});
+    delivery::NativeApiFrontend::RouteGroups groups = host::native_routes(guide_services, passports, teletext);
     delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans, scans, *options->plans), streams, token, signal, *inventory, diagnostics,
         delivery::NativeApiFrontend::default_signal_pace, [log_failures]() noexcept { return log_failures->value(); }, std::move(groups));
     const auto api_port = api.start(options->listen, options->api_port);

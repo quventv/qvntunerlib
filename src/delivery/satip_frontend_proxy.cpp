@@ -7,6 +7,7 @@
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_status.hpp"
+#include "domain/transport_packet.hpp"
 
 
 namespace qvn::delivery {
@@ -113,7 +114,7 @@ private:
     static void report_failure(void* value, std::int32_t status, std::string_view message) noexcept
     {
         auto& self = *static_cast<Runtime*>(value);
-        static_cast<void>(SatIpStatus().tuner(status, &self.diagnostics_));
+        static_cast<void>(SatIpStatus().tuner(status, self.diagnostics_));
         self.diagnostics_.warning("satip.callback_refused", "SAT>IP callback refused ({}): {}.", status, NativeDiagnosticText().safe(message));
     }
 

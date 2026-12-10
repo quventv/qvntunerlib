@@ -1,11 +1,18 @@
 qvn_add_tests(qvn_host_tests
-    SOURCES backend_catalogue_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp initial_scan_tests.cpp file_guide_persistence_tests.cpp file_lineup_persistence_tests.cpp logger_diagnostics_tests.cpp repeat_log_sink_tests.cpp snapshot_log_tests.cpp platform_device_probe_tests.cpp atomic_snapshot_file_tests.cpp
+    SOURCES backend_catalogue_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp initial_scan_tests.cpp file_guide_persistence_tests.cpp guide_snapshot_codec_tests.cpp file_lineup_persistence_tests.cpp logger_diagnostics_tests.cpp repeat_log_sink_tests.cpp snapshot_log_tests.cpp platform_device_probe_tests.cpp atomic_snapshot_file_tests.cpp
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe)
-qvn_add_tests(qvn_host_guide_tests
+qvn_add_tests(qvn_host_services_tests
     SERIAL
-    SOURCES guide_services_tests.cpp first_guide_refresh_tests.cpp
-    LIBS qvn::host_guide qvn::host_persistence)
-target_compile_definitions(qvn_host_guide_tests PRIVATE QVN_NATIVE_API_DOC="${PROJECT_SOURCE_DIR}/docs/native-api.md")
+    SOURCES services_tests.cpp guide_services_tests.cpp first_guide_refresh_tests.cpp
+    LIBS qvn::host_services qvn::host_probe qvn::host_persistence)
+target_include_directories(qvn_host_services_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_compile_definitions(qvn_host_services_tests PRIVATE QVN_NATIVE_API_DOC="${PROJECT_SOURCE_DIR}/docs/native-api.md")
+qvn_stage_tsduck_runtime(qvn_host_services_tests)
+qvn_stage_satip_runtime(qvn_host_services_tests)
+if(WIN32 AND TARGET qvn_libhdhomerun)
+    add_custom_command(TARGET qvn_host_services_tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:qvn_libhdhomerun> $<TARGET_FILE_DIR:qvn_host_services_tests>)
+endif()
 qvn_stage_tsduck_runtime(qvn_host_tests)
 qvn_stage_satip_runtime(qvn_host_tests)
 if(WIN32 AND TARGET qvn_libhdhomerun)

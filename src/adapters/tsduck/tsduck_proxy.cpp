@@ -13,6 +13,7 @@
 #include "adapters/tsduck/tsduck_event_wire.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
+#include "adapters/tsduck/tsduck_topology_reading.hpp"
 #include "adapters/failure_log_level.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
@@ -745,6 +746,36 @@ std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const Reception
     return std::make_unique<ReceptionProxy>(request_, SourceKind::device, parts);
 }
 std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::device); }
+
+TsduckTopologyReading::TsduckTopologyReading() { (void)bridge(); }
+
+std::expected<DeviceTopologyFacts, TunerError> TsduckTopologyReading::read(std::size_t ordinal) const
+{
+    qvn_td_device_topology wire{};
+    wire.size = sizeof(wire);
+    // The inventory lists the systems; these names are dropped.
+    const auto status = bridge().device_topology_read(ordinal, &wire, nullptr, [](void*, qvn_td_text) noexcept {});
+    if (status != QVN_TD_OK) { return std::unexpected(error_of(status)); }
+    try {
+        DeviceTopologyFacts facts;
+        if ((wire.flags & QVN_TD_TOPOLOGY_IDENTIFIED) != 0) {
+            facts.vendor_id = wire.vendor;
+            facts.product_id = wire.product;
+        }
+        facts.demodulator_nodes = wire.demodulator_nodes;
+        facts.tuner_group = wire.tuner_group;
+        facts.signal_statistics = (wire.flags & QVN_TD_TOPOLOGY_SIGNAL_STATISTICS) != 0;
+        facts.vendor_extension = (wire.flags & QVN_TD_TOPOLOGY_VENDOR_EXTENSION) != 0;
+        // An older bridge writes no driver texts.
+        if (wire.size >= sizeof(wire)) {
+            facts.driver_name = as_string(wire.driver_name);
+            facts.driver_version = as_string(wire.driver_version);
+        }
+        return facts;
+    } catch (...) {
+        return std::unexpected(TunerError::failed);
+    }
+}
 
 TsFileBackend::TsFileBackend(BackendRequest request) : request_(std::move(request)) { (void)bridge(); }
 std::unique_ptr<Tuner> TsFileBackend::tuner(std::size_t index) const

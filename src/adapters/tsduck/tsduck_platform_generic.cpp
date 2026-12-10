@@ -1,5 +1,9 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
 
+#include <memory>
+#include <optional>
+#include <string_view>
+
 #include "tsSignalState.h"
 #include "tsTuner.h"
 

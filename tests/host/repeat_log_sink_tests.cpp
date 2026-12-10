@@ -19,7 +19,7 @@
 #include "scratch_path.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/logger_telemetry.hpp"
-#include "host/log_failure_counter.hpp"
+#include "application/log_failure_counter.hpp"
 
 using qvn::host::RepeatGate;
 using qvn::host::RepeatLogSink;
@@ -171,7 +171,7 @@ TEST_CASE("Logger failures increment the counter without propagating and it satu
         void sink_it_(const log_msg&) override { throw std::runtime_error("fixture confidential diagnostic"); }
         void flush_() override {}
     };
-    qvn::host::LogFailureCounter<> counter;
+    qvn::application::LogFailureCounter<> counter;
     spdlog::logger logger("failure-fixture", std::make_shared<ThrowingSink>());
     logger.set_error_handler([&](const std::string&) noexcept { counter.record(); });
     CHECK_NOTHROW(logger.warn("one failed sink"));
@@ -182,7 +182,7 @@ TEST_CASE("Logger failures increment the counter without propagating and it satu
     }
     producers.clear();
     CHECK(counter.value() == 401);
-    qvn::host::LogFailureCounter<std::uint8_t> saturated;
+    qvn::application::LogFailureCounter<std::uint8_t> saturated;
     for (unsigned event = 0; event < 300; ++event) { saturated.record(); }
     CHECK(saturated.value() == (std::numeric_limits<std::uint8_t>::max)());
     saturated.record();
@@ -195,7 +195,7 @@ TEST_CASE("Application telemetry contains an exception escaping the logger", "[h
         void sink_it_(const log_msg&) override { throw 7; }
         void flush_() override {}
     };
-    auto counter = std::make_shared<qvn::host::LogFailureCounter<>>();
+    auto counter = std::make_shared<qvn::application::LogFailureCounter<>>();
     auto logger = std::make_shared<spdlog::logger>("fixture", std::make_shared<ThrowingSink>());
     logger->set_error_handler([](const std::string&) noexcept {});
     CHECK_THROWS_AS(qvn::host::LoggerTelemetry(nullptr, counter), std::invalid_argument);
@@ -216,7 +216,7 @@ TEST_CASE("A failed log output does not suppress other configured outputs", "[ho
     auto failed = std::make_shared<ThrowingSink>();
     auto capped = std::make_shared<RepeatLogSink>(std::vector<spdlog::sink_ptr>{failed, surviving});
     spdlog::logger logger("fixture", capped);
-    qvn::host::LogFailureCounter<> failures;
+    qvn::application::LogFailureCounter<> failures;
     logger.set_error_handler([&](const std::string&) noexcept { failures.record(); });
     logger.set_pattern("%v");
     logger.warn("condition remains visible");

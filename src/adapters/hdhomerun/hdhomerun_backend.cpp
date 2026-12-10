@@ -39,7 +39,7 @@ std::size_t tuner_count(const application::BackendRequest& request, std::chrono:
         if (const auto count = HdHomeRunSession::count(request.source); count && *count > 0) { return *count; }
         if (attempt < HdHomeRunBackend::count_attempts) { std::this_thread::sleep_for(pause); }
     }
-    if (request.diagnostics) { request.diagnostics->warning("hdhomerun.tuners", "The device did not say how many tuners it has; one is used."); }
+    request.diagnostics->warning("hdhomerun.tuners", "The device did not say how many tuners it has; one is used.");
     return 1;
 }
 
@@ -48,8 +48,8 @@ std::size_t tuner_count(const application::BackendRequest& request, std::chrono:
 HdHomeRunBackend::HdHomeRunBackend(application::BackendRequest request, std::chrono::milliseconds retry_pause)
     : request_(std::move(request)), count_(tuner_count(request_, retry_pause))
 {
-    if (!request_.decoding && request_.diagnostics) {
-        request_.diagnostics->warning("hdhomerun.decoder", "The build has no multiplex decoder for HDHomeRun reception.");
+    if (!request_.decoding) {
+        request_.diagnostics->warning("hdhomerun.backend", "The build has no multiplex decoder for HDHomeRun reception.");
     }
 }
 

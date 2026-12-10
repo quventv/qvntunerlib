@@ -41,6 +41,7 @@ TEST_CASE("The capability bits the tables repeat are the ones of the kernel head
     }
     CHECK(can_fec_auto == FE_CAN_FEC_AUTO);
     CHECK(can_multistream == FE_CAN_MULTISTREAM);
+    CHECK(can_2g_modulation == FE_CAN_2G_MODULATION);
 }
 
 TEST_CASE("The statistic scales the library names are the ones of the kernel header", "[linuxdvb][header]")

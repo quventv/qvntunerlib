@@ -6,16 +6,24 @@
 #include <memory>
 #include <stdexcept>
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/packetinput/packet_input.hpp"
 #include "refusal.hpp"
-#include "rejecting_log_sink.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
+
+/// @brief Makes the port of a case that reads no diagnostics.
+std::shared_ptr<application::Diagnostics> silent()
+{
+    return std::make_shared<application::SilentDiagnostics>();
+}
 
 class Events final : public application::EventReading {
 public:
@@ -47,7 +55,7 @@ public:
 
 class Session final {
 public:
-    Session(const std::string&, std::size_t, std::chrono::milliseconds) {}
+    Session(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) {}
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
     void stop() {}
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
@@ -84,7 +92,7 @@ public:
 /// @brief Stays locked and delivers one batch, thirty silent reads, one batch, then silence.
 class FadingSession final {
 public:
-    FadingSession(const std::string&, std::size_t, std::chrono::milliseconds) { bytes_.fill(0x47); }
+    FadingSession(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&) { bytes_.fill(0x47); }
     std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
     void stop() {}
     std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
@@ -113,7 +121,7 @@ struct ReceptionRig {
     /// @brief Makes the request of a source whose patience is its lock wait.
     [[nodiscard]] application::BackendRequest request(std::string source, std::chrono::milliseconds patience) const
     {
-        return {std::move(source), patience, decoder, outcome};
+        return application::BackendRequest{silent(), std::move(source), patience, decoder, outcome};
     }
 };
 
@@ -122,7 +130,7 @@ struct ReceptionRig {
 TEST_CASE("A packet input does not send a corrupt batch to the decoder or a viewer")
 {
     auto decoder = std::make_shared<Decoder>();
-    application::BackendRequest request{"fake", 2s, decoder};
+    application::BackendRequest request{silent(), "fake", 2s, decoder};
     application::PacketFanOut fanout(1024);
     auto reader = fanout.subscribe();
     qvn::testing::RecordingTelemetry telemetry;
@@ -154,7 +162,7 @@ TEST_CASE("A failed guide reader ends reception and releases its signal without 
     application::GuideStore guide(1, telemetry);
     application::SignalBoard board(1);
     const qvn::testing::QuietParts quiet(guide, board);
-    adapters::PacketInputStream<Session> stream({"fake", 2s, decoder, outcome}, 0, packets, quiet.parts());
+    adapters::PacketInputStream<Session> stream(application::BackendRequest{silent(), "fake", 2s, decoder, outcome}, 0, packets, quiet.parts());
     REQUIRE(stream.start(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000))));
     const auto ended = reader->read(1s);
     REQUIRE_FALSE(ended);
@@ -168,7 +176,7 @@ TEST_CASE("A failed guide reader ends reception and releases its signal without 
 
 TEST_CASE("A packet input without decoding refuses before it starts the session")
 {
-    application::BackendRequest request{"unused", 10ms};
+    application::BackendRequest request{silent(), "unused", 10ms};
     adapters::PacketInputTuner<Session> tuner(request, 0);
     CHECK(tuner.tune(domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000)), nullptr).error() == application::TunerError::failed);
     CHECK(tuner.read_services().error() == application::TunerError::failed);
@@ -178,7 +186,7 @@ namespace {
 
 class ScriptedSession final {
 public:
-    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds) : script_(std::move(source)) {}
+    ScriptedSession(std::string source, std::size_t, std::chrono::milliseconds, application::Diagnostics&) : script_(std::move(source)) {}
     std::expected<void, application::TunerError> start(const domain::Multiplex&)
     {
         if (script_ == "busy") {
@@ -250,26 +258,18 @@ const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000))
 
 }
 
-TEST_CASE("An unavailable packet diagnostic does not change scan success or normal reception shutdown")
+TEST_CASE("A scan and a reception that drop batches say so and keep their results")
 {
-    struct RestoreLogger final {
-        std::shared_ptr<spdlog::logger> previous = spdlog::default_logger();
-        ~RestoreLogger() { spdlog::set_default_logger(std::move(previous)); }
-    } restore;
-    const auto sink = std::make_shared<qvn::testing::RejectingLogSink>();
-    const auto logger = std::make_shared<spdlog::logger>("fixture", sink);
-    logger->set_level(spdlog::level::debug);
-    logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-    spdlog::set_default_logger(logger);
-
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     const auto scan_decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<Session> tuner({"fake", 10ms, scan_decoder}, 0, {200ms, 2ms, 5ms, 1ms});
+    application::BackendRequest scan_request{diagnostics, "fake", 10ms, scan_decoder};
+    adapters::PacketInputTuner<Session> tuner(scan_request, 0, {200ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
-    CHECK(sink->attempts() == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 1);
 
     const auto decoder = std::make_shared<Decoder>();
     const auto outcome = std::make_shared<StreamOutcome>();
@@ -279,11 +279,12 @@ TEST_CASE("An unavailable packet diagnostic does not change scan success or norm
     const qvn::testing::QuietParts quiet(guide, board);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<Session> stream({"fake", 2s, decoder, outcome}, 0, packets, quiet.parts());
+    application::BackendRequest stream_request{diagnostics, "fake", 2s, decoder, outcome};
+    adapters::PacketInputStream<Session> stream(stream_request, 0, packets, quiet.parts());
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(1s));
     stream.stop();
-    CHECK(sink->attempts() == 2);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 2);
     CHECK(outcome->normal == 1);
     CHECK(outcome->failures == 0);
     CHECK_FALSE(board.read(0));
@@ -294,7 +295,7 @@ TEST_CASE("A scan never spins on incomplete batches and never asks its decoder t
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
     ScriptedSession::reads = 0;
-    adapters::PacketInputTuner<ScriptedSession> tuner({"misaligned", 10ms, decoder}, 0, {40ms, 5ms, 5ms, 5ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "misaligned", 10ms, decoder}, 0, {40ms, 5ms, 5ms, 5ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -306,13 +307,13 @@ TEST_CASE("A scan never spins on incomplete batches and never asks its decoder t
 TEST_CASE("A scan returns early when services appear, and caps the captured packet count")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> early({"fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> early(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
     REQUIRE(early.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     REQUIRE(early.read_services());
     CHECK(std::chrono::steady_clock::now() - began < 500ms);
     auto absent = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
-    adapters::PacketInputTuner<ScriptedSession> cap({"fast", 10ms, absent}, 0, {1s, 5ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> cap(application::BackendRequest{silent(), "fast", 10ms, absent}, 0, {1s, 5ms, 5ms, 1ms});
     REQUIRE(cap.tune(carrier, nullptr));
     REQUIRE_FALSE(cap.read_services());
     CHECK(absent->greatest == 188 * 100'000);
@@ -321,7 +322,7 @@ TEST_CASE("A scan returns early when services appear, and caps the captured pack
 TEST_CASE("A scan distinguishes empty decoded services from a later decoder failure")
 {
     auto empty = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty);
-    adapters::PacketInputTuner<ScriptedSession> empty_tuner({"fast", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> empty_tuner(application::BackendRequest{silent(), "fast", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(empty_tuner.tune(carrier, nullptr));
     const auto result = empty_tuner.read_services();
     REQUIRE(result);
@@ -329,7 +330,7 @@ TEST_CASE("A scan distinguishes empty decoded services from a later decoder fail
     CHECK(empty->calls >= 2);
 
     auto failing = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty_then_failed);
-    adapters::PacketInputTuner<ScriptedSession> failing_tuner({"fast", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> failing_tuner(application::BackendRequest{silent(), "fast", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(failing_tuner.tune(carrier, nullptr));
     const auto failed = failing_tuner.read_services();
     REQUIRE_FALSE(failed);
@@ -340,7 +341,7 @@ TEST_CASE("A scan distinguishes empty decoded services from a later decoder fail
 TEST_CASE("A scan reports loss of the tuner even after successful decoding")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner({"lost-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "lost-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -358,7 +359,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
     const qvn::testing::QuietParts quiet(events, board);
     application::PacketFanOut recovering(1'000'000);
     auto reader = recovering.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream({"recover", 2s, decoder}, 0, recovering, quiet.parts(),
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "recover", 2s, decoder}, 0, recovering, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(100ms));
@@ -369,7 +370,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
 
     application::PacketFanOut lost(1024);
     auto waiting = lost.subscribe();
-    adapters::PacketInputStream<ScriptedSession> ending({"lost", 10ms, decoder}, 0, lost, quiet.parts(),
+    adapters::PacketInputStream<ScriptedSession> ending(application::BackendRequest{silent(), "lost", 10ms, decoder}, 0, lost, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(ending.start(carrier));
     const auto result = waiting->read(1s);
@@ -387,12 +388,12 @@ TEST_CASE("A refused or idle packet input does not keep a worker after stopping"
     application::SignalBoard board(1);
     const qvn::testing::QuietParts quiet(events, board);
     application::PacketFanOut packets(1024);
-    adapters::PacketInputStream<ScriptedSession> busy({"busy", 1ms, decoder}, 0, packets, quiet.parts());
+    adapters::PacketInputStream<ScriptedSession> busy(application::BackendRequest{silent(), "busy", 1ms, decoder}, 0, packets, quiet.parts());
     const auto refused = busy.start(carrier);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
     busy.stop();
-    adapters::PacketInputStream<ScriptedSession> blocking({"blocking", 1ms, decoder}, 0, packets, quiet.parts(),
+    adapters::PacketInputStream<ScriptedSession> blocking(application::BackendRequest{silent(), "blocking", 1ms, decoder}, 0, packets, quiet.parts(),
         {20ms, 1ms, 5ms, 1ms});
     REQUIRE(blocking.start(carrier));
     const auto began = std::chrono::steady_clock::now();
@@ -407,14 +408,14 @@ TEST_CASE("A packet input without decoding does not return an absent filter acro
     application::GuideStore guide(1, telemetry);
     application::SignalBoard signal(1);
     const qvn::testing::QuietParts quiet(guide, signal);
-    adapters::PacketInputReception<Session> reception({"unused", 10ms}, quiet.parts());
+    adapters::PacketInputReception<Session> reception(application::BackendRequest{silent(), "unused", 10ms}, quiet.parts());
     CHECK_THROWS_AS(reception.filter(domain::ServiceId(1)), std::logic_error);
 }
 
 TEST_CASE("A scan cannot publish decoded services after a valid measurement reports no lock")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner({"unlocked-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "unlocked-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -433,7 +434,7 @@ TEST_CASE("A packet input reports an unavailable initial measurement without inf
         std::optional<application::SignalReading> observed_reading;
     } observer;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner({"recover", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "recover", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, &observer));
     REQUIRE(observer.observed_reading);
     CHECK_FALSE(observer.observed_reading->locked);
@@ -451,7 +452,7 @@ TEST_CASE("Packet reception reports the actual terminal tuner refusal")
     const qvn::testing::QuietParts quiet(guide, board);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream({"lost", 10ms, decoder, outcome}, 0, packets, quiet.parts(), {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "lost", 10ms, decoder, outcome}, 0, packets, quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
     CHECK(refusal_of(reader->read(1s)) == application::StreamEnd::source_ended);
     stream.stop();
@@ -529,5 +530,39 @@ TEST_CASE("A cancelled reception is logged at Debug, a fault at Error and a cond
     static_assert(level.of(TunerError::gone) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_required) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_unsupported) == spdlog::level::warn);
+    static_assert(level.diagnostic_of(TunerError::cancelled) == application::DiagnosticLevel::debug);
+    static_assert(level.diagnostic_of(TunerError::failed) == application::DiagnosticLevel::error);
+    static_assert(level.diagnostic_of(TunerError::busy) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::no_signal) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::gone) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::plp_required) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::plp_unsupported) == application::DiagnosticLevel::warning);
     SUCCEED();
+}
+
+TEST_CASE("A reception that fails with no outcome receiver writes the failure at the level of its cause")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    auto decoder = std::make_shared<Decoder>();
+    decoder->fail = true;
+    application::BackendRequest request{diagnostics, "fake", 2s, decoder};
+    application::PacketFanOut packets(1024);
+    auto reader = packets.subscribe();
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(guide, board);
+    adapters::PacketInputStream<Session> stream(request, 0, packets, quiet.parts());
+
+    REQUIRE(stream.start(carrier));
+    REQUIRE_FALSE(reader->read(1s));
+    stream.stop();
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::error, "packetinput") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 0);
+    CHECK(diagnostics->last_message("packetinput").find("failed") != std::string::npos);
+    const auto lines = diagnostics->lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) {
+        return line.level == application::DiagnosticLevel::debug && line.message.find("Guide reader failed") != std::string::npos;
+    }));
 }

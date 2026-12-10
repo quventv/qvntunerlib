@@ -35,8 +35,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     constexpr std::uint16_t pid = 0x0123;
     TeletextPesReader reader(pid, sink, stats);
-    for (std::size_t at = 0; at + TeletextPesReader::transport_size <= input.size(); at += TeletextPesReader::transport_size) {
-        std::array<std::uint8_t, TeletextPesReader::transport_size> packet{};
+    for (std::size_t at = 0; at + qvn::domain::transport_packet_size <= input.size(); at += qvn::domain::transport_packet_size) {
+        std::array<std::uint8_t, qvn::domain::transport_packet_size> packet{};
         std::copy_n(input.begin() + static_cast<std::ptrdiff_t>(at), packet.size(), packet.begin());
         packet[0] = 0x47;
         packet[1] = static_cast<std::uint8_t>((packet[1] & 0xE0U) | (pid >> 8));

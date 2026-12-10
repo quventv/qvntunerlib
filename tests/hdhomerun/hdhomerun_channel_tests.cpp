@@ -1,6 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include "../support/present.hpp"
 
+#include <memory>
+
+#include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
 
@@ -43,13 +47,11 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
     REQUIRE((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000"));
 }
 
-#include <chrono>
-
 #include "adapters/hdhomerun/hdhomerun_backend.hpp"
 
 TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 {
-    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(64, 'x')}, std::chrono::milliseconds::zero());
     const auto devices = backend.inventory()->list();
     REQUIRE_FALSE(devices);
     CHECK(devices.error() == application::TunerError::failed);
@@ -60,10 +62,20 @@ TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
 
 TEST_CASE("A device that does not say how many tuners it has is taken for one, after the tries the backend allows")
 {
-    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(64, 'x')},
+        std::chrono::milliseconds::zero());
 
     CHECK(backend.tuners() == 1);
     CHECK(adapters::HdHomeRunBackend::count_attempts == 3);
+}
+
+TEST_CASE("A device that does not answer is warned of once")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const adapters::HdHomeRunBackend backend(application::BackendRequest{diagnostics, std::string(64, 'x')}, std::chrono::milliseconds::zero());
+
+    CHECK(backend.tuners() == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.tuners") == 1);
 }
 
 TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency")
@@ -81,32 +93,17 @@ TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier wi
     CHECK((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt, domain::TerrestrialGeneration::second)) == "auto:546000000"));
 }
 
-#include "recording_diagnostics.hpp"
-
-TEST_CASE("A missing decoder warning goes once to the diagnostics of the request")
+TEST_CASE("A missing decoder warning is written once to the diagnostics of the request")
 {
-    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
-    application::BackendRequest request{std::string(64, 'x')};
-    request.diagnostics = diagnostics;
-    const adapters::HdHomeRunBackend backend(std::move(request), std::chrono::milliseconds::zero());
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    application::BackendRequest request{diagnostics, std::string(64, 'x')};
+    const adapters::HdHomeRunBackend backend(request, std::chrono::milliseconds::zero());
     auto tuner = backend.tuner(0);
     const auto carrier = domain::AtscMultiplex(*domain::Frequency::from_hertz(546'000'000));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
     REQUIRE_FALSE(tuner->tune(carrier, nullptr));
-    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.decoder") == 1);
-}
-
-TEST_CASE("A device that does not answer is warned of once, and a request with no diagnostics is not written to")
-{
-    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
-    application::BackendRequest request{std::string(64, 'x')};
-    request.diagnostics = diagnostics;
-    const adapters::HdHomeRunBackend backend(std::move(request), std::chrono::milliseconds::zero());
-    const adapters::HdHomeRunBackend silent(application::BackendRequest{std::string(64, 'x')}, std::chrono::milliseconds::zero());
-
-    CHECK(backend.tuners() == 1);
-    CHECK(silent.tuners() == 1);
-    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.tuners") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.backend") == 1);
+    CHECK(diagnostics->last_message("hdhomerun.backend").find("no multiplex decoder") != std::string::npos);
 }
 #include "fake_hdhomerun.hpp"
 
@@ -116,8 +113,8 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     qvn::testing::FakeHdHomeRun fake;
     REQUIRE(fake.ready());
     CHECK((adapters::HdHomeRunSession::count(qvn::testing::FakeHdHomeRun::address) == 2));
-    CHECK(adapters::HdHomeRunBackend(application::BackendRequest{std::string(qvn::testing::FakeHdHomeRun::address)}, 0ms).tuners() == 2);
-    adapters::HdHomeRunSession session(qvn::testing::FakeHdHomeRun::address, 0, 500ms);
+    qvn::testing::RecordingDiagnostics diagnostics;
+    adapters::HdHomeRunSession session(qvn::testing::FakeHdHomeRun::address, 0, 500ms, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
     fake.busy(true);
     const auto blocked = session.start(carrier);

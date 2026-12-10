@@ -24,6 +24,31 @@ enum class NationalOption : std::uint8_t {
     lettish_lithuanian,
 };
 
+/// @brief Picks one entry of the table of default sets: a group and an option.
+class SetSelection final {
+public:
+    /// @brief Makes a selection from its two parts.
+    /// @param group The four bits 14 to 11 of the designation, 0 to 15.
+    /// @param option The three bits 10 to 8, which a page header carries as C12, C13 and C14, C12 first.
+    constexpr SetSelection(unsigned group, unsigned option) noexcept : group_(group), option_(option) {}
+
+    /// @brief Reads a designation as a packet X/28 or M/29 gives it, the group in bits 6 to 3 and the option in bits 2 to 0.
+    /// @param designation The seven bits.
+    explicit constexpr SetSelection(std::uint8_t designation) noexcept : group_((designation >> 3) & 0x0FU), option_(designation & 0x07U) {}
+
+    /// @brief Gets the group.
+    /// @return The group.
+    [[nodiscard]] constexpr unsigned group() const noexcept { return group_; }
+
+    /// @brief Gets the option.
+    /// @return The option.
+    [[nodiscard]] constexpr unsigned option() const noexcept { return option_; }
+
+private:
+    unsigned group_;
+    unsigned option_;
+};
+
 /// @brief Says which sets a designation of the standard selects, as far as this decoder has tables for them.
 struct SetDesignation {
     /// @brief The national option sub-set of the Latin G0 set, or nothing for a G0 set this decoder has no table for.
@@ -94,14 +119,16 @@ public:
     }
 
     /// @brief Reads a designation of default sets (ETSI EN 300 706, table 32).
-    /// @param group The four bits 14 to 11 of the designation, 0 to 15.
-    /// @param option The three bits 10 to 8, which a page header carries as C12, C13 and C14, C12 first.
-    /// @return The sets; a reserved entry and a set without a table here give no Latin G0.
-    [[nodiscard]] constexpr SetDesignation designate(unsigned group, unsigned option) const noexcept
+    /// @param selection The group and option.
+    /// @return The sets; a reserved entry, a value out of range and a set without a table here give no Latin G0.
+    [[nodiscard]] constexpr SetDesignation designate(const SetSelection& selection) const noexcept
     {
+        const unsigned group = selection.group();
+        const unsigned option = selection.option();
         if (group > 15 || option > 7) { return {std::nullopt, false}; }
         const std::int8_t entry = designations[group][option];
-        const bool latin_g2 = group != 8 && group != 9 && group != 10;
+        // Table 34: Latin G2 pairs with Latin G0 sets.
+        const bool latin_g2 = group <= 3 || (entry >= 0 && group != 8);
         if (entry < 0) { return {std::nullopt, latin_g2}; }
         return {static_cast<NationalOption>(entry), latin_g2};
     }
@@ -146,7 +173,7 @@ private:
         // estonian
         {0x0023, 0x00F5, 0x0160, 0x00C4, 0x00D6, 0x017D, 0x00DC, 0x00D5, 0x0161, 0x00E4, 0x00F6, 0x017E, 0x00FC},
         // lettish, lithuanian
-        {0x0023, 0x0024, 0x0160, 0x0117, 0x0119, 0x017D, 0x010C, 0x016A, 0x0161, 0x0105, 0x0173, 0x017E, 0x012F},
+        {0x0023, 0x0024, 0x0160, 0x0117, 0x0119, 0x017D, 0x010D, 0x016B, 0x0161, 0x0105, 0x0173, 0x017E, 0x012F},
     }};
 
     /// @brief The Latin G2 supplementary set, codes 0x20 to 0x7F; column 4 holds the marks as spacing characters.

@@ -38,7 +38,7 @@ TEST_CASE("A passport with nothing read writes a null for each field it did not 
     CHECK(document["device"]["driver"]["version"].is_null());
     CHECK(document["systems"] == nlohmann::json::array());
     CHECK(document["measures"] == nlohmann::json::array());
-    CHECK(document["sharedDemodulator"].is_null());
+    CHECK(document["device"]["tunerGroup"].is_null());
     CHECK(document["probe"] == nlohmann::json::array());
     CHECK(document["notices"] == nlohmann::json::array());
     CHECK(document["trial"].is_null());
@@ -66,7 +66,7 @@ TEST_CASE("A full passport writes every field the schema names", "[passport][doc
     CHECK(system["features"]["diseqc"].is_null());
     CHECK(system["features"]["fecAuto"] == false);
     CHECK(document["measures"][0] == nlohmann::json{{"kind", "snr"}, {"unit", "dB"}, {"scale", "calibrated"}, {"source", "bda-vendor"}});
-    CHECK(document["sharedDemodulator"] == nlohmann::json{{"tunerGroup", 1}});
+    CHECK(document["device"]["tunerGroup"] == 1);
     CHECK(document["probe"][0] == nlohmann::json{{"step", "topology"}, {"result", "ok"}, {"code", nullptr}});
     CHECK(document["probe"][1]["code"] == "tuner.failed");
     CHECK(document["notices"] == nlohmann::json::array({"BDA_UNKNOWN"}));
@@ -79,7 +79,7 @@ TEST_CASE("A passport document keeps its fields in the order the schema lists th
     const auto text = delivery::DevicePassportDocuments().describe(bare(), "1.2.3");
 
     CHECK(text.starts_with(R"({"schema":1,"library":"1.2.3","platform":"linux","device":{"ordinal":2,"vendorId":null,)"));
-    CHECK(text.find(R"("sharedDemodulator":null,"probe":[],"notices":[],"trial":null})") != std::string::npos);
+    CHECK(text.find(R"("driver":{"name":null,"version":null},"tunerGroup":null},"systems":[],"measures":[],"probe":[],"notices":[],"trial":null})") != std::string::npos);
 }
 
 TEST_CASE("A passport document names no path, address or instance text", "[passport][document]")

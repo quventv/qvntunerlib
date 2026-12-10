@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "application/silent_diagnostics.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "hdhomerun_wire_fixture.hpp"
@@ -33,21 +32,23 @@ public:
     static constexpr auto address = "127.0.0.2";
 #endif
     static constexpr std::uint16_t port = 65001;
+    /// @brief The longest a peer waits for another process to release the port.
+    static constexpr std::chrono::seconds hold_limit{60};
+    /// @brief How long a peer waits between two tries to take the port.
+    static constexpr std::chrono::milliseconds retry_step{50};
 
+    /// @brief Takes the protocol port, waiting for another process that holds it to let it go.
+    /// @details The protocol fixes the port and the library under test has no way to name another, so runs of the suite that overlap
+    /// take it in turn: a run that finds it taken tries again for `hold_limit` before it reports itself not ready.
     FakeHdHomeRun()
     {
-        listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (listener_ == invalid) {
+        const auto until = std::chrono::steady_clock::now() + hold_limit;
+        while (!(ready_ = bind_ports()) && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(retry_step);
+        }
+        if (!ready_) {
             return;
         }
-        const auto local = delivery::UdpAddresses().address(address, port);
-        if (!local || ::bind(listener_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) != 0 || ::listen(listener_, 4) != 0) {
-            return;
-        }
-        if (!discovery_.start(address, port)) {
-            return;
-        }
-        ready_ = true;
         controls_ = std::jthread([this](std::stop_token stop) { control_until(stop); });
         video_ = std::jthread([this](std::stop_token stop) { video_until(stop); });
     }
@@ -81,6 +82,24 @@ public:
     }
 
 private:
+    /// @brief Binds the control listener and starts the discovery on the protocol port.
+    /// @return True when both are bound; otherwise nothing stays open.
+    [[nodiscard]] bool bind_ports()
+    {
+        listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listener_ == invalid) {
+            return false;
+        }
+        const auto local = delivery::UdpSocket::address(address, port);
+        if (local && ::bind(listener_, reinterpret_cast<const sockaddr*>(&*local), sizeof(*local)) == 0 && ::listen(listener_, 4) == 0
+            && discovery_.start(address, port)) {
+            return true;
+        }
+        close(listener_);
+        listener_ = invalid;
+        return false;
+    }
+
 #if defined(_WIN32)
     using Socket = SOCKET;
     static constexpr Socket invalid = INVALID_SOCKET;
@@ -265,7 +284,7 @@ private:
         while (!stop.stop_requested()) {
             const auto port_number = target_.load();
             if (port_number != 0) {
-                const auto destination = delivery::UdpAddresses().address("127.0.0.1", port_number);
+                const auto destination = delivery::UdpSocket::address("127.0.0.1", port_number);
                 if (destination) {
                     video_socket_.send(bytes, *destination);
                 }
@@ -277,7 +296,7 @@ private:
     HdHomeRunWireFixture wire_;
     delivery::UdpSocket video_socket_;
     delivery::HdHomeRunDiscoveryResponder discovery_{delivery::HdHomeRunDiscovery(0x10AB12C5, 2), 5004,
-        std::make_shared<application::SilentDiagnostics>()};
+        std::make_shared<spdlog::logger>("fake")};
     Socket listener_ = invalid;
     std::atomic<bool> busy_{false};
     std::atomic<bool> omit_lock_{false};

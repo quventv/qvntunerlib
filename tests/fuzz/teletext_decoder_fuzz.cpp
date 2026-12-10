@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <span>
 
+#include "application/silent_diagnostics.hpp"
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/teletext/transport_aligner.hpp"
 
@@ -25,7 +26,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     aligner.finish(check);
     if (emitted * TransportAligner::packet_size + aligner.skipped_bytes() > input.size()) { std::abort(); }
 
-    TeletextDecoder decoder(0x123);
+    qvn::application::SilentDiagnostics diagnostics;
+    TeletextDecoder decoder(0x123, diagnostics);
     for (std::size_t at = 0; at < input.size(); at += chunk) { decoder.feed(input.subspan(at, std::min(chunk, input.size() - at))); }
     decoder.flush();
     static_cast<void>(decoder.stats());

@@ -13,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/silent_diagnostics.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "application/band_plan_registry.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -268,7 +269,8 @@ TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed
     delivery::SatIpFrontend frontend(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
-    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 2s);
+    application::SilentDiagnostics silent_viewer;
+    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 2s, silent_viewer);
     const auto refused = viewer.start(*rig.second);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
@@ -306,7 +308,8 @@ TEST_CASE("The real SAT>IP client shares a reception with a native recording and
     CHECK_FALSE(rig.frontend.start("127.0.0.1", 0));
     delivery::SatIpFrontend occupied(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     CHECK_FALSE(occupied.start("127.0.0.1", *port));
-    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s);
+    application::SilentDiagnostics silent_viewer;
+    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s, silent_viewer);
     REQUIRE(viewer.present());
     REQUIRE(viewer.start(*rig.first));
     CHECK(rig.factory.starts == 1);
@@ -324,7 +327,8 @@ TEST_CASE("The real SAT>IP client shares a reception with a native recording and
     REQUIRE_FALSE(bytes.empty());
     REQUIRE(bytes.size() % 188 == 0);
     CHECK(bytes.front() == 0x47);
-    adapters::SatIpSession refused(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s);
+    application::SilentDiagnostics silent_refused;
+    adapters::SatIpSession refused(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s, silent_refused);
     const auto other = refused.start(*rig.second);
     REQUIRE_FALSE(other);
     CHECK(other.error() == application::TunerError::busy);
@@ -450,7 +454,8 @@ TEST_CASE("Malformed unicast Transport is refused before the tuner and a valid c
     CHECK(rejected.starts_with("RTSP/1.0 461"));
     CHECK_FALSE(rig.sharing.locked_to(0));
     CHECK(rig.factory.starts == 0);
-    adapters::SatIpSession valid(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s);
+    application::SilentDiagnostics silent_valid;
+    adapters::SatIpSession valid(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s, silent_valid);
     REQUIRE(valid.start(*rig.first));
     valid.stop();
     CHECK(wait_free(rig, 1s));
@@ -544,7 +549,8 @@ TEST_CASE("An internal viewer factory exception is forwarded once without its te
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
-    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 1s);
+    application::SilentDiagnostics silent_viewer;
+    adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 1s, silent_viewer);
     CHECK_FALSE(viewer.start(carrier));
     frontend.stop();
     const auto log = text_of(*diagnostics);
@@ -564,8 +570,8 @@ TEST_CASE("Unknown extreme SAT>IP wire statuses are refused before enum conversi
     qvn::testing::RecordingDiagnostics diagnostics;
     const auto smallest = (std::numeric_limits<std::int32_t>::min)();
     const auto largest = (std::numeric_limits<std::int32_t>::max)();
-    CHECK(adapters::SatIpStatus().tuner(smallest, &diagnostics) == application::TunerError::failed);
-    CHECK(adapters::SatIpStatus().tuner(largest, &diagnostics) == application::TunerError::failed);
+    CHECK(adapters::SatIpStatus().tuner(smallest, diagnostics) == application::TunerError::failed);
+    CHECK(adapters::SatIpStatus().tuner(largest, diagnostics) == application::TunerError::failed);
     CHECK(adapters::SatIpStatus().channel(smallest) == application::ChannelOpenError::failed);
     CHECK(adapters::SatIpStatus().stream(largest) == application::StreamEnd::source_ended);
     const auto log = text_of(diagnostics);
@@ -646,13 +652,15 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto origin = std::format("rtsp://127.0.0.1:{}", *port);
-    adapters::SatIpSession failing(origin, 0, 1s);
+    application::SilentDiagnostics silent_failing;
+    adapters::SatIpSession failing(origin, 0, 1s, silent_failing);
     static_cast<void>(failing.start(*rig.first));
     const auto deadline = std::chrono::steady_clock::now() + 2s;
     while (streams.closed == 0 && std::chrono::steady_clock::now() < deadline) { std::this_thread::sleep_for(5ms); }
     CHECK(streams.closed == 1);
     failing.stop();
-    adapters::SatIpSession healthy(origin, 0, 3s);
+    application::SilentDiagnostics silent_healthy;
+    adapters::SatIpSession healthy(origin, 0, 3s, silent_healthy);
     REQUIRE(healthy.start(*rig.first));
     healthy.stop();
     frontend.stop();

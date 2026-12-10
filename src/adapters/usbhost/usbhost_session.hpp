@@ -5,23 +5,57 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "application/device_inventory.hpp"
+#include "application/device_passport.hpp"
+#include "application/diagnostics.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner.hpp"
 
 namespace qvn::adapters {
 
-/// @brief Owns the two connections of the qvnusbdvb version-two bridge.
+/// @brief What the frontend behind the bridge says of itself, as the bridge of protocol 3 reports it.
+/// @details Each field is nothing when the bridge did not state it; a limit is a range only when the bridge gave both ends.
+struct BridgeCapabilities {
+    /// @brief The USB vendor of the device.
+    std::optional<std::uint16_t> vendor_id;
+    /// @brief The USB product of the device.
+    std::optional<std::uint16_t> product_id;
+    /// @brief The name of the driver that serves the device.
+    std::optional<std::string> driver;
+    /// @brief The carrier frequencies the frontend covers, in hertz.
+    std::optional<application::ValueRange> frequency_hertz;
+    /// @brief The symbol rates the frontend covers, in bauds.
+    std::optional<application::ValueRange> symbol_rate;
+    /// @brief Whether the frontend selects among the pipes of a multiple-stream carrier.
+    std::optional<bool> multiple_plp;
+    /// @brief Whether the frontend detects the error correction itself.
+    std::optional<bool> fec_auto;
+};
+
+/// @brief What the bridge says of the tuner it serves before any tuning.
+struct BridgeDescription {
+    /// @brief The name the demodulator driver gives its frontend.
+    std::string name;
+    /// @brief The systems the tuner receives and this client knows, in the order the bridge lists them.
+    std::vector<application::DeliverySystem> systems;
+    /// @brief The capabilities, when the bridge speaks protocol 3 and the tuner is not in use by another client.
+    std::optional<BridgeCapabilities> capabilities;
+};
+
+/// @brief Owns the two connections of the qvnusbdvb bridge.
 class UsbHostSession final {
 public:
-    /// @brief Initializes an unopened bridge session.
-    /// @param source The local socket path.
+    /// @brief Makes a session on a bridge socket, opened by `start`.
+    /// @param source The path of the socket.
     /// @param index The tuner index; the bridge serves only index zero.
-    /// @param wait The longest wait for lock.
-    UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait);
+    /// @param wait The longest wait for a lock.
+    /// @param diagnostics Takes the lines the session writes; it must outlive the session.
+    UsbHostSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics);
     ~UsbHostSession();
 
     /// @brief Opens control, tunes the bridge and opens the stream.
@@ -41,12 +75,17 @@ public:
     /// @return A device, no device when absent, or a protocol or communication refusal.
     [[nodiscard]] std::expected<std::optional<application::TunerDevice>, application::TunerError> device();
 
+    /// @brief Reads what the bridge says of its tuner, without tuning it; a tuner another client uses is described by the refusal.
+    /// @return The description, nothing when the bridge is absent or its device is gone, or a protocol or communication refusal.
+    [[nodiscard]] std::expected<std::optional<BridgeDescription>, application::TunerError> describe();
+
 private:
     struct Connection;
     std::unique_ptr<Connection> connection_;
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::adapters

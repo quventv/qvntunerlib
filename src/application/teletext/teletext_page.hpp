@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -148,6 +149,16 @@ public:
     /// @param left The first page.
     /// @param right The second page.
     /// @return `true` if the headers, the time stamps and every cell are equal.
+    /// @brief Tells whether a row holds double height characters.
+    /// @param index The row, 0 to 24.
+    /// @return `true` if some cell of the row is the upper half of a double height character.
+    /// @exception std::out_of_range The row is past the last one.
+    [[nodiscard]] bool has_double_height(std::size_t index) const
+    {
+        const auto cells = row(index);
+        return std::ranges::any_of(cells, [](const TeletextCell& cell) { return cell.size == CellSize::double_height; });
+    }
+
     [[nodiscard]] friend bool operator==(const TeletextPage& left, const TeletextPage& right) noexcept = default;
 
 private:

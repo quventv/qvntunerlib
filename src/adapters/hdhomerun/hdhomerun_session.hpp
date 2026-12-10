@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 
+#include "application/diagnostics.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner.hpp"
 
@@ -20,7 +21,8 @@ public:
     /// @param source The device address or device identifier.
     /// @param index The tuner index.
     /// @param wait The longest time to poll for lock.
-    HdHomeRunSession(std::string source, std::size_t index, std::chrono::milliseconds wait);
+    /// @param diagnostics Takes the lines the session writes; it must outlive the session.
+    HdHomeRunSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics);
     ~HdHomeRunSession();
     HdHomeRunSession(const HdHomeRunSession&) = delete;
     HdHomeRunSession& operator=(const HdHomeRunSession&) = delete;
@@ -44,10 +46,18 @@ public:
 
 private:
     struct Device;
+
+    [[nodiscard]] std::expected<void, application::TunerError> open_device();
+    [[nodiscard]] std::expected<void, application::TunerError> lock_tuner();
+    [[nodiscard]] std::expected<void, application::TunerError> tune_channel(const std::string& channel);
+    [[nodiscard]] std::expected<void, application::TunerError> await_lock();
+    [[nodiscard]] std::expected<void, application::TunerError> start_stream();
+
     std::unique_ptr<Device> device_;
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;
+    application::Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::adapters

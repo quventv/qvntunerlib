@@ -4,6 +4,8 @@
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "adapters/satip/satip_diagnostic.hpp"
+#include "adapters/spdlog_diagnostics.hpp"
+#include "application/log_failure_counter.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_status.hpp"
 #include "delivery/satip_frontend.hpp"
@@ -173,8 +175,9 @@ private:
 
 struct qvn_si_client {
     explicit qvn_si_client(std::string source, std::size_t index, std::chrono::milliseconds wait)
-        : session(std::move(source), index, wait, quiet_log()) {}
+        : diagnostics(quiet_log(), std::make_shared<qvn::application::LogFailureCounter<>>()), session(std::move(source), index, wait, diagnostics) {}
     SatIpLastError error;
+    qvn::adapters::SpdlogDiagnostics diagnostics;
     qvn::adapters::SatIpSession session;
 };
 

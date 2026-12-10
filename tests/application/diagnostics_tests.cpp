@@ -142,6 +142,7 @@ TEST_CASE("Several threads writing at once lose no line and mix none", "[applica
 {
     RecordingDiagnostics log;
     std::vector<std::thread> threads;
+    threads.reserve(6);
     for (int each = 0; each < 6; ++each) {
         threads.emplace_back([&log, each] {
             for (int at = 0; at < 200; ++at) { log.info("a.threads", "{}:{}", each, at); }

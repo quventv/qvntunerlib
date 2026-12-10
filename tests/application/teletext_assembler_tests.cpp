@@ -2,6 +2,8 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "../support/present.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
 #include "teletext_page_builder.hpp"
 
@@ -24,7 +26,8 @@ struct Rig {
     testing::CollectingPageSink sink;
     TeletextAssemblyStats assembly;
     TeletextRenderStats rendering;
-    TeletextPageAssembler assembler{sink, assembly, rendering};
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageAssembler assembler{sink, assembly, rendering, diagnostics};
 };
 
 constexpr std::uint8_t brace = '{';
@@ -178,23 +181,44 @@ TEST_CASE("Packets with no page in progress in their magazine are counted", "[te
     CHECK(rig.assembly.pages == 1);
 }
 
-TEST_CASE("A header with two wrong bits is left out and the page in progress goes on", "[teletext][assembler]")
+TEST_CASE("A header with two wrong bits ends the page in progress and the rows after it join no page", "[teletext][assembler]")
 {
     Rig rig;
     rig.feed(build.header(1, 0x10));
+    rig.feed(build.packet(1, 1, build.text("kept")));
     auto damaged = build.header(1, 0x11);
     damaged.data[0] ^= 0x03;
     rig.feed(damaged);
-    rig.feed(build.packet(1, 1, build.text("A")));
+    rig.feed(build.packet(1, 1, build.text("lost")));
+    rig.feed(build.packet(1, 2, build.text("lost")));
     rig.assembler.flush();
 
     REQUIRE(rig.sink.pages.size() == 1);
     CHECK(rig.sink.pages[0].header().page == 0x10);
-    CHECK(rig.sink.pages[0].at(1, 0).character == U'A');
+    CHECK(rig.sink.pages[0].at(1, 0).character == U'k');
+    CHECK(rig.sink.pages[0].at(1, 1).character == U'e');
+    CHECK(rig.sink.pages[0].at(2, 0).character == U' ');
     CHECK(rig.assembly.unreadable_headers == 1);
+    CHECK(rig.assembly.orphan_packets == 2);
     CHECK(rig.assembly.headers == 1);
 }
 
+TEST_CASE("A damaged header of one magazine leaves the page of another alone", "[teletext][assembler]")
+{
+    Rig rig;
+    rig.feed(build.header(1, 0x10));
+    rig.feed(build.header(2, 0x20));
+    auto damaged = build.header(1, 0x11);
+    damaged.data[0] ^= 0x03;
+    rig.feed(damaged);
+    rig.feed(build.packet(2, 1, build.text("two")));
+    rig.assembler.flush();
+
+    REQUIRE(rig.sink.pages.size() == 2);
+    CHECK(rig.sink.pages[0].header().magazine == 1);
+    CHECK(rig.sink.pages[1].header().magazine == 2);
+    CHECK(rig.sink.pages[1].at(1, 0).character == U't');
+}
 TEST_CASE("A header with one wrong bit in any of its eight bytes is mended", "[teletext][assembler]")
 {
     const auto byte = GENERATE(Catch::Generators::range(0, 8));
@@ -274,7 +298,7 @@ TEST_CASE("The default sets come from the most specific designation received", "
         bool x28_0;
         char32_t expected;
     };
-    // The sets: header bits German, M/29/4 Italian, M/29/0 French, X/28/4 Czech, X/28/0 Polish.
+    // Header German, M/29/4 Italian, M/29/0 French, X/28/4 Czech, X/28/0 Polish.
     const auto each = GENERATE(Case{false, false, false, false, 0x00E4}, Case{true, false, false, false, 0x00E0}, Case{true, true, false, false, 0x00E2},
         Case{true, true, true, false, 0x00E1}, Case{true, true, true, true, 0x017C}, Case{false, false, true, false, 0x00E1},
         Case{false, true, false, true, 0x017C});
@@ -424,7 +448,49 @@ TEST_CASE("The time stamp of the header packet is the time stamp of the page", "
 
     REQUIRE(rig.sink.pages.size() == 2);
     const auto first = rig.sink.pages[0].pts();
-    REQUIRE(first.has_value());
-    CHECK(*first == 123'456);
+    CHECK(testing::present(first) == 123'456);
     CHECK_FALSE(rig.sink.pages[1].pts().has_value());
+}
+
+TEST_CASE("The assembler writes the pages it completes and drops at Debug and the packets it leaves out at Trace", "[teletext][assembler][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    rig.feed(build.packet(1, 5, build.text("orphan")));
+    rig.feed(build.packet(2, 27, build.text("left out")));
+    rig.feed(build.header(1, 0x10));
+    rig.feed(build.header(1, 0x11));
+    rig.assembler.flush();
+
+    CHECK(rig.diagnostics.count(DiagnosticLevel::trace, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.last_message("teletext.assembler").find("was completed") != std::string::npos);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("A header that cannot be read is written at Debug before the page it ends", "[teletext][assembler][diagnostics]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    rig.feed(build.header(1, 0x10));
+    auto damaged = build.header(1, 0x11);
+    damaged.data[0] ^= 0x03;
+    rig.feed(damaged);
+
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.assembler") == 2);
+    CHECK(rig.diagnostics.lines()[0].message.find("could not be read") != std::string::npos);
+}
+
+TEST_CASE("The assembler writes nothing when the level it would write at is not taken", "[teletext][assembler][diagnostics]")
+{
+    Rig rig;
+    rig.diagnostics.take_from(application::DiagnosticLevel::warning);
+
+    rig.feed(build.packet(1, 5, build.text("orphan")));
+    rig.feed(build.header(1, 0x10));
+    rig.assembler.flush();
+
+    CHECK(rig.diagnostics.lines().empty());
+    CHECK(rig.assembly.orphan_packets == 1);
+    CHECK(rig.assembly.pages == 1);
 }

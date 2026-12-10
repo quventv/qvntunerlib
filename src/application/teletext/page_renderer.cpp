@@ -1,5 +1,7 @@
 #include "application/teletext/page_renderer.hpp"
 
+#include <utility>
+
 namespace qvn::application::teletext {
 
 namespace {
@@ -8,6 +10,55 @@ constexpr std::size_t header_text_column = 8;
 constexpr std::uint8_t space_code = 0x20;
 constexpr std::uint8_t at_sign_code = 0x2A;
 constexpr std::size_t last_row = TeletextPage::rows - 1;
+
+/// @brief The spacing attributes of EN 300 706 table 26, each with the code it is sent as.
+enum class SpacingAttribute : std::uint8_t {
+    alpha_black = 0x00,
+    alpha_red,
+    alpha_green,
+    alpha_yellow,
+    alpha_blue,
+    alpha_magenta,
+    alpha_cyan,
+    alpha_white,
+    flash,
+    steady,
+    end_box,
+    start_box,
+    normal_size,
+    double_height,
+    double_width,
+    double_size,
+    mosaic_black,
+    mosaic_red,
+    mosaic_green,
+    mosaic_yellow,
+    mosaic_blue,
+    mosaic_magenta,
+    mosaic_cyan,
+    mosaic_white,
+    conceal,
+    contiguous_mosaic,
+    separated_mosaic,
+    escape,
+    black_background,
+    new_background,
+    hold_mosaic,
+    release_mosaic,
+};
+static_assert(static_cast<unsigned>(SpacingAttribute::release_mosaic) == 0x1F, "the spacing attributes must follow the codes of table 26");
+
+/// @brief The code a character cell holds when it is a spacing attribute: every code below this is one.
+constexpr std::uint8_t first_character_code = 0x20;
+
+/// @brief The code of Start Box, which opens a box only when sent twice in a row.
+constexpr std::uint8_t start_box_code = static_cast<std::uint8_t>(SpacingAttribute::start_box);
+
+/// @brief The code that the colour attributes of the two families add their colour number to.
+constexpr std::uint8_t mosaic_colour_base = static_cast<std::uint8_t>(SpacingAttribute::mosaic_black);
+
+/// @brief Names the family of characters a colour attribute selects.
+enum class CharacterFamily { alphanumeric, mosaic };
 
 /// @brief The attributes in force at one position of a row.
 struct Attributes {
@@ -38,8 +89,8 @@ public:
     {
         after_ = current_;
         TeletextCell cell;
-        if (code < 0x20) {
-            control(code);
+        if (code < first_character_code) {
+            control(static_cast<SpacingAttribute>(code));
             show_control(cell);
         } else {
             show_character(code, cell);
@@ -50,6 +101,7 @@ public:
         cell.boxed = current_.boxed;
         cell.concealed = current_.concealed;
         cell.size = current_.double_height ? CellSize::double_height : CellSize::normal;
+        previous_ = code;
         if (after_.mosaic != current_.mosaic || after_.double_height != current_.double_height) { held_ = space_code; }
         current_ = after_;
         return cell;
@@ -80,42 +132,55 @@ private:
         }
     }
 
-    /// @brief Carries out a control: set-at on both states, set-after on the state of the next cell.
-    void control(std::uint8_t code)
+    /// @brief Carries out a spacing attribute: set-at on both states, set-after on the state of the next cell.
+    void control(SpacingAttribute attribute)
     {
-        switch (code) {
-        case 0x00: break;
-        case 0x01: case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07:
-            after_.mosaic = false;
-            after_.foreground = static_cast<TeletextColour>(code);
-            after_.concealed = false;
-            break;
-        case 0x08: after_.flash = true; break;
-        case 0x09: current_.flash = false; after_.flash = false; break;
-        case 0x0A: after_.boxed = false; break;
-        case 0x0B: after_.boxed = true; break;
-        case 0x0C:
+        switch (attribute) {
+        case SpacingAttribute::alpha_black: break;
+        case SpacingAttribute::alpha_red:
+        case SpacingAttribute::alpha_green:
+        case SpacingAttribute::alpha_yellow:
+        case SpacingAttribute::alpha_blue:
+        case SpacingAttribute::alpha_magenta:
+        case SpacingAttribute::alpha_cyan:
+        case SpacingAttribute::alpha_white: set_colour(static_cast<std::uint8_t>(attribute), CharacterFamily::alphanumeric); break;
+        case SpacingAttribute::flash: after_.flash = true; break;
+        case SpacingAttribute::steady: current_.flash = false; after_.flash = false; break;
+        case SpacingAttribute::end_box: after_.boxed = false; break;
+        case SpacingAttribute::start_box: after_.boxed = after_.boxed || previous_ == start_box_code; break;
+        case SpacingAttribute::normal_size:
             if (current_.double_height) { held_ = space_code; }
             current_.double_height = false;
             after_.double_height = false;
             break;
-        case 0x0D: after_.double_height = true; break;
-        case 0x0E: case 0x0F: case 0x10: break;
-        case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: case 0x17:
-            after_.mosaic = true;
-            after_.foreground = static_cast<TeletextColour>(code - 0x10);
-            after_.concealed = false;
-            break;
-        case 0x18: current_.concealed = true; after_.concealed = true; break;
-        case 0x19: current_.separated = false; after_.separated = false; break;
-        case 0x1A: current_.separated = true; after_.separated = true; break;
-        case 0x1B: ++stats_.ignored_escapes; break;
-        case 0x1C: current_.background = TeletextColour::black; after_.background = TeletextColour::black; break;
-        case 0x1D: current_.background = current_.foreground; after_.background = current_.foreground; break;
-        case 0x1E: current_.hold = true; after_.hold = true; break;
-        case 0x1F: after_.hold = false; break;
-        default: break;
+        case SpacingAttribute::double_height: after_.double_height = true; break;
+        case SpacingAttribute::double_width:
+        case SpacingAttribute::double_size:
+        case SpacingAttribute::mosaic_black: break;
+        case SpacingAttribute::mosaic_red:
+        case SpacingAttribute::mosaic_green:
+        case SpacingAttribute::mosaic_yellow:
+        case SpacingAttribute::mosaic_blue:
+        case SpacingAttribute::mosaic_magenta:
+        case SpacingAttribute::mosaic_cyan:
+        case SpacingAttribute::mosaic_white: set_colour(static_cast<std::uint8_t>(static_cast<std::uint8_t>(attribute) - mosaic_colour_base), CharacterFamily::mosaic); break;
+        case SpacingAttribute::conceal: current_.concealed = true; after_.concealed = true; break;
+        case SpacingAttribute::contiguous_mosaic: current_.separated = false; after_.separated = false; break;
+        case SpacingAttribute::separated_mosaic: current_.separated = true; after_.separated = true; break;
+        case SpacingAttribute::escape: ++stats_.ignored_escapes; break;
+        case SpacingAttribute::black_background: current_.background = TeletextColour::black; after_.background = TeletextColour::black; break;
+        case SpacingAttribute::new_background: current_.background = current_.foreground; after_.background = current_.foreground; break;
+        case SpacingAttribute::hold_mosaic: current_.hold = true; after_.hold = true; break;
+        case SpacingAttribute::release_mosaic: after_.hold = false; break;
         }
+    }
+
+    /// @brief Sets the colour a colour attribute names, from the next cell on, and the family of characters it selects.
+    void set_colour(std::uint8_t colour, CharacterFamily family)
+    {
+        after_.mosaic = family == CharacterFamily::mosaic;
+        after_.foreground = static_cast<TeletextColour>(colour);
+        after_.concealed = false;
     }
 
     const CharacterSets& sets_;
@@ -125,32 +190,112 @@ private:
     Attributes after_;
     std::uint8_t held_ = space_code;
     bool held_separated_ = false;
+    std::uint8_t previous_ = space_code;
 };
 
-/// @brief Determines whether a row of the page holds double height characters.
-bool has_double_height(const TeletextPage& page, std::size_t row)
-{
-    for (const auto& cell : page.row(row)) {
-        if (cell.size == CellSize::double_height) { return true; }
+/// @brief Says whether an X/26 triplet carries on or ends the enhancement data.
+enum class EnhancementFlow { continues, ends };
+
+/// @brief The modes and addresses of a triplet of packet X/26 (EN 300 706 clause 12.3) that this decoder acts on.
+struct Triplet {
+    /// @brief The first address that names a row group and not a column.
+    static constexpr unsigned first_row_address = 40;
+    /// @brief The address that belongs to no row or column, used with the modes below.
+    static constexpr unsigned no_address = 63;
+    /// @brief The mode that sets the active row.
+    static constexpr unsigned set_active_position = 0x04;
+    /// @brief The mode that returns to the first cell of the page.
+    static constexpr unsigned origin = 0x07;
+    /// @brief The mode that ends the enhancement data.
+    static constexpr unsigned termination = 0x1F;
+    /// @brief The mode that puts a character of the G2 set.
+    static constexpr unsigned g2_character = 0x0F;
+    /// @brief The first of the modes that put a character of the G0 set with a mark; the low four bits name the mark.
+    static constexpr unsigned first_g0_with_mark = 0x10;
+
+    unsigned address;
+    unsigned mode;
+    std::uint8_t data;
+};
+
+/// @brief Applies the triplets of packets X/26 to a page, following the active position they move.
+class EnhancementWriter final {
+public:
+    EnhancementWriter(const CharacterSets& sets, const SetDesignation& designation, TeletextPage& page, TeletextRenderStats& stats) noexcept
+        : sets_(sets), designation_(designation), page_(page), stats_(stats)
+    {
     }
-    return false;
-}
+
+    /// @brief Carries out a triplet.
+    /// @param decoded The 18 decoded bits: six of address, five of mode and seven of data.
+    /// @return Whether the enhancement data goes on or ends with this triplet.
+    [[nodiscard]] EnhancementFlow apply(std::uint32_t decoded)
+    {
+        const Triplet triplet{decoded & 0x3FU, (decoded >> 6) & 0x1FU, static_cast<std::uint8_t>((decoded >> 11) & 0x7FU)};
+        if (triplet.address >= Triplet::first_row_address) { return command(triplet); }
+        place(triplet);
+        return EnhancementFlow::continues;
+    }
+
+private:
+    /// @brief Carries out a row group triplet: a new active row, a return to the origin, or the end of the data.
+    [[nodiscard]] EnhancementFlow command(const Triplet& triplet)
+    {
+        if (triplet.mode == Triplet::termination && triplet.address == Triplet::no_address) { return EnhancementFlow::ends; }
+        if (triplet.mode == Triplet::set_active_position) {
+            row_ = triplet.address == Triplet::first_row_address ? last_row : triplet.address - Triplet::first_row_address;
+        } else if (triplet.mode == Triplet::origin && triplet.address == Triplet::no_address) {
+            row_ = 0;
+            column_ = 0;
+        } else {
+            ++stats_.ignored_triplets;
+        }
+        return EnhancementFlow::continues;
+    }
+
+    /// @brief Puts the character a column group triplet names at its column, which becomes the active position.
+    void place(const Triplet& triplet)
+    {
+        char32_t character = 0;
+        char32_t mark = 0;
+        if (triplet.mode == Triplet::g2_character && designation_.latin_g2) {
+            character = sets_.g2(triplet.data);
+        } else if (triplet.mode >= Triplet::first_g0_with_mark) {
+            const unsigned index = triplet.mode - Triplet::first_g0_with_mark;
+            character = (index == 0 && triplet.data == at_sign_code) ? U'@' : sets_.basic(triplet.data);
+            mark = sets_.combining(static_cast<std::uint8_t>(index));
+        } else {
+            ++stats_.ignored_triplets;
+            return;
+        }
+        column_ = triplet.address;
+        if (triplet.data >= first_character_code && row_ < TeletextPage::rows) {
+            TeletextCell& cell = page_.at(row_, column_);
+            cell.character = character;
+            cell.combining = mark;
+            cell.mosaic = false;
+        }
+    }
+
+    const CharacterSets& sets_;
+    const SetDesignation& designation_;
+    TeletextPage& page_;
+    TeletextRenderStats& stats_;
+    std::size_t row_ = 0;
+    std::size_t column_ = 0;
+};
 
 } // namespace
 
 TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, TeletextRenderStats& stats) const
 {
-    unsigned group = 0;
-    unsigned option_bits = content.header.national_option;
-    if (content.designation.has_value()) {
-        group = (*content.designation >> 3) & 0x0FU;
-        option_bits = *content.designation & 0x07U;
-    }
-    const SetDesignation designation = sets_.designate(group, option_bits);
+    const SetSelection selection = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
+                                       .value_or(SetSelection(0, content.header.national_option));
+    const SetDesignation designation = sets_.designate(selection);
     if (!designation.latin_g0.has_value()) { ++stats.unsupported_character_sets; }
     TeletextPage page(content.header, content.pts);
     render_text(content, designation.latin_g0.value_or(NationalOption::english), page, stats);
-    enhance(content, page, stats, designation.latin_g2);
+    enhance(content, page, stats, designation);
     return page;
 }
 
@@ -165,22 +310,21 @@ void TeletextPageRenderer::render_text(const TeletextPageContent& content, Natio
             under_double_height = false;
             continue;
         }
-        if (content.rows[row].has_value()) {
-            render_row(*content.rows[row], row == 0 ? header_text_column : 0, row, option, page, stats);
+        if (const auto& shown = content.rows[row]; shown.has_value()) {
+            render_row(*shown, RowTarget{page, row, row == 0 ? header_text_column : 0}, option, stats);
         }
-        under_double_height = row < last_row && has_double_height(page, row);
+        under_double_height = row < last_row && page.has_double_height(row);
     }
 }
 
-void TeletextPageRenderer::render_row(const TeletextRow& row, std::size_t first_column, std::size_t row_index, NationalOption option,
-    TeletextPage& page, TeletextRenderStats& stats) const
+void TeletextPageRenderer::render_row(const TeletextRow& row, const RowTarget& target, NationalOption option, TeletextRenderStats& stats) const
 {
     const OddParity parity;
     RowDecoder decoder(sets_, option, stats);
-    for (std::size_t column = first_column; column < TeletextPage::columns; ++column) {
+    for (std::size_t column = target.first_column; column < TeletextPage::columns; ++column) {
         const auto code = parity.decode(row[column]);
         if (!code.has_value()) { ++stats.parity_errors; }
-        page.at(row_index, column) = decoder.next(code.value_or(space_code));
+        target.page.at(target.row, column) = decoder.next(code.value_or(space_code));
     }
 }
 
@@ -199,53 +343,21 @@ void TeletextPageRenderer::render_below_double_height(std::size_t row_index, Tel
     }
 }
 
-void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats, bool g2_available) const
+void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextPage& page, TeletextRenderStats& stats,
+    const SetDesignation& designation) const
 {
-    std::size_t row = 0;
-    std::size_t column = 0;
+    EnhancementWriter writer(sets_, designation, page, stats);
     for (const auto& packet : content.enhancements) {
         if (!packet.has_value()) { return; }
-        for (std::size_t at = 1; at + 3 <= packet->size(); at += 3) {
-            const std::uint32_t word = (*packet)[at] | (std::uint32_t{(*packet)[at + 1]} << 8) | (std::uint32_t{(*packet)[at + 2]} << 16);
+        const TeletextRow& row = *packet;
+        for (std::size_t at = 1; at + 3 <= row.size(); at += 3) {
+            const std::uint32_t word = row[at] | (std::uint32_t{row[at + 1]} << 8) | (std::uint32_t{row[at + 2]} << 16);
             const auto triplet = triplets_.decode(word);
             if (!triplet.has_value()) {
                 ++stats.triplet_errors;
                 continue;
             }
-            const unsigned address = *triplet & 0x3FU;
-            const unsigned mode = (*triplet >> 6) & 0x1FU;
-            const auto data = static_cast<std::uint8_t>((*triplet >> 11) & 0x7FU);
-            if (address >= 40) {
-                if (mode == 0x1F && address == 63) { return; }
-                if (mode == 0x04) {
-                    row = address == 40 ? last_row : address - 40;
-                } else if (mode == 0x07 && address == 63) {
-                    row = 0;
-                    column = 0;
-                } else {
-                    ++stats.ignored_triplets;
-                }
-                continue;
-            }
-            column = address;
-            char32_t character = 0;
-            char32_t mark = 0;
-            if (mode == 0x0F && g2_available) {
-                character = sets_.g2(data);
-            } else if (mode >= 0x10) {
-                const unsigned index = mode & 0x0FU;
-                character = (index == 0 && data == at_sign_code) ? U'@' : sets_.basic(data);
-                mark = sets_.combining(static_cast<std::uint8_t>(index));
-            } else {
-                ++stats.ignored_triplets;
-                continue;
-            }
-            if (data >= 0x20 && row < TeletextPage::rows) {
-                TeletextCell& cell = page.at(row, column);
-                cell.character = character;
-                cell.combining = mark;
-                cell.mosaic = false;
-            }
+            if (writer.apply(*triplet) == EnhancementFlow::ends) { return; }
         }
     }
 }

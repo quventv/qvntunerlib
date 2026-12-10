@@ -12,7 +12,6 @@
 
 #include <BasicUsageEnvironment.hh>
 #include <liveMedia.hh>
-#include <spdlog/spdlog.h>
 
 #include "adapters/packetinput/packet_batch.hpp"
 #include "domain/transport_packet.hpp"
@@ -141,24 +140,46 @@ public:
 
     [[nodiscard]] std::expected<void, TunerError> start(Clock::time_point deadline)
     {
+        const auto subsession = open_subsession();
+        if (!subsession) {
+            return std::unexpected(subsession.error());
+        }
+        if (const auto setup = set_up(**subsession, deadline); !setup) {
+            return setup;
+        }
+        if (const auto play = start_playing(deadline); !play) {
+            return play;
+        }
+        return await_lock(deadline);
+    }
+
+    /// @brief Describes the stream and starts the one subsession the transport stream is in.
+    [[nodiscard]] std::expected<MediaSubsession*, TunerError> open_subsession()
+    {
         session_.reset(MediaSession::createNew(runtime_.environment(), ts_description));
         if (!session_ || !session_->hasSubsessions()) {
             return std::unexpected(TunerError::failed);
         }
         MediaSubsessionIterator entries(*session_);
-        const auto subsystem = entries.next();
-        if (!subsystem || !subsystem->initiate() || !subsystem->rtpSource() || !subsystem->rtcpInstance()) {
+        MediaSubsession* const subsession = entries.next();
+        if (!subsession || !subsession->initiate() || !subsession->rtpSource() || !subsession->rtcpInstance()) {
             return std::unexpected(TunerError::failed);
         }
-        subsystem->rtpSource()->enableRTCPReports() = False;
-        subsystem->rtcpInstance()->setAppHandler(announcement, this);
-        subsystem->rtcpInstance()->setByeHandler(closed, this, False);
-        source_ = subsystem->readSource();
+        subsession->rtpSource()->enableRTCPReports() = False;
+        subsession->rtcpInstance()->setAppHandler(announcement, this);
+        subsession->rtcpInstance()->setByeHandler(closed, this, False);
+        source_ = subsession->readSource();
         if (!source_) {
             return std::unexpected(TunerError::failed);
         }
+        return subsession;
+    }
+
+    /// @brief Sets the subsession up and checks the server named a stream.
+    [[nodiscard]] std::expected<void, TunerError> set_up(MediaSubsession& subsession, Clock::time_point deadline)
+    {
         client_->reset_response();
-        client_->sendSetupCommand(*subsystem, SatIpClient::answered, False, False);
+        client_->sendSetupCommand(subsession, SatIpClient::answered, False, False);
         if (const auto setup = wait_response(deadline); !setup) {
             return setup;
         }
@@ -166,7 +187,12 @@ public:
         if (std::string_view(client_->url()).find("/stream=") == std::string_view::npos) {
             return std::unexpected(TunerError::failed);
         }
+        return {};
+    }
 
+    /// @brief Plays the session and sets the pace of the keep-alive the server asks for.
+    [[nodiscard]] std::expected<void, TunerError> start_playing(Clock::time_point deadline)
+    {
         client_->reset_response();
         client_->sendPlayCommand(*session_, SatIpClient::answered);
         if (const auto play = wait_response(deadline); !play) {
@@ -176,7 +202,12 @@ public:
         const auto interval = (std::max)(1u, client_->sessionTimeoutParameter() / 2);
         keepalive_ = std::chrono::seconds(interval);
         next_keepalive_ = Clock::now() + keepalive_;
+        return {};
+    }
 
+    /// @brief Receives until the server announces a lock, the stream ends or the time is up.
+    [[nodiscard]] std::expected<void, TunerError> await_lock(Clock::time_point deadline)
+    {
         request_frame();
         while (Clock::now() < deadline && !ended_) {
             pump(5ms);
@@ -190,7 +221,6 @@ public:
         }
         return std::unexpected(ended_ ? TunerError::gone : TunerError::no_signal);
     }
-
     [[nodiscard]] std::span<const std::uint8_t> packets()
     {
         if (!playing_ || ended_) {
@@ -301,14 +331,8 @@ private:
     std::chrono::seconds keepalive_{15};
 };
 
-SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait)
-    : SatIpSession(std::move(source), index, wait, spdlog::default_logger()) {}
-
-SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, std::shared_ptr<spdlog::logger> logger)
-    : source_(std::move(source)), index_(index), wait_(wait), logger_(std::move(logger))
-{
-    if (!logger_) { throw std::invalid_argument("SAT>IP logger"); }
-}
+SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
+    : source_(std::move(source)), index_(index), wait_(wait), diagnostics_(diagnostics) {}
 
 SatIpSession::~SatIpSession() { stop(); }
 
@@ -326,16 +350,14 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query));
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
-        try {
-            if (result.error() == TunerError::cancelled) { SPDLOG_LOGGER_DEBUG(logger_, "SAT>IP reception cancelled."); }
-            else { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception was refused: {}.", application::code_of(result.error())); }
-        } catch (...) { /* Preserve the reception refusal. */ }
+        if (result.error() == TunerError::cancelled) { diagnostics_.debug("satip.session", "The reception was cancelled."); }
+        else { diagnostics_.warning("satip.session", "The reception was refused: {}.", application::code_of(result.error())); }
         return result;
     }
     connection_ = std::move(connection);
     return {};
 } catch (...) {
-    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP reception could not be opened."); } catch (...) {}
+    diagnostics_.warning("satip.session", "The reception could not be opened.");
     return std::unexpected(TunerError::failed);
 }
 
@@ -357,7 +379,7 @@ std::expected<void, TunerError> SatIpSession::present() const try
     Connection probe(*endpoint, endpoint->root());
     return probe.probe();
 } catch (...) {
-    try { SPDLOG_LOGGER_WARN(logger_, "SAT>IP server could not be probed."); } catch (...) {}
+    diagnostics_.warning("satip.session", "The server could not be probed.");
     return std::unexpected(TunerError::failed);
 }
 

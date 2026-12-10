@@ -51,12 +51,14 @@ protected:
 struct TeletextReadStats {
     /// @brief The transport packets taken in.
     std::uint64_t transport_packets = 0;
-    /// @brief The transport packets that were not 188 bytes, did not start with the sync byte or had an impossible layout.
+    /// @brief The transport packets that were not whole, did not start with the sync byte or had an impossible layout.
     std::uint64_t malformed_transport_packets = 0;
     /// @brief The transport packets that carried another PID than the reader's.
     std::uint64_t foreign_transport_packets = 0;
     /// @brief The transport packets that were marked as having an error.
     std::uint64_t errored_transport_packets = 0;
+    /// @brief The transport packets whose scrambling control was not zero; their payload is not read.
+    std::uint64_t scrambled_transport_packets = 0;
     /// @brief The gaps of the continuity counter, each of which drops the PES packet in progress.
     std::uint64_t continuity_gaps = 0;
     /// @brief The PES packets that were handed to the data unit reader.

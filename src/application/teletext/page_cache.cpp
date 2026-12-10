@@ -10,13 +10,13 @@ void TeletextPageCache::page(const TeletextPage& stored)
     {
         const std::scoped_lock lock(mutex_);
         if (closed_) { return; }
-        ++stamp_;
         if (const auto found = pages_.find(key); found != pages_.end()) {
-            found->second = Entry{stored, stamp_};
+            found->second = Entry{stored};
         } else {
             if (pages_.size() >= max_pages) { drop_oldest(); }
-            pages_.emplace(key, Entry{stored, stamp_});
+            pages_.emplace(key, Entry{stored});
         }
+        recency_.touch(key);
         latest_[{key.magazine, key.page}] = key.subcode;
         ++sequence_;
         changes_.push_back({sequence_, key});
@@ -53,7 +53,7 @@ std::optional<TeletextPage> TeletextPageCache::find(const TeletextPageKey& key) 
 TeletextChanges TeletextPageCache::changes_after(std::uint64_t sequence) const
 {
     const std::scoped_lock lock(mutex_);
-    TeletextChanges result{{}, false, sequence_};
+    TeletextChanges result{.changes = {}, .missed = false, .sequence = sequence_};
     for (const auto& change : changes_) {
         if (change.sequence > sequence) { result.changes.push_back(change); }
     }
@@ -78,7 +78,9 @@ void TeletextPageCache::close()
 {
     {
         const std::scoped_lock lock(mutex_);
+        if (closed_) { return; }
         closed_ = true;
+        diagnostics_.debug("teletext.cache", "The cache closed holding {} pages after {} changes.", pages_.size(), sequence_);
     }
     changed_.notify_all();
 }
@@ -91,18 +93,21 @@ bool TeletextPageCache::closed() const
 
 void TeletextPageCache::drop_oldest()
 {
-    const auto oldest = std::ranges::min_element(pages_, std::ranges::less{}, [](const auto& each) { return each.second.stamp; });
-    const TeletextPageKey key = oldest->first;
-    pages_.erase(oldest);
-    refresh_latest(key.magazine, key.page);
+    const auto oldest = recency_.oldest();
+    if (!oldest.has_value()) { return; }
+    recency_.erase(*oldest);
+    pages_.erase(*oldest);
+    diagnostics_.debug("teletext.cache", "Page {}{:02x} sub-code {:04x} was evicted from a cache of {} pages.", static_cast<unsigned>(oldest->magazine),
+        static_cast<unsigned>(oldest->page), static_cast<unsigned>(oldest->subcode), max_pages);
+    refresh_latest(oldest->magazine, oldest->page);
 }
-
 void TeletextPageCache::refresh_latest(std::uint8_t magazine, std::uint8_t page_number)
 {
     const auto first = pages_.lower_bound({magazine, page_number, 0});
     std::optional<std::pair<std::uint64_t, std::uint16_t>> best;
     for (auto at = first; at != pages_.end() && at->first.magazine == magazine && at->first.page == page_number; ++at) {
-        if (!best.has_value() || at->second.stamp > best->first) { best = {at->second.stamp, at->first.subcode}; }
+        const auto rank = recency_.rank_of(at->first).value_or(0);
+        if (!best.has_value() || rank > best->first) { best = {rank, at->first.subcode}; }
     }
     if (best.has_value()) {
         latest_[{magazine, page_number}] = best->second;

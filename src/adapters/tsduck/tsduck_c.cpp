@@ -21,6 +21,10 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <exception>
+#include <expected>
+#include <span>
+#include <vector>
 
 #include "adapters/tsduck/ts_file_reception.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"

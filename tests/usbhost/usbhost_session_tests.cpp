@@ -7,8 +7,10 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <spdlog/spdlog.h>
 
+#include "../support/present.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
 
@@ -17,20 +19,25 @@ using namespace std::chrono_literals;
 
 TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket")
 {
-    adapters::UsbHostSession bridge("not a socket", 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge("not a socket", 0, 10ms, diagnostics);
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     const auto width = bridge.start(domain::TerrestrialMultiplex(frequency, 9'000'000, std::nullopt));
-    const auto cable = bridge.start(domain::CableMultiplex(frequency, 6'900'000));
+    const auto slow_cable = bridge.start(domain::CableMultiplex(frequency, 99'999));
+    const auto fast_cable = bridge.start(domain::CableMultiplex(frequency, 12'000'001));
     REQUIRE_FALSE(width);
-    REQUIRE_FALSE(cable);
+    REQUIRE_FALSE(slow_cable);
+    REQUIRE_FALSE(fast_cable);
     CHECK(width.error() == application::TunerError::failed);
-    CHECK(cable.error() == application::TunerError::failed);
+    CHECK(slow_cable.error() == application::TunerError::failed);
+    CHECK(fast_cable.error() == application::TunerError::failed);
 }
 
 TEST_CASE("A bridge that is not running is reported absent without waiting for it")
 {
     const auto path = std::filesystem::temp_directory_path() / "qvn-no-bridge.sock";
-    adapters::UsbHostSession bridge(path.string(), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(path.string(), 0, 10ms, diagnostics);
     const auto asked = std::chrono::steady_clock::now();
     const auto inventory = bridge.device();
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
@@ -43,7 +50,8 @@ TEST_CASE("A bridge that is not running is reported absent without waiting for i
 
 TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 {
-    adapters::UsbHostSession bridge(std::string(4096, 'x'), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(std::string(4096, 'x'), 0, 10ms, diagnostics);
     const auto inventory = bridge.device();
     REQUIRE(inventory);
     CHECK_FALSE(*inventory);
@@ -56,27 +64,11 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 #include <atomic>
 #include <thread>
 #include "fake_bridge.hpp"
-#include "rejecting_log_sink.hpp"
 
 namespace {
 
-constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":2,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
+constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
 
-class RejectingDiagnostics final {
-public:
-    RejectingDiagnostics() : previous_(spdlog::default_logger()), sink_(std::make_shared<testing::RejectingLogSink>())
-    {
-        auto logger = std::make_shared<spdlog::logger>("fixture", sink_);
-        logger->set_level(spdlog::level::debug);
-        logger->set_error_handler([](const std::string&) { throw std::runtime_error("Diagnostic delivery failed"); });
-        spdlog::set_default_logger(std::move(logger));
-    }
-    ~RejectingDiagnostics() { spdlog::set_default_logger(std::move(previous_)); }
-    [[nodiscard]] unsigned attempts() const noexcept { return sink_->attempts(); }
-private:
-    std::shared_ptr<spdlog::logger> previous_;
-    std::shared_ptr<testing::RejectingLogSink> sink_;
-};
 
 }
 
@@ -105,7 +97,8 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
         fake.close(stream);
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 1s);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     REQUIRE(bridge.start(carrier));
     std::vector<std::uint8_t> data;
@@ -119,7 +112,7 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     CHECK(data[0] == 0x47);
     CHECK(data[188] == 0x47);
     peer.join();
-    CHECK(commands[0].find("\"protocol\":2") != std::string::npos);
+    CHECK(commands[0].find("\"protocol\":3") != std::string::npos);
     CHECK(commands[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
     CHECK(commands[1].find("\"plp\":7") != std::string::npos);
     CHECK(commands[2].find("\"command\":\"status\"") != std::string::npos);
@@ -152,16 +145,17 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
         fake.close(stream);
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 1s);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
     REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(658'000'000), 8'000'000, std::nullopt)));
     const auto stated = bridge.signal();
     REQUIRE(stated);
     REQUIRE(stated->strength);
     REQUIRE(stated->noise_ratio);
-    CHECK(stated->strength->value == -58'000);
-    CHECK(stated->strength->unit == application::SignalUnit::millidecibel);
-    CHECK(stated->noise_ratio->value == 29'750);
-    CHECK(stated->noise_ratio->unit == application::SignalUnit::millidecibel);
+    CHECK(qvn::testing::present(stated->strength).value == -58'000);
+    CHECK(qvn::testing::present(stated->strength).unit == application::SignalUnit::millidecibel);
+    CHECK(qvn::testing::present(stated->noise_ratio).value == 29'750);
+    CHECK(qvn::testing::present(stated->noise_ratio).unit == application::SignalUnit::millidecibel);
     const auto unknown = bridge.signal();
     REQUIRE(unknown);
     CHECK_FALSE(unknown->locked);
@@ -171,9 +165,9 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
     peer.join();
 }
 
-TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnostics fail")
+TEST_CASE("The USB bridge refuses the wrong protocol version and says so")
 {
-    const RejectingDiagnostics diagnostics;
+    testing::RecordingDiagnostics diagnostics;
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([](testing::FakeBridge& fake) {
@@ -182,17 +176,17 @@ TEST_CASE("The USB bridge refuses the wrong protocol version even when diagnosti
         fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
         fake.close(control);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+    adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
     REQUIRE_FALSE(tuned);
     CHECK(tuned.error() == application::TunerError::failed);
     peer.join();
-    CHECK(diagnostics.attempts() == 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 1);
 }
 
-TEST_CASE("A USB bridge stream closure ends reception for each documented reason even when diagnostics fail")
+TEST_CASE("A USB bridge stream closure ends reception for each documented reason and is told at its level")
 {
-    const RejectingDiagnostics diagnostics;
+    testing::RecordingDiagnostics diagnostics;
     for (const std::string_view reason : {"client_left", "slow_consumer", "unexpected_data"}) {
         testing::FakeBridge peer;
         REQUIRE(peer.listening());
@@ -213,7 +207,7 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
             fake.close(stream);
             fake.close(control);
         });
-        adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+        adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
         const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
         REQUIRE(bridge.start(carrier));
         const auto lost = bridge.signal();
@@ -221,7 +215,8 @@ TEST_CASE("A USB bridge stream closure ends reception for each documented reason
         CHECK(lost.error() == application::TunerError::gone);
         peer.join();
     }
-    CHECK(diagnostics.attempts() == 3);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 2);
+    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "usbhost.bridge") == 1);
 }
 
 TEST_CASE("A second-generation USB tune without a pipe does not inherit the previous pipe")
@@ -246,7 +241,8 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
             fake.close(control);
         }
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 500ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     REQUIRE(bridge.start(domain::TerrestrialMultiplex(frequency, 8'000'000, *domain::Plp::from(7))));
     bridge.stop();
@@ -257,6 +253,133 @@ TEST_CASE("A second-generation USB tune without a pipe does not inherit the prev
     CHECK(requests[1].find("\"plp\"") == std::string::npos);
     CHECK(requests[1].find("\"delivery_system\":\"DVBT2\"") != std::string::npos);
 }
+TEST_CASE("The quality the bridge states is a share from 0 to 100 and anything else is left out")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        int id = 2;
+        for (const std::string_view quality : {"87", "0", "100", "101", "-1", "\"87\"", "87.5", "null"}) {
+            static_cast<void>(fake.line(control));
+            fake.send(control, "{\"id\":" + std::to_string(++id) + ",\"ok\":true,\"state\":\"locked\",\"quality_percent\":" + std::string(quality) + "}\n");
+        }
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    std::vector<std::optional<long long>> read;
+    for (int each = 0; each < 8; ++each) {
+        const auto reading = bridge.signal();
+        REQUIRE(reading);
+        read.push_back(reading->quality ? std::optional<long long>(reading->quality->value) : std::nullopt);
+        if (reading->quality) { CHECK(reading->quality->unit == application::SignalUnit::percent); }
+    }
+    bridge.stop();
+    peer.join();
+    CHECK(read == std::vector<std::optional<long long>>{87, 0, 100, std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt});
+}
+TEST_CASE("A cable tune names its symbol rate and no bandwidth")
+{
+    std::string request;
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        request = fake.line(control);
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
+    REQUIRE(bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000)));
+    bridge.stop();
+    peer.join();
+    CHECK(request.find("\"delivery_system\":\"DVBC\"") != std::string::npos);
+    CHECK(request.find("\"symbol_rate\":6900000") != std::string::npos);
+    CHECK(request.find("\"frequency_hz\":114000000") != std::string::npos);
+    CHECK(request.find("bandwidth_hz") == std::string::npos);
+    CHECK(request.find("\"plp\"") == std::string::npos);
+}
+TEST_CASE("A bridge that says no signal while a lock is awaited is waited on until the lock wait ends")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"no_signal\"}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":3,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, greeting);
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 2s, diagnostics);
+
+    const auto started = bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000));
+
+    CHECK(started.has_value());
+    bridge.stop();
+    peer.join();
+}
+
+TEST_CASE("A bridge that never locks ends the start with no signal after the lock wait")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, greeting);
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        // Each reply carries the id of its request.
+        for (int at = 0; at < 100; ++at) {
+            if (fake.line(control).empty()) { break; }
+            fake.send(control, "{\"id\":" + std::to_string(at + 2) + ",\"ok\":true,\"state\":\"no_signal\"}\n");
+        }
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 200ms, diagnostics);
+
+    const auto started = bridge.start(domain::CableMultiplex(*domain::Frequency::from_hertz(114'000'000), 6'900'000));
+
+    REQUIRE_FALSE(started.has_value());
+    CHECK(started.error() == application::TunerError::no_signal);
+    bridge.stop();
+    peer.join();
+}
+
 TEST_CASE("USB inventory names the tuner with the systems it receives, also while another program uses it")
 {
     testing::FakeBridge peer;
@@ -266,28 +389,31 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
         static_cast<void>(fake.line(control));
         fake.send(control, std::string(greeting));
         static_cast<void>(fake.line(control));
-        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"ATSC\",7],\"state\":\"idle\"}\n");
+        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"DVBC\",\"ATSC\",7],\"state\":\"idle\"}\n");
         fake.close(control);
         const auto turned_away = fake.accept();
         static_cast<void>(fake.line(turned_away));
-        fake.send(turned_away, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\",\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT2\"]}\n");
+        fake.send(turned_away, "{\"ok\":false,\"protocol\":3,\"error\":\"control.busy\",\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT2\",\"DVBC\"]}\n");
         fake.close(turned_away);
         const auto anonymous = fake.accept();
         static_cast<void>(fake.line(anonymous));
-        fake.send(anonymous, "{\"ok\":false,\"protocol\":2,\"error\":\"control.busy\"}\n");
+        fake.send(anonymous, "{\"ok\":false,\"protocol\":3,\"error\":\"control.busy\"}\n");
         fake.close(anonymous);
     });
-    adapters::UsbHostSession bridge(peer.path(), 0, 10ms);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 10ms, diagnostics);
     const auto idle = bridge.device();
     const auto busy = bridge.device();
     const auto unnamed = bridge.device();
     peer.join();
-    REQUIRE((idle && *idle));
-    CHECK((**idle).name == "Demodulator");
-    CHECK((**idle).systems == std::vector<std::string>{"DVB-T"});
-    REQUIRE((busy && *busy));
-    CHECK((**busy).name == "Demodulator");
-    CHECK((**busy).systems == std::vector<std::string>{"DVB-T2"});
+    REQUIRE(idle);
+    REQUIRE(busy);
+    const auto& described_idle = qvn::testing::present(*idle);
+    const auto& described_busy = qvn::testing::present(*busy);
+    CHECK(described_idle.name == "Demodulator");
+    CHECK(described_idle.systems == std::vector<std::string>{"DVB-T", "DVB-C"});
+    CHECK(described_busy.name == "Demodulator");
+    CHECK(described_busy.systems == std::vector<std::string>{"DVB-T2", "DVB-C"});
     REQUIRE_FALSE(unnamed);
     CHECK(unnamed.error() == application::TunerError::failed);
 }
@@ -301,7 +427,7 @@ TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol r
         fake.send(control, "{\"ok\":false,\"protocol\":1,\"error\":\"protocol.unsupported\"}\n");
         fake.close(control);
     });
-    adapters::UsbHostBackend backend(application::BackendRequest{peer.path(), 10ms});
+    const adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 10ms});
     const auto inventory = backend.inventory()->list();
     REQUIRE_FALSE(inventory);
     CHECK(inventory.error() == application::TunerError::failed);

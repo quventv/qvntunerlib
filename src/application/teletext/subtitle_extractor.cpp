@@ -13,15 +13,19 @@ void TeletextSubtitleExtractor::page(const TeletextPage& page)
         ++stats_.untimed_pages;
         return;
     }
-    end(page.pts());
     auto lines = lines_of(page);
+    if (repeats_shown(page, lines)) {
+        ++stats_.repeated_pages;
+        return;
+    }
+    const Pts stamp(*page.pts());
+    end(stamp);
     if (lines.empty()) {
         ++stats_.clearing_pages;
         return;
     }
-    shown_ = Shown{*page.pts(), std::move(lines)};
+    shown_ = Shown{stamp, std::move(lines)};
 }
-
 void TeletextSubtitleExtractor::flush()
 {
     end(std::nullopt);
@@ -49,27 +53,34 @@ std::vector<std::string> TeletextSubtitleExtractor::lines_of(const TeletextPage&
     return lines;
 }
 
-void TeletextSubtitleExtractor::end(std::optional<std::uint64_t> at)
+bool TeletextSubtitleExtractor::repeats_shown(const TeletextPage& page, const std::vector<std::string>& lines) const
+{
+    // Unerased same text inside the longest cue is still shown.
+    const auto at = page.pts();
+    return shown_.has_value() && at.has_value() && !lines.empty() && !page.header().erase && lines == shown_->lines &&
+           Pts(*at).since(shown_->start) < max_cue_ticks;
+}
+
+TeletextSubtitleExtractor::CueLength TeletextSubtitleExtractor::length_of(Pts start, std::optional<Pts> at) noexcept
+{
+    if (!at.has_value()) { return {CueLength::Kind::capped, max_cue_ticks}; }
+    const std::uint64_t elapsed = at->since(start);
+    if (elapsed < max_cue_ticks) { return {CueLength::Kind::measured, elapsed}; }
+    return {CueLength::Kind::capped, max_cue_ticks};
+}
+
+void TeletextSubtitleExtractor::end(std::optional<Pts> at)
 {
     if (!shown_.has_value()) { return; }
-    std::uint64_t duration = max_cue_ticks;
-    bool capped = true;
-    if (at.has_value()) {
-        const std::uint64_t elapsed = (*at + pts_range - shown_->start) % pts_range;
-        if (elapsed < max_cue_ticks) {
-            duration = elapsed;
-            capped = false;
-        }
-    }
     Shown done = std::move(*shown_);
     shown_.reset();
-    if (duration == 0) {
+    const CueLength length = length_of(done.start, at);
+    if (length.ticks == 0) {
         ++stats_.instant_cues;
         return;
     }
-    if (capped) { ++stats_.capped_cues; }
+    if (length.kind == CueLength::Kind::capped) { ++stats_.capped_cues; }
     ++stats_.cues;
-    sink_.cue(TeletextCue{done.start, duration, std::move(done.lines)});
+    sink_.cue(TeletextCue{done.start.ticks(), length.ticks, std::move(done.lines)});
 }
-
 } // namespace qvn::application::teletext
