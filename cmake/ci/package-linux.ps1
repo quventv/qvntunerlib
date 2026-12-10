@@ -21,8 +21,10 @@ foreach ($component in @('curl','liblzma','libunwind','openssl','sentry-native',
     $directory = Join-Path $share $component
     $licences[$component] = $directory
 }
-$licences['libstdcxx'] = '/usr/share/doc/libstdc++6'
-$licences['libgcc'] = '/usr/share/doc/libgcc-s1'
+# The builder image names the folder that holds the licence of the compiler it built; a distribution compiler keeps it in the system folder.
+$compilerDocs = if ($env:QVN_GCC_DOC) { $env:QVN_GCC_DOC } else { '/usr/share/doc' }
+$licences['libstdcxx'] = Join-Path $compilerDocs 'libstdc++6'
+$licences['libgcc'] = Join-Path $compilerDocs 'libgcc-s1'
 $package = @{
     Rid = $Rid
     Executable = (Join-Path $Build 'src/host/qvntuner')
