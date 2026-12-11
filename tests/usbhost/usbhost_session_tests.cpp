@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -94,9 +95,8 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
         std::string packet(188, 'x');
         packet[0] = 0x47;
         fake.send(stream, std::string(greeting) + packet.substr(0, 82));
-        std::this_thread::sleep_for(30ms);
+        std::this_thread::sleep_for(5ms);
         fake.send(stream, packet.substr(82) + packet);
-        std::this_thread::sleep_for(50ms);
         fake.close(stream);
         fake.close(control);
     });
@@ -105,12 +105,11 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     REQUIRE(bridge.start(carrier));
     std::vector<std::uint8_t> data;
-    const auto until = std::chrono::steady_clock::now() + 1s;
-    while (data.size() < 376 && std::chrono::steady_clock::now() < until) {
+    CHECK(qvn::testing::eventually([&] {
         const auto batch = bridge.packets();
         data.insert(data.end(), batch.begin(), batch.end());
-        std::this_thread::sleep_for(1ms);
-    }
+        return data.size() >= 376;
+    }, 300ms));
     REQUIRE(data.size() == 376);
     CHECK(data[0] == 0x47);
     CHECK(data[188] == 0x47);
@@ -639,7 +638,6 @@ TEST_CASE("Bytes that start no packet are skipped and the packets after them are
         std::string packet(188, 'x');
         packet[0] = 0x47;
         fake.send(stream, std::string(greeting) + std::string(5, '\0') + packet + packet + packet);
-        std::this_thread::sleep_for(100ms);
         fake.close(stream);
         fake.close(control);
     });
@@ -647,12 +645,11 @@ TEST_CASE("Bytes that start no packet are skipped and the packets after them are
     adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
     REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
     std::vector<std::uint8_t> data;
-    const auto until = std::chrono::steady_clock::now() + 1s;
-    while (data.size() < 564 && std::chrono::steady_clock::now() < until) {
+    CHECK(qvn::testing::eventually([&] {
         const auto batch = bridge.packets();
         data.insert(data.end(), batch.begin(), batch.end());
-        std::this_thread::sleep_for(1ms);
-    }
+        return data.size() >= 564;
+    }, 300ms));
     peer.join();
     REQUIRE(data.size() == 564);
     for (std::size_t at = 0; at < data.size(); at += 188) { CHECK(data[at] == 0x47); }
@@ -853,13 +850,13 @@ TEST_CASE("A signal that interrupts the wait for the USB bridge does not end the
         pthread_sigmask(SIG_BLOCK, &alarm, nullptr);
         const auto control = fake.accept();
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(100ms);
+        std::this_thread::sleep_for(25ms);
         fake.send(control, greeting);
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(100ms);
+        std::this_thread::sleep_for(25ms);
         fake.send(control, "{\"id\":1,\"ok\":true}\n");
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(100ms);
+        std::this_thread::sleep_for(25ms);
         fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
         const auto stream = fake.accept();
         static_cast<void>(fake.line(stream));

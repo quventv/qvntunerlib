@@ -200,8 +200,8 @@ TEST_CASE("A session that is closed tells each subscription it was stopped, once
     CHECK(std::holds_alternative<qvntuner::TeletextEnded>(events.back().body));
     CHECK_FALSE(subscription->active());
     const auto after = sink->count();
+    // Close joins the reader: nothing follows.
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
-    std::this_thread::sleep_for(150ms);
     CHECK(sink->count() == after);
 }
 
@@ -225,9 +225,13 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
     const auto sink = std::make_shared<Collector>();
     sink->hold();
     const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
-    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, 120));
-    // The sink holds the first event; the queue overflows.
-    std::this_thread::sleep_for(500ms);
+    auto watching = table.sessions.acquire(channel);
+    REQUIRE(watching);
+    constexpr unsigned pages = session::TeletextSubscription::queue_capacity + 6;
+    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, pages));
+    // The sink holds one event; the queue overflows.
+    REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= pages - 1; }, 300ms));
+    std::this_thread::sleep_for(session::TeletextSubscription::patience + 10ms);
     sink->release();
     REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextMissed>(sink->events()).empty(); }));
 
@@ -252,8 +256,9 @@ TEST_CASE("A sink that cancels its own subscription is not called again and noth
     REQUIRE(testing::eventually([&] { return !subscription->active(); }));
 
     const auto heard = sink->count();
+    // Destruction joins the reader: nothing follows.
+    subscription.reset();
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
-    std::this_thread::sleep_for(150ms);
     CHECK(sink->count() == heard);
     CHECK(bodies_of<qvntuner::TeletextEnded>(sink->events()).empty());
 }
