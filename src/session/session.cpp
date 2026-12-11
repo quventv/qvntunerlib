@@ -410,7 +410,7 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
             const auto kind = kind_of(event.body);
             return !kind || kinds.contains(*kind);
         };
-        auto made = state_->event_bus.subscribe(std::make_shared<qvn::session::SinkReceiver>(std::move(sink)), std::move(filter));
+        auto made = state_->event_bus.subscribe(std::move(sink), std::move(filter));
         if (!made) {
             switch (made.error()) {
             case qvn::application::SubscribeRefusal::full:

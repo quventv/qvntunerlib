@@ -3,7 +3,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/event_dispatcher.hpp"
 #include "qvntuner/events.hpp"
+#include "qvntuner/teletext.hpp"
 
 using namespace qvntuner;
 
@@ -18,6 +20,27 @@ public:
 
 } // namespace
 
+namespace {
+
+struct Throws {
+    void deliver(const Event&) {}
+};
+
+struct Silent {
+    void deliver(const Event&) noexcept {}
+};
+
+struct Wrong {
+    void deliver(int) noexcept {}
+};
+
+} // namespace
+
+static_assert(qvn::application::EventReceiver<EventSink, Event>);
+static_assert(qvn::application::EventReceiver<TeletextSink, TeletextEvent>);
+static_assert(qvn::application::EventReceiver<Silent, Event>);
+static_assert(!qvn::application::EventReceiver<Throws, Event>, "A receiver that may throw is refused.");
+static_assert(!qvn::application::EventReceiver<Wrong, Event>, "A receiver of another event is refused.");
 static_assert(KindedEvent<ScanEvent>);
 static_assert(KindedEvent<TunerEvent>);
 static_assert(!KindedEvent<LaggedEvent>);
