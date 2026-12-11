@@ -72,6 +72,17 @@
     }
   ],
   "token": "0123456789abcdef",
+  "tunersAccess": [
+    {"name": "tuners need the token", "path": "/api/v1/tuners", "authorized": false, "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "tuners with a wrong token", "path": "/api/v1/tuners", "sent": "Bearer 0123456789abcdeX", "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "tuners on a host with no token", "path": "/api/v1/tuners", "configuredToken": "", "sent": "Bearer 0123456789abcdef", "status": 403, "body": "{\"code\":\"tuners.disabled\"}"}
+  ],
+  "eventsAccess": [
+    {"name": "events need the token", "path": "/api/v1/events", "authorized": false, "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "events with a wrong token", "path": "/api/v1/events", "sent": "Bearer 0123456789abcdeX", "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "events on a host with no token", "path": "/api/v1/events", "configuredToken": "", "sent": "Bearer 0123456789abcdef", "status": 403, "body": "{\"code\":\"events.disabled\"}"},
+    {"name": "the token is checked before the kinds", "path": "/api/v1/events?kinds=weather", "authorized": false, "status": 401, "body": "{\"code\":\"token.invalid\"}"}
+  ],
   "probe": [
     {"name": "a probe needs the token", "method": "POST", "path": "/api/v1/signal/probe", "authorized": false, "requestBody": "{\"carrier\":\"546000000\"}", "status": 401, "body": "{\"code\":\"token.invalid\"}"},
     {"name": "a body that is no object", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "[]", "status": 400, "body": "{\"code\":\"probe.invalid\"}"},
@@ -109,10 +120,24 @@
     {"kind": "ended", "sequence": 17, "frame": "event: ended\nid: 17\ndata: {\"reason\":\"session_closed\"}\n\n"}
   ],
   "eventRefusals": [
-    {"name": "a kind this version does not name", "path": "/api/v1/events?kinds=scan,weather", "status": 400, "body": "{\"code\":\"events.invalid\"}"},
-    {"name": "an empty selection", "path": "/api/v1/events?kinds=", "status": 400, "body": "{\"code\":\"events.invalid\"}"},
-    {"name": "the ninth subscription", "path": "/api/v1/events", "openBefore": 8, "status": 503, "body": "{\"code\":\"events.busy\"}"}
+    {"name": "a kind this version does not name", "path": "/api/v1/events?kinds=scan,weather", "authorized": true, "status": 400, "body": "{\"code\":\"events.invalid\"}"},
+    {"name": "an empty selection", "path": "/api/v1/events?kinds=", "authorized": true, "status": 400, "body": "{\"code\":\"events.invalid\"}"},
+    {"name": "the ninth stream", "path": "/api/v1/events", "authorized": true, "openStreamsBefore": 8, "status": 503, "body": "{\"code\":\"events.busy\"}"},
+    {"name": "the 65th subscription of a session that holds 57 of the SDK and 7 streams", "path": "/api/v1/events", "authorized": true, "openStreamsBefore": 7, "sdkSubscriptionsBefore": 57, "status": 503, "body": "{\"code\":\"events.busy\"}"}
   ],
+  "subscriptionLimits": {
+    "streamsOfHttp": 8,
+    "subscriptionsOfASession": 64,
+    "refusal": "events.busy",
+    "sdkAndC": "the 65th subscription of the SDK or of the C interface is refused with events_busy",
+    "released": "a cancelled subscription gives its place back at once"
+  },
+  "vocabulary": {
+    "eventKinds": ["scan", "lineup", "device", "guide", "lease", "tuner"],
+    "deviceStates": ["ready", "tuning", "locked", "removed", "error"],
+    "deviceConnections": ["usb", "network", "pcie", "unknown"],
+    "tunerUses": ["free", "viewing", "recording", "scanning", "refreshing", "probing"]
+  },
   "eventQueue": {
     "capacity": 64,
     "scenarios": [

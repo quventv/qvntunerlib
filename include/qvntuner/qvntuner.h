@@ -123,7 +123,7 @@ enum : qvn_status {
     QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP = 25,
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
     QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
-    /// @brief The session already serves the most subscriptions to events it allows, which is eight; `events.busy`.
+    /// @brief The session already serves the most subscriptions to events it allows, which is 64, or the HTTP interface the most streams of them, which is eight; `events.busy`.
     QVN_STATUS_EVENTS_BUSY = 35,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one that is not valid; `stream.invalid_components`.
     QVN_STATUS_INVALID_COMPONENT_SELECTION = 39
@@ -1452,7 +1452,7 @@ QVN_API void qvn_leases_destroy(qvn_leases* leases);
 [[nodiscard]] QVN_API qvn_status qvn_session_health(const qvn_session* session, qvn_health* out);
 
 /// @brief Connects callbacks to the events of a session.
-/// @details At most eight subscriptions are served at once, the events of the HTTP interface included.
+/// @details A session serves at most 64 subscriptions at once, those of the C++ and HTTP interfaces included.
 /// @param session The session.
 /// @param callbacks The functions to call; a null function asks for none of its kind. The structure is copied before the function returns.
 /// @param out Receives the subscription, or null on failure.

@@ -254,10 +254,10 @@ public:
     void stop_probe();
 
     /// @brief Connects a sink to the events of the session.
-    /// @details At most eight subscriptions are served at once, the events of the HTTP interface included.
+    /// @details A session serves at most 64 subscriptions at once, those of the HTTP and C interfaces included.
     /// @param sink The sink; it is held until the subscription is cancelled.
-    /// @param kinds The kinds of event to deliver; `LaggedEvent` is delivered whatever they are.
-    /// @return The subscription, or `Error::invalid_option` for a null sink or no kind, or `Error::events_busy` when eight
+    /// @param kinds The kinds of event to deliver; `LaggedEvent` and `EndedEvent` are delivered whatever they are.
+    /// @return The subscription, or `Error::invalid_option` for a null sink or no kind, or `Error::events_busy` when 64
     /// subscriptions are served.
     [[nodiscard]] std::expected<Subscription, Error> subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds = EventKinds::all());
 

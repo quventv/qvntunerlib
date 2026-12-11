@@ -9,6 +9,8 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -36,8 +38,34 @@ enum class EventKind : std::uint8_t {
     tuner,
 };
 
+/// @brief Gets the code of a kind in the documents of the HTTP interface: the name of its event and the word of `?kinds=`.
+/// @param kind The kind.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(EventKind kind) noexcept
+{
+    switch (kind) {
+    case EventKind::scan: return "scan";
+    case EventKind::lineup: return "lineup";
+    case EventKind::device: return "device";
+    case EventKind::guide: return "guide";
+    case EventKind::lease: return "lease";
+    case EventKind::tuner: return "tuner";
+    }
+    return "unknown";
+}
+
+/// @brief The number of kinds of event: the enumerators from zero up to the first value `code_of` does not name.
+/// @details It is derived from `code_of`, whose `switch` has no default label, so a kind added to the enumeration is told by the
+/// compiler until it has a code, and counted from then on; `all` and every check over the kinds follow it.
+inline constexpr std::size_t event_kind_count = [] {
+    std::size_t count = 0;
+    while (code_of(static_cast<EventKind>(count)) != "unknown") { ++count; }
+    return count;
+}();
+
 /// @brief Selects the kinds of event a subscription receives.
-/// @details `LaggedEvent` is no kind: it is delivered whatever the selection, since it says that the others were lost.
+/// @details `LaggedEvent` and `EndedEvent` are no kind: they are delivered whatever the selection, since they say that others were
+/// lost or that none follows.
 class EventKinds {
 public:
     /// @brief Selects nothing.
@@ -50,11 +78,13 @@ public:
         for (const EventKind kind : kinds) { bits_ |= bit_of(kind); }
     }
 
-    /// @brief Selects every kind this version names.
+    /// @brief Selects every kind this version names, as `event_kind_count` counts them.
     /// @return The selection.
     [[nodiscard]] static constexpr EventKinds all() noexcept
     {
-        return {EventKind::scan, EventKind::lineup, EventKind::device, EventKind::guide, EventKind::lease, EventKind::tuner};
+        EventKinds kinds;
+        for (std::size_t index = 0; index < event_kind_count; ++index) { kinds.bits_ |= bit_of(static_cast<EventKind>(index)); }
+        return kinds;
     }
 
     /// @brief Tells whether a kind is selected.
@@ -196,6 +226,93 @@ struct EndedEvent {
 /// @brief What an event reports; the alternatives are closed, so a visitor without a branch for each is told by its compiler.
 using EventBody = std::variant<ScanEvent, LineupEvent, DeviceEvent, GuideUpdateEvent, LeaseEvent, TunerEvent, LaggedEvent, EndedEvent>;
 
+/// @brief Names the alternative of `EventBody` that reports a kind of event.
+/// @details Every `EventKind` has a specialisation, and a kind without one does not compile where the check below instantiates it.
+/// @tparam Kind The kind.
+template <EventKind Kind>
+struct EventFor;
+
+/// @brief Names `ScanEvent` as the alternative that reports the progress or the end of a scan.
+template <>
+struct EventFor<EventKind::scan> {
+    /// @brief The alternative.
+    using type = ScanEvent;
+};
+
+/// @brief Names `LineupEvent` as the alternative that reports a change of the line-up.
+template <>
+struct EventFor<EventKind::lineup> {
+    /// @brief The alternative.
+    using type = LineupEvent;
+};
+
+/// @brief Names `DeviceEvent` as the alternative that reports a device added, removed or changed.
+template <>
+struct EventFor<EventKind::device> {
+    /// @brief The alternative.
+    using type = DeviceEvent;
+};
+
+/// @brief Names `GuideUpdateEvent` as the alternative that reports a change of the guide.
+template <>
+struct EventFor<EventKind::guide> {
+    /// @brief The alternative.
+    using type = GuideUpdateEvent;
+};
+
+/// @brief Names `LeaseEvent` as the alternative that reports a recording lease taken, released or expired.
+template <>
+struct EventFor<EventKind::lease> {
+    /// @brief The alternative.
+    using type = LeaseEvent;
+};
+
+/// @brief Names `TunerEvent` as the alternative that reports a change of what holds a tuner.
+template <>
+struct EventFor<EventKind::tuner> {
+    /// @brief The alternative.
+    using type = TunerEvent;
+};
+
+/// @brief Gets the kind an event body belongs to.
+/// @details The visit has a branch for each alternative and no other: an alternative added to `EventBody` without one does not compile.
+/// @param body The body.
+/// @return The kind, or nothing for `LaggedEvent` and `EndedEvent`, which belong to none.
+[[nodiscard]] constexpr std::optional<EventKind> kind_of(const EventBody& body) noexcept
+{
+    return std::visit(
+        [](const auto& event) -> std::optional<EventKind> {
+            using Alternative = std::remove_cvref_t<decltype(event)>;
+            if constexpr (std::same_as<Alternative, ScanEvent>) { return EventKind::scan; }
+            else if constexpr (std::same_as<Alternative, LineupEvent>) { return EventKind::lineup; }
+            else if constexpr (std::same_as<Alternative, DeviceEvent>) { return EventKind::device; }
+            else if constexpr (std::same_as<Alternative, GuideUpdateEvent>) { return EventKind::guide; }
+            else if constexpr (std::same_as<Alternative, LeaseEvent>) { return EventKind::lease; }
+            else if constexpr (std::same_as<Alternative, TunerEvent>) { return EventKind::tuner; }
+            else if constexpr (std::same_as<Alternative, LaggedEvent> || std::same_as<Alternative, EndedEvent>) { return std::nullopt; }
+            else { static_assert(sizeof(Alternative) == 0, "An alternative of EventBody has no kind and is not one of the two that have none."); }
+        },
+        body);
+}
+
+namespace detail {
+
+/// @brief Tells whether every kind of event has the alternative of `EventFor` and `kind_of` gives that alternative back its kind.
+/// @tparam Indices The values of the kinds, from zero.
+/// @return True when each does.
+template <std::size_t... Indices>
+[[nodiscard]] constexpr bool every_kind_has_its_alternative(std::index_sequence<Indices...>) noexcept
+{
+    return ((kind_of(EventBody{typename EventFor<static_cast<EventKind>(Indices)>::type{}}) == static_cast<EventKind>(Indices)) && ...);
+}
+
+} // namespace detail
+
+static_assert(detail::every_kind_has_its_alternative(std::make_index_sequence<event_kind_count>{}),
+    "Every EventKind names an alternative of EventBody that reports it.");
+static_assert(std::variant_size_v<EventBody> == event_kind_count + 2,
+    "EventBody holds one alternative for each EventKind, LaggedEvent and EndedEvent.");
+
 /// @brief One event with its place in the order.
 struct Event {
     /// @brief The number of the event within its subscription. It grows by one for every event the library makes for the
@@ -213,8 +330,6 @@ struct Event {
 /// session it listens to, with no lock of the library held, and may destroy or cancel its own subscription, which takes
 /// effect when it returns; it must not destroy the session. One sink may serve several subscriptions, in which case it is
 /// called from several threads at once.
-///
-/// A sink is contravariant in its event: a sink of a wider type serves a subscription of a narrower one, through `narrow`.
 /// @tparam TEvent The type of event the sink receives.
 template <class TEvent>
 class Sink {
@@ -243,40 +358,6 @@ protected:
 
 /// @brief The sink of the events of a session.
 using EventSink = Sink<Event>;
-
-/// @brief Serves a subscription of a narrower event type with a sink of a wider one.
-/// @tparam TNarrow The type of event the subscription delivers.
-/// @tparam TWide The type of event the wrapped sink receives; a `TNarrow` converts to it without a copy that changes it.
-template <class TNarrow, class TWide>
-    requires std::convertible_to<const TNarrow&, const TWide&>
-class NarrowedSink final : public Sink<TNarrow> {
-public:
-    /// @brief Wraps a sink.
-    /// @param wide The sink to deliver to; it is held until this sink is destroyed.
-    explicit NarrowedSink(std::shared_ptr<Sink<TWide>> wide) noexcept : wide_(std::move(wide)) {}
-
-    /// @brief Passes an event to the wrapped sink.
-    /// @param event The event.
-    void deliver(const TNarrow& event) noexcept override
-    {
-        if (wide_) { wide_->deliver(event); }
-    }
-
-private:
-    std::shared_ptr<Sink<TWide>> wide_;
-};
-
-/// @brief Makes a sink of a narrower event type out of a sink of a wider one.
-/// @tparam TNarrow The type of event the subscription delivers.
-/// @tparam TWide The type of event the sink receives.
-/// @param wide The sink to deliver to.
-/// @return A sink that holds `wide`.
-template <class TNarrow, class TWide>
-    requires std::convertible_to<const TNarrow&, const TWide&>
-[[nodiscard]] std::shared_ptr<Sink<TNarrow>> narrow(std::shared_ptr<Sink<TWide>> wide)
-{
-    return std::make_shared<NarrowedSink<TNarrow, TWide>>(std::move(wide));
-}
 
 /// @brief Connects a sink to the events of a session; destroying it disconnects them.
 /// @details A subscription is moved, never copied. The one type serves every kind of event: the events of a session, the pages of a
