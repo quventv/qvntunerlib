@@ -69,8 +69,8 @@ enum class ChannelOpenError {
 /// @brief A viewer's channel stream; destruction releases its tuner claim.
 /// @details `read_into` and `interrupt` have a default so that an implementation that has not been given them keeps working: the
 /// default of `read_into` goes through `read`, which allocates a buffer for every read, and the default of `interrupt` does
-/// nothing. They are a way across, not a way to stay: every implementation of the library overrides both, and a case of the tests
-/// reads a stream of each for the length of a sequence of reads without an allocation.
+/// nothing. They are a way across, not a way to stay: the stream the tuners serve overrides both, and a case of the tests reads it
+/// for the length of a sequence of reads without an allocation. The stream of the SAT>IP C interface overrides `read` alone.
 class ChannelStream {
 public:
     virtual ~ChannelStream() = default;

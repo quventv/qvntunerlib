@@ -73,6 +73,9 @@ public:
     }
 
     /// @brief Releases the stream now; does nothing when it is already released.
+    /// @details Call it from the thread that reads and writes, while none of its reads or writes runs: a read uses the stream
+    /// without the lock, so a release on another thread during it would destroy a stream in use. Only the deadline releases the
+    /// stream during a write.
     void release() noexcept
     {
         std::unique_ptr<application::ChannelStream> released;

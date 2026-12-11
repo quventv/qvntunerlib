@@ -37,7 +37,7 @@ private:
         ServiceTypeMeaning meaning;
     };
 
-    // Types 0x01 and 0x1F leave the picture size open.
+    // Television types 0x01, 0x04-0x06, 0x0B and 0x1F state no size.
     static constexpr std::array rows{
         Row{0x01, {ServiceKind::television, std::nullopt}}, Row{0x02, {ServiceKind::radio, std::nullopt}},
         Row{0x03, {ServiceKind::data, std::nullopt}}, Row{0x04, {ServiceKind::television, std::nullopt}},

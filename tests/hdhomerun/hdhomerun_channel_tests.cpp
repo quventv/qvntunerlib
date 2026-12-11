@@ -1,7 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include "../support/present.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <memory>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -34,7 +39,7 @@ TEST_CASE("HDHomeRun readings distinguish genuine zero from missing or out-of-ra
     CHECK_FALSE(duplicate.quality);
 }
 
-TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation or a PLP")
+TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation or a PLP", "[hdhomerun][channel]")
 {
     adapters::HdHomeRunChannel channel;
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
@@ -49,7 +54,7 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
 
 #include "adapters/hdhomerun/hdhomerun_backend.hpp"
 
-TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
+TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device", "[hdhomerun][backend]")
 {
     const adapters::HdHomeRunBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(64, 'x')}, std::chrono::milliseconds::zero());
     const auto devices = backend.inventory()->list();
@@ -60,7 +65,7 @@ TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device")
     CHECK(tuner->tune(carrier, nullptr).error() == application::TunerError::failed);
 }
 
-TEST_CASE("A device that does not say how many tuners it has is taken for one, after the tries the backend allows")
+TEST_CASE("A device that does not say how many tuners it has is taken for one, after the tries the backend allows", "[hdhomerun][backend]")
 {
     const adapters::HdHomeRunBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), std::string(64, 'x')},
         std::chrono::milliseconds::zero());
@@ -69,7 +74,7 @@ TEST_CASE("A device that does not say how many tuners it has is taken for one, a
     CHECK(adapters::HdHomeRunBackend::count_attempts == 3);
 }
 
-TEST_CASE("A device that does not answer is warned of once")
+TEST_CASE("A device that does not answer is warned of once", "[hdhomerun][backend]")
 {
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     const adapters::HdHomeRunBackend backend(application::BackendRequest{diagnostics, std::string(64, 'x')}, std::chrono::milliseconds::zero());
@@ -78,7 +83,7 @@ TEST_CASE("A device that does not answer is warned of once")
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.tuners") == 1);
 }
 
-TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency")
+TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without truncating the frequency", "[hdhomerun][channel]")
 {
     adapters::HdHomeRunChannel channel;
     CHECK((channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(42'000'000))) == "auto:42000000"));
@@ -86,14 +91,14 @@ TEST_CASE("HDHomeRun encodes automatic terrestrial and cable carriers without tr
     CHECK_FALSE(channel.encode(domain::AtscMultiplex(*domain::Frequency::from_hertz(4'294'967'296ULL))));
 }
 
-TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier without a selected pipe")
+TEST_CASE("HDHomeRun automatic modulation accepts a second-generation carrier without a selected pipe", "[hdhomerun][channel]")
 {
     adapters::HdHomeRunChannel channel;
     const auto frequency = *domain::Frequency::from_hertz(546'000'000);
     CHECK((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt, domain::TerrestrialGeneration::second)) == "auto:546000000"));
 }
 
-TEST_CASE("A missing decoder warning is written once to the diagnostics of the request")
+TEST_CASE("A missing decoder warning is written once to the diagnostics of the request", "[hdhomerun][backend]")
 {
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     application::BackendRequest request{diagnostics, std::string(64, 'x')};

@@ -106,13 +106,46 @@ private:
         std::size_t faulted = 0;
     };
 
+    /// @brief Visits each carrier in order, then writes the summary and publishes the end.
+    /// @param stop Ends the refresh.
+    /// @param carriers The carriers to read.
     void run(const std::stop_token& stop, const std::vector<std::shared_ptr<const domain::Multiplex>>& carriers);
+
+    /// @brief Takes a tuner for a carrier and reads the carrier on it.
+    /// @param stop Ends the visit.
+    /// @param carrier The carrier to read.
+    /// @return How the visit ended.
     [[nodiscard]] Visit visit(const std::stop_token& stop, const domain::Multiplex& carrier);
+
+    /// @brief Asks for a tuner until one is given, the patience is spent or a stop comes.
+    /// @param stop Ends the wait.
+    /// @return The lease, or why none was given.
     [[nodiscard]] std::expected<std::unique_ptr<GuideTunerLease>, NoTuner> reserved(const std::stop_token& stop);
+
+    /// @brief Tunes the carrier, waits for the dwell and stops the reception.
+    /// @param stop Ends the dwell.
+    /// @param carrier The carrier to read.
+    /// @param lease The tuner of the reception.
+    /// @return How the reading ended.
     [[nodiscard]] Visit read(const std::stop_token& stop, const domain::Multiplex& carrier, const GuideTunerLease& lease);
+
+    /// @brief Waits on the clock of the job.
+    /// @param stop Ends the wait.
+    /// @param time The longest wait.
+    /// @param lease The lease whose revocation ends the wait; none for a wait that has no tuner.
+    /// @return How the wait ended.
     [[nodiscard]] Waited wait(const std::stop_token& stop, std::chrono::milliseconds time, const GuideTunerLease* lease) const;
+
+    /// @brief Adds a visit to the counts of the status.
+    /// @param how How the visit ended.
     void count(Visit how);
+
+    /// @brief Publishes the end of the refresh.
+    /// @param outcome The outcome to publish.
     void finish(GuideRefreshOutcome outcome);
+
+    /// @brief Writes the summary of the refresh to the diagnostics.
+    /// @param outcome The outcome to write.
     void summarize(GuideRefreshOutcome outcome);
 
     const CarrierSource& carriers_;
