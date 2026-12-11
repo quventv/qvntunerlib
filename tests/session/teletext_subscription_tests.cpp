@@ -200,7 +200,7 @@ TEST_CASE("A session that is closed tells each subscription it was stopped, once
     CHECK(std::holds_alternative<qvntuner::TeletextEnded>(events.back().body));
     CHECK_FALSE(subscription->active());
     const auto after = sink->count();
-    // The reader is joined by close, so nothing can be told after it.
+    // Close joins the reader: nothing follows.
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
     CHECK(sink->count() == after);
 }
@@ -229,7 +229,7 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
     REQUIRE(watching);
     constexpr unsigned pages = session::TeletextSubscription::queue_capacity + 6;
     table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, pages));
-    // The sink holds the first event; the queue overflows once the reader has seen them all.
+    // The sink holds one event; the queue overflows.
     REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= pages - 1; }, 300ms));
     std::this_thread::sleep_for(session::TeletextSubscription::patience + 10ms);
     sink->release();
@@ -256,7 +256,7 @@ TEST_CASE("A sink that cancels its own subscription is not called again and noth
     REQUIRE(testing::eventually([&] { return !subscription->active(); }));
 
     const auto heard = sink->count();
-    // Destroying the subscription joins its reader, so nothing can be told after it.
+    // Destruction joins the reader: nothing follows.
     subscription.reset();
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
     CHECK(sink->count() == heard);
