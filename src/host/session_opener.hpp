@@ -47,7 +47,7 @@ public:
     /// @param backends The backends; the opener keeps its own copy. A backend it records as absent is `Error::backend_unavailable` when
     /// asked for, and each session that is opened writes why it is absent, at the level of a warning.
     /// @param satip_frontends Makes the SAT>IP frontends the sessions lend to their servers; null opens sessions with none.
-    SessionOpener(session::BackendCatalogue backends, std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends) noexcept
+    explicit SessionOpener(session::BackendCatalogue backends, std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends) noexcept
         : catalogue_(std::move(backends)), satip_frontends_(std::move(satip_frontends)) {}
 
     /// @brief Gets the catalogue the opener opens from.
