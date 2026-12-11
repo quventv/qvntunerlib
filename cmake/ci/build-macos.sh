@@ -65,23 +65,28 @@ if [[ ! -f "$driver_root.complete" ]]; then
     touch "$driver_root.complete"
 fi
 
-openssl_prefix=$(qvn_input_folder openssl "$openssl-$arch-$MACOSX_DEPLOYMENT_TARGET")
-if [[ ! -f "$openssl_prefix.complete" ]]; then
-    rm -rf "$openssl_prefix" "$work/openssl-source"
+# OpenSSL is configured for /usr/local and installed below its own folder, so that no path of the builder is compiled in.
+openssl_root=$(qvn_input_folder openssl "$openssl-$arch-$MACOSX_DEPLOYMENT_TARGET-neutral")
+openssl_prefix="$openssl_root/usr/local"
+if [[ ! -f "$openssl_root.complete" ]]; then
+    rm -rf "$openssl_root" "$work/openssl-source"
     mkdir -p "$work/openssl-source"
     curl -fsSL -o "$work/openssl-source/openssl.tar.gz" \
         "https://github.com/openssl/openssl/releases/download/openssl-$openssl/openssl-$openssl.tar.gz"
     echo "$openssl_sha256  $work/openssl-source/openssl.tar.gz" | shasum -a 256 -c -
     tar -xzf "$work/openssl-source/openssl.tar.gz" -C "$work/openssl-source"
-    # The prefix is a builder's folder, a path someone else may create on a user's Mac: OpenSSL is built to
-    # configure and load nothing from it.
+    # OpenSSL is built to configure and load nothing from a folder of the builder, which someone else may create on a user's Mac.
     (cd "$work/openssl-source/openssl-$openssl" && ./Configure "darwin64-$arch-cc" shared no-tests no-docs no-dso no-autoload-config \
-        --prefix="$openssl_prefix" --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make install_sw) > "$work/openssl.log" 2>&1
+        -Wl,-headerpad_max_install_names --prefix=/usr/local --libdir=lib --openssldir=/private/etc/ssl && make -j"$jobs" && make DESTDIR="$openssl_root" install_sw) > "$work/openssl.log" 2>&1
+    # The install names say /usr/local; the programs of this build, TSDuck's and the tests, load the libraries from where they stand.
+    chmod u+w "$openssl_prefix"/lib/lib*.4.dylib
+    for library in libcrypto.4 libssl.4; do install_name_tool -id "$openssl_prefix/lib/$library.dylib" "$openssl_prefix/lib/$library.dylib"; done
+    install_name_tool -change /usr/local/lib/libcrypto.4.dylib "$openssl_prefix/lib/libcrypto.4.dylib" "$openssl_prefix/lib/libssl.4.dylib"
     cp "$work/openssl-source/openssl-$openssl/LICENSE.txt" "$openssl_prefix/LICENSE.txt"
-    touch "$openssl_prefix.complete"
+    touch "$openssl_root.complete"
 fi
 
-tsduck_root=$(qvn_input_folder tsduck-prefix "$producer-$arch-$MACOSX_DEPLOYMENT_TARGET-openssl-$openssl")
+tsduck_root=$(qvn_input_folder tsduck-prefix "$producer-$arch-$MACOSX_DEPLOYMENT_TARGET-openssl-$openssl-neutral")
 if [[ ! -f "$tsduck_root.complete" ]]; then
     rm -rf "$tsduck_root" "$work/tsduck"
     git clone --quiet --filter=blob:none --no-checkout https://github.com/quventv/tsduck.git "$work/tsduck"
@@ -106,10 +111,13 @@ fi
 export TSDUCK="$tsduck_root/usr/local"
 printf '%s\n' "$producer" > "$work/tsduck-revision"
 
+# The ports are installed in a folder shared by every run of this architecture, as the cache is, and named after no person: OpenSSL
+# compiles its install folder into the binary. One run per architecture at a time on a Mac uses it.
+vcpkg_installed=/private/var/tmp/qvn-vcpkg-$arch
 # AppleClang builds the host and the TSDuck bridge together against the system's C++ library; a GCC runtime
 # would claim the builder's own system. The HTTP library would otherwise link whatever compression libraries
 # the builder happens to have installed.
-CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" \
+CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" -DVCPKG_INSTALLED_DIR="$vcpkg_installed" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
     -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" ${suffix:+-DQVN_VERSION_SUFFIX="$suffix"} -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
@@ -125,7 +133,7 @@ TSPLUGINS_PATH="$TSDUCK/share/tsduck" ctest --test-dir "$work/host" --output-on-
 pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$work/host" \
     -BridgeBuild "$work/host" -Output "$work/payload" -SourceCommit "$revision" \
     -TsduckRevisionFile "$work/tsduck-revision" -OpenSslPrefix "$openssl_prefix" \
-    -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" \
+    -MinimumMacOS "$MACOSX_DEPLOYMENT_TARGET" -VcpkgInstalled "$vcpkg_installed" \
     -SigningIdentity "${QVN_SIGNING_IDENTITY:-}" -NotaryProfile "${QVN_NOTARY_PROFILE:-}" \
     -HostedDriver "$driver_root/driver" -HostedDriverVersion "$driver_version" -HostedDriverRevision "$driver"
 # A compiler that ignores the requested architecture would label foreign code with the name of this payload.

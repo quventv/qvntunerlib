@@ -441,6 +441,23 @@ function Assert-HostedDriverVersion([string] $Said, [string] $Expected) {
     if ($Said -cne "qvnusbdvb $Expected") { throw 'Packaged driver version mismatch' }
 }
 
+# A shipped file must not carry a path of the machine that built it: such a path names the person who did.
+# Each prefix is looked for as written, with the other separator, and as UTF-16.
+function Assert-NoBuilderPaths([string] $Stage, [string[]] $Prefixes) {
+    $needles = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($prefix in @($Prefixes | Where-Object { $_ -and $_.Length -ge 4 })) {
+        foreach ($variant in @($prefix, $prefix.Replace('\', '/'), $prefix.Replace('/', '\'))) { $null = $needles.Add($variant) }
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $Stage -Recurse -File) {
+        $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
+        foreach ($needle in $needles) {
+            $wide = (($needle.ToCharArray() | ForEach-Object { "$_`0" }) -join '')
+            if ($text.Contains($needle, [StringComparison]::Ordinal) -or $text.Contains($wide, [StringComparison]::Ordinal)) {
+                throw "A path of the building machine is in the package: $([IO.Path]::GetRelativePath($Stage, $file.FullName)) names $needle"
+            }
+        }
+    }
+}
 function Read-TsduckProducerRevision([string] $RevisionFile, [string] $ExpectedRevision) {
     if ([string]::IsNullOrWhiteSpace($RevisionFile) -or -not (Test-Path -LiteralPath $RevisionFile -PathType Leaf)) {
         throw 'TSDuck producer revision file is required'
@@ -552,4 +569,4 @@ function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [str
     Assert-SameNativeFile $Staged $producer $Name
 }
 
-Export-ModuleMember -Function Get-VersionSuffix,Get-WindowsEnvironment,Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile,Assert-HostedDriverVersion
+Export-ModuleMember -Function Get-VersionSuffix,Get-WindowsEnvironment,Get-MacSigningArguments,Invoke-MacSigning,Read-NotarySubmission,Invoke-MacNotarization,Read-NativeMachine,Assert-NativeMachine,Invoke-NativeProbe,Assert-NativeBuildInfo,Test-WindowsOsLibrary,Test-DebugRuntimeName,Assert-SameNativeFile,Resolve-NativeRuntime,New-NativePackageStage,Remove-NativePackageStage,Complete-NativePackageStage,Get-GlibcRequirement,Assert-SystemFloor,Read-MachOLoadCommands,Test-MacSystemLibrary,Resolve-MachODependencies,Assert-RelocatedMachO,Resolve-WindowsRuntimeNotice,Assert-NativeManifest,Read-NativeBuildMetadata,Assert-NativeCheckout,Get-PinnedTsduckRevision,Read-TsduckProducerRevision,Get-DpkgInventory,Read-ElfRequirements,Test-LinuxSystemLibrary,Assert-ElfInterpreter,Resolve-ElfDependencies,Assert-RelocatedElfClosure,Assert-NativeBridgeFile,Assert-HostedDriverVersion,Assert-NoBuilderPaths

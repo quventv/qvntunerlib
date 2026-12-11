@@ -11,6 +11,7 @@ param(
     [Parameter(Mandatory)] [string] $HostedDriverVersion,
     [Parameter(Mandatory)] [string] $HostedDriverRevision,
     [version] $MinimumMacOS = [version]'14.0',
+    [string] $VcpkgInstalled,
     [string] $SigningIdentity,
     [string] $NotaryProfile
 )
@@ -18,7 +19,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $env:TSDUCK) { throw 'TSDUCK must name the prefix built from the pinned producer' }
 $Build = (Resolve-Path -LiteralPath $Build).Path
 $OpenSslPrefix = (Resolve-Path -LiteralPath $OpenSslPrefix).Path
-$share = Join-Path $Build "vcpkg_installed/$($Rid.Substring(4))-osx/share"
+if (-not $VcpkgInstalled) { $VcpkgInstalled = Join-Path $Build 'vcpkg_installed' }
+$share = Join-Path $VcpkgInstalled "$($Rid.Substring(4))-osx/share"
 $licences = @{}
 foreach ($component in @('fmt','spdlog','nlohmann-json','curl','openssl','sentry-native','zlib')) {
     $licences[$component] = Join-Path $share $component
