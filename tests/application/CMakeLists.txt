@@ -15,6 +15,7 @@ qvn_add_tests(qvn_application_tests
         handled_exception_tests.cpp
         diagnostics_tests.cpp
         drop_report_tests.cpp
+        event_dispatcher_tests.cpp
         guide_assembler_tests.cpp
         guide_checkpoint_tests.cpp
         guide_saver_tests.cpp
