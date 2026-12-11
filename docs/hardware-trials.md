@@ -83,8 +83,9 @@ Not tried on this version: DVB-C on a cable, the subtitles of the teletext, and 
 | Rai 1 through the host, 310 s | 232 MB, about 4,000 packets a second, 948 continuity errors (0.077 percent) |
 | Scans of single carriers through the host | 546 MHz 11 services, 586 MHz 32, 658 MHz 44; 626 MHz never locked on this input; 682 MHz ended as `tuner.no_signal`, while the driver alone locked it |
 | Guide | 80 events in 20.6 s on 546 MHz; 541 events in 20.6 s with a new data folder |
-| Programme maps | A scan could end with every service and no programme map; 0.9.9-rc04 waits for the maps |
-| Teletext | Not proved on this input |
+| Programme maps | 9 scans of 10 at 546 MHz ended with every service and no programme map: the scan closed at the first decoding that held the service tables. 0.9.9-rc04 waits for the maps: 5 scans of 5 mapped the 11 channels |
+| Teletext, 546 MHz, after a scan with every programme map | 10 channels of 11 with a teletext component, Rai 3 without; on Rai 1 the index after 1.8 s, 120 pages after about 20 s and 171 after about 60 s; page 100 answered HTTP 200 with 25 rows of 40 cells |
+| Accented letters of teletext | Correct on pages 101, 102, 103 and 120, such as "Legalità" |
 
 ### Version 0.9.9-rc04
 
