@@ -4,6 +4,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-11
+
 ### Fixed
 - Write the warning with the code `tuner.no_service_table` also when a scan through a recording, such as the one `--emulate` names, reads packets and no service table, as a scan through TSDuck and through the packet input already does.
 - Read only the calls of `ctest` in the check of the macOS build script, so that a comment that names `ctest` no longer fails it, and give the two scan cases that fill the packet cap a window of 60 seconds, so that a loaded machine under the thread sanitizer no longer ends them before the cap.
