@@ -52,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=gcc /opt/gcc-${GCC_VERSION} /opt/gcc-${GCC_VERSION}
-RUN printf '%s\n' "/opt/gcc-${GCC_VERSION}/lib64" "/opt/gcc-${GCC_VERSION}/lib" > /etc/ld.so.conf.d/gcc-16.conf && ldconfig
+RUN printf '%s\n' "/opt/gcc-${GCC_VERSION}/lib64" "/opt/gcc-${GCC_VERSION}/lib" > /etc/ld.so.conf.d/00-gcc-16.conf && ldconfig
 
 COPY tool-pins.sh /opt/qvn-ci/tool-pins.sh
 RUN set -eux; \
