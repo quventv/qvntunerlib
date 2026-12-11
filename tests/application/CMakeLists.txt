@@ -1,3 +1,4 @@
+find_package(nlohmann_json CONFIG REQUIRED)
 qvn_add_tests(qvn_application_tests
     SOURCES
         band_plan_registry_tests.cpp

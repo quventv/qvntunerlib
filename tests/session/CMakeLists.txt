@@ -1,3 +1,4 @@
+find_package(nlohmann_json CONFIG REQUIRED)
 qvn_add_tests(qvn_session_tests
     SOURCES
         backend_catalogue_tests.cpp
