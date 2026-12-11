@@ -335,7 +335,7 @@ std::string raw_exchange(std::uint16_t port, const std::string& head, const std:
 TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
 {
     Served served;
-    // The headers decide, so no body is sent; unread, it would reset.
+    // Headers decide; a body left unread would reset.
     const std::string no_body;
     const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
 
