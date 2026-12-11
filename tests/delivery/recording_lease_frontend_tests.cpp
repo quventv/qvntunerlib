@@ -403,7 +403,7 @@ TEST_CASE("An HDHomeRun stream stays alive through a pause shorter than the writ
         REQUIRE(peer.connected());
         REQUIRE(peer.send("GET /auto/v1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
         REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 1s));
-        // A third of the deadline without a read must not end it.
+        // A third of the deadline idle must not end it.
         CHECK_FALSE(qvn::testing::eventually([&] { return rig.viewers.active != 1; }, 300ms));
         const auto answer = peer.read(1s);
         CHECK(answer.find("HTTP/1.1 200") != std::string::npos);
