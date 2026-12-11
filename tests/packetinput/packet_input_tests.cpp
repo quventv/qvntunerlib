@@ -334,10 +334,10 @@ TEST_CASE("A scan returns early when services appear, and caps the captured pack
     REQUIRE(early.read_services());
     CHECK(std::chrono::steady_clock::now() - began < 500ms);
     auto absent = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
-    adapters::PacketInputTuner<ScriptedSession> cap(application::BackendRequest{silent(), "fast", 10ms, absent}, 0, {1s, 5ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> cap(application::BackendRequest{silent(), "fast", 10ms, absent}, 0, {60s, 5ms, 5ms, 1ms});
     REQUIRE(cap.tune(carrier, nullptr));
     REQUIRE_FALSE(cap.read_services());
-    CHECK(absent->greatest == 188 * 100'000);
+    CHECK(absent->greatest == std::size_t{188} * 100'000);
 }
 
 TEST_CASE("A scan whose service table comes before the programme maps returns once the maps are read")
