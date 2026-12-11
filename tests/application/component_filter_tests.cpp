@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -490,4 +491,37 @@ TEST_CASE("Ten thousand packets of components that are dropped or kept make no a
         CHECK(counted.made() == 0);
     }
     CHECK(out.size() == packet_size);
+}
+
+// Hidden: run it with `qvn_application_tests "[.benchmark]"` on a machine that builds.
+TEST_CASE("The time of a packet through the filter, kept, dropped and passed whole", "[.benchmark][component]")
+{
+    const auto source = source_of(cases().at("source"));
+    std::vector<std::uint8_t> payload;
+    for (int round = 0; round < 1000; ++round) {
+        for (const auto pid : {256, 257, 258, 259, 260, 261}) {
+            std::array<std::uint8_t, packet_size> packet;
+            packet.fill(0xAA);
+            packet[0] = 0x47;
+            packet[1] = static_cast<std::uint8_t>(pid >> 8);
+            packet[2] = static_cast<std::uint8_t>(pid);
+            packet[3] = 0x10;
+            payload.insert(payload.end(), packet.begin(), packet.end());
+        }
+    }
+    ComponentFilter selecting(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+    ComponentFilter passing(std::make_unique<PassThrough>(), picks_of(""));
+    std::vector<std::uint8_t> out;
+    run(selecting, stream_of(source));
+    run(passing, stream_of(source));
+    BENCHMARK("6000 packets, one of six kept") {
+        out.clear();
+        selecting.filter(payload, out);
+        return out.size();
+    };
+    BENCHMARK("6000 packets, every one passed") {
+        out.clear();
+        passing.filter(payload, out);
+        return out.size();
+    };
 }
