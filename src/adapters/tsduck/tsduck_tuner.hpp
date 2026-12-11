@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "application/diagnostics.hpp"
 #include "application/tuner.hpp"
 
 namespace ts { class TSScanner; }
@@ -22,7 +23,9 @@ public:
     /// @param device The device as TSDuck names it, such as ":0" for the first adapter.
     /// @param lock_wait The longest wait for a lock, and for the tables of a multiplex.
     /// @param platform The shared platform; null is refused.
-    TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform);
+    /// @param diagnostics The port a refused carrier is told to; null is refused.
+    TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform,
+        std::shared_ptr<application::Diagnostics> diagnostics);
 
     ~TsduckTuner() override;
     TsduckTuner(const TsduckTuner&) = delete;
@@ -46,6 +49,7 @@ public:
 
 private:
     std::shared_ptr<const TsduckPlatform> platform_;
+    std::shared_ptr<application::Diagnostics> diagnostics_;
     std::unique_ptr<TsduckSession> session_;
     std::unique_ptr<ts::TSScanner> scanned_;
     std::unique_ptr<ServiceProgrammes> programmes_;

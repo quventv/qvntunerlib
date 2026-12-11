@@ -21,7 +21,7 @@ TsduckBackend::TsduckBackend(application::BackendRequest request, std::shared_pt
 std::unique_ptr<application::Tuner> TsduckBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TsduckTuner>(request_.source, request_.lock_wait, platform_);
+    return std::make_unique<TsduckTuner>(request_.source, request_.lock_wait, platform_, request_.diagnostics);
 }
 
 std::unique_ptr<application::ReceptionFactory> TsduckBackend::reception(const application::ReceptionParts& parts) const

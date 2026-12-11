@@ -188,7 +188,7 @@ int scan_command(int count, char* const arguments[], const std::shared_ptr<const
     std::vector<const domain::Multiplex*> carriers;
     for (const auto& multiplex : owned) { carriers.push_back(&multiplex); }
 
-    adapters::TsduckTuner tuner(arguments[1], std::chrono::seconds(8), platform);
+    adapters::TsduckTuner tuner(arguments[1], std::chrono::seconds(8), platform, std::make_shared<application::SilentDiagnostics>());
     const application::ChannelNumbering numbering;
     const application::ScanUseCase scan(numbering, [] { std::this_thread::sleep_for(std::chrono::seconds(4)); });
     const auto report = scan.scan(tuner, carriers, [](const application::ScanProgress& step) {

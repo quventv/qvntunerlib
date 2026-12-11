@@ -11,7 +11,10 @@
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "application/no_service_table.hpp"
 #include "tsNIT.h"
+#include "tsSDT.h"
+#include "tsVCT.h"
 #include "tsService.h"
 #include "tsTSScanner.h"
 
@@ -46,9 +49,10 @@ std::optional<domain::Lcn> lcn_of(const ts::Service& service, const ChannelNumbe
 
 } // namespace
 
-TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform)
-    : platform_(std::move(platform)), session_(platform_ ? std::make_unique<TsduckSession>(std::move(device), lock_wait, *platform_)
-        : throw std::invalid_argument("platform"))
+TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform,
+    std::shared_ptr<application::Diagnostics> diagnostics)
+    : platform_(std::move(platform)), diagnostics_(diagnostics ? std::move(diagnostics) : throw std::invalid_argument("diagnostics")),
+      session_(platform_ ? std::make_unique<TsduckSession>(std::move(device), lock_wait, *platform_) : throw std::invalid_argument("platform"))
 {
 }
 
@@ -98,6 +102,14 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
 
     std::shared_ptr<ts::SDT> sdt;
     scanner.getSDT(sdt);
+    std::shared_ptr<ts::VCT> vct;
+    scanner.getVCT(vct);
+    // Unnamed services would take the numbers of named ones.
+    if (!sdt && !vct) {
+        session_->note_failure(application::NoServiceTable::code);
+        application::NoServiceTable().warn(*diagnostics_);
+        return std::unexpected(TunerError::no_signal);
+    }
     // Maps that had not arrived leave their streams unknown.
     const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes_.get());
     const auto channels = channel_numbers_of(scanner);

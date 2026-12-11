@@ -367,6 +367,11 @@ void TsduckSession::clear_failure()
     state_->report.clear();
 }
 
+void TsduckSession::note_failure(std::string_view code)
+{
+    state_->report.note(code);
+}
+
 const std::string& TsduckSession::last_failure() const noexcept
 {
     return state_->report.last();

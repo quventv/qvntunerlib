@@ -5,6 +5,7 @@
 #include <chrono>
 #include <memory>
 #include <stdexcept>
+#include <string>
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -235,7 +236,7 @@ private:
 
 class ScanDecoder final : public application::MultiplexDecoding {
 public:
-    enum class Mode { absent, found, empty, empty_then_failed, mapped, mapped_later, failing_between };
+    enum class Mode { absent, found, empty, empty_then_failed, mapped, mapped_later, failing_between, named_later };
     explicit ScanDecoder(Mode mode) : mode_(mode) {}
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
     std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override { return {}; }
@@ -258,7 +259,8 @@ public:
         if ((mode_ == Mode::found || mode_ == Mode::failing_between) && !bytes.empty()) {
             return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(3), {}, "Found"}};
         }
-        if ((mode_ == Mode::mapped || mode_ == Mode::mapped_later) && !bytes.empty()) {
+        if (mode_ == Mode::named_later && calls < 3) { return std::unexpected(application::TunerError::no_signal); }
+        if ((mode_ == Mode::mapped || mode_ == Mode::mapped_later || mode_ == Mode::named_later) && !bytes.empty()) {
             application::ScannedService found{1, 2, domain::ServiceId(3), {}, "Found"};
             if (mode_ == Mode::mapped || calls > 1) { found.details.components.emplace(); }
             return std::vector<application::ScannedService>{found};
@@ -377,6 +379,50 @@ TEST_CASE("A scan waits out its window for a programme map that never comes and 
     CHECK_FALSE(services->front().details.components.has_value());
     CHECK(decoder->calls > 2);
     CHECK(decoder->greatest < 188 * 100'000);
+}
+
+TEST_CASE("A scan whose service table comes late waits for it and returns the named and mapped services, saying nothing of a missing table")
+{
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::named_later);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    const auto services = tuner.read_services();
+    REQUIRE(services);
+    REQUIRE(services->size() == 1);
+    CHECK(services->front().name == "Found");
+    CHECK(services->front().details.components.has_value());
+    CHECK(decoder->calls == 3);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
+}
+
+TEST_CASE("A locked carrier whose packets never give a service table is skipped as without signal and says so once")
+{
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {60ms, 2ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    const auto result = tuner.read_services();
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == application::TunerError::no_signal);
+    CHECK(decoder->calls > 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 1);
+}
+
+TEST_CASE("A carrier without signal or without packets says nothing of a missing service table")
+{
+    for (const std::string script : {"silent", "unlocked-after-decode"}) {
+        INFO(script);
+        auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
+        const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, script, 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
+        REQUIRE(tuner.tune(carrier, nullptr));
+        const auto result = tuner.read_services();
+        REQUIRE_FALSE(result);
+        CHECK(result.error() == application::TunerError::no_signal);
+        CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
+    }
 }
 
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")

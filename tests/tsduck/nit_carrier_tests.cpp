@@ -38,6 +38,9 @@
 #include "tsTerrestrialDeliverySystemDescriptor.h"
 #include "tsTSPacket.h"
 #include "../support/scratch_path.hpp"
+#include "../support/recording_diagnostics.hpp"
+#include "application/channel_numbering.hpp"
+#include "application/scan_use_case.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -141,7 +144,18 @@ class EmulatedTuner final {
 public:
     using Amend = std::function<void(ts::DuckContext&, ts::PAT&, ts::SDT&, ts::NIT&)>;
 
-    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true, const Amend& amend = {})
+    /// @brief Names a table the recording leaves out.
+    enum class Omitted {
+        /// @brief Every table is recorded.
+        none,
+        /// @brief The service table is left out.
+        services,
+        /// @brief The network table is left out.
+        network,
+    };
+
+    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true, const Amend& amend = {},
+        Omitted omitted = Omitted::none)
         : base_(qvn::testing::ScratchPath("qvn-t2").path()),
           xml_(base_), recording_(base_)
     {
@@ -159,15 +173,8 @@ public:
         {
             std::ofstream file(recording_, std::ios::binary);
             append(file, duck, pat, 0);
-            append(file, duck, sdt, 0x11);
-            if (nonstandard_nit) {
-                ts::NIT wrong(true, 1, true, 1);
-                announce(duck, wrong, 10, 1, 546000000);
-                append(file, duck, wrong, 0x10);
-                append(file, duck, nit, 0x20);
-            } else {
-                append(file, duck, nit, 0x10);
-            }
+            if (omitted != Omitted::services) { append(file, duck, sdt, 0x11); }
+            if (omitted != Omitted::network) { record_network(file, duck, nit, nonstandard_nit); }
             for (int at = 0; at < 100; ++at) { file.write(reinterpret_cast<const char*>(ts::NullPacket.b), ts::PKT_SIZE); }
             REQUIRE(file.good());
         }
@@ -201,6 +208,19 @@ public:
     }
 
 private:
+    /// @brief Records the network table, behind a wrong one on the standard PID when the PAT names another.
+    static void record_network(std::ofstream& file, ts::DuckContext& duck, const ts::NIT& nit, bool nonstandard)
+    {
+        if (nonstandard) {
+            ts::NIT wrong(true, 1, true, 1);
+            announce(duck, wrong, 10, 1, 546000000);
+            append(file, duck, wrong, 0x10);
+            append(file, duck, nit, 0x20);
+        } else {
+            append(file, duck, nit, 0x10);
+        }
+    }
+
     std::filesystem::path base_;
     std::filesystem::path xml_;
     std::filesystem::path recording_;
@@ -244,7 +264,7 @@ TEST_CASE("A single T2 pipe locks without selection on the tuner emulator; multi
     for (const bool multiple : {false, true}) {
         const EmulatedTuner emulation(multiple);
         TestPlatform platform;
-        adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+        adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
         const auto lock = tuner.tune(requested, nullptr);
         INFO(tuner.last_failure());
         REQUIRE(lock);
@@ -269,7 +289,7 @@ TEST_CASE("A carrier of a delivery system the tuner lacks is refused whatever it
 {
     const EmulatedTuner emulation(false);
     TestPlatform platform;
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     const auto frequency = requested.frequency();
     const auto satellite = domain::Frequency::from_hertz(11700000000).value();
     const domain::CableMultiplex cable(frequency, 6900000);
@@ -327,7 +347,7 @@ TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wro
 {
     const EmulatedTuner emulation(false);
     TestPlatform platform;
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     const auto frequency = requested.frequency();
     const domain::TerrestrialMultiplex honoured(frequency, 8000000, domain::Plp::from(0).value());
     const domain::TerrestrialMultiplex ignored(frequency, 8000000, domain::Plp::from(1).value());
@@ -343,7 +363,7 @@ TEST_CASE("The strict emulator starts once per scan and repeated service reads u
 {
     const EmulatedTuner emulation(false);
     TestPlatform platform;
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     REQUIRE(tuner.tune(requested, nullptr));
     const auto first = tuner.read_services();
     const auto second = tuner.read_services();
@@ -361,7 +381,7 @@ TEST_CASE("Scanner observations preserve injected measured values through the na
     const EmulatedTuner emulation(false);
     TestPlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, std::make_shared<MeasuredPlatform>(platform.value, SignalReading{true, SignalMeasure{74, SignalUnit::percent},
-        SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}}));
+        SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}}), std::make_shared<application::SilentDiagnostics>());
     SignalBoard board(1);
     auto publication = board.begin_scan(0, 42);
     struct Observation { SignalBoard::ScanPublication& publication; unsigned count = 0; } observation{publication};
@@ -495,7 +515,7 @@ TEST_CASE("A service the network announces as hidden has no channel number on th
         number_services(nit, 0x28, {0x00, 0x01, 0x7C, 0x05, 0x00, 0x02, 0xFC, 0x07});
     });
     TestPlatform platform;
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     REQUIRE(tuner.tune(requested, nullptr));
 
     const auto services = tuner.read_services();
@@ -537,4 +557,56 @@ TEST_CASE("A network numbers a service by a visible entry under a known specifie
     CHECK_FALSE(numbers.hidden(1, 10, 4));
     CHECK_FALSE(numbers.number_of(2, 10, 2));
     CHECK_FALSE(numbers.hidden(1, 11, 1));
+}
+
+TEST_CASE("A carrier that gives its programme table and no service table is skipped as without signal, and says so once each time", "[tsduck][nit]")
+{
+    const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::services);
+    TestPlatform platform;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
+    REQUIRE(tuner.tune(requested, nullptr));
+
+    const auto services = tuner.read_services();
+
+    REQUIRE_FALSE(services);
+    CHECK(services.error() == application::TunerError::no_signal);
+    CHECK(tuner.last_failure() == "tuner.no_service_table");
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 1);
+
+    const application::ChannelNumbering numbering;
+    const application::ScanUseCase scan(numbering, [] {});
+    const std::array<const domain::Multiplex*, 1> carriers{&requested};
+    const auto report = scan.scan(tuner, carriers, {}, {}, nullptr);
+
+    CHECK(report.services.empty());
+    REQUIRE(report.skipped.size() == 1);
+    CHECK(report.skipped.front().reason == application::TunerError::no_signal);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 2);
+}
+
+TEST_CASE("A carrier with its service table and no network table keeps its named services without channel numbers", "[tsduck][nit]")
+{
+    const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::network);
+    TestPlatform platform;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
+    REQUIRE(tuner.tune(requested, nullptr));
+
+    const auto services = tuner.read_services();
+
+    INFO(tuner.last_failure());
+    REQUIRE(services);
+    REQUIRE(services->size() == 1);
+    CHECK(services->front().name == "Test service");
+    CHECK(services->front().original_network == 1);
+    CHECK_FALSE(services->front().lcn.has_value());
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
+}
+
+TEST_CASE("A tuner needs a diagnostics port", "[tsduck][nit]")
+{
+    TestPlatform platform;
+    CHECK_THROWS_AS(adapters::TsduckTuner("unused", 500ms, platform.value, nullptr), std::invalid_argument);
 }

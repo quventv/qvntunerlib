@@ -18,6 +18,7 @@
 #include "application/reception_watch.hpp"
 #include "application/reception_parts.hpp"
 #include "application/handled_exception.hpp"
+#include "application/no_service_table.hpp"
 #include "application/signal_board.hpp"
 #include "application/tuner_backend.hpp"
 
@@ -96,7 +97,11 @@ public:
             return std::unexpected(signal.error());
         }
         if (!signal->locked) { return std::unexpected(application::TunerError::no_signal); }
-        if (state.error) { return std::unexpected(*state.error); }
+        if (state.error) {
+            // Packets came, yet no decoding found a service table.
+            if (*state.error == application::TunerError::no_signal && !state.bytes.empty()) { application::NoServiceTable().warn(*diagnostics_); }
+            return std::unexpected(*state.error);
+        }
         return std::move(state.services);
     }
 private:

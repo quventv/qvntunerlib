@@ -37,6 +37,7 @@
 #include "adapters/tsduck/tsduck_event_wire.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
+#include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
 
@@ -456,7 +457,9 @@ qvn_td_tuner* QVN_TD_CALL qvn_td_tuner_create(qvn_td_text source, uint32_t wait_
         if (source_kind == QVN_TD_SOURCE_RECORDING) {
             tuner = std::make_unique<adapters::TsFileTuner>(file_path(named));
         } else if (source_kind == QVN_TD_SOURCE_DEVICE) {
-            auto native = std::make_unique<adapters::TsduckTuner>(std::move(named), std::chrono::milliseconds(wait_ms), bridge_composition.platform);
+            // The host logs the refusal from the handle diagnostic.
+            auto native = std::make_unique<adapters::TsduckTuner>(std::move(named), std::chrono::milliseconds(wait_ms), bridge_composition.platform,
+                std::make_shared<application::SilentDiagnostics>());
             discovery = native.get();
             failure = [borrowed = native.get()]() -> std::string_view { return borrowed->last_failure(); };
             tuner = std::move(native);

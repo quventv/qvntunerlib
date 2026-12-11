@@ -25,6 +25,7 @@
 #include "adapters/tsduck/pending_details.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/tsduck/delivery_guard.hpp"
+#include "application/no_service_table.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -537,8 +538,13 @@ private:
     {
         const bool expected = reason == TunerError::no_signal || reason == TunerError::cancelled;
         bridge().report([&](spdlog::logger& logger) {
+            const auto diagnostic = bridge().diagnostic(handle_.get());
+            if (diagnostic == application::NoServiceTable::code) {
+                SPDLOG_LOGGER_WARN(&logger, "{} ({})", application::NoServiceTable::text, application::NoServiceTable::code);
+                return;
+            }
             SPDLOG_LOGGER_CALL(&logger, expected ? spdlog::level::debug : spdlog::level::warn, "TSDuck {} refused ({}): {}.",
-                operation, code_of(reason), bridge().diagnostic(handle_.get()));
+                operation, code_of(reason), diagnostic);
         });
     }
 

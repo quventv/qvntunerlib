@@ -4,6 +4,7 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/tuner.hpp"
@@ -97,6 +98,10 @@ public:
 
     /// @brief Forgets the last failure.
     void clear_failure();
+
+    /// @brief Records a cause TSDuck did not report as the last failure.
+    /// @param code The stable code of the cause.
+    void note_failure(std::string_view code);
 
     /// @brief Gets what TSDuck said about the last failure.
     /// @return The message, empty when nothing failed since it was cleared.
