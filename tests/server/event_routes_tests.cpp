@@ -18,6 +18,7 @@
 #include "delivery/native_api_doubles.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "fake_backend.hpp"
+#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 #include "qvntuner/server.hpp"
 #include "server/event_routes.hpp"

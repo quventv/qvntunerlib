@@ -475,10 +475,8 @@ TEST_CASE("Every format of a logo reaches the public format of the same signatur
 
 TEST_CASE("A logo keeps its image byte for byte and its version as text", "[session][values][logo]")
 {
-    application::StoredLogo stored{{application::LogoKind::webp, 4, "0123456789abcdef0123456789abcdef"},
-        {std::byte{0x00}, std::byte{0x7F}, std::byte{0x80}, std::byte{0xFF}}};
-
-    const auto mapped = ValueMapping().of(std::move(stored));
+    const auto mapped = ValueMapping().of(application::StoredLogo{{application::LogoKind::webp, 4, "0123456789abcdef0123456789abcdef"},
+        {std::byte{0x00}, std::byte{0x7F}, std::byte{0x80}, std::byte{0xFF}}});
 
     CHECK(mapped.bytes == std::vector<std::uint8_t>{0x00, 0x7F, 0x80, 0xFF});
     CHECK(mapped.info.format == qvntuner::LogoFormat::webp);
