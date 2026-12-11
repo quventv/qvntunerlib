@@ -2,7 +2,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
-#include "delivery/device_passport_documents.hpp"
+#include "application/device_passport_documents.hpp"
 #include "device_passport_fixtures.hpp"
 
 using namespace qvn;
@@ -28,8 +28,8 @@ TEST_CASE("The shared passport cases are the documents the library writes", "[pa
     REQUIRE(all.at("documents").size() == 2);
     const auto library = all.at("library").get<std::string>();
 
-    CHECK(delivery::DevicePassportDocuments().describe(testing::bare_passport(), library) == body_of(all, 0));
-    CHECK(delivery::DevicePassportDocuments().describe(testing::full_passport(), library) == body_of(all, 1));
+    CHECK(application::DevicePassportDocuments().describe(testing::bare_passport(), library) == body_of(all, 0));
+    CHECK(application::DevicePassportDocuments().describe(testing::full_passport(), library) == body_of(all, 1));
     CHECK(all.at("schema") == application::DevicePassport::schema);
 }
 

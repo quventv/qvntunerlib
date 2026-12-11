@@ -17,7 +17,6 @@ add_library(qvn_cabi_objects OBJECT
     log_relay.cpp
     open_options_reader.cpp
     options_reader.cpp
-    passport_text.cpp
     records.cpp
     server_options_reader.cpp
     statuses.cpp
@@ -26,7 +25,7 @@ add_library(qvn_cabi_objects OBJECT
     value_codes.cpp)
 target_include_directories(qvn_cabi_objects PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(qvn_cabi_objects PRIVATE QVN_BUILDING_SHARED)
-target_link_libraries(qvn_cabi_objects PRIVATE qvn::host_library qvn::server qvn::delivery)
+target_link_libraries(qvn_cabi_objects PRIVATE qvn::host_library qvn::server)
 set_target_properties(qvn_cabi_objects PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
 qvn_target_warnings(qvn_cabi_objects)
 
@@ -48,7 +47,7 @@ endif()
 add_library(qvntuner_shared SHARED $<TARGET_OBJECTS:qvn_cabi_objects>)
 add_library(qvn::c_api ALIAS qvntuner_shared)
 target_include_directories(qvntuner_shared PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(qvntuner_shared PRIVATE qvn::host_library qvn::server qvn::delivery)
+target_link_libraries(qvntuner_shared PRIVATE qvn::host_library qvn::server)
 set_target_properties(qvntuner_shared PROPERTIES OUTPUT_NAME qvntuner VERSION ${PROJECT_VERSION} SOVERSION ${QVN_ABI_MAJOR}
     LINKER_LANGUAGE CXX CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
 if(WIN32)

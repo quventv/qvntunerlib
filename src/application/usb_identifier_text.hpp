@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace qvn::delivery {
+namespace qvn::application {
 
 /// @brief Writes a USB vendor or product identifier the way every document of the native interface does.
 class UsbIdentifierText final {
@@ -20,4 +20,4 @@ public:
     }
 };
 
-} // namespace qvn::delivery
+} // namespace qvn::application

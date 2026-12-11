@@ -11,7 +11,7 @@
 
 #include "application/silent_diagnostics.hpp"
 #include "application/unavailable_device_probe.hpp"
-#include "delivery/device_passport_documents.hpp"
+#include "application/device_passport_documents.hpp"
 #include "delivery/device_routes.hpp"
 #include "device_passport_fixtures.hpp"
 #include "native_api_doubles.hpp"
@@ -82,7 +82,7 @@ TEST_CASE("A passport is served for the device at the position the inventory giv
     REQUIRE(answer);
     CHECK(answer->status == 200);
     CHECK(answer->get_header_value("Content-Type") == "application/json");
-    CHECK(answer->body == delivery::DevicePassportDocuments().describe(testing::full_passport(), QVN_VERSION));
+    CHECK(answer->body == application::DevicePassportDocuments().describe(testing::full_passport(), QVN_VERSION));
     CHECK(rig.probe.calls == 1);
     CHECK(rig.probe.last_ordinal == 1);
     CHECK(rig.probe.last_name == "/dev/dvb/adapter1/frontend0");

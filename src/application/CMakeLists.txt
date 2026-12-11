@@ -7,6 +7,7 @@ add_library(qvn_application STATIC
     component_filter.cpp
     component_pick.cpp
     device_passport.cpp
+    device_passport_documents.cpp
     device_directory.cpp
     device_quirks.cpp
     device_roster.cpp
@@ -51,5 +52,5 @@ add_library(qvn_application STATIC
     tuner_usage.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(qvn_application PUBLIC qvn::domain)
+target_link_libraries(qvn_application PUBLIC qvn::domain PRIVATE nlohmann_json::nlohmann_json)
 qvn_target_warnings(qvn_application)

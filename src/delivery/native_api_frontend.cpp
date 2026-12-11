@@ -19,7 +19,7 @@
 #include "delivery/scan_request_documents.hpp"
 #include "delivery/service_documents.hpp"
 #include "delivery/server_sent_events.hpp"
-#include "delivery/usb_identifier_text.hpp"
+#include "application/usb_identifier_text.hpp"
 
 namespace qvn::delivery {
 
@@ -59,7 +59,7 @@ std::string described(const application::ScanStatus& status)
 
 std::string usb_id(std::optional<std::uint16_t> id)
 {
-    const auto digits = UsbIdentifierText().written(id);
+    const auto digits = application::UsbIdentifierText().written(id);
     return digits ? '"' + *digits + '"' : std::string("null");
 }
 int status_of(application::ScanStartError error) noexcept

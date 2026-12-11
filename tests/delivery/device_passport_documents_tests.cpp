@@ -2,7 +2,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
-#include "delivery/device_passport_documents.hpp"
+#include "application/device_passport_documents.hpp"
 #include "device_passport_fixtures.hpp"
 
 using namespace qvn;
@@ -18,7 +18,7 @@ DevicePassport bare()
 
 nlohmann::json described(const DevicePassport& passport)
 {
-    return nlohmann::json::parse(delivery::DevicePassportDocuments().describe(passport, "1.2.3"));
+    return nlohmann::json::parse(application::DevicePassportDocuments().describe(passport, "1.2.3"));
 }
 
 } // namespace
@@ -76,7 +76,7 @@ TEST_CASE("A full passport writes every field the schema names", "[passport][doc
 
 TEST_CASE("A passport document keeps its fields in the order the schema lists them", "[passport][document]")
 {
-    const auto text = delivery::DevicePassportDocuments().describe(bare(), "1.2.3");
+    const auto text = application::DevicePassportDocuments().describe(bare(), "1.2.3");
 
     CHECK(text.starts_with(R"({"schema":1,"library":"1.2.3","platform":"linux","device":{"ordinal":2,"vendorId":null,)"));
     CHECK(text.find(R"("driver":{"name":null,"version":null},"tunerGroup":null,"state":"ready","connection":"unknown"},"systems":[],"measures":[],"probe":[],"notices":[],"trial":null})") != std::string::npos);
@@ -88,7 +88,7 @@ TEST_CASE("A passport document names no path, address or instance text", "[passp
     passport.device.model = DeviceText("Tuner \\\\?\\usb#vid_2040&pid_8268#5&2d5a&0&2#{guid}");
     passport.device.driver.name = DeviceText("C:\\Users\\Someone\\driver.sys");
 
-    const auto text = delivery::DevicePassportDocuments().describe(passport, "1.2.3");
+    const auto text = application::DevicePassportDocuments().describe(passport, "1.2.3");
 
     CHECK(text.find("Someone") == std::string::npos);
     CHECK(text.find("5&2d5a") == std::string::npos);
