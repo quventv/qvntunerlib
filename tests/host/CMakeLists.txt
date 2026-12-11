@@ -63,6 +63,18 @@ if(QVN_HOST_POWERSHELL)
         -Module ${PROJECT_SOURCE_DIR}/cmake/NativePackageContracts.psm1 -Work ${CMAKE_CURRENT_BINARY_DIR} ${_qvn_git_argument})
     set_tests_properties(qvn_package_contract PROPERTIES TIMEOUT 90)
 endif()
+# Proves the contracts of the Linux builder scripts.
+find_program(QVN_HOST_BASH NAMES bash)
+find_program(QVN_HOST_GIT NAMES git)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QVN_HOST_BASH AND QVN_HOST_GIT)
+    set(_qvn_builder_environment "QVN_PRESET=;QVN_INCREMENTAL=;QVN_PARALLEL_RUNS=;QVN_BUILD_CACHE=;QVN_TSDUCK_SOURCE=")
+    add_test(NAME qvn_jammy_builder_contract COMMAND ${QVN_HOST_BASH}
+        ${PROJECT_SOURCE_DIR}/tests/packaging/jammy_builder_contract_tests.sh ${PROJECT_SOURCE_DIR}/cmake/ci/jammy-build-contract.sh)
+    set_tests_properties(qvn_jammy_builder_contract PROPERTIES TIMEOUT 90 ENVIRONMENT "${_qvn_builder_environment}")
+    # Status 77 means a dirty checkout, which is skipped.
+    add_test(NAME qvn_builder_exit_status COMMAND ${QVN_HOST_BASH} ${PROJECT_SOURCE_DIR}/cmake/ci/test-build-exit-status.sh)
+    set_tests_properties(qvn_builder_exit_status PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77 ENVIRONMENT "${_qvn_builder_environment}")
+endif()
 if(WIN32 AND "$ENV{CI}" STREQUAL "true" AND TARGET qvn::tsduck)
     if(NOT QVN_HOST_TSP OR NOT EXISTS "${QVN_HOST_TSP}" OR NOT QVN_HOST_POWERSHELL)
         message(FATAL_ERROR "Windows CI requires an explicit fork tsp executable and PowerShell for the child process fixture")

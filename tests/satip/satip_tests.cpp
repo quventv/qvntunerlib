@@ -273,6 +273,29 @@ TEST_CASE("A server that never answers the setup is a failure, not a lost device
     CHECK(diagnostics.count(application::DiagnosticLevel::warning, "satip.session") >= 1);
 }
 
+TEST_CASE("A server that says goodbye after the play ends the reception: no packets and a lost device", "[satip][wire]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
+    REQUIRE(session.start(carrier));
+    server.goodbye(true);
+
+    const auto until = std::chrono::steady_clock::now() + 2s;
+    auto reading = session.signal();
+    while (reading && std::chrono::steady_clock::now() < until) {
+        static_cast<void>(session.packets());
+        reading = session.signal();
+    }
+
+    REQUIRE_FALSE(reading);
+    CHECK(reading.error() == application::TunerError::gone);
+    CHECK(session.packets().empty());
+    session.stop();
+}
+
 TEST_CASE("The SAT>IP inventory names the server that answers and lists nothing for one that does not", "[satip][inventory]")
 {
     const testing::FakeSatIp server;
