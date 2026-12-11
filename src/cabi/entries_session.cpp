@@ -23,6 +23,7 @@ using qvn::cabi::Boundary;
 using qvn::cabi::HandOver;
 using qvn::cabi::Records;
 using qvn::cabi::Statuses;
+using qvn::cabi::ValueCodes;
 
 void qvn_session_destroy(qvn_session* session)
 {
