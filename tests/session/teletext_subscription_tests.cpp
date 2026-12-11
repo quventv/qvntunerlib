@@ -225,7 +225,7 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
     sink->hold();
     const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
     table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, 120));
-    // The sink holds the first event; the queue fills and empties.
+    // The sink holds the first event; the queue overflows.
     std::this_thread::sleep_for(500ms);
     sink->release();
     REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextMissed>(sink->events()).empty(); }));

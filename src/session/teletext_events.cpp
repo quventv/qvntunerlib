@@ -195,7 +195,7 @@ void TeletextSubscription::finish()
         follower_->close();
         publish_cues();
     }
-    // The session sets its end just after it closes the cache.
+    // The end is set just after the cache closes.
     constexpr std::chrono::seconds settle{1};
     const auto& session = **lease_;
     if (session.wait_until_finished(settle)) {
