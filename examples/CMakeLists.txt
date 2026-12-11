@@ -1,5 +1,5 @@
 # Each example is one program over the public interface.
-set(_examples channels guide guide_refresh now_and_next scan signal stream_to_file)
+set(_examples channels chosen_carriers find_channel guide guide_refresh guide_window logo now_and_next plans scan signal stream_to_file)
 foreach(_example IN LISTS _examples)
     set(_target qvn_example_${_example})
     add_executable(${_target} ${_example}.cpp)
