@@ -67,11 +67,32 @@ Each structure of the header starts with `struct_size`, which is its only versio
 | `qvn_server_options` | 64 | `discovery_address` |
 | `qvn_component_selector` | 24 | `language` |
 | `qvn_open_options` | 24 | `selectors` |
+| `qvn_plan_info` | 40 | `title` |
+| `qvn_logo_info` | 40 | `bytes` |
 
-`qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. The structures below it in the table were released with 1.1 and carry their first size from it.
+`qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. `qvn_channel` grew to 96 bytes, with the logo at its end, `qvn_scan_status` to 80, with the origin and the plan, and `qvn_guide_event` to 80, with the CRIDs and the running status; their first versions are the sizes above. The structures from `qvn_device` down to `qvn_logo_info` in the table were released with 1.1 and carry their first size from it.
 
 The header asserts each size with `QVN_STATIC_ASSERT`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
 
+## The surfaces of 1.1
+
+Interface 1.1 is `QVN_ABI_MINOR` 1. Each row below names what a program may rely on for the rest of the major version; what it does not name is internal. The same capability is offered on the three surfaces, and `tests/architecture/surface_parity.txt` lists, for each, its HTTP routes, its C++ members and its C functions, so a route, a member or an export that no row names fails the build.
+
+| Capability | Stable | Internal |
+|---|---|---|
+| Plans | `PlanInfo` and `Session::plan_infos`; `GET /scan/plans`; `qvn_session_plans_info`, `qvn_plans_*` and `qvn_plan_info`. The countries are ISO 3166-1 alpha-2 codes in capitals and in alphabetical order, the title is English and never translated, and the estimate is the longest a scan takes when nothing locks | The plan table and its text format, which `--plan-file` reads |
+| Chosen carriers | `ScanRequest`, `ConfiguredPlan`, `NamedPlan` and `ChosenCarriers` (one to 64 carriers of distinct tunings), `CarrierSpec::parse` and the text it gives back; the `carriers` member of `POST /scan`; `qvn_carrier_parse` and `qvn_session_start_scan_carriers`; the members `origin` and `plan` of the scan status | The grammar parser behind `CarrierSpec` |
+| Identity of a channel | `ChannelIdentity`, `parse_channel_identity` and `to_string`; `Session::find_channel` and `open_channel(const ChannelIdentity&)`; `GET /channels?service=<onid>.<tsid>.<sid>`; `qvn_channel_identity_parse`, `qvn_session_find_channel` and `qvn_session_open_channel_by_identity`. A service numbered twice is found at its lowest number | The text reader of the routes |
+| Guide window | `Session::guide_window`, a window of up to fourteen days; `GET /guide?channel=<n>&from=<unix>&to=<unix>`; `qvn_session_guide_window` and `qvn_guide_events_*`; the members `series_crid`, `episode_crid` and `running_status` of an event, which `RunningStatus` words as EN 300 468 does and may gain values at its end, and the CRIDs as `episode-num` of the guide as XMLTV | The reading of the content identifier descriptor |
+| Logos | `Session::channel_logo`, `set_channel_logo` and `remove_channel_logo`, `Channel::logo` and `LogoInfo`; `GET`, `PUT` and `DELETE` on `/channels/<number>/logo` and the member `logo` of the line-up; `qvn_session_logo_*`, `qvn_logo_get_info` and `qvn_logo_info`. PNG, JPEG and WebP only, at most 262144 bytes, at most 2048 logos; `version` is a validator of caches and no guarantee of security | The files of the archive and their names |
+| State and connection of a device | `DeviceState` and `DeviceConnection`, which gain values at their end, in `Device`, `GET /devices`, the passport and `qvn_device` | How a platform reads them |
+| Tuners | `Session::tuners` and `TunerOccupancy`; `GET /tuners`; `qvn_session_tuners` and `qvn_tuner` | The counters the multiplex sharing keeps |
+| Signal probe | `Session::start_probe` and `stop_probe`; `POST` and `DELETE /signal/probe`; `qvn_session_start_probe` and `qvn_session_stop_probe`; the member `probe` of a signal reading | The probe job and its use of a tuner |
+| Events | `Session::subscribe`, `Sink<TEvent>`, `Subscription`, `EventKinds` and the alternatives of `EventBody`, which gain alternatives at their end, so a program ignores a kind it does not know; `GET /events`; `qvn_session_subscribe` and `qvn_event_callbacks`. The delivery is promised as `sdk.md` states it: one thread for each subscription, in order, a queue of 64 events, `lagged` for the events dropped and `ended` last and once | The queue, the dispatcher and the bus |
+| Components of a stream | `ComponentSelection` and `OpenOptions`, `ChannelStream::components`, `?components=` on `/auto/v<number>`; `qvn_session_open_channel_ex`, `qvn_stream_components` and `qvn_open_options` | The filter that rewrites the tables of a multiplex |
+| Teletext | `Session::teletext_pages`, `teletext_page` and `teletext_subscribe`, `TeletextAddress`, `TeletextPage`, `TeletextIndex` and the numbered `TeletextEvent`; the routes under `/channels/<n>/teletext`; the functions `qvn_session_teletext_*` and `qvn_teletext_*` and the structures `qvn_teletext_entry`, `qvn_teletext_info`, `qvn_teletext_cell` and `qvn_teletext_event`, whose sizes the header asserts. A channel the line-up does not hold is `channel.unknown` and `teletext.absent` says that it carries no teletext | The sessions that read the stream and the cache of pages |
+
+Three limits apply to the HTTP interface of 1.1: a body is at most 64 KiB, except the image of a logo, which may hold 262144 bytes; a request that declares a transfer coding instead of a length is refused with 411 `request.length_required`; and a collection route that is not named in `native-api.md` is not part of the interface.
 ## Error codes
 
 The numbers, the names of the constants and the codes of this table never change. A positive status is one plus the position of its `Error` value, and `code_of` and `qvn_status_code` give the same text, the one the HTTP interface writes in its refusals. A new refusal takes the next value, the next number and a new code.
