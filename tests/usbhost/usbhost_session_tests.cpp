@@ -551,18 +551,14 @@ TEST_CASE("The USB inventory lists the tuner a bridge describes, nothing for an 
     CHECK(missing->empty());
 }
 
-TEST_CASE("A USB backend built with no multiplex decoder says so, and on Windows says that a bridge needs its socket")
+TEST_CASE("A USB backend built with no multiplex decoder says so, and says that a bridge needs its socket")
 {
     const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
 
     const adapters::UsbHostBackend backend(application::BackendRequest{diagnostics, "", 10ms});
 
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "usbhost.backend") == 1);
-#if defined(_WIN32)
     CHECK(diagnostics->count(application::DiagnosticLevel::info, "usbhost.backend") == 1);
-#else
-    CHECK(diagnostics->count(application::DiagnosticLevel::info, "usbhost.backend") == 0);
-#endif
     CHECK(backend.tuner(0) != nullptr);
 }
 
