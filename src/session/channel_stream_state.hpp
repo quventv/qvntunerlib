@@ -12,9 +12,9 @@ struct qvntuner::ChannelStream::State {
     /// @brief Takes the stream of a viewer.
     /// @param held The stream.
     /// @param owner The registry of the session that opened it.
-    /// @param known What the line-up says of the streams of the channel, by packet identifier.
-    State(std::shared_ptr<qvn::session::OpenStream> held, std::shared_ptr<qvn::session::StreamRegistry> owner, std::vector<Stream> known) noexcept
-        : stream(std::move(held)), registry(std::move(owner)), known(std::move(known))
+    /// @param streams What the line-up says of the streams of the channel, by packet identifier.
+    State(std::shared_ptr<qvn::session::OpenStream> held, std::shared_ptr<qvn::session::StreamRegistry> owner, std::vector<Stream> streams) noexcept
+        : stream(std::move(held)), registry(std::move(owner)), known(std::move(streams))
     {
     }
 
