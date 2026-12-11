@@ -342,7 +342,7 @@ try {
     # The tree and the build folder name the builder; on macOS so do the folders the runtime came from and the system's folders of a user and of a run.
     $builderPaths = @($root, $build)
     if ($IsMacOS) { $builderPaths += $runtimeRoots + @('/Users/', '/private/tmp/', '/var/folders/') }
-    if ($IsWindows) { $builderPaths += $env:USERPROFILE }
+    if ($IsWindows) { $builderPaths += @($env:USERPROFILE, ':\Users\') }
     Assert-NoBuilderPaths $folder $builderPaths
     $submission = if ($NotaryProfile) { Invoke-MacNotarization $folder $NotaryProfile }
     $names = [string[]]@($files.Keys)

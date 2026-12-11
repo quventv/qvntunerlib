@@ -52,8 +52,14 @@ if ($before -cne $baseline -or -not (Test-Path -LiteralPath (Join-Path $env:VCPK
     & (Join-Path $env:VCPKG_ROOT 'bootstrap-vcpkg.bat') -disableMetrics
     if ($LASTEXITCODE -ne 0) { throw 'vcpkg bootstrap failed' }
 }
+# Reuses only binaries built under this input root.
+$env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $WorkRoot 'binary-cache-v1'
+New-Item -ItemType Directory -Path $env:VCPKG_DEFAULT_BINARY_CACHE -Force | Out-Null
+$env:VCPKG_BINARY_SOURCES = "clear;files,$env:VCPKG_DEFAULT_BINARY_CACHE,readwrite"
 if ($env:GITHUB_ENV) {
     "TSDUCK=$env:TSDUCK" >> $env:GITHUB_ENV
     "QVN_TSDUCK_FORK_ROOT=$env:QVN_TSDUCK_FORK_ROOT" >> $env:GITHUB_ENV
     "VCPKG_ROOT=$env:VCPKG_ROOT" >> $env:GITHUB_ENV
+    "VCPKG_DEFAULT_BINARY_CACHE=$env:VCPKG_DEFAULT_BINARY_CACHE" >> $env:GITHUB_ENV
+    "VCPKG_BINARY_SOURCES=$env:VCPKG_BINARY_SOURCES" >> $env:GITHUB_ENV
 }

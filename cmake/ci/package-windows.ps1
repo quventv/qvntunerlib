@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)] [string] $SourceCommit,
     [string] $TsduckForkRoot = $env:QVN_TSDUCK_FORK_ROOT,
     # The MSYS2 environment that built the host, as NativePackageContracts.psm1 lists them.
-    [string] $Environment = 'UCRT64'
+    [string] $Environment = 'UCRT64',
+    [string] $VcpkgInstalled
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '../NativePackageContracts.psm1') -Force
@@ -16,7 +17,8 @@ $RuntimeBin = (Resolve-Path -LiteralPath $RuntimeBin).Path
 $MsvcBuild = (Resolve-Path -LiteralPath $MsvcBuild).Path
 $HostBuild = (Resolve-Path -LiteralPath $HostBuild).Path
 $root = Join-Path (Split-Path $RuntimeBin -Parent) 'share/licenses'
-$vcShare = Join-Path $MsvcBuild "vcpkg_installed/$($windows.VcpkgTriplet)/share"
+if (-not $VcpkgInstalled) { $VcpkgInstalled = Join-Path $MsvcBuild 'vcpkg_installed' }
+$vcShare = Join-Path $VcpkgInstalled "$($windows.VcpkgTriplet)/share"
 $licences = @{}
 foreach ($component in $windows.RuntimeLicences.Keys) {
     $licences["$($windows.LicencePrefix)-$component"] = Join-Path $root $windows.RuntimeLicences[$component]

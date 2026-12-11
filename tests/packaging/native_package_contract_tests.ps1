@@ -227,6 +227,7 @@ try {
             $environment.VcpkgTriplet -ceq $row[4] -and $environment.TsduckLibrary -ceq $row[5] -and $environment.RuntimeLicences.Contains($row[6])) "Facts of the $($row[0]) environment"; $cases++
     }
     foreach ($unknown in 'ucrt64','MINGW64','') { Refuses {Get-WindowsEnvironment $unknown} "unknown MSYS2 environment '$unknown'" 'Unsupported MSYS2 environment' }
+    $cases += & (Join-Path $PSScriptRoot 'windows_builder_contract_tests.ps1') -Source (Split-Path $Module -Parent) -Fixture $fixture
 
     $producer = Join-Path $fixture 'producer'
     $producerBridge = Join-Path $producer 'src/adapters/tsduck/qvn_tsduck_bridge.dll'
@@ -361,6 +362,68 @@ try {
     [IO.File]::WriteAllBytes((Join-Path $named 'other.bin'), [Text.Encoding]::ASCII.GetBytes('C:/work/tree/src/main.cpp'))
     Refuses {Assert-NoBuilderPaths $named @('C:\work\tree')} 'a path written with the other separator' 'building machine'
     Refuses {Assert-NoBuilderPaths $named @('/work/tree', 'C:/work/tree/src')} 'a path found in a file of the package' 'other.bin'
+    $encoded = Join-Path $fixture 'encoded-builder-paths'
+    New-Item -ItemType Directory -Path $encoded | Out-Null
+    $encodedFile = Join-Path $encoded 'dependency.dll'
+    foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode, [Text.Encoding]::Latin1)) {
+        foreach ($sample in @(
+            @{ Text='c:\users\ANDRÉ\src\file.cpp'; Prefix='C:\Users\André' },
+            @{ Text='c:/users/ANDRÉ/src/file.cpp'; Prefix='C:\Users\André' },
+            @{ Text='\\SERVER\SHARE\équipe\file.cpp'; Prefix='\\server\share\équipe' },
+            @{ Text='/work/équipe/src/file.cpp'; Prefix='/work/équipe' }
+        )) {
+            [IO.File]::WriteAllBytes($encodedFile, [byte[]](255, 0, 1) + $encoding.GetBytes($sample.Text) + [byte[]](0, 255))
+            Refuses {Assert-NoBuilderPaths $encoded @($sample.Prefix)} "a $($encoding.WebName) builder path in a dependency" 'dependency.dll'
+        }
+    }
+    foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
+        foreach ($offset in @(65520, 65535, 65536)) {
+            [IO.File]::WriteAllBytes($encodedFile, [byte[]]::new($offset) + $encoding.GetBytes('c:/users/ΔΟΚΙΜΉ/src/file.cpp'))
+            Refuses {Assert-NoBuilderPaths $encoded @('C:\Users\δοκιμή')} "a $($encoding.WebName) path across the read boundary at $offset" 'building machine'
+        }
+    }
+    $longPrefix = 'C:\Users\' + ((([string][char]0x023a) * 100 + '\') * 20)
+    $longPath = 'c:/users/' + ((([string][char]0x2c65) * 100 + '/') * 20) + 'file.cpp'
+    foreach ($sample in @(@{Encoding=[Text.Encoding]::UTF8; Offset=60536}, @{Encoding=[Text.Encoding]::Unicode; Offset=65535})) {
+        [IO.File]::WriteAllBytes($encodedFile, [byte[]]::new($sample.Offset) + $sample.Encoding.GetBytes($longPath))
+        Refuses {Assert-NoBuilderPaths $encoded @($longPrefix)} 'a long path whose case-equivalent UTF-8 bytes need a wider overlap' 'building machine'
+    }
+    [IO.File]::WriteAllBytes($encodedFile, [Text.Encoding]::UTF8.GetBytes('/WORK/équipe/src/file.cpp C:/Users/other/src'))
+    Assert-NoBuilderPaths $encoded @('/work/équipe', 'C:\Users\André'); $cases++
+    [IO.File]::WriteAllBytes($encodedFile, [Text.Encoding]::Unicode.GetBytes('/WORK/équipe/src/file.cpp'))
+    Assert-NoBuilderPaths $encoded @('/work/équipe'); $cases++
+    [IO.File]::WriteAllBytes($encodedFile, [byte[]]::new(0))
+    Assert-NoBuilderPaths $encoded @('C:\Users\André'); $cases++
+    $hiddenFile = Join-Path $encoded '.hidden.bin'
+    [IO.File]::WriteAllBytes($hiddenFile, [Text.Encoding]::UTF8.GetBytes('C:/Users/André/src'))
+    if ($IsWindows) { [IO.File]::SetAttributes($hiddenFile, [IO.FileAttributes]::Hidden) }
+    Refuses {Assert-NoBuilderPaths $encoded @('C:\Users\André')} 'a builder path in a hidden file' '\.hidden.bin'
+    if ($IsWindows) { [IO.File]::SetAttributes($hiddenFile, [IO.FileAttributes]::Normal) }
+    foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
+        foreach ($sample in @('D:\uSeRs\other-builder\src\file.cpp', 'e:/USERS/other-builder/src/file.cpp')) {
+            [IO.File]::WriteAllBytes($hiddenFile, $encoding.GetBytes($sample))
+            Refuses {Assert-NoBuilderPaths $encoded @(':\Users\')} 'a precompiled dependency from another profile' '\.hidden.bin'
+        }
+    }
+    [IO.File]::WriteAllBytes($hiddenFile, [Text.Encoding]::ASCII.GetBytes('C:/Users/private-builder/src'))
+    Refuses {Assert-NoBuilderPaths $encoded @('C:/Users/private-builder')} 'a refusal that exposes the builder identity' '^A path of the building machine is in the package: \.hidden.bin$'
+    [IO.File]::WriteAllBytes($hiddenFile, [Text.Encoding]::UTF8.GetBytes('D:/opt/UsersGuide.txt \\server\public\guide.txt'))
+    Assert-NoBuilderPaths $encoded @(':\Users\', '\\server\builders\private'); $cases++
+    if ($IsWindows) {
+        & {
+            $packageText = Get-Content -LiteralPath (Join-Path (Split-Path $Module -Parent) 'PackageNative.ps1') -Raw
+            $tokens = $null; $errors = $null
+            $packageAst = [Management.Automation.Language.Parser]::ParseInput($packageText, [ref]$tokens, [ref]$errors)
+            $start = @($packageAst.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and
+                $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ceq 'builderPaths'}, $true))[0].Extent.StartOffset
+            $finish = @($packageAst.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst] -and
+                $node.GetCommandName() -ceq 'Assert-NoBuilderPaths'}, $true))[0].Extent.EndOffset
+            Require ($errors.Count -eq 0 -and $finish -gt $start) 'Cannot resolve the production privacy gate'
+            $root = 'C:\producer'; $build = 'C:\producer\build'; $folder = $encoded
+            [IO.File]::WriteAllBytes($hiddenFile, [Text.Encoding]::Unicode.GetBytes('z:/users/other-builder/dependency.cpp'))
+            Refuses {& ([scriptblock]::Create($packageText.Substring($start, $finish - $start)))} 'the package caller misses another builder profile' 'building machine'
+        }
+    }
     $shell=(Get-Process -Id $PID).Path
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     # A shell that has to start gets a wide deadline.

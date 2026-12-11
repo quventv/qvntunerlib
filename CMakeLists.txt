@@ -43,6 +43,8 @@ endif()
 # C++23 everywhere; MSVC names no such dialect.
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/std:c++latest>)
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" _qvn_source_path)
+    add_compile_options("/d1trimfile:${_qvn_source_path}")
 endif()
 # A shipped binary names its sources from the tree and its objects from the build folder, never by the path of the machine that built it.
 # A coverage build keeps the real paths: the coverage tools read the sources where they stand.

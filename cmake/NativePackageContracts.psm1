@@ -441,21 +441,38 @@ function Assert-HostedDriverVersion([string] $Said, [string] $Expected) {
     if ($Said -cne "qvnusbdvb $Expected") { throw 'Packaged driver version mismatch' }
 }
 
-# A shipped file must not carry a path of the machine that built it: such a path names the person who did.
-# Each prefix is looked for as written, with the other separator, and as UTF-16.
+# Rejects builder paths in UTF-8, Latin-1 and UTF-16LE, including paths crossing a read boundary.
 function Assert-NoBuilderPaths([string] $Stage, [string[]] $Prefixes) {
     $needles = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($prefix in @($Prefixes | Where-Object { $_ -and $_.Length -ge 4 })) {
         foreach ($variant in @($prefix, $prefix.Replace('\', '/'), $prefix.Replace('/', '\'))) { $null = $needles.Add($variant) }
     }
-    foreach ($file in Get-ChildItem -LiteralPath $Stage -Recurse -File) {
-        $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file.FullName))
-        foreach ($needle in $needles) {
-            $wide = (($needle.ToCharArray() | ForEach-Object { "$_`0" }) -join '')
-            if ($text.Contains($needle, [StringComparison]::Ordinal) -or $text.Contains($wide, [StringComparison]::Ordinal)) {
-                throw "A path of the building machine is in the package: $([IO.Path]::GetRelativePath($Stage, $file.FullName)) names $needle"
+    $overlap = 0
+    foreach ($needle in $needles) {
+        $overlap = [Math]::Max($overlap, [Math]::Max([Text.Encoding]::UTF8.GetMaxByteCount($needle.Length), [Text.Encoding]::Unicode.GetMaxByteCount($needle.Length)) - 1)
+    }
+    $buffer = [byte[]]::new(65536 + $overlap)
+    foreach ($file in Get-ChildItem -LiteralPath $Stage -Recurse -File -Force) {
+        $stream = [IO.File]::OpenRead($file.FullName)
+        try {
+            $retained = 0
+            while (($read = $stream.Read($buffer, $retained, 65536)) -gt 0) {
+                $count = $retained + $read
+                $texts = @([Text.Encoding]::UTF8.GetString($buffer, 0, $count), [Text.Encoding]::Latin1.GetString($buffer, 0, $count),
+                    [Text.Encoding]::Unicode.GetString($buffer, 0, $count - ($count % 2)))
+                if ($count -gt 1) { $texts += [Text.Encoding]::Unicode.GetString($buffer, 1, $count - 1 - (($count - 1) % 2)) }
+                foreach ($needle in $needles) {
+                    $comparison = if ($needle -match '^[A-Za-z]?:[/\\]|^[/\\]{2}') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+                    foreach ($text in $texts) {
+                        if ($text.Contains($needle, $comparison)) {
+                            throw "A path of the building machine is in the package: $([IO.Path]::GetRelativePath($Stage, $file.FullName))"
+                        }
+                    }
+                }
+                $retained = [Math]::Min($count, $overlap)
+                [Array]::Copy($buffer, $count - $retained, $buffer, 0, $retained)
             }
-        }
+        } finally { $stream.Dispose() }
     }
 }
 function Read-TsduckProducerRevision([string] $RevisionFile, [string] $ExpectedRevision) {
