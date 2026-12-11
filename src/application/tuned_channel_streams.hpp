@@ -91,7 +91,8 @@ private:
     struct Recording;
     using Recordings = std::map<std::string, std::shared_ptr<Recording>, std::less<>>;
 
-    [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner, Notices& notices);
+    [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
+        Notices& notices, std::unique_lock<std::mutex>& lock);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
     void stop_reception(std::size_t tuner);
     /// @brief Names how a lease came to an end.
