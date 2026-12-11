@@ -114,6 +114,17 @@ void qvn_channels_destroy(qvn_channels* channels)
     delete channels;
 }
 
+qvn_status qvn_logo_get_info(const qvn_logo* logo, qvn_logo_info* out)
+{
+    if (!Arguments().all(logo, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("logo record", [&]() -> qvn_status { return Publication().into(out, Records().of(logo->logo)); });
+}
+
+void qvn_logo_destroy(qvn_logo* logo)
+{
+    delete logo;
+}
+
 qvn_status qvn_scan_report_status(const qvn_scan_report* report, qvn_scan_status* out)
 {
     if (!Arguments().all(report, out)) { return QVN_STATUS_INVALID_ARGUMENT; }

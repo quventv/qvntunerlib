@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "qvntuner/guide.hpp"
+#include "qvntuner/logo.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/session.hpp"
 #include "qvntuner/types.hpp"
@@ -58,6 +59,10 @@ public:
     /// @param origin The origin.
     /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::ScanOrigin origin) const noexcept;
+
+    /// @brief Gets the `QVN_LOGO_*` value of a logo format.
+    /// @param format The format.
+    [[nodiscard]] std::uint32_t of(qvntuner::LogoFormat format) const noexcept;
 
     /// @brief Gets the `QVN_SCAN_*` value of the outcome of a scan.
     /// @param outcome The outcome.

@@ -13,6 +13,7 @@
 #include "delivery/json_reply.hpp"
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
+#include "delivery/logo_routes.hpp"
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/scan_request_documents.hpp"
@@ -125,11 +126,11 @@ int status_of(application::BandPlanError error) noexcept
 
 } // namespace
 
-NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup,
+NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, const application::LogoCatalogue& logos,
     ScanDesk scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
     std::shared_ptr<application::Diagnostics> diagnostics,
     std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
-    : HttpDeliveryFrontend(std::move(diagnostics)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
+    : HttpDeliveryFrontend(std::move(diagnostics)), guide_(guide), lineup_(lineup), logos_(logos), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
       devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
 {
     if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
@@ -153,6 +154,16 @@ std::string_view NativeApiFrontend::log_route(const httplib::Request& request) c
         if (const auto route = group->log_route(request)) { return *route; }
     }
     return "<unmatched>";
+}
+
+std::size_t NativeApiFrontend::body_limit(const httplib::Request& request) const noexcept
+{
+    return LogoRoutes::uploads_image(request) ? application::LogoKinds::most_bytes : HttpDeliveryFrontend::body_limit(request);
+}
+
+void NativeApiFrontend::refuse_oversized(const httplib::Request& request, httplib::Response& response) const
+{
+    if (LogoRoutes::uploads_image(request)) { LogoRoutes::refuse_oversized(response); }
 }
 
 void NativeApiFrontend::mount(httplib::Server& server)
@@ -207,7 +218,7 @@ void NativeApiFrontend::serve_lineup(httplib::Response& response) const
         if (document.size() > 1) {
             document += ',';
         }
-        document += ServiceDocuments().entry(listed);
+        document += ServiceDocuments().entry(listed, logos_);
     }
     document += ']';
     JsonReply(response).document(document);

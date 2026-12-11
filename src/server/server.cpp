@@ -10,6 +10,7 @@
 #include "delivery/guide_routes.hpp"
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
+#include "delivery/logo_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
 #include "delivery/plan_routes.hpp"
@@ -35,7 +36,8 @@ namespace {
 qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles, qvn::server::TeletextServices& teletext)
 {
     qvn::delivery::NativeApiFrontend::RouteGroups groups{
-        std::make_shared<qvn::delivery::ServiceRoutes>(roles.lineup, roles.diagnostics),
+        std::make_shared<qvn::delivery::ServiceRoutes>(roles.lineup, roles.logos, roles.diagnostics),
+        std::make_shared<qvn::delivery::LogoRoutes>(roles.lineup, roles.logos, roles.diagnostics),
         std::make_shared<qvn::delivery::GuideRoutes>(roles.lineup, roles.events, roles.network, roles.wall, roles.diagnostics),
         std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics),
 std::make_shared<qvn::delivery::PlanRoutes>(roles.plans, roles.lock_wait, roles.diagnostics)};
@@ -58,7 +60,7 @@ struct Server::State {
           roles(*held.roles),
           tuners(announced),
           teletext({roles.channels, roles.lineup, roles.clock, roles.diagnostics}),
-          api(roles.guide, roles.lineup, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
+          api(roles.guide, roles.lineup, roles.logos, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
               roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, roles.log_failures,
               groups_of(roles, teletext)),
           hdhomerun(identity_of(roles, options), roles.lineup, roles.channels, roles.recordings, roles.scan_status, roles.diagnostics),

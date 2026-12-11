@@ -57,6 +57,12 @@ struct qvn_channels {
     std::vector<std::vector<qvn_component>> components;
 };
 
+/// @brief The logo of a service with its image, made once and never changed.
+struct qvn_logo {
+    /// @brief The logo; the record borrows its texts and its image.
+    qvntuner::Logo logo;
+};
+
 /// @brief The state of a scan.
 struct qvn_scan_report {
     /// @brief The state.

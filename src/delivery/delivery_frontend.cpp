@@ -1,11 +1,13 @@
 #include "delivery/delivery_frontend.hpp"
 
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <exception>
 #include <expected>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -13,9 +15,25 @@ namespace qvn::delivery {
 
 HttpDeliveryFrontend::~HttpDeliveryFrontend() { shutdown(); }
 
+std::size_t HttpDeliveryFrontend::body_limit(const httplib::Request&) const noexcept { return largest_body; }
+
+void HttpDeliveryFrontend::refuse_oversized(const httplib::Request&, httplib::Response&) const {}
+
 void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
-    server.set_payload_max_length(largest_body);
+    server.set_payload_max_length(largest_request);
+    server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) {
+        const auto declared = request.get_header_value("Content-Length");
+        if (declared.empty()) { return httplib::Server::HandlerResponse::Unhandled; }
+        std::uint64_t length = 0;
+        const auto parsed = std::from_chars(declared.data(), declared.data() + declared.size(), length);
+        // A length that is no number is left to the library, which refuses the request.
+        if (parsed.ec == std::errc::invalid_argument) { return httplib::Server::HandlerResponse::Unhandled; }
+        if (parsed.ec != std::errc::result_out_of_range && length <= body_limit(request)) { return httplib::Server::HandlerResponse::Unhandled; }
+        response.status = httplib::StatusCode::PayloadTooLarge_413;
+        refuse_oversized(request, response);
+        return httplib::Server::HandlerResponse::Handled;
+    });
     server.set_read_timeout(std::chrono::seconds(2));
     server.set_write_timeout(write_deadline);
     server.set_keep_alive_timeout(std::chrono::seconds(2));

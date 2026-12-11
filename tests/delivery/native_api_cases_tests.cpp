@@ -21,6 +21,7 @@
 #include "domain/service_vocabulary.hpp"
 #include "native_api_doubles.hpp"
 #include "present.hpp"
+#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn::application;
@@ -40,11 +41,11 @@ struct Served {
     enum class Plans { configured_only, named };
 
     Served(std::string token, std::size_t tuners, NativeApiFrontend::LogFailures failures = {}, Plans plans_offered = Plans::configured_only)
-        : signal(tuners), api(guide, lineup,
+        : signal(tuners), api(guide, lineup, logos,
               plans_offered == Plans::named ? qvn::delivery::ScanDesk(scans, scans, plans) : qvn::delivery::ScanDesk(scans),
               recordings, std::move(token), signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               NativeApiFrontend::default_signal_pace, std::move(failures),
-              NativeApiFrontend::RouteGroups{std::make_shared<qvn::delivery::ServiceRoutes>(lineup, std::make_shared<qvn::application::SilentDiagnostics>())})
+              NativeApiFrontend::RouteGroups{std::make_shared<qvn::delivery::ServiceRoutes>(lineup, logos, std::make_shared<qvn::application::SilentDiagnostics>())})
     {
         port = api.start("127.0.0.1", 0).value();
     }
@@ -66,6 +67,7 @@ struct Served {
     }
 
     qvn::testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     BandPlanRegistry plans = BandPlanRegistry::embedded();

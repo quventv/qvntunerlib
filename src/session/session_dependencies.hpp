@@ -9,6 +9,7 @@
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
 #include "application/lineup_persistence.hpp"
+#include "application/logo_archive.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/satip_frontend_factory.hpp"
 #include "application/steady_clock.hpp"
@@ -45,6 +46,8 @@ struct SessionDependencies {
     std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends{};
     /// @brief How long a refresh of the guide reads each carrier.
     std::chrono::milliseconds guide_dwell{20000};
+    /// @brief Keeps the images of the logos; none keeps them in memory until the session closes.
+    std::unique_ptr<application::LogoStorage> logo_storage{};
     /// @brief Counts the lines the log failed to write, for the health of the native interface; empty where they are not counted.
     std::function<std::uint64_t()> log_failures{};
 };

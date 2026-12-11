@@ -8,6 +8,8 @@ qvn_add_tests(qvn_application_tests
         channel_numbering_tests.cpp
         decimal_text_tests.cpp
         hex_text_tests.cpp
+        logo_archive_tests.cpp
+        sha256_tests.cpp
         device_passport_tests.cpp
         device_quirks_tests.cpp
         device_selection_tests.cpp

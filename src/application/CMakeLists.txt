@@ -8,6 +8,7 @@ add_library(qvn_application STATIC
     device_quirks.cpp
     device_selection.cpp
     grid_band_plans.cpp
+    logo_archive.cpp
     guide_assembler.cpp
     guide_checkpoint.cpp
     guide_now.cpp

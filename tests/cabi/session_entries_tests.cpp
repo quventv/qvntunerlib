@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -259,4 +260,116 @@ TEST_CASE("A session that threw in a role answers with the status of the C++ int
 
     CHECK(qvn_session_open_channel(session.get(), 3, &stream) == QVN_STATUS_TUNER_FAILED);
     CHECK(stream == nullptr);
+}
+namespace {
+
+std::vector<uint8_t> logo_image(std::size_t size, uint8_t first = 0x89)
+{
+    std::vector<uint8_t> bytes{first, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    bytes.resize(size, 0x22);
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("A logo is set by identity, read back as a snapshot and shown by the channel that carries it", "[cabi][session][logo]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    const auto image = logo_image(120);
+    uint32_t format = 99;
+
+    REQUIRE(qvn_session_logo_set(session.get(), 1, 1, 2, image.data(), image.size(), &format) == QVN_STATUS_OK);
+    CHECK(format == QVN_LOGO_PNG);
+
+    qvn_logo* logo = nullptr;
+    REQUIRE(qvn_session_logo_get(session.get(), 1, 1, 2, &logo) == QVN_STATUS_OK);
+    qvn_logo_info info{};
+    info.struct_size = sizeof info;
+    REQUIRE(qvn_logo_get_info(logo, &info) == QVN_STATUS_OK);
+    CHECK(info.format == QVN_LOGO_PNG);
+    CHECK(info.size == 120);
+    CHECK(std::string(info.content_type) == "image/png");
+    CHECK(std::string(info.version).size() == 32);
+    CHECK(std::vector<uint8_t>(info.bytes, info.bytes + info.size) == image);
+
+    qvn_channels* channels = nullptr;
+    REQUIRE(qvn_session_channels(session.get(), &channels) == QVN_STATUS_OK);
+    int with_logo = 0;
+    for (uint64_t index = 0; index < qvn_channels_count(channels); ++index) {
+        qvn_channel channel{};
+        channel.struct_size = sizeof channel;
+        REQUIRE(qvn_channels_get(channels, index, &channel) == QVN_STATUS_OK);
+        if (channel.has_logo == 0) {
+            CHECK(std::string(channel.logo_version).empty());
+            continue;
+        }
+        ++with_logo;
+        CHECK(channel.service == 2);
+        CHECK(channel.logo_format == QVN_LOGO_PNG);
+        CHECK(channel.logo_size == 120);
+        CHECK(std::string(channel.logo_version) == info.version);
+    }
+    CHECK(with_logo == 1);
+    qvn_channels_destroy(channels);
+    qvn_logo_destroy(logo);
+    qvn_logo_destroy(nullptr);
+}
+
+TEST_CASE("A logo that is absent, refused or removed says so with its own status", "[cabi][session][logo]")
+{
+    const auto session = open_handle(new_state());
+    const auto image = logo_image(64);
+    const std::vector<uint8_t> svg{0x3C, 0x73, 0x76, 0x67};
+    qvn_logo* logo = reinterpret_cast<qvn_logo*>(1);
+
+    CHECK(qvn_session_logo_get(session.get(), 5, 6, 7, &logo) == QVN_STATUS_LOGO_ABSENT);
+    CHECK(logo == nullptr);
+    CHECK(qvn_session_logo_remove(session.get(), 5, 6, 7) == QVN_STATUS_LOGO_ABSENT);
+    CHECK(qvn_session_logo_set(session.get(), 5, 6, 7, svg.data(), svg.size(), nullptr) == QVN_STATUS_LOGO_UNSUPPORTED);
+    CHECK(qvn_session_logo_set(session.get(), 5, 6, 7, image.data(), 0, nullptr) == QVN_STATUS_LOGO_TOO_LARGE);
+    CHECK(qvn_session_logo_set(session.get(), 5, 6, 7, nullptr, 0, nullptr) == QVN_STATUS_LOGO_TOO_LARGE);
+    const auto huge = logo_image(QVN_LOGO_MAX_BYTES + 1);
+    CHECK(qvn_session_logo_set(session.get(), 5, 6, 7, huge.data(), huge.size(), nullptr) == QVN_STATUS_LOGO_TOO_LARGE);
+    CHECK(qvn_session_logo_set(session.get(), 5, 6, 7, image.data(), UINT64_MAX, nullptr) == QVN_STATUS_LOGO_TOO_LARGE);
+    REQUIRE(qvn_session_logo_set(session.get(), 5, 6, 7, image.data(), image.size(), nullptr) == QVN_STATUS_OK);
+    CHECK(qvn_session_logo_remove(session.get(), 5, 6, 7) == QVN_STATUS_OK);
+    CHECK(qvn_session_logo_remove(session.get(), 5, 6, 7) == QVN_STATUS_LOGO_ABSENT);
+}
+
+TEST_CASE("A logo call with a null handle, a null image of a length or an identifier above 65535 is an invalid argument", "[cabi][session][logo]")
+{
+    const auto session = open_handle(new_state());
+    const auto image = logo_image(64);
+    qvn_logo* logo = nullptr;
+    uint32_t format = 77;
+
+    CHECK(qvn_session_logo_get(nullptr, 1, 1, 1, &logo) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_get(session.get(), 1, 1, 1, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_get(session.get(), 65536, 1, 1, &logo) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_get(session.get(), 1, 1, 0xFFFFFFFFu, &logo) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_set(nullptr, 1, 1, 1, image.data(), image.size(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_set(session.get(), 1, 65536, 1, image.data(), image.size(), &format) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(format == 0);
+    CHECK(qvn_session_logo_set(session.get(), 1, 1, 1, nullptr, 10, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_remove(nullptr, 1, 1, 1) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_logo_remove(session.get(), 1, 1, 65536) == QVN_STATUS_INVALID_ARGUMENT);
+    qvn_logo_info info{};
+    CHECK(qvn_logo_get_info(nullptr, &info) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("A logo record is refused for a structure smaller than its first version and written for one of the full size", "[cabi][session][logo]")
+{
+    const auto session = open_handle(new_state());
+    const auto image = logo_image(64);
+    REQUIRE(qvn_session_logo_set(session.get(), 1, 1, 1, image.data(), image.size(), nullptr) == QVN_STATUS_OK);
+    qvn_logo* logo = nullptr;
+    REQUIRE(qvn_session_logo_get(session.get(), 1, 1, 1, &logo) == QVN_STATUS_OK);
+
+    qvn_logo_info small{};
+    small.struct_size = 4;
+    CHECK(qvn_logo_get_info(logo, &small) == QVN_STATUS_INVALID_ARGUMENT);
+    qvn_logo_info exact{};
+    exact.struct_size = sizeof exact;
+    CHECK(qvn_logo_get_info(logo, &exact) == QVN_STATUS_OK);
+    qvn_logo_destroy(logo);
 }

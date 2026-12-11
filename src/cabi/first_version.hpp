@@ -86,6 +86,12 @@ struct FirstVersion<qvn_plan_info> {
     static constexpr std::size_t size = 40;
 };
 
+/// @brief The size of `qvn_logo_info` in the first version: the end of `bytes`.
+template <>
+struct FirstVersion<qvn_logo_info> {
+    static constexpr std::size_t size = 40;
+};
+
 /// @brief Gets where a structure of the first version ends, from its last field.
 /// @tparam Record The structure.
 /// @param offset The offset of its last field.
@@ -110,4 +116,5 @@ static_assert(FirstVersion<qvn_clock_comparison>::size == end_after<qvn_clock_co
 static_assert(FirstVersion<qvn_guide_refresh_status>::size == end_after<qvn_guide_refresh_status>(offsetof(qvn_guide_refresh_status, events), sizeof(qvn_guide_refresh_status::events)));
 static_assert(FirstVersion<qvn_signal_reading>::size == end_after<qvn_signal_reading>(offsetof(qvn_signal_reading, quality), sizeof(qvn_signal_reading::quality)));
 static_assert(FirstVersion<qvn_plan_info>::size == end_after<qvn_plan_info>(offsetof(qvn_plan_info, title), sizeof(qvn_plan_info::title)));
+static_assert(FirstVersion<qvn_logo_info>::size == end_after<qvn_logo_info>(offsetof(qvn_logo_info, bytes), sizeof(qvn_logo_info::bytes)));
 } // namespace qvn::cabi

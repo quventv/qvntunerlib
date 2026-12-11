@@ -946,3 +946,79 @@ static_assert(requires(Session& session) { session.start_scan(qvntuner::Configur
 static_assert(requires(Session& session) { session.start_scan(qvntuner::NamedPlan{"uk"}); });
 static_assert(requires(Session& session, const qvntuner::ScanRequest& request) { session.start_scan(request); });
 static_assert(!std::is_convertible_v<const char*, qvntuner::ScanRequest>, "A text names a plan only through the overload that takes a name.");
+
+namespace {
+
+std::vector<std::uint8_t> logo_png(std::size_t size = 24)
+{
+    std::vector<std::uint8_t> bytes{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+    bytes.resize(size, 0x11);
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("A logo is kept by identity before the service is scanned and shows on the channel once it is", "[session][facade][logo]")
+{
+    const auto state = new_state();
+    auto session = make_session(state);
+    const qvntuner::ChannelIdentity identity{1, 1, 2};
+    const auto stored = session.set_channel_logo(identity, logo_png(80));
+    REQUIRE(stored.has_value());
+    CHECK(stored->format == qvntuner::LogoFormat::png);
+    CHECK(stored->size == 80);
+    CHECK(stored->version.size() == 32);
+    CHECK(session.channels().empty());
+
+    auto restored = make_session(state, three_channels());
+    CHECK_FALSE(restored.find_channel(identity)->logo.has_value());
+    REQUIRE(restored.set_channel_logo(identity, logo_png(80)).has_value());
+    const auto found = restored.find_channel(identity);
+    REQUIRE(found.has_value());
+    REQUIRE(found->logo.has_value());
+    CHECK(found->logo->version == stored->version);
+    const auto listed = restored.channels();
+    CHECK(std::ranges::count_if(listed, [](const qvntuner::Channel& channel) { return channel.logo.has_value(); }) == 1);
+}
+
+TEST_CASE("A logo is read back whole and removed once", "[session][facade][logo]")
+{
+    auto session = make_session(new_state());
+    const qvntuner::ChannelIdentity identity{9, 9, 9};
+    const auto image = logo_png(300);
+    REQUIRE(session.set_channel_logo(identity, image).has_value());
+
+    const auto read = session.channel_logo(identity);
+    REQUIRE(read.has_value());
+    CHECK(read->bytes == image);
+    CHECK(read->info.size == 300);
+    CHECK(session.remove_channel_logo(identity).has_value());
+    CHECK(session.remove_channel_logo(identity).error() == Error::logo_absent);
+    CHECK(session.channel_logo(identity).error() == Error::logo_absent);
+}
+
+TEST_CASE("A logo the archive cannot keep is refused with the error that names why", "[session][facade][logo]")
+{
+    auto session = make_session(new_state());
+    const qvntuner::ChannelIdentity identity{1, 2, 3};
+    const std::vector<std::uint8_t> svg{0x3C, 0x73, 0x76, 0x67, 0x3E};
+
+    CHECK(session.set_channel_logo(identity, svg).error() == Error::logo_unsupported);
+    CHECK(session.set_channel_logo(identity, {}).error() == Error::logo_too_large);
+    CHECK(session.set_channel_logo(identity, logo_png(qvntuner::max_logo_bytes + 1)).error() == Error::logo_too_large);
+    CHECK(session.set_channel_logo(identity, logo_png(qvntuner::max_logo_bytes)).has_value());
+    CHECK(session.channel_logo(identity)->bytes.size() == qvntuner::max_logo_bytes);
+}
+
+TEST_CASE("A session whose archive holds the most logos refuses another service and replaces one it holds", "[session][facade][logo]")
+{
+    auto session = make_session(new_state());
+    for (std::size_t at = 0; at < qvntuner::max_logos; ++at) {
+        REQUIRE(session.set_channel_logo({static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), 1}, logo_png()).has_value());
+    }
+
+    CHECK(session.set_channel_logo({9000, 9000, 9}, logo_png()).error() == Error::logo_store_full);
+    CHECK(session.set_channel_logo({0, 5, 1}, logo_png(40)).has_value());
+    REQUIRE(session.remove_channel_logo({0, 6, 1}).has_value());
+    CHECK(session.set_channel_logo({9000, 9000, 9}, logo_png()).has_value());
+}

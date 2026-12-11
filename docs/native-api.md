@@ -49,4 +49,6 @@ HTTP: 2 s read and keep-alive deadlines; 10 s write deadline. Each frontend has 
 
 Channels are streamed by the HDHomeRun frontend (`/auto/v<number>`, `video/mp2t`; 404 unknown channel, 503 with `X-HDHomeRun-Error: 805 All Tuners In Use`; 503 JSON `tuner.plp_required` or `tuner.plp_unsupported` for a pipe refusal; 409 JSON `tuner.cancelled` when an opening was cancelled). A stream that has delivered nothing for thirty seconds ends. While a scan runs, `lineup_status.json` answers `{"ScanInProgress":1,"Progress":<percent>,"Found":<services>}`.
 
+A request body is at most 65,536 bytes, except the image of `PUT /channels/<number>/logo`, which may hold 262,144; a longer declared length is refused with 413 before the body is read, and a body of no declared length is read up to 262,145 bytes at most.
+
 The code `tuner.failed` also says an internal fault of the session or of the archive of logos; it is the one code for a fault this version does not name. A change to this table is a change of contract: it moves with `tests/contract/*Cases.json`, which Quven reads too, and a breaking one raises the version.

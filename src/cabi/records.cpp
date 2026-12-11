@@ -105,6 +105,26 @@ qvn_channel Records::of(const qvntuner::Channel& channel) const
     record.frequency_hz = channel.frequency_hz;
     record.name = channel.name.c_str();
     record.provider = details.provider.c_str();
+    record.has_logo = flag(channel.logo.has_value());
+    if (channel.logo) {
+        record.logo_format = ValueCodes().of(channel.logo->format);
+        record.logo_size = channel.logo->size;
+        record.logo_version = channel.logo->version.c_str();
+    } else {
+        record.logo_version = "";
+    }
+    return record;
+}
+
+qvn_logo_info Records::of(const qvntuner::Logo& logo) const
+{
+    qvn_logo_info record{};
+    record.struct_size = sizeof(qvn_logo_info);
+    record.format = ValueCodes().of(logo.info.format);
+    record.size = logo.info.size;
+    record.content_type = qvntuner::content_type_of(logo.info.format).data();
+    record.version = logo.info.version.c_str();
+    record.bytes = logo.bytes.data();
     return record;
 }
 

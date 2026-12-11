@@ -16,6 +16,7 @@
 #include "delivery/guide_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
+#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn;
@@ -53,7 +54,7 @@ public:
 
 struct Served {
     Served()
-        : signal(1), api(guide, lineup, scans, recordings, "", signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
+        : signal(1), api(guide, lineup, logos, scans, recordings, "", signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               delivery::NativeApiFrontend::default_signal_pace, {},
               delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, wall, std::make_shared<qvn::application::SilentDiagnostics>())})
     {
@@ -72,6 +73,7 @@ struct Served {
     testing::RecordingDiagnostics diagnostics;
     application::NetworkClock network{wall, diagnostics};
     testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     testing::SettableLineup lineup;
     SettableEvents events;
     testing::ScriptedScans scans;

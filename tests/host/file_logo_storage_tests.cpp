@@ -1,0 +1,220 @@
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <spdlog/sinks/ostream_sink.h>
+
+#include "application/logo_archive.hpp"
+#include "host/file_logo_storage.hpp"
+#include "scratch_path.hpp"
+
+namespace {
+
+using namespace qvn;
+namespace fs = std::filesystem;
+using application::LogoError;
+using application::LogoKind;
+
+std::vector<std::byte> bytes_of(std::initializer_list<std::uint8_t> head, std::size_t size)
+{
+    std::vector<std::byte> bytes;
+    for (const auto each : head) { bytes.push_back(static_cast<std::byte>(each)); }
+    bytes.resize(size, std::byte{0x33});
+    return bytes;
+}
+
+std::vector<std::byte> png(std::size_t size = 32) { return bytes_of({0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, size); }
+std::vector<std::byte> webp(std::size_t size = 32) { return bytes_of({0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50}, size); }
+
+domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
+
+class LogoFolder final {
+public:
+    LogoFolder() : data(qvn::testing::ScratchPath("qvn-logos").path()),
+        logger(std::make_shared<spdlog::logger>("logos", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages)))
+    {
+        if (!fs::create_directory(data)) { throw std::runtime_error("cannot create the data folder of the fixture"); }
+    }
+    ~LogoFolder()
+    {
+        std::error_code ignored;
+        fs::remove_all(data, ignored);
+    }
+    [[nodiscard]] std::unique_ptr<host::FileLogoStorage> storage() const { return std::make_unique<host::FileLogoStorage>(data, logger); }
+    [[nodiscard]] fs::path folder() const { return data / host::FileLogoStorage::folder_name; }
+    void put(const std::string& name, const std::vector<std::byte>& bytes) const
+    {
+        fs::create_directories(folder());
+        std::ofstream(folder() / name, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    [[nodiscard]] std::set<std::string> names() const
+    {
+        std::set<std::string> found;
+        std::error_code ignored;
+        for (const auto& entry : fs::directory_iterator(folder(), ignored)) { found.insert(entry.path().filename().string()); }
+        return found;
+    }
+
+    fs::path data;
+    std::ostringstream messages;
+    std::shared_ptr<spdlog::logger> logger;
+};
+
+} // namespace
+
+TEST_CASE("A data folder with no logos lists nothing and makes no folder", "[logo][host]")
+{
+    const LogoFolder folder;
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    CHECK(storage.list()->empty());
+    CHECK_FALSE(fs::exists(folder.folder()));
+    CHECK(storage.read(service(1), LogoKind::png).error() == LogoError::absent);
+    CHECK(storage.remove(service(1)).error() == LogoError::absent);
+}
+
+TEST_CASE("A logo is a file named by the identity of its service and the extension of its format", "[logo][host]")
+{
+    const LogoFolder folder;
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    REQUIRE(storage.write(service(1551), LogoKind::png, png(100)).has_value());
+
+    CHECK(folder.names() == std::set<std::string>{"8572.203.1551.png"});
+    CHECK(storage.read(service(1551), LogoKind::png).value() == png(100));
+    const auto listed = storage.list().value();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].service == service(1551));
+    CHECK(listed[0].kind == LogoKind::png);
+    CHECK(listed[0].size == 100);
+}
+
+TEST_CASE("Replacing a logo with another format leaves the one file and no temporary", "[logo][host]")
+{
+    const LogoFolder folder;
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+    REQUIRE(storage.write(service(1), LogoKind::png, png()).has_value());
+    REQUIRE(storage.write(service(1), LogoKind::webp, webp(60)).has_value());
+
+    CHECK(folder.names() == std::set<std::string>{"8572.203.1.webp"});
+    CHECK(storage.read(service(1), LogoKind::png).error() == LogoError::absent);
+    CHECK(storage.read(service(1), LogoKind::webp)->size() == 60);
+}
+
+TEST_CASE("Replacing a logo with the same format changes the bytes whole", "[logo][host]")
+{
+    const LogoFolder folder;
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+    REQUIRE(storage.write(service(1), LogoKind::png, png(10)).has_value());
+    REQUIRE(storage.write(service(1), LogoKind::png, png(500)).has_value());
+
+    CHECK(storage.read(service(1), LogoKind::png).value() == png(500));
+    CHECK(folder.names().size() == 1);
+}
+
+TEST_CASE("Files that are no logo are left alone and never listed", "[logo][host]")
+{
+    const LogoFolder folder;
+    folder.put("readme.txt", png());
+    folder.put("1.2.3.svg", png());
+    // A leading zero would name one service twice.
+    folder.put("01.2.3.png", png());
+    folder.put("1.2.png", png());
+    folder.put("a.b.c.png", png());
+    folder.put("999999.1.1.png", png());
+    folder.put("65536.1.1.png", png());
+    folder.put("1.2.3.png.tmp", png());
+    folder.put("1.2.3.PNG", png());
+    fs::create_directories(folder.folder() / "4.5.6.png");
+    folder.put("7.8.9.webp", webp(44));
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    const auto listed = storage.list().value();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].service == domain::ServiceIdentity{7, 8, domain::ServiceId(9)});
+    CHECK(listed[0].size == 44);
+    CHECK(folder.names().size() == 11);
+}
+
+TEST_CASE("A file larger than a logo may be is a storage fault and is not read", "[logo][host]")
+{
+    const LogoFolder folder;
+    folder.put("1.2.3.png", png(application::LogoKinds::most_bytes + 100));
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    CHECK(storage.read({1, 2, domain::ServiceId(3)}, LogoKind::png).error() == LogoError::storage);
+}
+
+TEST_CASE("Removing a logo takes every file of the service and no other", "[logo][host]")
+{
+    const LogoFolder folder;
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+    REQUIRE(storage.write(service(1), LogoKind::png, png()).has_value());
+    REQUIRE(storage.write(service(2), LogoKind::png, png()).has_value());
+    folder.put("8572.203.1.jpg", png());
+
+    REQUIRE(storage.remove(service(1)).has_value());
+
+    CHECK(folder.names() == std::set<std::string>{"8572.203.2.png"});
+    CHECK(storage.remove(service(1)).error() == LogoError::absent);
+}
+
+TEST_CASE("The logos an archive set are there when the next session opens the same folder", "[logo][host]")
+{
+    const LogoFolder folder;
+    std::string version;
+    {
+        application::LogoArchive archive(folder.storage());
+        version = archive.set(service(1), png(300))->version;
+        REQUIRE(archive.set(service(2), webp(80)).has_value());
+        REQUIRE(archive.remove(service(2)).has_value());
+    }
+    application::LogoArchive reopened(folder.storage());
+
+    CHECK(reopened.info(service(1))->version == version);
+    CHECK(reopened.get(service(1))->bytes == png(300));
+    CHECK_FALSE(reopened.info(service(2)).has_value());
+}
+
+TEST_CASE("A data folder that is a file makes every write a storage fault and loses nothing", "[logo][host]")
+{
+    const LogoFolder folder;
+    std::ofstream(folder.data / host::FileLogoStorage::folder_name) << "not a folder";
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    CHECK(storage.write(service(1), LogoKind::png, png()).error() == LogoError::storage);
+    CHECK(storage.list().error() == LogoError::storage);
+    CHECK(fs::is_regular_file(folder.folder()));
+}
+
+TEST_CASE("The log never carries a path, an identity or a name", "[logo][host]")
+{
+    const LogoFolder folder;
+    std::ofstream(folder.data / host::FileLogoStorage::folder_name) << "not a folder";
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+    (void)storage.write(service(1551), LogoKind::png, png());
+    (void)storage.list();
+    folder.logger->flush();
+
+    const auto text = folder.messages.str();
+    CHECK(text.find(folder.data.string()) == std::string::npos);
+    CHECK(text.find("1551") == std::string::npos);
+    CHECK(text.find("8572") == std::string::npos);
+}

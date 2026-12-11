@@ -1,0 +1,324 @@
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include "../support/precondition_trap.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "delivery/logo_routes.hpp"
+#include "delivery/native_api_frontend.hpp"
+#include "delivery/service_routes.hpp"
+#include "memory_logos.hpp"
+#include "native_api_doubles.hpp"
+#include "settable_lineup.hpp"
+
+using namespace qvn;
+using application::NumberedService;
+using application::ScannedService;
+using domain::ServiceId;
+
+namespace {
+
+constexpr const char* secret = "0123456789abcdef0123";
+
+std::string png(std::size_t size = 40)
+{
+    std::string bytes("\x89PNG\r\n\x1a\n", 8);
+    bytes.resize(size, 'x');
+    return bytes;
+}
+
+std::string jpeg(std::size_t size = 40)
+{
+    std::string bytes("\xFF\xD8\xFF\xE0", 4);
+    bytes.resize(size, 'y');
+    return bytes;
+}
+
+struct Served {
+    explicit Served(std::string token = secret)
+        : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::make_shared<application::SilentDiagnostics>(),
+              delivery::NativeApiFrontend::default_signal_pace, {},
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::ServiceRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>()),
+                  std::make_shared<delivery::LogoRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>())})
+    {
+        lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1},
+            NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Rai 2"}, 2}};
+        port = api.start("127.0.0.1", 0).value();
+    }
+
+    [[nodiscard]] httplib::Client client() const
+    {
+        httplib::Client connection("127.0.0.1", port);
+        connection.set_read_timeout(5, 0);
+        connection.set_write_timeout(5, 0);
+        return connection;
+    }
+    [[nodiscard]] static httplib::Headers authorized() { return {{"Authorization", std::string("Bearer ") + secret}}; }
+
+    testing::SettableGuide guide;
+    application::LogoArchive logos = testing::memory_logos();
+    testing::SettableLineup lineup;
+    testing::ScriptedScans scans;
+    application::SignalBoard signal;
+    testing::SettableDevices devices;
+    application::DisabledRecordingLeases recordings;
+    delivery::NativeApiFrontend api;
+    std::uint16_t port = 0;
+};
+
+constexpr const char* logo_path = "/api/v1/channels/1/logo";
+
+} // namespace
+
+TEST_CASE("A logo is set with the token and served to anyone with its validators", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    const auto image = png(300);
+
+    const auto put = client.Put(logo_path, Served::authorized(), image, "application/octet-stream");
+    REQUIRE(put);
+    REQUIRE(put->status == 200);
+    const auto stored = nlohmann::json::parse(put->body);
+    CHECK(stored.at("contentType") == "image/png");
+    CHECK(stored.at("size") == 300);
+    const std::string version = stored.at("version");
+    CHECK(version.size() == 32);
+
+    const auto get = client.Get(logo_path);
+    REQUIRE(get);
+    CHECK(get->status == 200);
+    CHECK(get->body == image);
+    CHECK(get->get_header_value("Content-Type") == "image/png");
+    CHECK(get->get_header_value("ETag") == "\"" + version + "\"");
+    CHECK(get->get_header_value("Cache-Control") == "max-age=86400");
+    CHECK(get->get_header_value("X-Content-Type-Options") == "nosniff");
+}
+
+TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in any of its forms", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(), "image/png")->body);
+    const std::string tag = "\"" + stored.at("version").get<std::string>() + "\"";
+
+    for (const std::string& header : {tag, "W/" + tag, "\"other\", " + tag, "*", " " + tag + " ,\"x\""}) {
+        INFO(header);
+        const auto reply = client.Get(logo_path, {{"If-None-Match", header}});
+        REQUIRE(reply);
+        CHECK(reply->status == 304);
+        CHECK(reply->body.empty());
+        CHECK(reply->get_header_value("ETag") == tag);
+    }
+    for (const std::string& header : {std::string("\"stale\""), std::string("\"\""), std::string(""), tag.substr(0, tag.size() - 2) + "\""}) {
+        INFO(header);
+        const auto reply = client.Get(logo_path, {{"If-None-Match", header}});
+        REQUIRE(reply);
+        CHECK(reply->status == 200);
+    }
+}
+
+TEST_CASE("The line-up and the channel name the logo of a service, and null once it is removed", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), jpeg(), "image/jpeg")->body);
+
+    const auto listed = nlohmann::json::parse(client.Get("/api/v1/lineup")->body);
+    CHECK(listed.at(0).at("logo") == nlohmann::json{{"version", stored.at("version")}, {"contentType", "image/jpeg"}});
+    CHECK(listed.at(1).at("logo").is_null());
+    CHECK(nlohmann::json::parse(client.Get("/api/v1/channels/1")->body).at("logo") == listed.at(0).at("logo"));
+
+    const auto removed = client.Delete(logo_path, Served::authorized());
+    REQUIRE(removed);
+    CHECK(removed->status == 204);
+    CHECK(nlohmann::json::parse(client.Get("/api/v1/lineup")->body).at(0).at("logo").is_null());
+    CHECK(client.Get(logo_path)->status == 404);
+}
+
+TEST_CASE("A request that changes a logo needs the token, and a host with none refuses it", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+
+    CHECK(client.Put(logo_path, png(), "image/png")->status == 401);
+    CHECK(client.Put(logo_path, {{"Authorization", "Bearer wrong-wrong-wrong-wrong"}}, png(), "image/png")->status == 401);
+    CHECK(client.Delete(logo_path)->status == 401);
+    CHECK(client.Get(logo_path)->status == 404);
+
+    Served open("");
+    auto bare = open.client();
+    const auto refused = bare.Put(logo_path, png(), "image/png");
+    REQUIRE(refused);
+    CHECK(refused->status == 403);
+    CHECK(refused->body == R"({"code":"logo.disabled"})");
+    CHECK(bare.Delete(logo_path)->status == 403);
+    CHECK_FALSE(open.logos.info({8572, 203, ServiceId(1551)}).has_value());
+}
+
+TEST_CASE("A path that names no channel is refused before any logo is looked for", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+
+    for (const char* path : {"/api/v1/channels/one/logo", "/api/v1/channels/0/logo", "/api/v1/channels/99999999999/logo", "/api/v1/channels/-1/logo"}) {
+        INFO(path);
+        const auto reply = client.Get(path);
+        REQUIRE(reply);
+        CHECK(reply->status == 400);
+        CHECK(reply->body == R"({"code":"channel.invalid"})");
+    }
+    const auto unknown = client.Get("/api/v1/channels/999/logo");
+    CHECK(unknown->status == 404);
+    CHECK(unknown->body == R"({"code":"channel.unknown"})");
+    CHECK(client.Put("/api/v1/channels/999/logo", Served::authorized(), png(), "image/png")->status == 404);
+    CHECK(client.Delete("/api/v1/channels/999/logo", Served::authorized())->status == 404);
+    const auto absent = client.Get("/api/v1/channels/2/logo");
+    CHECK(absent->status == 404);
+    CHECK(absent->body == R"({"code":"logo.absent"})");
+    CHECK(client.Delete("/api/v1/channels/2/logo", Served::authorized())->body == R"({"code":"logo.absent"})");
+    CHECK(client.Get("/api/v1/channels/1/logo/extra")->status == 404);
+}
+
+TEST_CASE("An image the archive cannot keep is refused with its own status and changes nothing", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    const auto kept = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(60), "image/png")->body);
+
+    const auto svg = client.Put(logo_path, Served::authorized(), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>", "image/png");
+    REQUIRE(svg);
+    CHECK(svg->status == 415);
+    CHECK(svg->body == R"({"code":"logo.unsupported"})");
+    CHECK(client.Put(logo_path, Served::authorized(), "GIF89a....", "image/gif")->status == 415);
+    CHECK(client.Put(logo_path, Served::authorized(), "\x89PNG", "image/png")->status == 415);
+    const auto empty = client.Put(logo_path, Served::authorized(), "", "image/png");
+    REQUIRE(empty);
+    CHECK(empty->status == 413);
+    CHECK(empty->body == R"({"code":"logo.too_large"})");
+
+    const auto after = client.Get(logo_path);
+    CHECK(after->get_header_value("ETag") == "\"" + kept.at("version").get<std::string>() + "\"");
+}
+
+TEST_CASE("An image of the largest size is kept, past the ordinary body limit, and one byte more is refused", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+
+    const auto largest = client.Put(logo_path, Served::authorized(), png(application::LogoKinds::most_bytes), "image/png");
+    REQUIRE(largest);
+    CHECK(largest->status == 200);
+    CHECK(client.Get(logo_path)->body.size() == application::LogoKinds::most_bytes);
+    CHECK(client.Put(logo_path, Served::authorized(), png(100 * 1024), "image/png")->status == 200);
+
+    const auto over = client.Put(logo_path, Served::authorized(), png(application::LogoKinds::most_bytes + 1), "image/png");
+    // The reply may be lost to the connection the server closes without reading the body.
+    if (over) {
+        CHECK(over->status == 413);
+        CHECK(over->body == R"({"code":"logo.too_large"})");
+    }
+    CHECK(client.Get(logo_path)->body.size() == 100 * 1024);
+}
+
+TEST_CASE("A body over the ordinary limit is still refused on a route that takes no image", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+
+    const auto scan = client.Post("/api/v1/scan", Served::authorized(), std::string(100 * 1024, ' '), "application/json");
+    if (scan) { CHECK(scan->status == 413); }
+    CHECK(client.Get("/api/v1/health")->status == 200);
+}
+
+TEST_CASE("A full archive refuses the logo of another service with 409 and still replaces one it holds", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    const auto nth = [](std::size_t at) { return domain::ServiceIdentity{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), ServiceId(1)}; };
+    const auto image = png();
+    const auto bytes = std::as_bytes(std::span(image));
+    for (std::size_t at = 0; at < application::LogoCatalogue::most_logos - 1; ++at) { REQUIRE(served.logos.set(nth(at), bytes).has_value()); }
+    REQUIRE(client.Put(logo_path, Served::authorized(), png(), "image/png")->status == 200);
+
+    const auto full = client.Put("/api/v1/channels/2/logo", Served::authorized(), png(), "image/png");
+    CHECK(full->status == 409);
+    CHECK(full->body == R"({"code":"logo.store_full"})");
+    CHECK(client.Put(logo_path, Served::authorized(), jpeg(), "image/jpeg")->status == 200);
+    CHECK(client.Delete(logo_path, Served::authorized())->status == 204);
+    CHECK(client.Put("/api/v1/channels/2/logo", Served::authorized(), png(), "image/png")->status == 200);
+}
+
+TEST_CASE("A logo stays in the archive when its service leaves the line-up", "[delivery][logo]")
+{
+    Served served;
+    auto client = served.client();
+    REQUIRE(client.Put(logo_path, Served::authorized(), png(), "image/png")->status == 200);
+    {
+        const std::scoped_lock lock(served.lineup.mutex);
+        served.lineup.listed.clear();
+    }
+
+    CHECK(client.Get(logo_path)->status == 404);
+    CHECK(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+    {
+        const std::scoped_lock lock(served.lineup.mutex);
+        served.lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 7}};
+    }
+    CHECK(client.Get("/api/v1/channels/7/logo")->status == 200);
+}
+
+TEST_CASE("A read made while the logo is replaced gets one image or the other, never a mixture", "[delivery][logo][concurrency]")
+{
+    Served served;
+    const auto first = png(5000);
+    const auto second = jpeg(7000);
+    REQUIRE(served.client().Put(logo_path, Served::authorized(), first, "image/png")->status == 200);
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0};
+
+    std::vector<std::jthread> threads;
+    for (int reader = 0; reader < 3; ++reader) {
+        threads.emplace_back([&] {
+            auto client = served.client();
+            while (!stop) {
+                const auto reply = client.Get(logo_path);
+                if (reply && reply->status == 200 && reply->body != first && reply->body != second) { ++torn; }
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        auto client = served.client();
+        for (int round = 0; round < 60; ++round) { (void)client.Put(logo_path, Served::authorized(), round % 2 == 0 ? second : first, "application/octet-stream"); }
+        stop = true;
+    });
+    threads.clear();
+
+    CHECK(torn == 0);
+}
+
+TEST_CASE("The routes are the ones the contract names and the upload check reads only a put of a logo path", "[delivery][logo]")
+{
+    Served served;
+    const auto request_for = [](const char* method, const char* path) {
+        httplib::Request request;
+        request.method = method;
+        request.path = path;
+        return request;
+    };
+    CHECK(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo")));
+    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("GET", "/api/v1/channels/1/logo")));
+    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels//logo")));
+    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/2/logo")));
+    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo/")));
+    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/logo")));
+    CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
+}

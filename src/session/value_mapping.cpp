@@ -4,6 +4,9 @@
 #include "domain/event_vocabulary.hpp"
 #include "session/error_mapping.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -74,6 +77,37 @@ qvntuner::Channel ValueMapping::of(const application::Channel& channel) const
     const auto& service = channel.numbered.service;
     return qvntuner::Channel{channel.numbered.number, service.name, service.original_network, service.transport_stream,
         service.service.value(), channel.carrier ? channel.carrier->frequency().hertz() : 0, of(service.details)};
+}
+
+qvntuner::Channel ValueMapping::of(const application::Channel& channel, const application::LogoCatalogue& logos) const
+{
+    auto mapped = of(channel);
+    const auto& service = channel.numbered.service;
+    if (const auto held = logos.info({service.original_network, service.transport_stream, service.service})) { mapped.logo = of(*held); }
+    return mapped;
+}
+
+// The limits of the archive are the ones the public interface states.
+static_assert(application::LogoKinds::most_bytes == qvntuner::max_logo_bytes);
+static_assert(application::LogoCatalogue::most_logos == qvntuner::max_logos);
+
+qvntuner::LogoFormat ValueMapping::of(application::LogoKind kind) const noexcept
+{
+    switch (kind) {
+    case application::LogoKind::png: return qvntuner::LogoFormat::png;
+    case application::LogoKind::jpeg: return qvntuner::LogoFormat::jpeg;
+    case application::LogoKind::webp: return qvntuner::LogoFormat::webp;
+    }
+    std::unreachable();
+}
+
+qvntuner::LogoInfo ValueMapping::of(const application::LogoInfo& info) const { return {of(info.kind), info.size, info.version}; }
+
+qvntuner::Logo ValueMapping::of(application::StoredLogo&& logo) const
+{
+    std::vector<std::uint8_t> bytes(logo.bytes.size());
+    std::ranges::transform(logo.bytes, bytes.begin(), [](std::byte each) { return std::to_integer<std::uint8_t>(each); });
+    return {of(logo.info), std::move(bytes)};
 }
 
 qvntuner::ServiceKind ValueMapping::of(domain::ServiceKind value) const noexcept

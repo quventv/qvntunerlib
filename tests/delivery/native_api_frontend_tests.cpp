@@ -17,6 +17,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
 #include "recording_diagnostics.hpp"
+#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using qvn::delivery::NativeApiFrontend;
@@ -28,12 +29,13 @@ constexpr const char* secret = "0123456789abcdef";
 struct Served {
     explicit Served(std::string token = secret,
         std::shared_ptr<qvn::application::Diagnostics> diagnostics = std::make_shared<qvn::application::SilentDiagnostics>())
-        : api(guide, lineup, scans, recordings, std::move(token), signal, devices, std::move(diagnostics), std::chrono::milliseconds(5))
+        : api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::move(diagnostics), std::chrono::milliseconds(5))
     {
         port = api.start("127.0.0.1", 0).value();
     }
 
     qvn::testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::application::SignalBoard signal{2};
@@ -100,8 +102,8 @@ TEST_CASE("The line-up is listed with each channel's identity, and its names esc
     const auto empty = client.Get("/api/v1/lineup");
 
     REQUIRE(listed);
-    CHECK(listed->body == R"([{"number":1,"name":"Rai \"1\"\u000a","originalNetwork":8572,"transportStream":203,"service":1551,"kind":"unclassified","provider":"","scrambled":null,"highDefinition":null},)"
-        R"({"number":2,"name":"Rai 2","originalNetwork":8572,"transportStream":203,"service":1552,"kind":"television","provider":"Rai \"S\"","scrambled":false,"highDefinition":true}])");
+    CHECK(listed->body == R"([{"number":1,"name":"Rai \"1\"\u000a","originalNetwork":8572,"transportStream":203,"service":1551,"kind":"unclassified","provider":"","scrambled":null,"highDefinition":null,"logo":null},)"
+        R"({"number":2,"name":"Rai 2","originalNetwork":8572,"transportStream":203,"service":1552,"kind":"television","provider":"Rai \"S\"","scrambled":false,"highDefinition":true,"logo":null}])");
     REQUIRE(empty);
     CHECK(empty->body == "[]");
 }
@@ -393,11 +395,12 @@ TEST_CASE("An unavailable signal event provider ends only the affected HTTP resp
         }
     } signal;
     qvn::testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
-    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>());
+    NativeApiFrontend api(guide, lineup, logos, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>());
     const auto port = api.start("127.0.0.1", 0);
     REQUIRE(port);
     httplib::Client client("127.0.0.1", *port);
@@ -432,12 +435,13 @@ TEST_CASE("A route group is served beside the native routes, asks for the token 
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     diagnostics->take_from(qvn::application::DiagnosticLevel::trace);
     qvn::testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::application::SignalBoard signal{1};
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
-    NativeApiFrontend api(guide, lineup, scans, recordings, secret, signal, devices, diagnostics, std::chrono::milliseconds(5), {},
+    NativeApiFrontend api(guide, lineup, logos, scans, recordings, secret, signal, devices, diagnostics, std::chrono::milliseconds(5), {},
         {std::make_shared<ProbeGroup>()});
     httplib::Client client("127.0.0.1", api.start("127.0.0.1", 0).value());
 
@@ -467,13 +471,14 @@ TEST_CASE("A route group is served beside the native routes, asks for the token 
 TEST_CASE("A null route group is refused when the frontend is made", "[delivery][api][group]")
 {
     qvn::testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::application::SignalBoard signal{1};
     qvn::testing::SettableDevices devices;
     qvn::application::DisabledRecordingLeases recordings;
 
-    CHECK_THROWS_AS(NativeApiFrontend(guide, lineup, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
+    CHECK_THROWS_AS(NativeApiFrontend(guide, lineup, logos, scans, recordings, secret, signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
         std::chrono::milliseconds(5), {}, {nullptr}), std::invalid_argument);
 }
 

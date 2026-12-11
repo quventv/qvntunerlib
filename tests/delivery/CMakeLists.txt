@@ -6,6 +6,7 @@ qvn_add_tests(qvn_delivery_tests
         guide_documents_tests.cpp
         guide_refresh_routes_tests.cpp
         json_reply_tests.cpp
+        logo_routes_tests.cpp
         token_gate_tests.cpp
         guide_routes_tests.cpp
         device_passport_cases_tests.cpp

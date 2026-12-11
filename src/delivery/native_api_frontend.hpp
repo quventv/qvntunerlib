@@ -13,6 +13,7 @@
 #include "application/device_inventory.hpp"
 #include "application/guide_source.hpp"
 #include "application/lineup_source.hpp"
+#include "application/logo_archive.hpp"
 #include "application/recording_leases.hpp"
 #include "application/signal_board.hpp"
 #include "delivery/delivery_frontend.hpp"
@@ -41,6 +42,7 @@ public:
     /// @brief Initializes the frontend.
     /// @param guide The guide served; it outlives this object.
     /// @param lineup The line-up served; it outlives this object.
+    /// @param logos Says which logo each channel of the line-up has; it outlives this object.
     /// @param scans The roles that start and describe scans; the roles it holds outlive this object.
     /// @param recordings The recording lease role; it outlives this object.
     /// @param token The secret a request that changes state carries; when empty such requests are refused.
@@ -51,7 +53,7 @@ public:
     /// @param log_failures The optional reader of the host's logger failure count.
     /// @param groups The route groups of other areas; none may be null.
     /// @exception std::invalid_argument A group is null.
-    NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, ScanDesk scans, application::RecordingLeases& recordings,
+    NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, const application::LogoCatalogue& logos, ScanDesk scans, application::RecordingLeases& recordings,
         std::string token, const application::SignalReadings& signal, const application::DeviceInventory& devices,
         std::shared_ptr<application::Diagnostics> diagnostics,
         std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
@@ -68,6 +70,12 @@ protected:
 
     /// @inheritdoc
     [[nodiscard]] std::string_view log_route(const httplib::Request& request) const override;
+
+    /// @inheritdoc
+    [[nodiscard]] std::size_t body_limit(const httplib::Request& request) const noexcept override;
+
+    /// @inheritdoc
+    void refuse_oversized(const httplib::Request& request, httplib::Response& response) const override;
 
 private:
     [[nodiscard]] bool permits_recordings(const httplib::Request& request, httplib::Response& response) const;
@@ -91,6 +99,7 @@ private:
 
     const application::GuideSource& guide_;
     const application::LineupSource& lineup_;
+    const application::LogoCatalogue& logos_;
     ScanDesk scans_;
     application::RecordingLeases& recordings_;
     BearerToken token_;

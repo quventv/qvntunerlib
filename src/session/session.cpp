@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <span>
 #include <utility>
 
 #include "application/guide_now.hpp"
@@ -16,6 +17,18 @@ using qvn::session::ErrorMapping;
 using qvn::session::FaultBoundary;
 using qvn::session::ValueMapping;
 
+namespace {
+
+/// @brief Gets the identity a service is kept under in the archive of logos.
+/// @param identity The identity of the public interface.
+/// @return The identity of the domain.
+qvn::domain::ServiceIdentity service_of(const ChannelIdentity& identity) noexcept
+{
+    return {identity.original_network, identity.transport_stream, qvn::domain::ServiceId(identity.service)};
+}
+
+} // namespace
+
 Session::Session(std::shared_ptr<State> state) noexcept : state_(std::move(state)) {}
 
 Session::Session(Session&& other) noexcept = default;
@@ -29,7 +42,7 @@ std::vector<Channel> Session::channels() const
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).falling_back("line-up read", std::vector<Channel>{}, [this] {
         std::vector<Channel> listed;
-        for (const auto& channel : state_->lineup.snapshot()) { listed.push_back(ValueMapping().of(channel)); }
+        for (const auto& channel : state_->lineup.snapshot()) { listed.push_back(ValueMapping().of(channel, state_->logos)); }
         std::ranges::sort(listed, {}, &Channel::number);
         return listed;
     });
@@ -102,10 +115,44 @@ std::expected<Channel, Error> Session::find_channel(const ChannelIdentity& ident
             const auto& service = channel.numbered.service;
             const bool same = service.original_network == identity.original_network && service.transport_stream == identity.transport_stream &&
                 service.service.value() == identity.service;
-            if (same && (!found || channel.numbered.number < found->number)) { found = ValueMapping().of(channel); }
+            if (same && (!found || channel.numbered.number < found->number)) { found = ValueMapping().of(channel, state_->logos); }
         }
         if (!found) { return std::unexpected(Error::unknown_channel); }
         return std::move(*found);
+    });
+}
+
+std::expected<Logo, Error> Session::channel_logo(const ChannelIdentity& identity) const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("logo reading", Error::tuner_failed, [&]() -> std::expected<Logo, Error> {
+        auto held = state_->logos.get(service_of(identity));
+        if (!held) { return std::unexpected(ErrorMapping().of(held.error())); }
+        return ValueMapping().of(std::move(*held));
+    });
+}
+
+std::expected<LogoInfo, Error> Session::set_channel_logo(const ChannelIdentity& identity, std::span<const std::uint8_t> image)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("logo storing", Error::tuner_failed, [&]() -> std::expected<LogoInfo, Error> {
+        const auto bytes = std::as_bytes(image);
+        const auto stored = state_->logos.set(service_of(identity), bytes);
+        if (!stored) {
+            state_->diagnostics->info("session.logo_refused", "A logo was refused: {}.", qvn::application::code_of(stored.error()));
+            return std::unexpected(ErrorMapping().of(stored.error()));
+        }
+        return ValueMapping().of(*stored);
+    });
+}
+
+std::expected<void, Error> Session::remove_channel_logo(const ChannelIdentity& identity)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("logo removal", Error::tuner_failed, [&]() -> std::expected<void, Error> {
+        const auto removed = state_->logos.remove(service_of(identity));
+        if (!removed) { return std::unexpected(ErrorMapping().of(removed.error())); }
+        return {};
     });
 }
 

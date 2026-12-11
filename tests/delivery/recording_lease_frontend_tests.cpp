@@ -12,6 +12,7 @@
 #include "recording_diagnostics.hpp"
 
 #include "loopback_http_peer.hpp"
+#include "memory_logos.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/recording_lease_documents.hpp"
@@ -130,7 +131,7 @@ private:
 
 struct Rig {
     explicit Rig(std::string secret)
-        : api(guide, lineup, scans, recordings, std::move(secret), signal, devices, diagnostics),
+        : api(guide, lineup, logos, scans, recordings, std::move(secret), signal, devices, diagnostics),
           hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, diagnostics)
     {
         diagnostics->take_from(qvn::application::DiagnosticLevel::debug);
@@ -148,6 +149,7 @@ struct Rig {
     }
     Guide guide;
     Lineup lineup;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     Scans scans;
     SignalBoard signal{1};
     Devices devices;

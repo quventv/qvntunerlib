@@ -12,6 +12,7 @@
 #include "application/guide_refresh.hpp"
 #include "application/network_clock.hpp"
 #include "application/lineup.hpp"
+#include "application/logo_archive.hpp"
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
@@ -19,6 +20,7 @@
 #include "domain/service_component.hpp"
 #include "domain/service_details.hpp"
 #include "qvntuner/guide.hpp"
+#include "qvntuner/logo.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/service.hpp"
@@ -35,6 +37,27 @@ public:
     /// @param channel The channel with its carrier.
     /// @return The public channel; a channel with no carrier has frequency zero.
     [[nodiscard]] qvntuner::Channel of(const application::Channel& channel) const;
+
+    /// @brief Maps a channel of the line-up with the logo the catalogue holds for its service.
+    /// @param channel The channel with its carrier.
+    /// @param logos The catalogue of the logos.
+    /// @return The public channel, whose `logo` is empty when the catalogue holds none.
+    [[nodiscard]] qvntuner::Channel of(const application::Channel& channel, const application::LogoCatalogue& logos) const;
+
+    /// @brief Maps the format of a logo.
+    /// @param kind The format.
+    /// @return The public format.
+    [[nodiscard]] qvntuner::LogoFormat of(application::LogoKind kind) const noexcept;
+
+    /// @brief Maps what the archive says of a logo.
+    /// @param info The information.
+    /// @return The public information.
+    [[nodiscard]] qvntuner::LogoInfo of(const application::LogoInfo& info) const;
+
+    /// @brief Maps a logo with its image.
+    /// @param logo The logo; its image is moved.
+    /// @return The public logo.
+    [[nodiscard]] qvntuner::Logo of(application::StoredLogo&& logo) const;
 
     /// @brief Maps a plan of the plan table with what is known of it.
     /// @param summary The summary of the plan.

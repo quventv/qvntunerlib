@@ -31,6 +31,16 @@ std::uint32_t ValueCodes::of(qvntuner::RunningStatus status) const noexcept
     std::unreachable();
 }
 
+std::uint32_t ValueCodes::of(qvntuner::LogoFormat format) const noexcept
+{
+    switch (format) {
+    case qvntuner::LogoFormat::png: return QVN_LOGO_PNG;
+    case qvntuner::LogoFormat::jpeg: return QVN_LOGO_JPEG;
+    case qvntuner::LogoFormat::webp: return QVN_LOGO_WEBP;
+    }
+    std::unreachable();
+}
+
 std::uint32_t ValueCodes::of(ScanOrigin origin) const noexcept
 {
     switch (origin) {

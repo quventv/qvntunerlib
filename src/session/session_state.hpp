@@ -19,6 +19,7 @@
 #include "application/lineup.hpp"
 #include "application/lineup_carriers.hpp"
 #include "application/lineup_guide.hpp"
+#include "application/logo_archive.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/network_clock.hpp"
 #include "application/scan_job.hpp"
@@ -65,9 +66,9 @@ struct qvntuner::Session::State {
     [[nodiscard]] std::expected<void, Error> start_named_scan(std::string_view name);
 
     /// @brief Starts the scan of carriers a caller chose, each its own group in the order given, which never resumes one.
-    /// @param carriers The checked carriers.
+    /// @param chosen The checked carriers.
     /// @return Nothing once under way, or the reason it did not start.
-    [[nodiscard]] std::expected<void, Error> start_chosen_carriers(const ChosenCarriers& carriers);
+    [[nodiscard]] std::expected<void, Error> start_chosen_carriers(const ChosenCarriers& chosen);
 
     /// @brief A plan a scan is started over and what the request that chose it named.
     struct ChosenPlan {
@@ -99,6 +100,7 @@ struct qvntuner::Session::State {
     std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
     std::chrono::milliseconds lock_wait;
+    qvn::application::LogoArchive logos;
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
     std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
     qvn::application::Lineup lineup;

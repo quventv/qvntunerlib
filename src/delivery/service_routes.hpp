@@ -7,6 +7,7 @@
 #include "application/diagnostics.hpp"
 
 #include "application/lineup_source.hpp"
+#include "application/logo_archive.hpp"
 #include "delivery/route_group.hpp"
 
 namespace qvn::delivery {
@@ -16,9 +17,10 @@ class ServiceRoutes final : public RouteGroup {
 public:
     /// @brief Makes the routes.
     /// @param lineup The line-up served; it outlives this object.
+    /// @param logos Says which logo each channel has; it outlives this object.
     /// @param diagnostics The port refusals are written to.
     /// @pre The port is not null.
-    ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<application::Diagnostics> diagnostics);
+    ServiceRoutes(const application::LineupSource& lineup, const application::LogoCatalogue& logos, std::shared_ptr<application::Diagnostics> diagnostics);
 
     /// @brief Mounts `GET /api/v1/channels/<number>` and `GET /api/v1/channels?service=<onid>.<tsid>.<sid>`.
     /// @param server The server of the native interface.
@@ -30,6 +32,7 @@ public:
 
 private:
     const application::LineupSource& lineup_;
+    const application::LogoCatalogue& logos_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

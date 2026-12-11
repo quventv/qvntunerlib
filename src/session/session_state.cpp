@@ -13,6 +13,19 @@
 
 namespace qvntuner {
 
+namespace {
+
+/// @brief Takes the storage of the logos a session was given, or makes the one that keeps them in memory.
+/// @param dependencies What the session is made from.
+/// @return The storage.
+std::unique_ptr<qvn::application::LogoStorage> logo_storage_of(qvn::session::SessionDependencies& dependencies)
+{
+    if (dependencies.logo_storage) { return std::move(dependencies.logo_storage); }
+    return std::make_unique<qvn::application::MemoryLogoStorage>();
+}
+
+} // namespace
+
 Session::State::State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan)
     : diagnostics(std::move(dependencies.diagnostics).take()),
       clock(std::move(dependencies.clock).take()),
@@ -23,6 +36,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
       lock_wait(options.lock_wait),
+      logos(logo_storage_of(dependencies)),
       probe(std::move(dependencies.probe)),
       satip_frontends(std::move(dependencies.satip_frontends)),
       sharing(backend->tuners(), options.lock_wait),
@@ -41,7 +55,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
-          .satip_frontends = satip_frontends.get(), .plans = *plans,
+          .satip_frontends = satip_frontends.get(), .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait}
 {
@@ -64,12 +78,12 @@ std::expected<void, Error> Session::State::start_named_scan(std::string_view nam
     });
 }
 
-std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCarriers& carriers)
+std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCarriers& chosen)
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
-        diagnostics->debug("session.scan", "A scan of {} chosen carriers was asked.", carriers.carriers().size());
+        diagnostics->debug("session.scan", "A scan of {} chosen carriers was asked.", chosen.carriers().size());
         std::vector<std::string> texts;
-        for (const auto& carrier : carriers.carriers()) { texts.push_back(carrier.text()); }
+        for (const auto& carrier : chosen.carriers()) { texts.push_back(carrier.text()); }
         auto plan = qvn::application::ExplicitCarrierPlan::choose(texts);
         if (!plan) { return std::unexpected(Error::invalid_carrier); }
         return start_scan(ChosenPlan{std::make_shared<const qvn::application::ExplicitCarrierPlan>(std::move(*plan)),
