@@ -13,6 +13,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Let a viewer choose the components of a stream: `ComponentSelection` and `OpenOptions` for `open_channel` and `open_recording`, `ChannelStream::components`, `?components=` on `/auto/v<number>`, and `qvn_session_open_channel_ex` with `qvn_stream_components`. The filter runs for each viewer after the multiplex is shared, so viewers with different selections still use one tuner.
 - Refuse a surface that lacks a capability another has, with a check that compares the routes of the HTTP interface, the members of the C++ interface and the exports of the C interface with `tests/architecture/surface_parity.txt`.
 
+### Changed
+- Package the macOS tuner driver `qvnusbdvb` 0.3.0 in place of 0.2.4: it serves the device a host names by bus and address, lists and watches devices as JSON, tells whether the demodulator sees a carrier, and tells in the information of its bridge the bus, the ports and the serial number of the device, from which the host makes the identity that keeps two units of one model apart.
+
 ### Fixed
 - Order the library path of GCC 16 before the one of the system in the Linux builder image, so that the C interface and its examples link against the standard library of GCC 16 on arm64, where the file of the system sorted before the file of the compiler and the link failed on the symbols of GCC 16.
 
