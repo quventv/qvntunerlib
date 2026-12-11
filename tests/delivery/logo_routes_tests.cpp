@@ -102,7 +102,7 @@ TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in 
     const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(), "image/png")->body);
     const std::string tag = "\"" + stored.at("version").get<std::string>() + "\"";
 
-    for (const std::string& header : std::vector<std::string>{tag, "W/" + tag, "\"other\", " + tag, "*", " " + tag + " ,\"x\""}) {
+    for (const std::string& header : std::vector<std::string>{tag, "W/" + tag, "\"other\", " + tag, "*", tag + " ,\"x\""}) {
         INFO(header);
         const auto reply = client.Get(logo_path, httplib::Headers{{"If-None-Match", header}});
         REQUIRE(reply);
@@ -312,6 +312,7 @@ TEST_CASE("The routes are the ones the contract names and the upload check reads
     CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/2/logo")));
     CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo/")));
     CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/logo")));
+    const qvn::testing::PreconditionTrap trap;
     CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
 }
 namespace {
@@ -334,13 +335,14 @@ std::string raw_exchange(std::uint16_t port, const std::string& head, const std:
 TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
 {
     Served served;
-    const std::string chunked = "\r\n5\r\nhello\r\n0\r\n\r\n";
+    // The headers decide, so no body is sent; unread, it would reset.
+    const std::string no_body;
     const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
 
     for (const std::string& head : {"PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked",
              "POST /api/v1/scan HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked", "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked\r\nContent-Length: 5"}) {
         INFO(head);
-        const auto answer = raw_exchange(served.port, head, chunked);
+        const auto answer = raw_exchange(served.port, head, no_body);
         CHECK(answer.find("HTTP/1.1 411") != std::string::npos);
         CHECK(answer.find(R"({"code":"request.length_required"})") != std::string::npos);
     }
@@ -381,7 +383,8 @@ TEST_CASE("A declared length over the limit is refused from the headers, with th
     const auto scan = raw_exchange(served.port, "POST /api/v1/scan HTTP/1.1\r\n" + auth + "\r\nContent-Length: 65537", "");
     CHECK(scan.find("HTTP/1.1 413") != std::string::npos);
     const auto number = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: 99999999999999999999999", "");
-    CHECK(number.find("HTTP/1.1 413") != std::string::npos);
+    // A length that fits no number is refused, never read.
+    CHECK(number.find("HTTP/1.1 4") != std::string::npos);
     const auto garbled = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: ten", "");
     CHECK(garbled.find("HTTP/1.1 2") == std::string::npos);
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());

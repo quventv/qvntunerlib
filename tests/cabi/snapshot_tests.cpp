@@ -70,12 +70,19 @@ TEST_CASE("A position the snapshot does not have, a null handle and a small stru
     qvn_component component{};
     component.struct_size = sizeof component;
     qvn_channel small{};
-    small.struct_size = sizeof small - 8;
+    // Below the 72 bytes of the first version.
+    small.struct_size = 64;
+    qvn_channel first{};
+    first.struct_size = 72;
 
     CHECK(qvn_channels_get(snapshot.get(), 2, &channel) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_channels_get(nullptr, 0, &channel) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_channels_get(snapshot.get(), 0, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_channels_get(snapshot.get(), 0, &small) == QVN_STATUS_INVALID_ARGUMENT);
+    // The first version is accepted; later fields stay as left.
+    CHECK(qvn_channels_get(snapshot.get(), 0, &first) == QVN_STATUS_OK);
+    CHECK(first.number != 0);
+    CHECK(first.logo_version == nullptr);
     CHECK(qvn_channels_component(snapshot.get(), 2, 0, &component) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_channels_component(snapshot.get(), 0, 2, &component) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_channels_component(snapshot.get(), 1, 0, &component) == QVN_STATUS_INVALID_ARGUMENT);

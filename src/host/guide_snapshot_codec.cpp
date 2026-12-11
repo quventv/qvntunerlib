@@ -65,7 +65,7 @@ template <domain::LetterCodeType Code>
     }
     Json written = {{"extendedDescription", details.extended_description}, {"content", std::move(content)}, {"ratings", std::move(ratings)},
         {"components", std::move(components)}};
-    // A snapshot of an earlier version holds none of these, and an event without them is written as it was.
+    // An earlier snapshot holds none of these.
     if (!details.series_crid.empty()) { written["seriesCrid"] = details.series_crid; }
     if (!details.episode_crid.empty()) { written["episodeCrid"] = details.episode_crid; }
     if (details.running_status != domain::RunningStatus::undefined) { written["runningStatus"] = static_cast<std::uint8_t>(details.running_status); }

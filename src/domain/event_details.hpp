@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "domain/letter_code.hpp"
@@ -72,7 +73,7 @@ enum class RunningStatus : std::uint8_t {
 
 /// @brief Gets the code of a running status in the documents of the native interface.
 /// @param status The status.
-/// @return The code, with static storage; `unknown` for a value this version does not name.
+/// @return The code, with static storage.
 [[nodiscard]] constexpr std::string_view code_of(RunningStatus status) noexcept
 {
     switch (status) {
@@ -83,7 +84,7 @@ enum class RunningStatus : std::uint8_t {
     case RunningStatus::running: return "running";
     case RunningStatus::off_air: return "off_air";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Reads the three bits of the running status of an event.

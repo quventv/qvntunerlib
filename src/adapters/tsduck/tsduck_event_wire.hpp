@@ -75,6 +75,54 @@ public:
     /// @brief The longest stride, in bytes, of a rating or component entry.
     static constexpr std::uint64_t longest_stride = 4096;
 
+    /// @brief Packs the genres of an event, two bytes each.
+    /// @param details The details.
+    /// @return The bytes.
+    [[nodiscard]] static std::vector<std::uint8_t> content_bytes(const domain::EventDetails& details)
+    {
+        std::vector<std::uint8_t> content;
+        content.reserve(details.content.size() * 2);
+        for (const auto& each : details.content) {
+            content.push_back(static_cast<std::uint8_t>(((each.level1 & 0x0F) << 4) | (each.level2 & 0x0F)));
+            content.push_back(each.user);
+        }
+        return content;
+    }
+
+    /// @brief Packs the ratings of an event.
+    /// @param details The details.
+    /// @return The records.
+    [[nodiscard]] static std::vector<qvn_td_rating> rating_records(const domain::EventDetails& details)
+    {
+        std::vector<qvn_td_rating> ratings;
+        ratings.reserve(details.ratings.size());
+        for (const auto& each : details.ratings) {
+            qvn_td_rating wire{};
+            copy_code(each.country.view(), wire.country);
+            wire.rating = each.rating;
+            ratings.push_back(wire);
+        }
+        return ratings;
+    }
+
+    /// @brief Packs the components of an event.
+    /// @param details The details.
+    /// @return The records.
+    [[nodiscard]] static std::vector<qvn_td_event_component> component_records(const domain::EventDetails& details)
+    {
+        std::vector<qvn_td_event_component> components;
+        components.reserve(details.components.size());
+        for (const auto& each : details.components) {
+            qvn_td_event_component wire{};
+            wire.stream_content = each.stream_content;
+            wire.component_type = each.component_type;
+            wire.component_tag = each.tag;
+            copy_code(each.language.view(), wire.language);
+            components.push_back(wire);
+        }
+        return components;
+    }
+
     /// @brief Tells whether an event has details worth sending.
     /// @param event The event.
     /// @return False when its details are empty.
@@ -88,28 +136,9 @@ public:
     void write(const application::GuideEvent& event, Receiver&& receiver) const
     {
         const auto& details = event.details;
-        std::vector<std::uint8_t> content;
-        content.reserve(details.content.size() * 2);
-        for (const auto& each : details.content) {
-            content.push_back(static_cast<std::uint8_t>(((each.level1 & 0x0F) << 4) | (each.level2 & 0x0F)));
-            content.push_back(each.user);
-        }
-        std::vector<qvn_td_rating> ratings;
-        for (const auto& each : details.ratings) {
-            qvn_td_rating wire{};
-            copy_code(each.country.view(), wire.country);
-            wire.rating = each.rating;
-            ratings.push_back(wire);
-        }
-        std::vector<qvn_td_event_component> components;
-        for (const auto& each : details.components) {
-            qvn_td_event_component wire{};
-            wire.stream_content = each.stream_content;
-            wire.component_type = each.component_type;
-            wire.component_tag = each.tag;
-            copy_code(each.language.view(), wire.language);
-            components.push_back(wire);
-        }
+        const auto content = content_bytes(details);
+        const auto ratings = rating_records(details);
+        const auto components = component_records(details);
 
         qvn_td_event_details wire{};
         wire.size = sizeof(wire);

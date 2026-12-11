@@ -41,7 +41,7 @@ TEST_CASE("The channel routes are logged by one name that carries no number", "[
     CHECK(routes.log_route(request_for("/api/v1/channels/7")) == "/api/v1/channels/<number>");
     CHECK(routes.log_route(request_for("/api/v1/channels/anything at all")) == "/api/v1/channels/<number>");
     CHECK_FALSE(routes.log_route(request_for("/api/v1/lineup")).has_value());
-    CHECK_FALSE(routes.log_route(request_for("/api/v1/channels")).has_value());
+    CHECK(routes.log_route(request_for("/api/v1/channels")) == "/api/v1/channels");
     CHECK_FALSE(routes.log_route(request_for("/api/v1/channels/")).has_value());
     CHECK_FALSE(routes.log_route(request_for("/api/v1/channels/7/teletext")).has_value());
     CHECK_FALSE(routes.log_route(request_for("/api/v1/channels/7/teletext/events")).has_value());

@@ -218,7 +218,7 @@ TEST_CASE("The handler table answers to each event descriptor tag once", "[tsduc
     auto tags = EventDescriptorReader(spelling.decoder()).handled_tags();
     std::ranges::sort(tags);
 
-    CHECK(tags == std::vector<std::uint8_t>{0x4D, 0x4E, 0x50, 0x54, 0x55});
+    CHECK(tags == std::vector<std::uint8_t>{0x4D, 0x4E, 0x50, 0x54, 0x55, 0x76});
 }
 
 TEST_CASE("Each descriptor or entry the handlers leave out is counted and has a trace line", "[tsduck][event][counts]")
