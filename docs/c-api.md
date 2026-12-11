@@ -12,7 +12,7 @@ The build makes the shared library when `QVN_C_ABI` is on, which is the default:
 
 ## Statuses
 
-Every function that can fail returns a `qvn_status`. Zero is success. A positive value is a refusal of the library and equals one plus the value of the matching `Error` of the C++ interface, so the two share one table; `qvn_status_code` gives the text the HTTP interface writes for it, such as `tuner.busy`. Three negative values belong to the boundary: `QVN_STATUS_INVALID_ARGUMENT` for a null pointer, a small structure or a small buffer, `QVN_STATUS_OUT_OF_MEMORY`, and `QVN_STATUS_INTERNAL_FAULT` for an exception the library does not name, which it writes to the log of the session. No exception crosses the boundary.
+Every function that can fail returns a `qvn_status`. Zero is success. A positive value is a refusal of the library and equals one plus the value of the matching `Error` of the C++ interface, so the two share one table; `qvn_status_code` gives the text the HTTP interface writes for it, such as `tuner.busy`. Three negative values belong to the boundary: `QVN_STATUS_INVALID_ARGUMENT` for a null pointer, a small structure or a small buffer, `QVN_STATUS_OUT_OF_MEMORY`, and `QVN_STATUS_INTERNAL_FAULT` for an exception the library does not name, which it writes to the log of the session. No exception crosses the boundary. `QVN_STATUS_TUNER_FAILED` also says an internal fault of the session or of the archive of logos, not only a tuner that failed: the name is older than its later uses and is never renamed within a major.
 
 ## Handles and texts
 
@@ -40,7 +40,7 @@ The function a caller gives in `qvn_options::log_function` is called from thread
 
 ## Logos
 
-`qvn_session_logo_get` gives a snapshot of the logo of a service, described by `qvn_logo_get_info` with its format, its size, its media type, its version and the bytes, which stay valid until `qvn_logo_destroy`. `qvn_session_logo_set` reads the format from the first bytes of the image and refuses a format other than PNG, JPEG and WebP with `QVN_STATUS_LOGO_UNSUPPORTED`; `qvn_session_logo_remove` removes the logo. `qvn_channel` carries `has_logo`, `logo_format`, `logo_size` and `logo_version` at its end.
+`qvn_session_logo_get` gives a snapshot of the logo of a service, described by `qvn_logo_get_info` with its format, its size, its media type, its version and the bytes, which stay valid until `qvn_logo_destroy`. `qvn_session_logo_set` reads the format from the first bytes of the image and refuses a format other than PNG, JPEG and WebP with `QVN_STATUS_LOGO_UNSUPPORTED` and a full archive with `QVN_STATUS_LOGO_STORE_FULL`; `qvn_session_logo_remove` removes the logo. `qvn_channel` carries `has_logo`, `logo_format`, `logo_size` and `logo_version` at its end.
 
 ## The guide of a window
 

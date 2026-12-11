@@ -37,6 +37,18 @@ static_assert(QVN_STATUS_LISTEN_FAILED == after(Error::listen_failed));
 static_assert(QVN_STATUS_GUIDE_REFRESH_RUNNING == after(Error::guide_refresh_running));
 static_assert(QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP == after(Error::guide_refresh_empty_lineup));
 static_assert(QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE == after(Error::guide_refresh_worker_unavailable));
+static_assert(QVN_STATUS_TELETEXT_ABSENT == after(Error::teletext_absent));
+static_assert(QVN_STATUS_TELETEXT_SESSION_LIMIT == after(Error::teletext_session_limit));
+static_assert(QVN_STATUS_TELETEXT_OPENING == after(Error::teletext_opening));
+static_assert(QVN_STATUS_TELETEXT_BUSY == after(Error::teletext_busy));
+static_assert(QVN_STATUS_TELETEXT_PAGE_UNKNOWN == after(Error::teletext_page_unknown));
+static_assert(QVN_STATUS_INVALID_CARRIER == after(Error::invalid_carrier));
+static_assert(QVN_STATUS_INVALID_CHANNEL_IDENTITY == after(Error::invalid_channel_identity));
+static_assert(QVN_STATUS_INVALID_GUIDE_WINDOW == after(Error::invalid_guide_window));
+static_assert(QVN_STATUS_LOGO_ABSENT == after(Error::logo_absent));
+static_assert(QVN_STATUS_LOGO_TOO_LARGE == after(Error::logo_too_large));
+static_assert(QVN_STATUS_LOGO_UNSUPPORTED == after(Error::logo_unsupported));
+static_assert(QVN_STATUS_LOGO_STORE_FULL == after(Error::logo_store_full));
 
 } // namespace
 

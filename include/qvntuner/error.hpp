@@ -29,7 +29,7 @@ enum class Error {
     no_signal,
     /// @brief The tuner left, or the device was unplugged.
     tuner_gone,
-    /// @brief The tuner failed for a reason this version does not name.
+    /// @brief The tuner failed for a reason this version does not name, or the session or an archive it keeps met a fault: the name is older than the later uses.
     tuner_failed,
     /// @brief The carrier needs a physical layer pipe that the request did not name.
     plp_required,
@@ -63,8 +63,7 @@ enum class Error {
     guide_refresh_empty_lineup,
     /// @brief The thread of the guide refresh could not be created.
     guide_refresh_worker_unavailable,
-    // Added in 1.1.0 for teletext, chosen carriers, the guide window and the channel identity.
-    /// @brief The channel carries no teletext, or the line-up holds no such channel for a teletext request.
+    /// @brief The channel exists and carries no teletext; a number the line-up does not hold is `unknown_channel`.
     teletext_absent,
     /// @brief As many channels are open for teletext as the session allows.
     teletext_session_limit,
@@ -80,13 +79,14 @@ enum class Error {
     invalid_channel_identity,
     /// @brief The window of the guide is empty, reversed or longer than fourteen days.
     invalid_guide_window,
-    // Added in 1.1.0 for the logos of channels.
     /// @brief The archive holds no logo for the service.
     logo_absent,
-    /// @brief The image is empty or larger than `max_logo_bytes`, or the archive holds `max_logos` logos already.
+    /// @brief The image is empty or larger than `max_logo_bytes`.
     logo_too_large,
     /// @brief The image is not a PNG, a JPEG or a WebP, as its first bytes tell, or is damaged beyond its signature.
     logo_unsupported,
+    /// @brief The archive holds `max_logos` logos for other services; a logo is removed to make room, and none is dropped in its place.
+    logo_store_full,
 };
 
 /// @brief Gets the stable code of an error.
@@ -133,6 +133,7 @@ enum class Error {
     case Error::logo_absent: return "logo.absent";
     case Error::logo_too_large: return "logo.too_large";
     case Error::logo_unsupported: return "logo.unsupported";
+    case Error::logo_store_full: return "logo.store_full";
     }
     return "error.unknown";
 }

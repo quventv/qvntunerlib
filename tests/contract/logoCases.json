@@ -13,7 +13,9 @@
     {"name": "riff that is not webp", "bytes": "52494646000000004156492000", "status": 415, "code": "logo.unsupported"},
     {"name": "a png signature cut short", "bytes": "89504e47", "status": 415, "code": "logo.unsupported"},
     {"name": "empty", "bytes": "", "status": 413, "code": "logo.too_large"},
-    {"name": "one byte over the limit", "pngWithSize": 262145, "status": 413, "code": "logo.too_large"}
+    {"name": "one byte over the limit", "pngWithSize": 262145, "status": 413, "code": "logo.too_large"},
+    {"name": "a declared length over the limit, refused before the body is read", "contentLength": 262145, "status": 413, "code": "logo.too_large"},
+    {"name": "the archive holds 2048 logos for other services", "storeSize": 2048, "status": 409, "code": "logo.store_full"}
   ],
   "channelDocument": {
     "name": "a line-up entry with and without a logo",

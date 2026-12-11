@@ -31,7 +31,7 @@ struct ChannelIdentity {
     [[nodiscard]] friend bool operator==(const ChannelIdentity& left, const ChannelIdentity& right) noexcept = default;
 };
 
-/// @brief Reads an identity from its text, `<onid>.<tsid>.<sid>`, each number in decimal from 0 to 65535 without sign or space.
+/// @brief Reads an identity from its text, `<onid>.<tsid>.<sid>`, each number of one to five decimal digits with a value from 0 to 65535, without sign or space; leading zeros count as digits, so `00001` is read and `000001` is not.
 /// @param text The text.
 /// @return The identity, or `Error::invalid_channel_identity` for any other text.
 [[nodiscard]] QVNTUNER_API std::expected<ChannelIdentity, Error> parse_channel_identity(std::string_view text) noexcept;

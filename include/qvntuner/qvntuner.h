@@ -123,8 +123,7 @@ enum : qvn_status {
     QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP = 25,
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
     QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
-    // newsonn2: teletext, chosen carriers, guide window, channel identity.
-    /// @brief The channel carries no teletext; `teletext.absent`.
+    /// @brief The channel exists and carries no teletext; `teletext.absent`. A number the line-up does not hold is `QVN_STATUS_UNKNOWN_CHANNEL`.
     QVN_STATUS_TELETEXT_ABSENT = 27,
     /// @brief As many channels are open for teletext as the session allows; `teletext.session_limit`.
     QVN_STATUS_TELETEXT_SESSION_LIMIT = 28,
@@ -140,13 +139,14 @@ enum : qvn_status {
     QVN_STATUS_INVALID_CHANNEL_IDENTITY = 33,
     /// @brief The window of the guide is empty, reversed or longer than fourteen days; `guide.invalid_window`.
     QVN_STATUS_INVALID_GUIDE_WINDOW = 34,
-    // newsonn2: logos of channels.
     /// @brief The archive of logos holds none for the service; `logo.absent`.
     QVN_STATUS_LOGO_ABSENT = 35,
-    /// @brief The image is empty or larger than `QVN_LOGO_MAX_BYTES`, or the archive is full; `logo.too_large`.
+    /// @brief The image is empty or larger than `QVN_LOGO_MAX_BYTES`; `logo.too_large`.
     QVN_STATUS_LOGO_TOO_LARGE = 36,
     /// @brief The image is not a PNG, a JPEG or a WebP; `logo.unsupported`.
-    QVN_STATUS_LOGO_UNSUPPORTED = 37
+    QVN_STATUS_LOGO_UNSUPPORTED = 37,
+    /// @brief The archive holds `QVN_LOGO_MOST` logos for other services; `logo.store_full`.
+    QVN_STATUS_LOGO_STORE_FULL = 38
 };
 
 /// @brief Tells whether a fact is known.
@@ -321,8 +321,6 @@ enum {
     QVN_STREAM_SOURCE_ENDED = 3
 };
 
-// newsonn2: values of the guide, the scan and teletext.
-
 /// @brief Whether an event is on the air, as the broadcaster says it.
 enum {
     /// @brief The broadcaster says nothing, or says a value this version does not name.
@@ -469,7 +467,6 @@ typedef struct qvn_scan_report qvn_scan_report;
 typedef struct qvn_guide qvn_guide;
 /// @brief What each tuner measures, a snapshot.
 typedef struct qvn_signal qvn_signal;
-// newsonn2: handles of the plans, the guide window and teletext.
 /// @brief The plans a scan may ask with what is known of each, a snapshot that owns their texts.
 typedef struct qvn_plans qvn_plans;
 /// @brief The events of the guide in a window of time, a snapshot that owns their texts.
@@ -570,7 +567,6 @@ typedef struct qvn_channel {
     const char* name;
     /// @brief The provider the network names, or an empty text; borrowed from the snapshot.
     const char* provider;
-    // newsonn2: added in interface 1.1.
     /// @brief Nonzero when the archive of logos holds a logo for the identity of the service.
     uint32_t has_logo;
     /// @brief A `QVN_LOGO_*` value, read only when `has_logo` is nonzero.
@@ -605,7 +601,6 @@ typedef struct qvn_scan_status {
     uint64_t resumed_from;
     /// @brief The latest generation reserved for a scan.
     uint64_t generation;
-    // newsonn2: added in interface 1.1.
     /// @brief A `QVN_SCAN_ORIGIN_*` value: what the running scan or the last one was asked to visit.
     uint32_t origin;
     /// @brief Reserved, zero.
@@ -660,7 +655,6 @@ typedef struct qvn_guide_event {
     const char* description;
     /// @brief The extended description; borrowed from the snapshot.
     const char* extended_description;
-    // newsonn2: added in interface 1.1.
     /// @brief A `QVN_RUNNING_*` value.
     uint32_t running_status;
     /// @brief Reserved, zero.
@@ -750,8 +744,6 @@ typedef struct qvn_signal_reading {
     /// @brief The quality, in `quality_unit`.
     int64_t quality;
 } qvn_signal_reading;
-
-// newsonn2: structures of the plans and of teletext.
 
 /// @brief One plan of the plan table.
 typedef struct qvn_plan_info {
@@ -1180,8 +1172,6 @@ QVN_API uint64_t qvn_signal_count(const qvn_signal* signal);
 /// @param signal The snapshot, or null.
 QVN_API void qvn_signal_destroy(qvn_signal* signal);
 
-// newsonn2: the plans of the plan table, carriers chosen by the caller, the guide window, the identity of a channel and teletext.
-
 /// @brief Lists the plans a scan may ask, with what is known of each, in the order of the plan table.
 /// @param session The session.
 /// @param out Receives the snapshot, or null on failure.
@@ -1423,8 +1413,8 @@ QVN_API void qvn_logo_destroy(qvn_logo* logo);
 /// @param image The image, `size` bytes.
 /// @param size The size of the image, from 1 to `QVN_LOGO_MAX_BYTES`.
 /// @param format Receives a `QVN_LOGO_*` value, or null when the caller wants none.
-/// @return `QVN_STATUS_OK`, `QVN_STATUS_LOGO_TOO_LARGE` for an empty image, one over the limit or a full archive, `QVN_STATUS_LOGO_UNSUPPORTED`
-/// for any other format, `QVN_STATUS_TUNER_FAILED` when the storage failed, or `QVN_STATUS_INVALID_ARGUMENT`.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LOGO_TOO_LARGE` for an empty image or one over the limit, `QVN_STATUS_LOGO_UNSUPPORTED` for any other format,
+/// `QVN_STATUS_LOGO_STORE_FULL` for an archive that holds `QVN_LOGO_MOST` logos for other services, `QVN_STATUS_TUNER_FAILED` when the storage failed, or `QVN_STATUS_INVALID_ARGUMENT`.
 [[nodiscard]] QVN_API qvn_status qvn_session_logo_set(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, const uint8_t* image, uint64_t size, uint32_t* format);
 
 /// @brief Removes the logo of a service.

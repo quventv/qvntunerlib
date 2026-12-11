@@ -220,8 +220,6 @@ public:
     /// `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
     [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
 
-    // newsonn2: plans, scan request, channel identity, guide window, teletext.
-
     /// @brief Lists the plans a scan may ask, with what is known of each.
     /// @return The plans, in the order of the plan table, as `plans()` names them. An internal fault is written at error level and reads as no plan.
     [[nodiscard]] std::vector<PlanInfo> plan_infos() const;
@@ -280,10 +278,9 @@ public:
     /// `Error::invalid_option` for a null sink, or the errors of `teletext_pages`.
     [[nodiscard]] std::expected<Subscription, Error> teletext_subscribe(std::uint32_t channel, const TeletextFeed& feed, std::shared_ptr<TeletextSink> sink);
 
-    // newsonn2: logos of channels.
-
     /// @brief Gets the logo the archive holds for a service.
-    /// @details The archive is keyed by the identity of the service, so a logo survives every scan and may be set before the service is in the line-up.
+    /// @details The archive is keyed by the identity of the service, so a logo survives every scan and may be set before the service is in the line-up. A logo
+    /// of a service that left the line-up stays until `remove_channel_logo` removes it; a caller finds them by comparing the `logo` of `channels()` with its own list.
     /// @param identity The identity of the service.
     /// @return The logo, `Error::logo_absent` when the archive holds none, or `Error::tuner_failed` when an internal fault or the storage stopped the reading.
     [[nodiscard]] std::expected<Logo, Error> channel_logo(const ChannelIdentity& identity) const;
@@ -293,8 +290,9 @@ public:
     /// written so that a reader sees the old image or the new one whole. A session without a data folder keeps its logos in memory until it closes.
     /// @param identity The identity of the service.
     /// @param image The image: a PNG, a JPEG or a WebP of 1 to `max_logo_bytes` bytes.
-    /// @return What the archive now holds, `Error::logo_too_large` for an empty image, one over `max_logo_bytes` or an archive that holds `max_logos` logos for other
-    /// services, `Error::logo_unsupported` for any other format, or `Error::tuner_failed` when the storage failed.
+    /// @return What the archive now holds, `Error::logo_too_large` for an empty image or one over `max_logo_bytes`, `Error::logo_unsupported` for any other
+    /// format, `Error::logo_store_full` when the archive holds `max_logos` logos for other services, or `Error::tuner_failed` when the storage failed. Replacing the logo of a
+    /// service the archive already holds never fills it.
     [[nodiscard]] std::expected<LogoInfo, Error> set_channel_logo(const ChannelIdentity& identity, std::span<const std::uint8_t> image);
 
     /// @brief Removes the logo of a service.
