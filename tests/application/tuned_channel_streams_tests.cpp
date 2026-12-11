@@ -2,6 +2,7 @@
 #include <atomic>
 #include <thread>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <algorithm>
 #include <iterator>
@@ -12,6 +13,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <future>
 #include "../support/present.hpp"
 
 #include "allocation_counter.hpp"
@@ -38,6 +40,7 @@ struct Tuners {
     bool no_filter = false;
     bool filter_throws = false;
     std::optional<qvn::testing::synthetic::Source> tables;
+    std::function<void()> gate;
 };
 
 class FakeStream final : public MultiplexStream {
@@ -48,6 +51,7 @@ public:
 
     std::expected<void, TunerError> start(const qvn::domain::Multiplex& multiplex) override
     {
+        if (tuners_.gate) { tuners_.gate(); }
         if (tuners_.refusal) {
             return std::unexpected(*tuners_.refusal);
         }
@@ -848,4 +852,25 @@ TEST_CASE("An observer that calls the opener from its callback does not wait for
     CHECK(observer.started == 1);
     REQUIRE(rig.streams.release(lease->id).has_value());
     CHECK(observer.released == 1);
+}
+
+// Expected to fail until the tuner starts outside the lock of the opener; the tag then turns the pass into a failure that says to remove it.
+TEST_CASE("A tuner that is slow to lock does not hold up the activity of the others", "[application][channels][!shouldfail]")
+{
+    Rig rig(2);
+    std::promise<void> release;
+    const auto released = release.get_future().share();
+    std::atomic<bool> entered{false};
+    rig.tuners.gate = [&] {
+        entered = true;
+        released.wait();
+    };
+    std::thread opening([&] { static_cast<void>(rig.streams.open(1)); });
+    for (int wait = 0; wait < 1000 && !entered.load(); ++wait) { std::this_thread::sleep_for(2ms); }
+    REQUIRE(entered.load());
+    auto answered = std::async(std::launch::async, [&] { return rig.streams.activity().size(); });
+    const bool in_time = answered.wait_for(500ms) == std::future_status::ready;
+    release.set_value();
+    opening.join();
+    CHECK(in_time);
 }
