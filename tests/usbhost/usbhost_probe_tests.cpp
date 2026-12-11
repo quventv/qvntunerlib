@@ -211,3 +211,29 @@ TEST_CASE("A bridge of another protocol version, an absent one and a removed dev
         CHECK(removed.error() == application::TunerError::gone);
     }
 }
+#include "adapters/usbhost/usbhost_session.hpp"
+
+TEST_CASE("The inventory entry of a bridge carries the USB identifiers the bridge states, and none it does not", "[usbhost][inventory]")
+{
+    testing::FakeBridge stating;
+    testing::FakeBridge silent;
+    REQUIRE(stating.listening());
+    REQUIRE(silent.listening());
+    answer_info(stating, std::string(full_info));
+    answer_info(silent, "{\"id\":1,\"ok\":true,\"name\":\"Silicon Labs Si2168\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\"}\n");
+    testing::RecordingDiagnostics diagnostics;
+
+    const auto stated = adapters::UsbHostSession(stating.path(), 0, 500ms, diagnostics).device();
+    const auto unstated = adapters::UsbHostSession(silent.path(), 0, 500ms, diagnostics).device();
+    stating.join();
+    silent.join();
+
+    REQUIRE(stated);
+    REQUIRE(*stated);
+    CHECK((**stated).vendor_id == std::optional<std::uint16_t>(0x0FE9));
+    CHECK((**stated).product_id == std::optional<std::uint16_t>(0x00A1));
+    REQUIRE(unstated);
+    REQUIRE(*unstated);
+    CHECK_FALSE((**unstated).vendor_id);
+    CHECK_FALSE((**unstated).product_id);
+}
