@@ -1288,37 +1288,37 @@ static_assert(sizeof(qvn_teletext_info) == 32);
 static_assert(sizeof(qvn_teletext_cell) == 24);
 // The layout of qvn_teletext_event is fixed.
 static_assert(sizeof(qvn_teletext_event) == 72);
-// The layout of qvn_device is fixed: eight 32-bit fields and two pointers.
+// Layout of qvn_device is fixed.
 static_assert(sizeof(qvn_device) == 48);
-// The layout of qvn_tuner is fixed: six 32-bit fields and six 64-bit ones.
+// Layout of qvn_tuner is fixed.
 static_assert(sizeof(qvn_tuner) == 72);
-// The layout of qvn_lease_info is fixed: two 32-bit fields, a 64-bit one and a pointer.
+// Layout of qvn_lease_info is fixed.
 static_assert(sizeof(qvn_lease_info) == 24);
-// The layout of qvn_health is fixed: four 32-bit fields and a 64-bit one.
+// Layout of qvn_health is fixed.
 static_assert(sizeof(qvn_health) == 24);
-// The layout of qvn_scan_event is fixed: four 32-bit fields and three 64-bit ones.
+// Layout of qvn_scan_event is fixed.
 static_assert(sizeof(qvn_scan_event) == 40);
-// The layout of qvn_lineup_event is fixed: two 32-bit fields and a 64-bit one.
+// Layout of qvn_lineup_event is fixed.
 static_assert(sizeof(qvn_lineup_event) == 16);
-// The layout of qvn_device_event is fixed: four 32-bit fields and a 64-bit one.
+// Layout of qvn_device_event is fixed.
 static_assert(sizeof(qvn_device_event) == 24);
-// The layout of qvn_guide_update_event is fixed: four 32-bit fields and a 64-bit one.
+// Layout of qvn_guide_update_event is fixed.
 static_assert(sizeof(qvn_guide_update_event) == 24);
-// The layout of qvn_lease_event is fixed: four 32-bit fields and a 64-bit one.
+// Layout of qvn_lease_event is fixed.
 static_assert(sizeof(qvn_lease_event) == 24);
-// The layout of qvn_tuner_event is fixed: four 32-bit fields and a 64-bit one.
+// Layout of qvn_tuner_event is fixed.
 static_assert(sizeof(qvn_tuner_event) == 24);
-// The layout of qvn_lagged_event is fixed: two 32-bit fields and a 64-bit one.
+// Layout of qvn_lagged_event is fixed.
 static_assert(sizeof(qvn_lagged_event) == 16);
-// The layout of qvn_ended_event is fixed: two 32-bit fields.
+// Layout of qvn_ended_event is fixed.
 static_assert(sizeof(qvn_ended_event) == 8);
-// The layout of qvn_event_callbacks is fixed: two 32-bit fields and nine pointers.
+// Layout of qvn_event_callbacks is fixed.
 static_assert(sizeof(qvn_event_callbacks) == 80);
-// The layout of qvn_component_selector is fixed: four 32-bit fields and a pointer.
+// Layout of qvn_component_selector is fixed.
 static_assert(sizeof(qvn_component_selector) == 24);
-// The layout of qvn_open_options is fixed: four 32-bit fields and a pointer.
+// Layout of qvn_open_options is fixed.
 static_assert(sizeof(qvn_open_options) == 24);
-// The layout of qvn_server_options is fixed: eight 32-bit fields and four pointers.
+// Layout of qvn_server_options is fixed.
 static_assert(sizeof(qvn_server_options) == 64);
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.

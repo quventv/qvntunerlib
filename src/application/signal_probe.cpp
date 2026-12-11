@@ -88,7 +88,7 @@ bool SignalProbe::idle_for_too_long() const
 void SignalProbe::finish(std::size_t tuner, Lease<ProbeClaim> lease)
 {
     signal_.clear(tuner);
-    // The tuner is free before the probe says it no longer runs.
+    // Free the tuner before reporting the probe stopped.
     {
         const Lease<ProbeClaim> released = std::move(lease);
     }

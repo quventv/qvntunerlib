@@ -346,6 +346,18 @@ public:
     /// subscriptions are served.
     [[nodiscard]] std::expected<Subscription, Error> subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds = EventKinds::all());
 
+    /// @brief Connects a sink of one kind of event to the events of the session.
+    /// @details The session delivers only that kind, with `LaggedEvent` and `EndedEvent` going to the adapter, which drops them.
+    /// @tparam TBody The body the sink receives.
+    /// @param sink The sink; it is held until the subscription is cancelled.
+    /// @return What `subscribe` returns; `Error::invalid_option` for a null sink.
+    template <KindedEvent TBody>
+    [[nodiscard]] std::expected<Subscription, Error> subscribe_to(std::shared_ptr<Sink<TBody>> sink)
+    {
+        if (!sink) { return std::unexpected(Error::invalid_option); }
+        return subscribe(std::make_shared<TypedSink<TBody>>(std::move(sink)), TypedSink<TBody>::kinds());
+    }
+
 private:
     struct State;
     friend class SessionAccess;

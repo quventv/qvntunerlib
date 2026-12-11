@@ -21,7 +21,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-// A value of the kind the queue is tested with: progress of a subject, a fact, or one of the two the queue makes.
+// A value of each kind the queue is tested with.
 struct Probe {
     enum class Kind { progress, fact, missed, ended };
 
@@ -62,7 +62,7 @@ std::vector<Probe> drain(ProbeQueue& queue)
     return taken;
 }
 
-// Records what it is given and lets a case hold the thread of the dispatcher inside a call.
+// Records what it is given; a case can hold the call.
 class Recorder final : public EventReceiver<Probe> {
 public:
     void deliver(const Probe& event) noexcept override

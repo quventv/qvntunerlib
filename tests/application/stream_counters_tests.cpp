@@ -98,7 +98,7 @@ TEST_CASE("Identifiers are counted apart and interleaving hides nothing", "[coun
         shapes.push_back(Shape{0x100, static_cast<std::uint8_t>(step & 0x0F)});
         shapes.push_back(Shape{0x200, static_cast<std::uint8_t>((step * 2) & 0x0F)});
     }
-    // The second identifier steps by two, so each of its packets after the first is an error.
+    // The second identifier steps by two: each later packet errs.
     CHECK(count(stream_of(shapes)).continuity_errors == 31);
 }
 

@@ -44,5 +44,5 @@ signal probe | POST /signal/probe, DELETE /signal/probe | Session::start_probe, 
 recording leases | POST /recordings/leases, GET /recordings/leases, DELETE /recordings/leases/<id> | Session::take_recording, Session::recording_leases, RecordingLease::release | qvn_session_take_recording, qvn_session_recording_leases, qvn_lease_release, qvn_lease_destroy, qvn_leases_count, qvn_leases_get, qvn_leases_destroy
 lease description | n/a: the lease routes answer it | RecordingLease::id, RecordingLease::channel, RecordingLease::tuner | qvn_lease_get
 recording stream | n/a: GET /auto/v<number>?lease= of the HDHomeRun frontend streams it | Session::open_recording | qvn_session_open_recording
-events | GET /events | Session::subscribe, Subscription::cancel, Subscription::active | qvn_session_subscribe, qvn_subscription_destroy
+events | GET /events | Session::subscribe, Session::subscribe_to, Subscription::cancel, Subscription::active | qvn_session_subscribe, qvn_subscription_destroy
 server | n/a: the server is the HTTP interface | Server::start, Server::port, Server::api_port | qvn_server_options_init, qvn_server_start, qvn_server_ports, qvn_server_stop

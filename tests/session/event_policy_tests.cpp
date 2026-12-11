@@ -68,7 +68,7 @@ EventKind kind_named(const std::string& code)
     throw std::invalid_argument("the cases name a kind this build does not know: " + code);
 }
 
-// Makes the event a case states, which carries no number yet.
+// Makes a case's event, with no number yet.
 Event event_of(const json& stated)
 {
     const std::string kind = stated.at("kind");
@@ -85,7 +85,7 @@ Event event_of(const json& stated)
     return event;
 }
 
-// Describes a queued event as the cases describe a delivered one.
+// Describes a queued event like a delivered one.
 json described(const Event& event)
 {
     json shown{{"sequence", event.sequence}};

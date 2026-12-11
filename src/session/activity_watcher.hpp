@@ -29,7 +29,7 @@ struct ActivityTiming {
 class ActivityWatcher final {
 public:
     /// @brief Reads the session; it may ask the machine for its devices.
-    using Reader = std::function<ActivitySnapshot(bool with_devices)>;
+    using Reader = std::function<ActivitySnapshot(ActivityDepth depth)>;
     /// @brief Publishes one event.
     using Publisher = std::function<void(const qvntuner::EventBody&)>;
     /// @brief Counts the subscriptions that are served.

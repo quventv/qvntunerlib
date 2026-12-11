@@ -16,7 +16,7 @@ namespace {
 
 constexpr std::string_view probe_path = "/api/v1/signal/probe";
 
-// Reads the carrier text of a body, or nothing when the body is not an object with a text carrier.
+// Reads the text carrier of a body, or nothing.
 [[nodiscard]] std::optional<std::string> carrier_of(const std::string& body)
 {
     const auto parsed = nlohmann::json::parse(body, nullptr, false);

@@ -179,11 +179,10 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
 
 std::optional<application::ComponentPicks> HdHomeRunFrontend::picks_of(const httplib::Request& request) const
 {
-    switch (request.get_param_value_count("components")) {
-    case 0: return application::ComponentPicks{};
-    case 1: return application::ComponentPicks::parse(request.get_param_value("components"));
-    default: return std::nullopt;
-    }
+    const auto count = request.get_param_value_count("components");
+    if (count == 0) { return application::ComponentPicks{}; }
+    if (count == 1) { return application::ComponentPicks::parse(request.get_param_value("components")); }
+    return std::nullopt;
 }
 
 std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> HdHomeRunFrontend::open_channel(

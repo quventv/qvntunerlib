@@ -15,6 +15,7 @@ qvn_add_tests(qvn_session_tests
         session_tests.cpp
         stream_registry_tests.cpp
         teletext_subscription_tests.cpp
+        typed_sink_tests.cpp
         value_mapping_tests.cpp
         vocabulary_tests.cpp
     LIBS qvn::session nlohmann_json::nlohmann_json)

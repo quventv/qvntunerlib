@@ -64,7 +64,7 @@ bool eventually(Condition&& condition)
     return false;
 }
 
-// Reads a stream of events in a thread of its own, keeping what came.
+// Reads an event stream on its own thread.
 class Reader {
 public:
     Reader(std::uint16_t port, std::string path, httplib::Headers headers)
@@ -226,7 +226,8 @@ TEST_CASE("A stream past the limit is refused with the code of a busy stream, an
     application::DisabledRecordingLeases recordings;
     application::SignalBoard signal(1);
     auto routes = std::make_shared<server::EventRoutes>(bus, diagnostics, 2);
-    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
+    const auto logos = testing::memory_logos();
+    delivery::NativeApiFrontend api(guide, lineup, logos, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
         delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
     const auto port = api.start("127.0.0.1", 0).value();
     std::vector<std::unique_ptr<Reader>> readers;
@@ -257,7 +258,8 @@ TEST_CASE("Closing the routes ends the streams that are open and refuses a new o
     application::DisabledRecordingLeases recordings;
     application::SignalBoard signal(1);
     auto routes = std::make_shared<server::EventRoutes>(bus, diagnostics);
-    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
+    const auto logos = testing::memory_logos();
+    delivery::NativeApiFrontend api(guide, lineup, logos, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
         delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
     const auto port = api.start("127.0.0.1", 0).value();
     Reader reader(port, "/api/v1/events", bearer());

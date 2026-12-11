@@ -357,7 +357,10 @@ public:
     /// @brief The receiver of the events.
     using Receiver = typename Dispatcher::Receiver;
     /// @brief Tells whether an event goes to a subscription; it is called with the lock of the bus held, so it only reads the event.
-    using Filter = std::function<bool(const TEvent&)>;
+    /// @details Each subscription holds a filter of its own, and the bus holds them all in one list, so the filter is type-erased rather
+    /// than a template parameter, which would fix one filter type for every subscription. It is a copyable `std::function` and not a
+    /// `std::move_only_function` because the library of Apple clang does not have the latter; a filter is a small value that a copy
+    /// does not cost.
 
     /// @brief Makes a bus with no subscription.
     /// @param diagnostics Takes the lines about the bus; not null.
@@ -380,7 +383,7 @@ public:
     /// @exception std::bad_alloc The subscription could not be recorded.
     [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> subscribe(std::shared_ptr<Receiver> receiver, Filter filter)
     {
-        // Declared first so that a dispatcher this call was the last to hold is destroyed after the lock is released.
+        // Declared first: destroyed after the lock is released.
         std::vector<std::shared_ptr<Dispatcher>> seen;
         const std::scoped_lock lock(mutex_);
         if (closed_) { return std::unexpected(SubscribeRefusal::closed); }
@@ -411,12 +414,18 @@ public:
                 const std::scoped_lock lock(mutex_);
                 for (const Entry& entry : entries_) {
                     auto dispatcher = entry.dispatcher.lock();
-                    if (dispatcher && (!entry.filter || std::as_const(entry.filter)(event))) { targets.push_back(std::move(dispatcher)); }
+                    if (dispatcher && takes(entry, event)) { targets.push_back(std::move(dispatcher)); }
                 }
             }
-            for (const auto& dispatcher : targets) { dispatcher->offer(event); }
         } catch (...) {
-            diagnostics_->error("events.publish_fault", "An event could not be offered to the subscriptions.");
+            diagnostics_->error("events.publish_fault", "The subscriptions that take an event could not be listed.");
+        }
+        for (const auto& dispatcher : targets) {
+            try {
+                dispatcher->offer(event);
+            } catch (...) {
+                diagnostics_->error("events.offer_fault", "An event could not be queued for one subscription.");
+            }
         }
     }
 
@@ -456,6 +465,17 @@ private:
         Filter filter;
     };
 
+    /// @brief Tells whether a subscription takes an event; a filter that throws skips that subscription for that event alone.
+    [[nodiscard]] bool takes(const Entry& entry, const TEvent& event) const noexcept
+    {
+        if (!entry.filter) { return true; }
+        try {
+            return std::as_const(entry.filter)(event);
+        } catch (...) {
+            diagnostics_->warning("events.filter_fault", "The filter of a subscription threw, so it skipped the event.");
+            return false;
+        }
+    }
     mutable std::mutex mutex_;
     std::shared_ptr<Diagnostics> diagnostics_;
     std::size_t limit_;

@@ -9,7 +9,7 @@ namespace {
 
 constexpr std::size_t no_position = static_cast<std::size_t>(-1);
 
-// Says which of two statuses of one device shows more of what it is doing.
+// Picks the status that shows more activity.
 [[nodiscard]] constexpr DeviceStatus busier(DeviceStatus left, DeviceStatus right) noexcept
 {
     constexpr auto rank = [](DeviceStatus status) {

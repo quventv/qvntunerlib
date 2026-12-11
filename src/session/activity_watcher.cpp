@@ -48,7 +48,7 @@ void ActivityWatcher::run(const std::stop_token& stop)
         }
         lock.unlock();
         try {
-            auto reading = reader_(tick % timing_.device_every == 0);
+            auto reading = reader_(tick % timing_.device_every == 0 ? ActivityDepth::with_devices : ActivityDepth::without_devices);
             if (baseline) {
                 if (!reading.devices) { reading.devices = baseline->devices; }
                 for (const auto& body : ActivityDiff::between(*baseline, reading)) { publisher_(body); }

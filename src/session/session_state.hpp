@@ -116,9 +116,9 @@ struct qvntuner::Session::State {
     [[nodiscard]] std::vector<qvntuner::TunerOccupancy> tuner_list() const;
 
     /// @brief Reads the session at one instant, for the events.
-    /// @param with_devices Whether to ask the machine for its devices.
+    /// @param depth Whether to ask the machine for its devices.
     /// @return The snapshot.
-    [[nodiscard]] qvn::session::ActivitySnapshot snapshot(bool with_devices);
+    [[nodiscard]] qvn::session::ActivitySnapshot snapshot(qvn::session::ActivityDepth depth);
 
 
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;
@@ -168,6 +168,6 @@ struct qvntuner::Session::State {
     std::function<std::uint64_t()> log_failures;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
     qvn::session::Roles roles;
-    // Declared last: it reads the members above and is stopped before they are unmade.
+    // Declared last: stopped before the members it reads.
     qvn::session::ActivityWatcher watcher;
 };
