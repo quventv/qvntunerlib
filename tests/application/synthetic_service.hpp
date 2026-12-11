@@ -137,21 +137,29 @@ struct ReadMap {
 inline ReadMap map_of(const std::vector<std::uint8_t>& stream)
 {
     ReadMap read;
+    std::vector<std::uint8_t> section;
     for (std::size_t at = 0; at + packet_size <= stream.size(); at += packet_size) {
         if (pid_of(&stream[at]) != map_pid) { continue; }
-        const auto* section = &stream[at + 5];
-        const auto length = static_cast<std::size_t>(((section[1] & 0x0F) << 8) | section[2]);
-        std::vector<std::uint8_t> whole(section, section + 3 + length);
-        read.found = true;
-        read.version = static_cast<std::uint8_t>((section[5] >> 1) & 0x1F);
-        read.clock = static_cast<std::uint16_t>(((section[8] & 0x1F) << 8) | section[9]);
-        read.crc_ok = crc_of(whole) == 0;
-        const auto info = static_cast<std::size_t>(((section[10] & 0x0F) << 8) | section[11]);
-        for (std::size_t entry = 12 + info; entry + 5 <= whole.size() - 4;) {
-            read.pids.push_back(static_cast<std::uint16_t>(((whole[entry + 1] & 0x1F) << 8) | whole[entry + 2]));
-            entry += 5 + (((whole[entry + 3] & 0x0F) << 8) | whole[entry + 4]);
+        if ((stream[at + 1] & 0x40) != 0) {
+            if (read.found) { break; }
+            read.found = true;
+            section.assign(stream.begin() + static_cast<std::ptrdiff_t>(at + 5), stream.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
+        } else if (read.found) {
+            section.insert(section.end(), stream.begin() + static_cast<std::ptrdiff_t>(at + 4), stream.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
         }
-        return read;
+        if (read.found && section.size() >= 3 && section.size() >= 3 + static_cast<std::size_t>(((section[1] & 0x0F) << 8) | section[2])) { break; }
+    }
+    if (!read.found || section.size() < 12) { return read; }
+    const auto length = static_cast<std::size_t>(((section[1] & 0x0F) << 8) | section[2]);
+    if (section.size() < 3 + length) { return read; }
+    const std::vector<std::uint8_t> whole(section.begin(), section.begin() + static_cast<std::ptrdiff_t>(3 + length));
+    read.version = static_cast<std::uint8_t>((whole[5] >> 1) & 0x1F);
+    read.clock = static_cast<std::uint16_t>(((whole[8] & 0x1F) << 8) | whole[9]);
+    read.crc_ok = crc_of(whole) == 0;
+    const auto info = static_cast<std::size_t>(((whole[10] & 0x0F) << 8) | whole[11]);
+    for (std::size_t entry = 12 + info; entry + 5 <= whole.size() - 4;) {
+        read.pids.push_back(static_cast<std::uint16_t>(((whole[entry + 1] & 0x1F) << 8) | whole[entry + 2]));
+        entry += 5 + (((whole[entry + 3] & 0x0F) << 8) | whole[entry + 4]);
     }
     return read;
 }

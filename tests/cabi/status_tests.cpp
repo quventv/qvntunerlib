@@ -19,7 +19,7 @@ struct Pair {
     qvn_status status;
 };
 
-constexpr std::array<Pair, 38> table{{
+constexpr std::array<Pair, 40> table{{
     {Error::invalid_option, QVN_STATUS_INVALID_OPTION},
     {Error::unknown_backend, QVN_STATUS_UNKNOWN_BACKEND},
     {Error::backend_unavailable, QVN_STATUS_BACKEND_UNAVAILABLE},
@@ -58,6 +58,8 @@ constexpr std::array<Pair, 38> table{{
     {Error::logo_too_large, QVN_STATUS_LOGO_TOO_LARGE},
     {Error::logo_unsupported, QVN_STATUS_LOGO_UNSUPPORTED},
     {Error::logo_store_full, QVN_STATUS_LOGO_STORE_FULL},
+    {Error::events_busy, QVN_STATUS_EVENTS_BUSY},
+    {Error::invalid_component_selection, QVN_STATUS_INVALID_COMPONENT_SELECTION},
 }};
 
 std::size_t errors_of_the_interface()

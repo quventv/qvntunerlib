@@ -78,6 +78,7 @@ ComponentClass StreamClassifier::of(std::uint8_t stream_type, std::span<const st
     if (entry == nullptr) { return unlisted; }
     if (!entry->by_descriptors) { return entry->kind; }
     for (std::size_t at = 0; at + 2 <= descriptors.size(); at += 2 + static_cast<std::size_t>(descriptors[at + 1])) {
+        if (at + 2 + static_cast<std::size_t>(descriptors[at + 1]) > descriptors.size()) { break; }
         const auto found = std::ranges::lower_bound(tags, descriptors[at], {}, &TagEntry::tag);
         if (found != tags.end() && found->tag == descriptors[at]) { return found->kind; }
     }
