@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -372,4 +373,146 @@ TEST_CASE("A logo record is refused for a structure smaller than its first versi
     exact.struct_size = sizeof exact;
     CHECK(qvn_logo_get_info(logo, &exact) == QVN_STATUS_OK);
     qvn_logo_destroy(logo);
+}
+TEST_CASE("The plans of a session are a snapshot with the countries and the systems of each", "[cabi][session][plans]")
+{
+    const auto session = open_handle(new_state());
+    qvn_plans* plans = nullptr;
+
+    REQUIRE(qvn_session_plans_info(session.get(), &plans) == QVN_STATUS_OK);
+
+    REQUIRE(qvn_plans_count(plans) > 0);
+    for (std::uint64_t index = 0; index < qvn_plans_count(plans); ++index) {
+        qvn_plan_info info{};
+        info.struct_size = sizeof info;
+        REQUIRE(qvn_plans_get(plans, index, &info) == QVN_STATUS_OK);
+        CHECK(std::string(info.name).size() > 0);
+        CHECK(std::string(info.title).size() > 0);
+        CHECK(info.carriers > 0);
+        CHECK(info.system_count > 0);
+        CHECK(info.estimated_seconds >= 1);
+        for (std::uint32_t system = 0; system < info.system_count; ++system) { CHECK(qvn_plans_system(plans, index, system) != nullptr); }
+        for (std::uint32_t country = 0; country < info.country_count; ++country) { CHECK(std::string(qvn_plans_country(plans, index, country)).size() == 2); }
+        CHECK(qvn_plans_system(plans, index, info.system_count) == nullptr);
+        CHECK(qvn_plans_country(plans, index, info.country_count) == nullptr);
+    }
+    qvn_plan_info past{};
+    past.struct_size = sizeof past;
+    CHECK(qvn_plans_get(plans, qvn_plans_count(plans), &past) == QVN_STATUS_INVALID_ARGUMENT);
+    qvn_plan_info small{};
+    small.struct_size = 4;
+    CHECK(qvn_plans_get(plans, 0, &small) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_plans_get(nullptr, 0, &past) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_plans_country(nullptr, 0, 0) == nullptr);
+    CHECK(qvn_plans_system(plans, qvn_plans_count(plans), 0) == nullptr);
+    qvn_plans_destroy(plans);
+    qvn_plans_destroy(nullptr);
+    CHECK(qvn_session_plans_info(nullptr, &plans) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_plans_info(session.get(), nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("A channel is found by its identity as a snapshot of one, and an unknown one or a number past 65535 is told apart", "[cabi][session][identity]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_channels* found = reinterpret_cast<qvn_channels*>(1);
+
+    REQUIRE(qvn_session_find_channel(session.get(), 1, 1, 2, &found) == QVN_STATUS_OK);
+    REQUIRE(qvn_channels_count(found) == 1);
+    qvn_channel channel{};
+    channel.struct_size = sizeof channel;
+    REQUIRE(qvn_channels_get(found, 0, &channel) == QVN_STATUS_OK);
+    CHECK(channel.number == 12);
+    CHECK(channel.service == 2);
+    qvn_channels_destroy(found);
+
+    CHECK(qvn_session_find_channel(session.get(), 1, 1, 99, &found) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(found == nullptr);
+    CHECK(qvn_session_find_channel(session.get(), 65536, 1, 2, &found) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_find_channel(session.get(), 1, 1, 2, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_find_channel(nullptr, 1, 1, 2, &found) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("The events of a window of the guide are a snapshot, and a window or a channel the library refuses is told by its status", "[cabi][session][guide][window]")
+{
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_guide_events* events = reinterpret_cast<qvn_guide_events*>(1);
+    const int64_t from = 1'800'000'000;
+
+    REQUIRE(qvn_session_guide_window(session.get(), 3, from, from + 3600, &events) == QVN_STATUS_OK);
+    CHECK(qvn_guide_events_count(events) == 0);
+    qvn_guide_event event{};
+    event.struct_size = sizeof event;
+    CHECK(qvn_guide_events_get(events, 0, &event) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_guide_events_genre(events, 0, 0) == nullptr);
+    qvn_guide_rating rating{};
+    rating.struct_size = sizeof rating;
+    CHECK(qvn_guide_events_rating(events, 0, 0, &rating) == QVN_STATUS_INVALID_ARGUMENT);
+    qvn_guide_events_destroy(events);
+    qvn_guide_events_destroy(nullptr);
+
+    CHECK(qvn_session_guide_window(session.get(), 3, from, from, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    CHECK(events == nullptr);
+    CHECK(qvn_session_guide_window(session.get(), 3, from, from - 1, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    CHECK(qvn_session_guide_window(session.get(), 3, from, from + 14 * 86400 + 1, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    CHECK(qvn_session_guide_window(session.get(), 999, from, from + 60, &events) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(qvn_session_guide_window(session.get(), 3, from, from + 14 * 86400, &events) == QVN_STATUS_OK);
+    qvn_guide_events_destroy(events);
+    CHECK(qvn_session_guide_window(nullptr, 3, from, from + 60, &events) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_guide_window(session.get(), 3, from, from + 60, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("A carrier is checked and written in its full spelling, and a text outside the grammar is refused", "[cabi][session][carrier]")
+{
+    qvn_text* canonical = reinterpret_cast<qvn_text*>(1);
+    uint64_t hertz = 0;
+
+    REQUIRE(qvn_carrier_parse("546000000", &canonical, &hertz) == QVN_STATUS_OK);
+    CHECK(std::string(qvn_text_data(canonical)) == "t:546000000:8000000");
+    CHECK(hertz == 546'000'000);
+    qvn_text_destroy(canonical);
+    for (const char* bad : {"", "abc", "0", "t:", "t:546000000:9000000", "546000000 ", "-546000000", "x:546000000"}) {
+        INFO(bad);
+        canonical = reinterpret_cast<qvn_text*>(1);
+        CHECK(qvn_carrier_parse(bad, &canonical, &hertz) == QVN_STATUS_INVALID_CARRIER);
+        CHECK(canonical == nullptr);
+    }
+    CHECK(qvn_carrier_parse(nullptr, &canonical, &hertz) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_carrier_parse("546000000", nullptr, nullptr) == QVN_STATUS_OK);
+}
+
+TEST_CASE("A logo is read while another thread replaces it, and a snapshot taken stays whole", "[cabi][session][logo][concurrency]")
+{
+    const auto session = open_handle(new_state());
+    const auto first = logo_image(400);
+    const auto second = logo_image(500, 0xFF);
+    REQUIRE(qvn_session_logo_set(session.get(), 1, 2, 3, first.data(), first.size(), nullptr) == QVN_STATUS_OK);
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0};
+
+    std::vector<std::jthread> threads;
+    for (int reader = 0; reader < 3; ++reader) {
+        threads.emplace_back([&] {
+            while (!stop) {
+                qvn_logo* logo = nullptr;
+                if (qvn_session_logo_get(session.get(), 1, 2, 3, &logo) != QVN_STATUS_OK) { continue; }
+                qvn_logo_info info{};
+                info.struct_size = sizeof info;
+                if (qvn_logo_get_info(logo, &info) == QVN_STATUS_OK) {
+                    const std::vector<uint8_t> seen(info.bytes, info.bytes + info.size);
+                    if (seen != first && seen != second) { ++torn; }
+                }
+                qvn_logo_destroy(logo);
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        for (int round = 0; round < 300; ++round) {
+            const auto& image = round % 2 == 0 ? second : first;
+            (void)qvn_session_logo_set(session.get(), 1, 2, 3, image.data(), image.size(), nullptr);
+        }
+        stop = true;
+    });
+    threads.clear();
+
+    CHECK(torn == 0);
 }
