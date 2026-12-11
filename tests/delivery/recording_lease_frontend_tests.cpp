@@ -457,7 +457,7 @@ TEST_CASE("The components of a stream are refused before a tuner is taken and re
 {
     std::ifstream file(QVN_CONTRACT_DIR "/componentCases.json");
     const auto cases = nlohmann::json::parse(file);
-    Rig rig(std::string(token));
+    Rig rig{std::string(token)};
     httplib::Client client("127.0.0.1", rig.hdhr_port);
     for (const auto& entry : cases.at("refusals")) {
         INFO(entry.at("name").get<std::string>());
