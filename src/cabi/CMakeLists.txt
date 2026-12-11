@@ -12,6 +12,7 @@ add_library(qvn_cabi_objects OBJECT
     entries_session.cpp
     entries_snapshots.cpp
     entries_stream.cpp
+    entries_teletext.cpp
     event_records.cpp
     log_relay.cpp
     open_options_reader.cpp
@@ -20,6 +21,8 @@ add_library(qvn_cabi_objects OBJECT
     records.cpp
     server_options_reader.cpp
     statuses.cpp
+    teletext_records.cpp
+    teletext_sink.cpp
     value_codes.cpp)
 target_include_directories(qvn_cabi_objects PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/.. ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(qvn_cabi_objects PRIVATE QVN_BUILDING_SHARED)

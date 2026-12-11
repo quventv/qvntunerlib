@@ -11,6 +11,9 @@
 #include "../support/precondition_trap.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
+#include "application/teletext/lineup_teletext_pids.hpp"
+#include "application/teletext/teletext_report_log.hpp"
+#include "application/teletext/teletext_sessions.hpp"
 #include "application/teletext_session_fakes.hpp"
 #include "delivery/native_api_doubles.hpp"
 #include "delivery/served_routes.hpp"
@@ -47,10 +50,22 @@ application::NumberedService without_teletext(std::uint32_t number)
     return application::NumberedService{std::move(service), number};
 }
 
-server::TeletextServices::Parts parts_of(testing::ScriptedStreams& streams, const FixedLineup& lineup, const application::SteadyClock& steady)
-{
-    return {streams, lineup, steady, std::make_shared<application::SilentDiagnostics>()};
-}
+/// @brief The table of teletext sessions the session of the library owns, made as the session makes it, over scripted streams.
+class TeletextTable final {
+public:
+    TeletextTable(testing::ScriptedStreams& streams, const FixedLineup& lineup)
+        : pids_(lineup), sessions_(streams, pids_, steady_, testing::limits(), reports_, diagnostics_) {}
+
+    /// @brief What the services read: the table and a diagnostics port.
+    [[nodiscard]] server::TeletextServices::Parts parts() { return {sessions_, std::make_shared<application::SilentDiagnostics>()}; }
+
+private:
+    application::SystemSteadyClock steady_;
+    application::SilentDiagnostics diagnostics_;
+    application::teletext::LineupTeletextPids pids_;
+    application::teletext::TeletextReportLog reports_{diagnostics_};
+    application::teletext::TeletextSessions sessions_;
+};
 
 } // namespace
 
@@ -58,8 +73,8 @@ TEST_CASE("The teletext services serve the channels of the line-up that carry te
 {
     testing::ScriptedStreams streams;
     const FixedLineup lineup({with_teletext(7, testing::teletext_pid), without_teletext(8)});
-    const application::SystemSteadyClock steady;
-    server::TeletextServices services(parts_of(streams, lineup, steady), server::TeletextServices::Options{testing::limits(), {}});
+    TeletextTable table(streams, lineup);
+    server::TeletextServices services(table.parts());
     const auto groups = services.routes();
     REQUIRE(groups.size() == 1U);
     testing::Served served(*groups.front());
@@ -87,8 +102,8 @@ TEST_CASE("The routes of the teletext services are made once", "[server][teletex
     const qvn::testing::PreconditionTrap trap;
     testing::ScriptedStreams streams;
     const FixedLineup lineup({});
-    const application::SystemSteadyClock steady;
-    server::TeletextServices services(parts_of(streams, lineup, steady), server::TeletextServices::Options{testing::limits(), {}});
+    TeletextTable table(streams, lineup);
+    server::TeletextServices services(table.parts());
 
     const auto first = services.routes();
 
@@ -101,8 +116,8 @@ TEST_CASE("The teletext services need a diagnostics port", "[server][teletext]")
     const qvn::testing::PreconditionTrap trap;
     testing::ScriptedStreams streams;
     const FixedLineup lineup({});
-    const application::SystemSteadyClock steady;
-    auto no_port = parts_of(streams, lineup, steady);
+    TeletextTable table(streams, lineup);
+    auto no_port = table.parts();
     no_port.diagnostics = nullptr;
 
     CHECK_THROWS_AS(server::TeletextServices(no_port), qvn::testing::PreconditionViolation);
