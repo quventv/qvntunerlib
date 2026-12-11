@@ -113,8 +113,6 @@ std::expected<qvn::application::teletext::TeletextLease, Error> Session::State::
     return std::move(*lease);
 }
 
-Session::State::~State() { teletext_subscriptions.close(); }
-
 std::expected<void, Error> Session::State::start_guide_refresh()
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("guide refresh start", Error::guide_refresh_worker_unavailable, [&]() -> std::expected<void, Error> {
@@ -168,6 +166,7 @@ Session::State::~State()
     watcher.stop();
     probes.stop();
     event_bus.close();
+    teletext_subscriptions.close();
     diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
     guide_refresh.request_stop();

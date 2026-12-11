@@ -357,7 +357,7 @@ public:
     /// @brief The receiver of the events.
     using Receiver = typename Dispatcher::Receiver;
     /// @brief Tells whether an event goes to a subscription; it is called with the lock of the bus held, so it only reads the event.
-    using Filter = std::move_only_function<bool(const TEvent&) const>;
+    using Filter = std::function<bool(const TEvent&)>;
 
     /// @brief Makes a bus with no subscription.
     /// @param diagnostics Takes the lines about the bus; not null.

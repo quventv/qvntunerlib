@@ -9,6 +9,7 @@
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/health.hpp"
 #include "qvntuner/qvntuner.h"
+#include "qvntuner/session.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
