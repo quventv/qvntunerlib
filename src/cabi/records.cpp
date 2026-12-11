@@ -187,6 +187,9 @@ qvn_guide_event Records::of(const qvntuner::GuideEvent& event) const
     record.title = event.title.c_str();
     record.description = event.description.c_str();
     record.extended_description = event.extended_description.c_str();
+    record.running_status = ValueCodes().of(event.running_status);
+    record.series_crid = event.series_crid.c_str();
+    record.episode_crid = event.episode_crid.c_str();
     return record;
 }
 

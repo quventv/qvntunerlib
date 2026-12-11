@@ -15,6 +15,7 @@
 #include "application/recording_leases.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "domain/event_details.hpp"
 #include "domain/service_component.hpp"
 #include "domain/service_details.hpp"
 #include "qvntuner/guide.hpp"
@@ -40,6 +41,11 @@ public:
     /// @param lock_wait The longest wait for a tuner to lock, which the estimate is made from.
     /// @return The public description of the plan.
     [[nodiscard]] qvntuner::PlanInfo of(const application::PlanSummary& summary, std::chrono::milliseconds lock_wait) const;
+
+    /// @brief Maps whether an event is on the air.
+    /// @param status The status.
+    /// @return The public status.
+    [[nodiscard]] qvntuner::RunningStatus of(domain::RunningStatus status) const noexcept;
 
     /// @brief Maps the origin of the line-up.
     /// @param origin The origin.

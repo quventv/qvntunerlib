@@ -23,7 +23,7 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 6 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 7 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
 static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
 /** @brief Source kinds. */
@@ -95,7 +95,8 @@ typedef struct { char country[4]; uint8_t rating, reserved[3]; } qvn_td_rating;
  * of rating_size and component_size byte elements. Everything is borrowed during the call. */
 typedef struct { uint32_t size, flags; uint16_t network, transport, service, event; qvn_td_text extended_description;
     const uint8_t* content; uint64_t content_count; const qvn_td_rating* ratings; uint64_t rating_count;
-    const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size; } qvn_td_event_details;
+    const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size;
+    uint8_t running_status, reserved[7]; qvn_td_text series_crid, episode_crid; } qvn_td_event_details;
 /** @brief The instant a multiplex announces in its time and date table or its time offset table.
  * @details The utc is Unix seconds in universal time; the flags are zero. */
 typedef struct { uint32_t size, flags; int64_t utc; } qvn_td_network_time;
@@ -118,9 +119,10 @@ static_assert(sizeof(qvn_td_service_details) == 56 && offsetof(qvn_td_service_de
     offsetof(qvn_td_service_details, component_count) == 40 && offsetof(qvn_td_service_details, reserved) == 48 &&
     offsetof(qvn_td_service_details, component_size) == 52, "service details ABI");
 static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8, "event element ABI");
-static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
+static_assert(sizeof(qvn_td_event_details) == 128 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
     offsetof(qvn_td_event_details, content) == 32 && offsetof(qvn_td_event_details, ratings) == 48 && offsetof(qvn_td_event_details, components) == 64 &&
-    offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84, "event details ABI");
+    offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84 && offsetof(qvn_td_event_details, running_status) == 88 &&
+    offsetof(qvn_td_event_details, series_crid) == 96 && offsetof(qvn_td_event_details, episode_crid) == 112, "event details ABI");
 static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8, "network time ABI");
 static_assert(sizeof(qvn_td_device_topology) == 48 && offsetof(qvn_td_device_topology, vendor) == 8 && offsetof(qvn_td_device_topology, tuner_group) == 14 &&
     offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32, "device topology ABI");

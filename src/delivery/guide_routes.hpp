@@ -28,7 +28,7 @@ public:
     GuideRoutes(const application::LineupSource& lineup, const application::GuideEventSource& events, const application::NetworkClock& network,
         const application::WallClock& clock, std::shared_ptr<application::Diagnostics> diagnostics);
 
-    /// @brief Mounts `GET /api/v1/guide/now` and `GET /api/v1/guide/clock`.
+    /// @brief Mounts `GET /api/v1/guide/now`, `GET /api/v1/guide/clock` and `GET /api/v1/guide?channel=<n>&from=<unix>&to=<unix>`.
     /// @param server The server of the native interface.
     /// @param token Not asked: the route only reads.
     void mount(httplib::Server& server, const BearerToken& token) override;
@@ -37,6 +37,11 @@ public:
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
 private:
+    /// @brief Serves `GET /api/v1/guide?channel=<n>&from=<unix>&to=<unix>`.
+    /// @param request The request.
+    /// @param response The answer.
+    void serve_window(const httplib::Request& request, httplib::Response& response) const;
+
     const application::LineupSource& lineup_;
     const application::GuideEventSource& events_;
     const application::NetworkClock& network_;

@@ -53,8 +53,8 @@ extern "C" {
 /// @brief The size of a transport packet, the least a buffer given to `qvn_stream_read` holds.
 #define QVN_TRANSPORT_PACKET_SIZE 188
 
-static_assert(sizeof(void*) == 8, "The C interface supports 64-bit targets only.");
-
+// The C interface supports 64-bit targets only.
+static_assert(sizeof(void*) == 8);
 /// @brief The result of every function.
 /// @details Zero is success. A positive value is a refusal of the library and equals one plus the value of the `Error` of the
 /// C++ interface with the same meaning; `qvn_status_code` gives the text the HTTP interface writes for it. A negative value is a
@@ -858,25 +858,42 @@ typedef struct qvn_teletext_event {
 /// @param event The event, valid during the call.
 typedef void (*qvn_teletext_function)(void* user, const qvn_teletext_event* event);
 
-static_assert(sizeof(qvn_log_function) == 8, "A function pointer is eight bytes.");
-static_assert(sizeof(qvn_options) == 64, "The layout of qvn_options is fixed: two 32-bit fields and seven pointers.");
-static_assert(sizeof(qvn_component) == 40, "The layout of qvn_component is fixed: eight 32-bit fields and a pointer.");
-static_assert(sizeof(qvn_channel) == 96, "The layout of qvn_channel is fixed: fourteen 32-bit fields, two 64-bit fields and three pointers.");
-static_assert(sizeof(qvn_scan_status) == 80, "The layout of qvn_scan_status is fixed: eight 32-bit fields, five 64-bit ones and a pointer.");
-static_assert(sizeof(qvn_scan_band) == 24, "The layout of qvn_scan_band is fixed: two 32-bit fields and two 64-bit ones.");
-static_assert(sizeof(qvn_channel_guide) == 24, "The layout of qvn_channel_guide is fixed: four 32-bit fields and a pointer.");
-static_assert(sizeof(qvn_guide_event) == 80, "The layout of qvn_guide_event is fixed: six 32-bit fields, two 64-bit ones and five pointers.");
-static_assert(sizeof(qvn_guide_rating) == 16, "The layout of qvn_guide_rating is fixed: two 32-bit fields and a pointer.");
-static_assert(sizeof(qvn_clock_comparison) == 32, "The layout of qvn_clock_comparison is fixed: four 32-bit fields and two 64-bit ones.");
-static_assert(sizeof(qvn_guide_refresh_status) == 56, "The layout of qvn_guide_refresh_status is fixed: six 32-bit fields and four 64-bit ones.");
-static_assert(sizeof(qvn_signal_reading) == 64, "The layout of qvn_signal_reading is fixed: ten 32-bit fields and three 64-bit ones.");
-static_assert(sizeof(qvn_logo_info) == 40, "The layout of qvn_logo_info is fixed: two 32-bit fields, a 64-bit one and three pointers.");
-static_assert(sizeof(qvn_plan_info) == 40, "The layout of qvn_plan_info is fixed: four 32-bit fields, a 64-bit one and two pointers.");
-static_assert(sizeof(qvn_teletext_entry) == 16, "The layout of qvn_teletext_entry is fixed: four 32-bit fields.");
-static_assert(sizeof(qvn_teletext_info) == 32, "The layout of qvn_teletext_info is fixed: six 32-bit fields and a 64-bit one.");
-static_assert(sizeof(qvn_teletext_cell) == 24, "The layout of qvn_teletext_cell is fixed: six 32-bit fields.");
-static_assert(sizeof(qvn_teletext_event) == 56, "The layout of qvn_teletext_event is fixed: six 32-bit fields, three 64-bit ones and a pointer.");
-
+// A function pointer is eight bytes.
+static_assert(sizeof(qvn_log_function) == 8);
+// The layout of qvn_options is fixed.
+static_assert(sizeof(qvn_options) == 64);
+// The layout of qvn_component is fixed.
+static_assert(sizeof(qvn_component) == 40);
+// The layout of qvn_channel is fixed.
+static_assert(sizeof(qvn_channel) == 96);
+// The layout of qvn_scan_status is fixed.
+static_assert(sizeof(qvn_scan_status) == 80);
+// The layout of qvn_scan_band is fixed.
+static_assert(sizeof(qvn_scan_band) == 24);
+// The layout of qvn_channel_guide is fixed.
+static_assert(sizeof(qvn_channel_guide) == 24);
+// The layout of qvn_guide_event is fixed.
+static_assert(sizeof(qvn_guide_event) == 80);
+// The layout of qvn_guide_rating is fixed.
+static_assert(sizeof(qvn_guide_rating) == 16);
+// The layout of qvn_clock_comparison is fixed.
+static_assert(sizeof(qvn_clock_comparison) == 32);
+// The layout of qvn_guide_refresh_status is fixed.
+static_assert(sizeof(qvn_guide_refresh_status) == 56);
+// The layout of qvn_signal_reading is fixed.
+static_assert(sizeof(qvn_signal_reading) == 64);
+// The layout of qvn_logo_info is fixed.
+static_assert(sizeof(qvn_logo_info) == 40);
+// The layout of qvn_plan_info is fixed.
+static_assert(sizeof(qvn_plan_info) == 40);
+// The layout of qvn_teletext_entry is fixed.
+static_assert(sizeof(qvn_teletext_entry) == 16);
+// The layout of qvn_teletext_info is fixed.
+static_assert(sizeof(qvn_teletext_info) == 32);
+// The layout of qvn_teletext_cell is fixed.
+static_assert(sizeof(qvn_teletext_cell) == 24);
+// The layout of qvn_teletext_event is fixed.
+static_assert(sizeof(qvn_teletext_event) == 56);
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.
 QVN_API const char* qvn_version(void);

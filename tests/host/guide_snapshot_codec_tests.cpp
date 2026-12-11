@@ -197,3 +197,37 @@ TEST_CASE("The counted form says how many events the text left out for the limit
     CHECK(cut.text.size() > rig.limits.bytes);
     CHECK(cut.text == rig.codec.written(events, noon));
 }
+
+TEST_CASE("The CRIDs and the running status of an event are kept, and an event without them is written as it was", "[host][guide][codec][crid]")
+{
+    Rig rig;
+    auto described = event(7);
+    described.details.series_crid = "crid://example.org/series-7";
+    described.details.episode_crid = "crid://example.org/series-7/3 \"quoted\"";
+    described.details.running_status = domain::RunningStatus::starts_soon;
+    auto status_only = event(8);
+    status_only.details.running_status = domain::RunningStatus::off_air;
+    const auto plain = event(9);
+    const std::vector events{described, status_only, plain};
+
+    const auto text = rig.codec.written(events, noon);
+    const auto read = rig.codec.restored(text, rig.log);
+
+    CHECK(qvn::testing::present(read) == events);
+    const auto only_plain = rig.codec.written(std::vector{plain}, noon);
+    CHECK(only_plain.find("Crid") == std::string::npos);
+    CHECK(only_plain.find("runningStatus") == std::string::npos);
+}
+
+TEST_CASE("A snapshot of an earlier version holds no CRID and reads with none, and a running status outside the six refuses it", "[host][guide][codec][crid]")
+{
+    Rig rig;
+    const auto text = rig.codec.written(std::vector{event(1)}, noon);
+    CHECK(qvn::testing::present(rig.codec.restored(text, rig.log)).front().details.series_crid.empty());
+
+    auto broken = rig.codec.written(std::vector{event(1)}, noon);
+    const auto at = broken.find("\"components\":[]");
+    REQUIRE(at != std::string::npos);
+    broken.insert(at, "\"runningStatus\":6,");
+    CHECK_FALSE(rig.codec.restored(broken, rig.log).has_value());
+}

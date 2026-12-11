@@ -34,6 +34,8 @@ enum class EventWireRefusal {
     country,
     /// @brief A component names a language that is not a code of three lower case letters.
     language,
+    /// @brief The running status is not one of the six values.
+    running_status,
 };
 
 /// @brief Gets the stable name of a refusal, for the debug line that tells why details were dropped.
@@ -50,6 +52,7 @@ enum class EventWireRefusal {
     case EventWireRefusal::text: return "text";
     case EventWireRefusal::country: return "country";
     case EventWireRefusal::language: return "language";
+    case EventWireRefusal::running_status: return "running_status";
     }
     std::unreachable();
 }
@@ -123,6 +126,9 @@ public:
         wire.component_count = components.size();
         wire.rating_size = sizeof(qvn_td_rating);
         wire.component_size = sizeof(qvn_td_event_component);
+        wire.running_status = static_cast<std::uint8_t>(details.running_status);
+        wire.series_crid = {details.series_crid.data(), details.series_crid.size()};
+        wire.episode_crid = {details.episode_crid.data(), details.episode_crid.size()};
         receiver(static_cast<const qvn_td_event_details&>(wire));
     }
 
@@ -155,12 +161,19 @@ public:
             if (!language) { return std::unexpected(EventWireRefusal::language); }
             details.components.push_back({each.stream_content, each.component_type, each.component_tag, *language});
         }
+        if (wire.running_status > static_cast<std::uint8_t>(domain::RunningStatus::off_air)) { return std::unexpected(EventWireRefusal::running_status); }
+        details.running_status = static_cast<domain::RunningStatus>(wire.running_status);
+        details.series_crid.assign(wire.series_crid.data, static_cast<std::size_t>(wire.series_crid.size));
+        details.episode_crid.assign(wire.episode_crid.data, static_cast<std::size_t>(wire.episode_crid.size));
         return described;
     }
 
 private:
     /// @brief The longest text, in bytes, a description carries.
     static constexpr std::size_t longest_text = 1024 * 1024;
+
+    /// @brief The longest CRID, in bytes: the descriptor length byte allows 255 and the scheme adds seven.
+    static constexpr std::size_t longest_crid = 262;
 
     /// @brief Finds why the fixed part of the details is refused.
     /// @param wire The structure.
@@ -179,6 +192,9 @@ private:
         }
         if (wire.extended_description.size != 0 && (!wire.extended_description.data || wire.extended_description.size > longest_text)) {
             return EventWireRefusal::text;
+        }
+        for (const auto& crid : {wire.series_crid, wire.episode_crid}) {
+            if (crid.size != 0 && (!crid.data || crid.size > longest_crid)) { return EventWireRefusal::text; }
         }
         return std::nullopt;
     }

@@ -27,13 +27,29 @@ std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held
     return document + ']';
 }
 
+std::string GuideDocuments::crid(const std::string& text)
+{
+    return text.empty() ? std::string(JsonText::null) : JsonText().quoted(text);
+}
+
 std::string GuideDocuments::event(const std::optional<application::GuideEvent>& held) const
 {
-    if (!held) { return std::string(JsonText::null); }
-    return std::format(R"({{"event":{},"start":{},"stop":{},"title":{},"description":{},"extendedDescription":{},"genres":{},"ratings":{}}})",
-        held->event, held->starts.time_since_epoch().count(), (held->starts + held->lasts).time_since_epoch().count(), JsonText().quoted(held->title),
-        JsonText().quoted(held->description), JsonText().quoted(held->details.extended_description), genres(held->details.content),
-        ratings(held->details.ratings));
+    return held ? event(*held) : std::string(JsonText::null);
+}
+
+std::string GuideDocuments::window(std::span<const application::GuideEvent> events) const
+{
+    std::string document = "[";
+    for (const auto& each : events) { document += (document.size() > 1 ? "," : "") + event(each); }
+    return document + ']';
+}
+
+std::string GuideDocuments::event(const application::GuideEvent& held) const
+{
+    return std::format(R"({{"event":{},"start":{},"stop":{},"title":{},"description":{},"extendedDescription":{},"genres":{},"ratings":{},"seriesCrid":{},"episodeCrid":{},"runningStatus":"{}"}})",
+        held.event, held.starts.time_since_epoch().count(), (held.starts + held.lasts).time_since_epoch().count(), JsonText().quoted(held.title),
+        JsonText().quoted(held.description), JsonText().quoted(held.details.extended_description), genres(held.details.content),
+        ratings(held.details.ratings), crid(held.details.series_crid), crid(held.details.episode_crid), domain::code_of(held.details.running_status));
 }
 
 std::string GuideDocuments::now(std::span<const application::ChannelNow> answers) const

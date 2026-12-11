@@ -200,7 +200,24 @@ qvntuner::GuideEvent ValueMapping::of(const application::GuideEvent& event) cons
     for (const auto& rating : words.ages_of(event.details.ratings)) {
         mapped.ratings.push_back({std::string(rating.country), static_cast<std::uint8_t>(rating.age)});
     }
+    mapped.series_crid = event.details.series_crid;
+    mapped.episode_crid = event.details.episode_crid;
+    mapped.running_status = of(event.details.running_status);
     return mapped;
+}
+
+qvntuner::RunningStatus ValueMapping::of(domain::RunningStatus status) const noexcept
+{
+    using Internal = domain::RunningStatus;
+    switch (status) {
+    case Internal::undefined: return qvntuner::RunningStatus::undefined;
+    case Internal::not_running: return qvntuner::RunningStatus::not_running;
+    case Internal::starts_soon: return qvntuner::RunningStatus::starts_soon;
+    case Internal::paused: return qvntuner::RunningStatus::paused;
+    case Internal::running: return qvntuner::RunningStatus::running;
+    case Internal::off_air: return qvntuner::RunningStatus::off_air;
+    }
+    std::unreachable();
 }
 
 qvntuner::ChannelGuide ValueMapping::of(const application::ChannelNow& answer) const

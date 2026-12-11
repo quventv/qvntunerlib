@@ -2,6 +2,7 @@
 #include <utility>
 
 #include "application/guide_now.hpp"
+#include "application/guide_window.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
 #include "domain/contract.hpp"
@@ -105,6 +106,21 @@ std::expected<Channel, Error> Session::find_channel(const ChannelIdentity& ident
         }
         if (!found) { return std::unexpected(Error::unknown_channel); }
         return std::move(*found);
+    });
+}
+
+std::expected<std::vector<GuideEvent>, Error> Session::guide_window(std::uint32_t channel, std::chrono::sys_seconds from, std::chrono::sys_seconds to) const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("guide window reading", Error::tuner_failed, [&]() -> std::expected<std::vector<GuideEvent>, Error> {
+        const auto window = qvn::application::GuideWindow::make(from, to);
+        if (!window) { return std::unexpected(Error::invalid_guide_window); }
+        const auto services = state_->lineup.services();
+        const auto found = std::ranges::find(services, channel, &qvn::application::NumberedService::number);
+        if (found == services.end()) { return std::unexpected(Error::unknown_channel); }
+        std::vector<GuideEvent> events;
+        for (const auto& event : qvn::application::GuideWindowReader().read(*found, state_->events, *window)) { events.push_back(ValueMapping().of(event)); }
+        return events;
     });
 }
 

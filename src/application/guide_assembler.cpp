@@ -63,6 +63,12 @@ std::string programme(const GuideEvent& event, std::string_view channel)
             written += std::format("    <category>{}</category>\n", XmlText().escaped(*genre));
         }
     }
+    if (!event.details.episode_crid.empty()) {
+        written += std::format("    <episode-num system=\"crid\">{}</episode-num>\n", XmlText().escaped(event.details.episode_crid));
+    }
+    if (!event.details.series_crid.empty()) {
+        written += std::format("    <episode-num system=\"crid-series\">{}</episode-num>\n", XmlText().escaped(event.details.series_crid));
+    }
     for (const auto& rating : event.details.ratings) {
         if (const auto age = words.minimum_age(rating.rating)) {
             written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country.view()), *age);

@@ -17,6 +17,12 @@ constexpr std::uint8_t short_event_tag = 0x4D;
 constexpr std::uint8_t extended_event_tag = 0x4E;
 constexpr std::uint8_t content_tag = 0x54;
 constexpr std::uint8_t parental_rating_tag = 0x55;
+constexpr std::uint8_t content_identifier_tag = 0x76;
+constexpr std::uint8_t crid_type_programme = 0x01;
+constexpr std::uint8_t crid_type_series = 0x02;
+constexpr std::uint8_t crid_location_inline = 0;
+constexpr std::uint8_t crid_location_reference = 1;
+constexpr std::size_t crid_reference_entry = 3;
 constexpr std::size_t rating_entry = 4;
 constexpr std::size_t component_minimum = 6;
 constexpr std::size_t short_event_minimum = 5;
@@ -133,6 +139,50 @@ public:
     }
 };
 
+/// @brief Reads the CRIDs of the content identifier descriptor that sit in the descriptor.
+/// @details Types 0x01 (programme) and 0x02 (series) of ETSI TS 102 323 are kept, the first of each; another type is no concern of the guide.
+/// A CRID given by reference to a table of content identifiers is left out.
+class ContentIdentifierHandler final : public EventDescriptorHandler {
+public:
+    [[nodiscard]] std::uint8_t tag() const noexcept override { return content_identifier_tag; }
+
+    void read(std::span<const std::uint8_t> body, const EventContext& context, EventFacts& facts) const override
+    {
+        while (!body.empty()) {
+            const std::uint8_t type = body[0] >> 2;
+            const std::uint8_t location = body[0] & 0x03;
+            if (location == crid_location_inline) {
+                const auto length = length_at(body, 1);
+                if (!length || 2 + *length > body.size()) {
+                    cut_short(context, facts, "content identifier", body.size());
+                    return;
+                }
+                keep(body.subspan(2, *length), type, facts);
+                body = body.subspan(2 + *length);
+            } else if (location == crid_location_reference && body.size() >= crid_reference_entry) {
+                left_out(context, facts, "content identifier", crid_reference_entry);
+                body = body.subspan(crid_reference_entry);
+            } else {
+                cut_short(context, facts, "content identifier", body.size());
+                return;
+            }
+        }
+    }
+
+private:
+    /// @brief Keeps a CRID as the first of its kind.
+    /// @param text The bytes of the CRID, `authority/identifier`.
+    /// @param type The type of the CRID.
+    /// @param facts The facts that keep it.
+    static void keep(std::span<const std::uint8_t> text, std::uint8_t type, EventFacts& facts)
+    {
+        std::string* target = type == crid_type_series ? &facts.series_crid : type == crid_type_programme ? &facts.episode_crid : nullptr;
+        if (target == nullptr || !target->empty() || text.empty()) { return; }
+        target->assign("crid://");
+        target->append(text.begin(), text.end());
+    }
+};
+
 /// @brief Joins the pieces of the long description that follow one another from the first, taking their text.
 /// @details The text of the first piece is moved into the result, so the pieces of that language are left with their text
 /// emptied or moved from and must not be read again; the caller owns them and reads no more than their language afterwards.
@@ -186,6 +236,8 @@ EventReading composed(EventFacts facts)
     reading.details.content = std::move(facts.content);
     reading.details.ratings = std::move(facts.ratings);
     reading.details.components = std::move(facts.components);
+    reading.details.series_crid = std::move(facts.series_crid);
+    reading.details.episode_crid = std::move(facts.episode_crid);
     reading.skipped = facts.skipped;
     reading.truncated = facts.truncated;
     return reading;
@@ -209,8 +261,9 @@ private:
     ContentHandler content_;
     ParentalRatingHandler rating_;
     ComponentHandler component_;
+    ContentIdentifierHandler identifier_;
     DescriptorTable<EventDescriptorHandler> table_{std::vector<const EventDescriptorHandler*>{
-        &short_event_, &extended_event_, &content_, &rating_, &component_}};
+        &short_event_, &extended_event_, &content_, &rating_, &component_, &identifier_}};
 };
 
 EventDescriptorReader::EventDescriptorReader(TextDecoder decode) : diagnostics_(quiet_), decode_(std::move(decode)), table_(std::make_unique<Table>()) {}

@@ -18,6 +18,19 @@ using qvntuner::SubtitleStyle;
 using qvntuner::TeletextPurpose;
 using qvntuner::VideoCodec;
 
+std::uint32_t ValueCodes::of(qvntuner::RunningStatus status) const noexcept
+{
+    switch (status) {
+    case qvntuner::RunningStatus::undefined: return QVN_RUNNING_UNDEFINED;
+    case qvntuner::RunningStatus::not_running: return QVN_RUNNING_NOT_RUNNING;
+    case qvntuner::RunningStatus::starts_soon: return QVN_RUNNING_STARTS_SOON;
+    case qvntuner::RunningStatus::paused: return QVN_RUNNING_PAUSED;
+    case qvntuner::RunningStatus::running: return QVN_RUNNING_RUNNING;
+    case qvntuner::RunningStatus::off_air: return QVN_RUNNING_OFF_AIR;
+    }
+    std::unreachable();
+}
+
 std::uint32_t ValueCodes::of(ScanOrigin origin) const noexcept
 {
     switch (origin) {

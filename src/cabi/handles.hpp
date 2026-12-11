@@ -75,6 +75,12 @@ struct qvn_plans {
     std::vector<qvntuner::PlanInfo> items;
 };
 
+/// @brief The events of one channel in a window of time.
+struct qvn_guide_events {
+    /// @brief The events, ordered by start time; the texts of the records point into them.
+    std::vector<qvntuner::GuideEvent> events;
+};
+
 /// @brief What each tuner measures.
 struct qvn_signal {
     /// @brief One entry for each tuner.

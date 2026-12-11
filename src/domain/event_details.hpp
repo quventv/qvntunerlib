@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "domain/letter_code.hpp"
@@ -53,6 +54,48 @@ struct EventComponent {
     [[nodiscard]] bool operator==(const EventComponent& other) const noexcept = default;
 };
 
+/// @brief Tells whether an event is on the air, as the running status of the event information table says it.
+enum class RunningStatus : std::uint8_t {
+    /// @brief The broadcaster says nothing, or says a value this version does not name.
+    undefined,
+    /// @brief The event is not running.
+    not_running,
+    /// @brief The event starts in a few minutes.
+    starts_soon,
+    /// @brief The event is paused.
+    paused,
+    /// @brief The event is on the air.
+    running,
+    /// @brief The service is off the air.
+    off_air,
+};
+
+/// @brief Gets the code of a running status in the documents of the native interface.
+/// @param status The status.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(RunningStatus status) noexcept
+{
+    switch (status) {
+    case RunningStatus::undefined: return "undefined";
+    case RunningStatus::not_running: return "not_running";
+    case RunningStatus::starts_soon: return "starts_soon";
+    case RunningStatus::paused: return "paused";
+    case RunningStatus::running: return "running";
+    case RunningStatus::off_air: return "off_air";
+    }
+    return "unknown";
+}
+
+/// @brief Reads the three bits of the running status of an event.
+/// @param bits The bits, from 0 to 7.
+/// @return The status; the two reserved values read as undefined.
+[[nodiscard]] constexpr RunningStatus running_status_of(std::uint8_t bits) noexcept
+{
+    constexpr RunningStatus table[] = {RunningStatus::undefined, RunningStatus::not_running, RunningStatus::starts_soon, RunningStatus::paused,
+        RunningStatus::running, RunningStatus::off_air, RunningStatus::undefined, RunningStatus::undefined};
+    return table[bits & 0x07];
+}
+
 /// @brief Describes an event beyond its time, title and short description.
 struct EventDetails {
     /// @brief The long description, empty when the event has no extended event descriptor.
@@ -63,6 +106,12 @@ struct EventDetails {
     std::vector<ParentalRating> ratings{};
     /// @brief The streams the event announces.
     std::vector<EventComponent> components{};
+    /// @brief The CRID of the series, as `crid://<authority>/<identifier>`; empty when no content identifier descriptor gives one inline.
+    std::string series_crid{};
+    /// @brief The CRID of the episode, in the same form; empty likewise.
+    std::string episode_crid{};
+    /// @brief Whether the event is on the air.
+    RunningStatus running_status = RunningStatus::undefined;
 
     /// @brief Compares every part.
     /// @param other The details to compare with.
@@ -73,7 +122,8 @@ struct EventDetails {
     /// @return True when every part is empty.
     [[nodiscard]] bool empty() const noexcept
     {
-        return extended_description.empty() && content.empty() && ratings.empty() && components.empty();
+        return extended_description.empty() && content.empty() && ratings.empty() && components.empty() && series_crid.empty() && episode_crid.empty() &&
+            running_status == RunningStatus::undefined;
     }
 };
 
