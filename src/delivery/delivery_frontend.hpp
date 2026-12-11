@@ -29,8 +29,10 @@ using DeliveryFrontend = application::ListenerLifecycle;
 /// registers its routes before the server starts, and `log_route`, which names a request by a fixed route and never by its arguments.
 class HttpDeliveryFrontend : public DeliveryFrontend {
 public:
-    /// @brief The largest request body any HTTP frontend reads.
+    /// @brief The largest request body a route reads unless it says otherwise.
     static constexpr std::size_t largest_body = 64 * 1024;
+    /// @brief The largest request body of any route, which the server reads at most.
+    static constexpr std::size_t largest_request = 256 * 1024 + 1;
     /// @brief How long a response waits for a reader that takes nothing.
     static constexpr std::chrono::seconds write_deadline{10};
     ~HttpDeliveryFrontend() override;
@@ -41,6 +43,18 @@ protected:
     /// @brief Mounts the routes of the protocol.
     /// @param server The server to mount them on.
     virtual void mount(httplib::Server& server) = 0;
+
+    /// @brief Gets the most bytes the body of a request may hold.
+    /// @details The declared length of a body is checked against it before the body is read. A request that declares no length, as a
+    /// chunked one, is bound by `largest_request` alone.
+    /// @param request The request, whose route is matched.
+    /// @return `largest_body` unless a frontend names a route that takes more; never above `largest_request`.
+    [[nodiscard]] virtual std::size_t body_limit(const httplib::Request& request) const noexcept;
+
+    /// @brief Writes the refusal of a body whose declared length is over its limit.
+    /// @param request The request.
+    /// @param response The response, whose status is already 413.
+    virtual void refuse_oversized(const httplib::Request& request, httplib::Response& response) const;
 
     /// @brief Gets the canonical, non-sensitive route name for logging.
     /// @param request The request being logged.

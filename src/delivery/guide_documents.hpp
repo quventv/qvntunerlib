@@ -21,6 +21,11 @@ public:
     /// instants in Unix seconds, each main genre named once and each rating from 1 to 15 as `{"country","age"}`.
     [[nodiscard]] std::string now(std::span<const application::ChannelNow> answers) const;
 
+    /// @brief Writes the events of one channel that overlap a window.
+    /// @param events The events, ordered by start time.
+    /// @return A JSON array of the event document `now` writes, `[]` when there is none.
+    [[nodiscard]] std::string window(std::span<const application::GuideEvent> events) const;
+
     /// @brief Writes how the local clock stood against the broadcast time.
     /// @param reading The last comparison.
     /// @return `{"known","skewSeconds","observed","suspect","toleranceSeconds"}`; `skewSeconds` is the broadcast time minus the local time and
@@ -43,7 +48,21 @@ private:
     /// @return A JSON array of `{"country","age"}`; a rating with no age is left out.
     [[nodiscard]] std::string ratings(std::span<const domain::ParentalRating> held) const;
 
+    /// @brief Writes one event.
+    /// @param held The event.
+    /// @return `{"event","start","stop","title","description","extendedDescription","genres","ratings","seriesCrid","episodeCrid","runningStatus"}`; a CRID is `null` when
+    /// the event has none and the running status is one of the six codes.
+    [[nodiscard]] std::string event(const application::GuideEvent& held) const;
+
+    /// @brief Writes an event that may be absent.
+    /// @param held The event, or nothing.
+    /// @return The document of `event`, or `null`.
     [[nodiscard]] std::string event(const std::optional<application::GuideEvent>& held) const;
+
+    /// @brief Writes a CRID.
+    /// @param text The CRID, empty when the event has none.
+    /// @return A JSON string, or `null` for an empty text.
+    [[nodiscard]] static std::string crid(const std::string& text);
 };
 
 } // namespace qvn::delivery

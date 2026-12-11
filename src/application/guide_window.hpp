@@ -1,0 +1,74 @@
+#pragma once
+
+#include <algorithm>
+#include <chrono>
+#include <expected>
+#include <utility>
+#include <vector>
+
+#include "application/channel_numbering.hpp"
+#include "application/guide_store.hpp"
+
+namespace qvn::application {
+
+/// @brief Names why a window of the guide was refused.
+enum class GuideWindowError {
+    /// @brief The window ends at or before its start.
+    reversed,
+    /// @brief The window is longer than `GuideWindow::longest`.
+    too_long,
+};
+
+/// @brief A span of time to read the guide over: from an instant to a later one, at most fourteen days.
+class GuideWindow final {
+public:
+    /// @brief The longest a window may be.
+    static constexpr std::chrono::seconds longest{std::chrono::days{14}};
+
+    /// @brief Makes a window.
+    /// @param from The start, in universal time.
+    /// @param to The end.
+    /// @return The window, or why the two instants make none.
+    [[nodiscard]] static constexpr std::expected<GuideWindow, GuideWindowError> make(std::chrono::sys_seconds from, std::chrono::sys_seconds to) noexcept
+    {
+        if (to <= from) { return std::unexpected(GuideWindowError::reversed); }
+        if (to - from > longest) { return std::unexpected(GuideWindowError::too_long); }
+        return GuideWindow(from, to);
+    }
+
+    /// @brief Gets the start.
+    [[nodiscard]] constexpr std::chrono::sys_seconds from() const noexcept { return from_; }
+
+    /// @brief Gets the end.
+    [[nodiscard]] constexpr std::chrono::sys_seconds to() const noexcept { return to_; }
+
+private:
+    constexpr GuideWindow(std::chrono::sys_seconds from, std::chrono::sys_seconds to) noexcept : from_(from), to_(to) {}
+
+    std::chrono::sys_seconds from_;
+    std::chrono::sys_seconds to_;
+};
+
+/// @brief Reads from the events of a guide the ones of one channel that overlap a window.
+class GuideWindowReader final {
+public:
+    /// @brief Reads the window.
+    /// @param channel The channel whose service the events belong to.
+    /// @param source The events of the guide, visited once.
+    /// @param window The span of time.
+    /// @return The events of the service that start before the end of the window and end after its start, ordered by start and then by identifier.
+    /// Events of zero or negative length are not read.
+    [[nodiscard]] std::vector<GuideEvent> read(const NumberedService& channel, const GuideEventSource& source, const GuideWindow& window) const
+    {
+        std::vector<GuideEvent> found;
+        const auto identity = channel.service.identity();
+        source.visit([&](const GuideEvent& event) {
+            if (event.lasts <= std::chrono::seconds::zero() || event.identity() != identity) { return; }
+            if (event.starts < window.to() && event.starts + event.lasts > window.from()) { found.push_back(event); }
+        });
+        std::ranges::sort(found, {}, [](const GuideEvent& event) { return std::pair(event.starts, event.event); });
+        return found;
+    }
+};
+
+} // namespace qvn::application

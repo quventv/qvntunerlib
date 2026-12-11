@@ -101,6 +101,7 @@ private:
             if (start && length) {
                 application::GuideEvent read{original_network, transport_stream, domain::ServiceId(service), word(event), *start, *length, {}, {}};
                 read_descriptors({payload + at, descriptors}, read);
+                read.details.running_status = domain::running_status_of(static_cast<std::uint8_t>(event[10] >> 5));
                 accept_(std::move(read));
             }
             at += descriptors;

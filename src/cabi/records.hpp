@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "qvntuner/guide.hpp"
+#include "qvntuner/logo.hpp"
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/service.hpp"
@@ -42,6 +43,9 @@ public:
     /// @return The record.
     [[nodiscard]] qvn_scan_band of(const qvntuner::ScanBand& band) const;
 
+    /// @brief Maps a logo with its image.
+    /// @param logo The logo; the record borrows its image.
+    [[nodiscard]] qvn_logo_info of(const qvntuner::Logo& logo) const;
     /// @brief Maps the channel of an entry of the guide.
     /// @param entry The entry.
     /// @return The record.

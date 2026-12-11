@@ -256,3 +256,71 @@ TEST_CASE("A loop that is whole counts nothing and writes nothing", "[tsduck][ev
     CHECK(reading.truncated == 0);
     CHECK(diagnostics.lines().empty());
 }
+
+namespace {
+
+/// @brief Makes one inline entry of a content identifier descriptor.
+Bytes inline_crid(std::uint8_t type, const std::string& written)
+{
+    Bytes entry{static_cast<std::uint8_t>(type << 2), static_cast<std::uint8_t>(written.size())};
+    const auto spelled = text(written);
+    entry.insert(entry.end(), spelled.begin(), spelled.end());
+    return entry;
+}
+
+} // namespace
+
+TEST_CASE("The content identifier gives the CRID of the series and of the episode, the first of each kind", "[tsduck][event][crid]")
+{
+    Spelling spelling;
+    const Bytes both = join({inline_crid(0x02, "example.org/series-7"), inline_crid(0x01, "example.org/series-7/3")});
+    const Bytes later = join({inline_crid(0x02, "other.org/s"), inline_crid(0x01, "other.org/e")});
+
+    const auto reading = read(join({descriptor(0x76, both), descriptor(0x76, later)}), spelling);
+
+    CHECK(reading.details.series_crid == "crid://example.org/series-7");
+    CHECK(reading.details.episode_crid == "crid://example.org/series-7/3");
+    CHECK(reading.skipped == 0);
+    CHECK(reading.truncated == 0);
+}
+
+TEST_CASE("A CRID of another type or of no length gives nothing, and a CRID given by reference is left out", "[tsduck][event][crid]")
+{
+    Spelling spelling;
+    const Bytes recommendation = inline_crid(0x03, "example.org/recommended");
+    const Bytes empty = inline_crid(0x01, "");
+    const Bytes reference{static_cast<std::uint8_t>((0x01 << 2) | 1), 0x12, 0x34};
+
+    const auto reading = read(join({descriptor(0x76, join({recommendation, empty, reference, inline_crid(0x02, "example.org/s")}))}), spelling);
+
+    CHECK(reading.details.series_crid == "crid://example.org/s");
+    CHECK(reading.details.episode_crid.empty());
+    CHECK(reading.skipped == 1);
+}
+
+TEST_CASE("A content identifier that ends inside an entry keeps the entries before it and counts the cut", "[tsduck][event][crid]")
+{
+    Spelling spelling;
+    const Bytes torn{static_cast<std::uint8_t>(0x01 << 2), 9, 'a', 'b'};
+    const Bytes reserved_location{static_cast<std::uint8_t>((0x01 << 2) | 2), 0};
+    const Bytes lone_byte{static_cast<std::uint8_t>(0x01 << 2)};
+
+    const auto cut = read(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), torn})), spelling);
+    CHECK(cut.details.series_crid == "crid://a.b/s");
+    CHECK(cut.details.episode_crid.empty());
+    CHECK(cut.truncated == 1);
+
+    CHECK(read(descriptor(0x76, reserved_location), spelling).truncated == 1);
+    CHECK(read(descriptor(0x76, lone_byte), spelling).truncated == 1);
+    CHECK(read(descriptor(0x76, Bytes{}), spelling).details.empty());
+}
+
+TEST_CASE("The longest CRID a descriptor can hold is read whole", "[tsduck][event][crid]")
+{
+    Spelling spelling;
+    const std::string longest(253, 'x');
+
+    const auto reading = read(descriptor(0x76, inline_crid(0x01, longest)), spelling);
+
+    CHECK(reading.details.episode_crid == "crid://" + longest);
+}

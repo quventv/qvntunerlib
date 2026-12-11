@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/guide_now.hpp"
+#include "application/logo_archive.hpp"
 #include "application/multiplex_key.hpp"
 #include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
@@ -441,4 +442,45 @@ TEST_CASE("A refresh that was never refused has no refusal and every outcome map
     CHECK(ValueMapping().of(GuideRefreshOutcome::completed) == qvntuner::GuideRefreshOutcome::completed);
     CHECK(ValueMapping().of(GuideRefreshOutcome::interrupted) == qvntuner::GuideRefreshOutcome::interrupted);
     CHECK(ValueMapping().of(GuideRefreshOutcome::failed) == qvntuner::GuideRefreshOutcome::failed);
+}
+TEST_CASE("A channel carries the logo its service has in the catalogue and none for another", "[session][values][logo]")
+{
+    application::LogoArchive logos(std::make_unique<application::MemoryLogoStorage>());
+    const std::vector<std::byte> image{std::byte{0xFF}, std::byte{0xD8}, std::byte{0xFF}, std::byte{0xE0}, std::byte{0x01}};
+    const auto held = logos.set({0x20FA, 0x0102, domain::ServiceId(0x1F40)}, image);
+    REQUIRE(held.has_value());
+
+    const auto with = ValueMapping().of(channel_named("Rete"), logos);
+    REQUIRE(with.logo.has_value());
+    CHECK(with.logo->format == qvntuner::LogoFormat::jpeg);
+    CHECK(with.logo->size == 5);
+    CHECK(with.logo->version == held->version);
+
+    application::ScannedService other{0x20FA, 0x0102, domain::ServiceId(0x1F41), std::nullopt, "Altra"};
+    const application::Channel channel{application::NumberedService{std::move(other), 8}, nullptr};
+    CHECK_FALSE(ValueMapping().of(channel, logos).logo.has_value());
+    CHECK_FALSE(ValueMapping().of(channel_named("Rete")).logo.has_value());
+}
+
+TEST_CASE("Every format of a logo reaches the public format of the same signature", "[session][values][logo]")
+{
+    CHECK(ValueMapping().of(application::LogoKind::png) == qvntuner::LogoFormat::png);
+    CHECK(ValueMapping().of(application::LogoKind::jpeg) == qvntuner::LogoFormat::jpeg);
+    CHECK(ValueMapping().of(application::LogoKind::webp) == qvntuner::LogoFormat::webp);
+    for (const auto kind : {application::LogoKind::png, application::LogoKind::jpeg, application::LogoKind::webp}) {
+        CHECK(qvntuner::content_type_of(ValueMapping().of(kind)) == application::LogoKinds::media_type_of(kind));
+    }
+}
+
+TEST_CASE("A logo keeps its image byte for byte and its version as text", "[session][values][logo]")
+{
+    application::StoredLogo stored{{application::LogoKind::webp, 4, "0123456789abcdef0123456789abcdef"},
+        {std::byte{0x00}, std::byte{0x7F}, std::byte{0x80}, std::byte{0xFF}}};
+
+    const auto mapped = ValueMapping().of(std::move(stored));
+
+    CHECK(mapped.bytes == std::vector<std::uint8_t>{0x00, 0x7F, 0x80, 0xFF});
+    CHECK(mapped.info.format == qvntuner::LogoFormat::webp);
+    CHECK(mapped.info.size == 4);
+    CHECK(mapped.info.version == "0123456789abcdef0123456789abcdef");
 }

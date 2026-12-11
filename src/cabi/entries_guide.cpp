@@ -1,3 +1,4 @@
+#include <chrono>
 #include <memory>
 #include <utility>
 
@@ -37,6 +38,18 @@ qvn_status qvn_session_guide_now(const qvn_session* session, qvn_guide** out)
         auto entries = session->session.guide_now();
         if (!entries) { return Statuses().of(entries.error()); }
         HandOver().give(out, std::make_unique<qvn_guide>(std::move(*entries)));
+        return QVN_STATUS_OK;
+    });
+}
+
+qvn_status qvn_session_guide_window(const qvn_session* session, uint32_t channel, int64_t from, int64_t to, qvn_guide_events** out)
+{
+    if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *out = nullptr;
+    return Boundary(session->log.get()).run("guide window reading", [&]() -> qvn_status {
+        const auto events = session->session.guide_window(channel, std::chrono::sys_seconds(std::chrono::seconds(from)), std::chrono::sys_seconds(std::chrono::seconds(to)));
+        if (!events) { return Statuses().of(events.error()); }
+        HandOver().give(out, std::make_unique<qvn_guide_events>(std::move(*events)));
         return QVN_STATUS_OK;
     });
 }

@@ -4,6 +4,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/logo_archive.hpp"
 #include "session/error_mapping.hpp"
 
 using namespace qvn;
@@ -126,4 +127,17 @@ TEST_CASE("A refusal to refresh the guide keeps its code through the mapping", "
     CHECK(ErrorMapping().of(GuideRefreshStartError::already_running) == Error::guide_refresh_running);
     CHECK(ErrorMapping().of(GuideRefreshStartError::empty_lineup) == Error::guide_refresh_empty_lineup);
     CHECK(ErrorMapping().of(GuideRefreshStartError::worker_unavailable) == Error::guide_refresh_worker_unavailable);
+}
+TEST_CASE("Every refusal of the archive of logos is the error of the same code, and a storage fault is the one fault code", "[session][error][logo]")
+{
+    using application::LogoError;
+    CHECK(ErrorMapping().of(LogoError::absent) == Error::logo_absent);
+    CHECK(ErrorMapping().of(LogoError::too_large) == Error::logo_too_large);
+    CHECK(ErrorMapping().of(LogoError::unsupported) == Error::logo_unsupported);
+    CHECK(ErrorMapping().of(LogoError::store_full) == Error::logo_store_full);
+    CHECK(ErrorMapping().of(LogoError::storage) == Error::tuner_failed);
+    for (const auto error : {LogoError::absent, LogoError::too_large, LogoError::unsupported, LogoError::store_full}) {
+        CHECK(qvntuner::code_of(ErrorMapping().of(error)) == application::code_of(error));
+    }
+    CHECK(application::code_of(LogoError::storage) == qvntuner::code_of(Error::tuner_failed));
 }

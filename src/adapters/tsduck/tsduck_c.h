@@ -23,9 +23,10 @@ extern "C" {
  * The tuner is created, used and destroyed on one thread. Stream stop and destruction may run
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
-enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 6 };
+enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 7 };
 enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
-static_assert(QVN_TD_CANCELLED == 8, "cancel status ABI");
+// The layout of the cancel status is fixed.
+static_assert(QVN_TD_CANCELLED == 8);
 /** @brief Source kinds. */
 enum : int32_t { QVN_TD_SOURCE_DEVICE = 0, QVN_TD_SOURCE_RECORDING = 1 };
 /** @brief Satellite polarisation. */
@@ -95,7 +96,8 @@ typedef struct { char country[4]; uint8_t rating, reserved[3]; } qvn_td_rating;
  * of rating_size and component_size byte elements. Everything is borrowed during the call. */
 typedef struct { uint32_t size, flags; uint16_t network, transport, service, event; qvn_td_text extended_description;
     const uint8_t* content; uint64_t content_count; const qvn_td_rating* ratings; uint64_t rating_count;
-    const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size; } qvn_td_event_details;
+    const qvn_td_event_component* components; uint64_t component_count; uint32_t rating_size, component_size;
+    uint8_t running_status, reserved[7]; qvn_td_text series_crid, episode_crid; } qvn_td_event_details;
 /** @brief The instant a multiplex announces in its time and date table or its time offset table.
  * @details The utc is Unix seconds in universal time; the flags are zero. */
 typedef struct { uint32_t size, flags; int64_t utc; } qvn_td_network_time;
@@ -103,27 +105,36 @@ typedef struct { uint32_t size, flags; int64_t utc; } qvn_td_network_time;
  * @details The caller sets size to the byte count of its structure; the bridge writes no byte beyond it and sets it to
  * the count written. The driver texts are valid until the next call of the reading on the same thread. */
 typedef struct { uint32_t size, flags; uint16_t vendor, product, demodulator_nodes, tuner_group; qvn_td_text driver_name, driver_version; } qvn_td_device_topology;
+// The layout of the service is fixed.
 static_assert(sizeof(qvn_td_service) == 32 && offsetof(qvn_td_service, network) == 0 && offsetof(qvn_td_service, transport) == 2 &&
-    offsetof(qvn_td_service, service) == 4 && offsetof(qvn_td_service, lcn) == 8 && offsetof(qvn_td_service, name) == 16, "service ABI");
+    offsetof(qvn_td_service, service) == 4 && offsetof(qvn_td_service, lcn) == 8 && offsetof(qvn_td_service, name) == 16);
+// The layout of the event is fixed.
 static_assert(sizeof(qvn_td_event) == 56 && offsetof(qvn_td_event, network) == 0 && offsetof(qvn_td_event, transport) == 2 &&
     offsetof(qvn_td_event, service) == 4 && offsetof(qvn_td_event, event) == 6 && offsetof(qvn_td_event, starts) == 8 &&
-    offsetof(qvn_td_event, lasts) == 16 && offsetof(qvn_td_event, title) == 24 && offsetof(qvn_td_event, description) == 40, "event ABI");
+    offsetof(qvn_td_event, lasts) == 16 && offsetof(qvn_td_event, title) == 24 && offsetof(qvn_td_event, description) == 40);
 
+// The layout of the component is fixed.
 static_assert(sizeof(qvn_td_component) == 32 && offsetof(qvn_td_component, pid) == 4 && offsetof(qvn_td_component, kind) == 6 &&
     offsetof(qvn_td_component, codec) == 7 && offsetof(qvn_td_component, purpose) == 8 && offsetof(qvn_td_component, page) == 10 &&
-    offsetof(qvn_td_component, ancillary_page) == 12 && offsetof(qvn_td_component, language) == 16, "component ABI");
+    offsetof(qvn_td_component, ancillary_page) == 12 && offsetof(qvn_td_component, language) == 16);
+// The layout of the service details is fixed.
 static_assert(sizeof(qvn_td_service_details) == 56 && offsetof(qvn_td_service_details, flags) == 4 && offsetof(qvn_td_service_details, network) == 8 &&
     offsetof(qvn_td_service_details, service) == 12 && offsetof(qvn_td_service_details, service_type) == 14 && offsetof(qvn_td_service_details, kind) == 15 &&
     offsetof(qvn_td_service_details, provider) == 16 && offsetof(qvn_td_service_details, components) == 32 &&
     offsetof(qvn_td_service_details, component_count) == 40 && offsetof(qvn_td_service_details, reserved) == 48 &&
-    offsetof(qvn_td_service_details, component_size) == 52, "service details ABI");
-static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8, "event element ABI");
-static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
+    offsetof(qvn_td_service_details, component_size) == 52);
+// The layout of the event element is fixed.
+static_assert(sizeof(qvn_td_event_component) == 8 && sizeof(qvn_td_rating) == 8);
+// The layout of the event details is fixed.
+static_assert(sizeof(qvn_td_event_details) == 128 && offsetof(qvn_td_event_details, event) == 14 && offsetof(qvn_td_event_details, extended_description) == 16 &&
     offsetof(qvn_td_event_details, content) == 32 && offsetof(qvn_td_event_details, ratings) == 48 && offsetof(qvn_td_event_details, components) == 64 &&
-    offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84, "event details ABI");
-static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8, "network time ABI");
+    offsetof(qvn_td_event_details, rating_size) == 80 && offsetof(qvn_td_event_details, component_size) == 84 && offsetof(qvn_td_event_details, running_status) == 88 &&
+    offsetof(qvn_td_event_details, series_crid) == 96 && offsetof(qvn_td_event_details, episode_crid) == 112);
+// The layout of the network time is fixed.
+static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8);
+// The layout of the device topology is fixed.
 static_assert(sizeof(qvn_td_device_topology) == 48 && offsetof(qvn_td_device_topology, vendor) == 8 && offsetof(qvn_td_device_topology, tuner_group) == 14 &&
-    offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32, "device topology ABI");
+    offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32);
 /* Callbacks borrow their arguments only, never throw or reenter the DLL. */
 /** @brief Receives one service of a read: the caller context and the service. */
 typedef void (QVN_TD_CALL *qvn_td_services_cb)(void*, const qvn_td_service*);

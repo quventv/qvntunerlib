@@ -22,6 +22,7 @@ constexpr unsigned version = 1;
 constexpr int event_depth = 2;
 constexpr std::uint64_t largest_nibble = 15;
 constexpr std::uint64_t largest_byte = 255;
+constexpr std::uint64_t largest_status = static_cast<std::uint64_t>(domain::RunningStatus::off_air);
 constexpr std::uint64_t largest_word = 65'535;
 
 [[nodiscard]] std::uint64_t unsigned_value(const Json& value, std::uint64_t largest)
@@ -62,8 +63,13 @@ template <domain::LetterCodeType Code>
     for (const auto& each : details.components) {
         components.push_back({{"streamContent", each.stream_content}, {"componentType", each.component_type}, {"tag", each.tag}, {"language", each.language.text()}});
     }
-    return {{"extendedDescription", details.extended_description}, {"content", std::move(content)}, {"ratings", std::move(ratings)},
+    Json written = {{"extendedDescription", details.extended_description}, {"content", std::move(content)}, {"ratings", std::move(ratings)},
         {"components", std::move(components)}};
+    // A snapshot of an earlier version holds none of these, and an event without them is written as it was.
+    if (!details.series_crid.empty()) { written["seriesCrid"] = details.series_crid; }
+    if (!details.episode_crid.empty()) { written["episodeCrid"] = details.episode_crid; }
+    if (details.running_status != domain::RunningStatus::undefined) { written["runningStatus"] = static_cast<std::uint8_t>(details.running_status); }
+    return written;
 }
 
 [[nodiscard]] std::uint8_t byte_of(const Json& value, std::uint64_t largest) { return static_cast<std::uint8_t>(unsigned_value(value, largest)); }
@@ -176,6 +182,12 @@ private:
         details.content = read_genres(document.at("content"));
         details.ratings = read_ratings(document.at("ratings"));
         details.components = read_components(document.at("components"));
+        if (document.contains("seriesCrid")) { details.series_crid = text_value(document.at("seriesCrid")); }
+        if (document.contains("episodeCrid")) { details.episode_crid = text_value(document.at("episodeCrid")); }
+        if (document.contains("runningStatus")) {
+            const auto status = byte_of(document.at("runningStatus"), largest_status);
+            details.running_status = static_cast<domain::RunningStatus>(status);
+        }
         return details;
     }
 

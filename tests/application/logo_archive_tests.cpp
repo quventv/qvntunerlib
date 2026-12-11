@@ -1,0 +1,305 @@
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "application/logo_archive.hpp"
+#include "application/sha256.hpp"
+
+namespace {
+
+using namespace qvn;
+using application::LogoError;
+using application::LogoKind;
+using application::LogoKinds;
+
+/// @brief Makes an image that starts with the given bytes and is filled up to a size.
+std::vector<std::byte> image(std::initializer_list<std::uint8_t> head, std::size_t size = 0)
+{
+    std::vector<std::byte> bytes;
+    for (const auto each : head) { bytes.push_back(static_cast<std::byte>(each)); }
+    if (bytes.size() < size) { bytes.resize(size, std::byte{0x5A}); }
+    return bytes;
+}
+
+std::vector<std::byte> png(std::size_t size = 16) { return image({0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, size); }
+std::vector<std::byte> jpeg(std::size_t size = 16) { return image({0xFF, 0xD8, 0xFF, 0xE0}, size); }
+std::vector<std::byte> webp(std::size_t size = 16) { return image({0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50}, size); }
+
+domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
+
+/// @brief A storage that fails on demand and counts what it is asked.
+class FlakyStorage final : public application::LogoStorage {
+public:
+    explicit FlakyStorage(std::vector<application::LogoEntry> held = {}) : held_(std::move(held)) {}
+
+    std::expected<std::vector<application::LogoEntry>, LogoError> list() const override
+    {
+        if (list_fails) { return std::unexpected(LogoError::storage); }
+        return held_;
+    }
+    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity&, LogoKind) const override
+    {
+        ++reads;
+        if (read_fails) { return std::unexpected(LogoError::storage); }
+        if (vanished) { return std::unexpected(LogoError::absent); }
+        return png(40);
+    }
+    std::expected<void, LogoError> write(const domain::ServiceIdentity&, LogoKind, std::span<const std::byte>) override
+    {
+        if (write_fails) { return std::unexpected(LogoError::storage); }
+        return {};
+    }
+    std::expected<void, LogoError> remove(const domain::ServiceIdentity&) override
+    {
+        if (remove_fails) { return std::unexpected(LogoError::storage); }
+        if (vanished) { return std::unexpected(LogoError::absent); }
+        return {};
+    }
+
+    bool list_fails = false;
+    bool read_fails = false;
+    bool write_fails = false;
+    bool remove_fails = false;
+    bool vanished = false;
+    mutable std::atomic<int> reads{0};
+
+private:
+    std::vector<application::LogoEntry> held_;
+};
+
+} // namespace
+
+TEST_CASE("The format of an image is read from its first bytes whatever it is named", "[logo]")
+{
+    CHECK(LogoKinds::of(png()) == LogoKind::png);
+    CHECK(LogoKinds::of(jpeg()) == LogoKind::jpeg);
+    CHECK(LogoKinds::of(webp()) == LogoKind::webp);
+    // The four bytes that sit in the size field of a RIFF file are not read.
+    CHECK(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0xFF, 0xFF, 0xFF, 0xFF, 0x57, 0x45, 0x42, 0x50})) == LogoKind::webp);
+}
+
+TEST_CASE("An image that is no PNG, JPEG or WebP is refused, whatever it pretends to be", "[logo]")
+{
+    CHECK_FALSE(LogoKinds::of(image({0x3C, 0x73, 0x76, 0x67, 0x20, 0x78}, 32)).has_value());
+    CHECK_FALSE(LogoKinds::of(image({0x47, 0x49, 0x46, 0x38, 0x39, 0x61}, 32)).has_value());
+    // A RIFF container that holds something else.
+    CHECK_FALSE(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x41, 0x56, 0x49, 0x20})).has_value());
+    // Signatures cut short.
+    CHECK_FALSE(LogoKinds::of(image({0x89, 0x50, 0x4E, 0x47})).has_value());
+    CHECK_FALSE(LogoKinds::of(image({0xFF, 0xD8})).has_value());
+    CHECK_FALSE(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42})).has_value());
+    CHECK_FALSE(LogoKinds::of({}).has_value());
+    // A script after a valid signature is still an image to the archive: it never reads the rest.
+    CHECK(LogoKinds::of(image({0xFF, 0xD8, 0xFF, 0x3C, 0x73, 0x63, 0x72, 0x69, 0x70, 0x74})) == LogoKind::jpeg);
+}
+
+TEST_CASE("The extension of a format reads back to the format and no other text does", "[logo]")
+{
+    for (const auto kind : {LogoKind::png, LogoKind::jpeg, LogoKind::webp}) {
+        CHECK(LogoKinds::from_extension(LogoKinds::extension_of(kind)) == kind);
+    }
+    CHECK_FALSE(LogoKinds::from_extension("svg").has_value());
+    CHECK_FALSE(LogoKinds::from_extension("PNG").has_value());
+    CHECK_FALSE(LogoKinds::from_extension("").has_value());
+    CHECK_FALSE(LogoKinds::from_extension("jpeg").has_value());
+}
+
+TEST_CASE("A logo is kept with its version, the first 128 bits of the SHA-256 of its bytes", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    const auto bytes = png(100);
+    const auto stored = archive.set(service(1), bytes);
+
+    REQUIRE(stored.has_value());
+    CHECK(stored->kind == LogoKind::png);
+    CHECK(stored->size == 100);
+    CHECK(stored->version.size() == 32);
+    const auto digest = application::Sha256::of(bytes);
+    std::string expected;
+    for (std::size_t at = 0; at < 16; ++at) { expected += "0123456789abcdef"[std::to_integer<unsigned>(digest[at]) >> 4]; expected += "0123456789abcdef"[std::to_integer<unsigned>(digest[at]) & 15]; }
+    CHECK(stored->version == expected);
+
+    const auto read = archive.get(service(1));
+    REQUIRE(read.has_value());
+    CHECK(read->bytes == bytes);
+    CHECK(read->info.version == stored->version);
+    CHECK(archive.info(service(1))->version == stored->version);
+}
+
+TEST_CASE("The version changes with a single byte and with nothing else", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    auto bytes = png(64);
+    const auto first = archive.set(service(1), bytes)->version;
+    const auto again = archive.set(service(2), bytes)->version;
+    bytes.back() = std::byte{0x00};
+    const auto changed = archive.set(service(1), bytes)->version;
+
+    CHECK(first == again);
+    CHECK(first != changed);
+    CHECK(archive.info(service(1))->version == changed);
+}
+
+TEST_CASE("An image of exactly the largest size is kept and one byte more is refused", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+
+    CHECK(archive.set(service(1), png(LogoKinds::most_bytes)).has_value());
+    CHECK(archive.set(service(2), png(LogoKinds::most_bytes + 1)).error() == LogoError::too_large);
+    CHECK(archive.set(service(3), std::vector<std::byte>{}).error() == LogoError::too_large);
+    CHECK_FALSE(archive.info(service(2)).has_value());
+    CHECK(archive.get(service(1))->bytes.size() == LogoKinds::most_bytes);
+}
+
+TEST_CASE("An image of a format the archive does not keep leaves what it held untouched", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    const auto kept = archive.set(service(1), jpeg(30))->version;
+
+    CHECK(archive.set(service(1), image({0x3C, 0x73, 0x76, 0x67}, 40)).error() == LogoError::unsupported);
+    CHECK(archive.info(service(1))->version == kept);
+}
+
+TEST_CASE("Replacing a logo with an image of another format leaves one logo for the service", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    REQUIRE(archive.set(service(1), png(30)).has_value());
+    REQUIRE(archive.set(service(1), webp(50)).has_value());
+
+    CHECK(archive.info(service(1))->kind == LogoKind::webp);
+    CHECK(archive.get(service(1))->bytes.size() == 50);
+    REQUIRE(archive.remove(service(1)).has_value());
+    CHECK(archive.remove(service(1)).error() == LogoError::absent);
+}
+
+TEST_CASE("A full archive refuses another service and still takes a replacement, with nothing dropped", "[logo]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    // Services of two networks, so that every identity is distinct.
+    const auto nth = [](std::size_t at) { return domain::ServiceIdentity{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), domain::ServiceId(1)}; };
+    for (std::size_t at = 0; at < application::LogoCatalogue::most_logos; ++at) { REQUIRE(archive.set(nth(at), png()).has_value()); }
+
+    CHECK(archive.set({9000, 9000, domain::ServiceId(9)}, png()).error() == LogoError::store_full);
+    CHECK(archive.set(nth(7), jpeg(48)).has_value());
+    CHECK(archive.info(nth(0)).has_value());
+    CHECK(archive.info(nth(application::LogoCatalogue::most_logos - 1)).has_value());
+    CHECK_FALSE(archive.info({9000, 9000, domain::ServiceId(9)}).has_value());
+
+    REQUIRE(archive.remove(nth(3)).has_value());
+    CHECK(archive.set({9000, 9000, domain::ServiceId(9)}, png()).has_value());
+}
+
+TEST_CASE("An archive reads what its storage already holds, and a logo of a service no scan lists stays", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::jpeg, 40}});
+    application::LogoArchive archive(std::move(storage));
+
+    CHECK(archive.info(service(1))->kind == LogoKind::png);
+    CHECK(archive.info(service(2))->kind == LogoKind::jpeg);
+    CHECK_FALSE(archive.info(service(3)).has_value());
+}
+
+TEST_CASE("A storage that cannot be listed leaves an empty archive that still works", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>();
+    storage->list_fails = true;
+    application::LogoArchive archive(std::move(storage));
+
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(archive.get(service(1)).error() == LogoError::absent);
+    CHECK(archive.set(service(1), png()).has_value());
+}
+
+TEST_CASE("A failed write leaves the archive as it was and says the storage failed", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>();
+    auto* flaky = storage.get();
+    application::LogoArchive archive(std::move(storage));
+    REQUIRE(archive.set(service(1), png()).has_value());
+    flaky->write_fails = true;
+
+    CHECK(archive.set(service(1), jpeg(32)).error() == LogoError::storage);
+    CHECK(archive.set(service(2), png()).error() == LogoError::storage);
+    CHECK(archive.info(service(1))->kind == LogoKind::png);
+    CHECK_FALSE(archive.info(service(2)).has_value());
+}
+
+TEST_CASE("A file that vanished under the archive is dropped from it and the storage fault is reported", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    application::LogoArchive archive(std::move(storage));
+
+    flaky->vanished = true;
+    CHECK(archive.get(service(1)).error() == LogoError::absent);
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    flaky->vanished = false;
+    flaky->read_fails = true;
+    CHECK(archive.get(service(2)).error() == LogoError::storage);
+    CHECK_FALSE(archive.info(service(2)).has_value());
+    CHECK(archive.remove(service(2)).has_value());
+}
+
+TEST_CASE("Removing a logo the storage cannot remove keeps it, and one it already lost is forgotten", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    application::LogoArchive archive(std::move(storage));
+
+    flaky->remove_fails = true;
+    CHECK(archive.remove(service(1)).error() == LogoError::storage);
+    CHECK(archive.info(service(1)).has_value());
+    flaky->remove_fails = false;
+    flaky->vanished = true;
+    CHECK(archive.remove(service(2)).has_value());
+    CHECK_FALSE(archive.info(service(2)).has_value());
+}
+
+TEST_CASE("The version is read once for a logo the archive found on disk", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    application::LogoArchive archive(std::move(storage));
+
+    const auto first = archive.info(service(1));
+    const auto second = archive.info(service(1));
+    REQUIRE(first.has_value());
+    CHECK(first->version == second->version);
+    CHECK(first->version.size() == 32);
+    CHECK(flaky->reads == 1);
+}
+
+TEST_CASE("Readers and writers on one archive never see half a logo", "[logo][concurrency]")
+{
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>());
+    const auto first = png(200);
+    const auto second = jpeg(300);
+    REQUIRE(archive.set(service(1), first).has_value());
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0};
+
+    std::vector<std::jthread> threads;
+    for (int reader = 0; reader < 3; ++reader) {
+        threads.emplace_back([&] {
+            while (!stop) {
+                if (const auto held = archive.get(service(1)); held && held->bytes != first && held->bytes != second) { ++torn; }
+                if (const auto held = archive.info(service(1)); held && held->size != 200 && held->size != 300) { ++torn; }
+            }
+        });
+    }
+    threads.emplace_back([&] {
+        for (int round = 0; round < 400; ++round) { (void)archive.set(service(1), round % 2 == 0 ? second : first); }
+        stop = true;
+    });
+    threads.clear();
+
+    CHECK(torn == 0);
+}

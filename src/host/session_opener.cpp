@@ -21,6 +21,7 @@
 #include "application/wall_clock.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
 #include "host/file_lineup_persistence.hpp"
+#include "host/file_logo_storage.hpp"
 #include "host/logger_diagnostics.hpp"
 #include "host/logger_telemetry.hpp"
 #include "domain/contract.hpp"
@@ -144,10 +145,12 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open_checked(co
         auto backend = catalogue_.make(options.backend, application::BackendRequest{diagnostics, options.source, options.lock_wait});
         if (!backend) { return std::unexpected(session::ErrorMapping().of(backend.error())); }
         std::unique_ptr<application::LineupPersistence> persistence;
+        std::unique_ptr<application::LogoStorage> logo_storage;
         if (options.data_folder.empty()) {
             persistence = std::make_unique<application::DisabledLineupPersistence>();
         } else {
             persistence = std::make_unique<FileLineupPersistence>(options.data_folder, parts.log);
+            logo_storage = std::make_unique<FileLogoStorage>(options.data_folder, parts.log);
         }
         const auto failures = parts.failures;
         const auto clock = std::make_shared<const application::SystemSteadyClock>();
@@ -162,6 +165,7 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open_checked(co
             .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
             .probe = probe_of(diagnostics, options, parts.quirks, clock),
             .satip_frontends = satip_frontends_,
+            .logo_storage = std::move(logo_storage),
             .guide_dwell = parts.guide_dwell,
             .log_failures = [failures]() noexcept { return static_cast<std::uint64_t>(failures->value()); }};
         if (parts.carrier_plan) { return access.assemble(std::move(dependencies), options, parts.carrier_plan); }

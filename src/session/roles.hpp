@@ -15,6 +15,7 @@
 #include "application/guide_source.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup.hpp"
+#include "application/logo_archive.hpp"
 #include "application/multiplex_streams.hpp"
 #include "application/network_clock.hpp"
 #include "application/recording_leases.hpp"
@@ -55,6 +56,8 @@ struct Roles {
     const application::DeviceCapabilityProbe* probe;
     /// @brief Makes the SAT>IP frontends, or null where the session has none.
     const application::SatIpFrontendFactory* satip_frontends;
+    /// @brief The logos of the channels.
+    application::LogoCatalogue& logos;
     /// @brief The plans a scan may ask.
     const application::BandPlanRegistry& plans;
     /// @brief The plan a scan asks when none is named.

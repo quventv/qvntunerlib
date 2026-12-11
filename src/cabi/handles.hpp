@@ -57,6 +57,12 @@ struct qvn_channels {
     std::vector<std::vector<qvn_component>> components;
 };
 
+/// @brief The logo of a service with its image, made once and never changed.
+struct qvn_logo {
+    /// @brief The logo; the record borrows its texts and its image.
+    qvntuner::Logo logo;
+};
+
 /// @brief The state of a scan.
 struct qvn_scan_report {
     /// @brief The state.
@@ -73,6 +79,12 @@ struct qvn_guide {
 struct qvn_plans {
     /// @brief The plans; the texts of the records point into them, so the vector is never resized after it is built.
     std::vector<qvntuner::PlanInfo> items;
+};
+
+/// @brief The events of one channel in a window of time.
+struct qvn_guide_events {
+    /// @brief The events, ordered by start time; the texts of the records point into them.
+    std::vector<qvntuner::GuideEvent> events;
 };
 
 /// @brief What each tuner measures.

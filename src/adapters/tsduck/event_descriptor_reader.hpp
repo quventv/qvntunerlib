@@ -42,6 +42,10 @@ struct EventFacts {
     std::vector<domain::ParentalRating> ratings;
     /// @brief The streams of every component descriptor.
     std::vector<domain::EventComponent> components;
+    /// @brief The CRID of the series, from the first content identifier descriptor that gives one inline.
+    std::string series_crid;
+    /// @brief The CRID of the episode, likewise.
+    std::string episode_crid;
     /// @brief The entries or descriptors a handler left out because they were short or outside what it reads.
     std::size_t skipped = 0;
     /// @brief The bytes left at the end of a descriptor that did not make a whole entry, counted once for each descriptor.

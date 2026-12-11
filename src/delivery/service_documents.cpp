@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 
+#include "delivery/channel_lookup.hpp"
 #include "delivery/hdhomerun_codecs.hpp"
 #include "delivery/json_text.hpp"
 #include "domain/service_vocabulary.hpp"
@@ -61,21 +62,25 @@ public:
 
 } // namespace
 
-std::string ServiceDocuments::members(const application::NumberedService& listed) const
+std::string ServiceDocuments::members(const application::NumberedService& listed, const application::LogoCatalogue& logos) const
 {
     const auto& service = listed.service;
     const auto& details = service.details;
-    return std::format(R"("number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{},"kind":"{}","provider":{},"scrambled":{},"highDefinition":{})",
+    std::string logo(JsonText::null);
+    if (const auto held = logos.info(ChannelLookup::identity_of(listed))) {
+        logo = std::format(R"({{"version":"{}","contentType":"{}"}})", held->version, application::LogoKinds::media_type_of(held->kind));
+    }
+    return std::format(R"("number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{},"kind":"{}","provider":{},"scrambled":{},"highDefinition":{},"logo":{})",
         listed.number, JsonText().quoted(service.name), service.original_network, service.transport_stream, service.service.value(),
-        code_of(details.kind), JsonText().quoted(details.provider), JsonText().flag(details.scrambled), JsonText().flag(details.high_definition));
+        code_of(details.kind), JsonText().quoted(details.provider), JsonText().flag(details.scrambled), JsonText().flag(details.high_definition), logo);
 }
 
-std::string ServiceDocuments::entry(const application::NumberedService& listed) const
+std::string ServiceDocuments::entry(const application::NumberedService& listed, const application::LogoCatalogue& logos) const
 {
-    return '{' + members(listed) + '}';
+    return '{' + members(listed, logos) + '}';
 }
 
-std::string ServiceDocuments::channel(const application::NumberedService& listed) const
+std::string ServiceDocuments::channel(const application::NumberedService& listed, const application::LogoCatalogue& logos) const
 {
     const auto& details = listed.service.details;
     std::string streams(JsonText::null);
@@ -88,7 +93,7 @@ std::string ServiceDocuments::channel(const application::NumberedService& listed
         }
         streams += ']';
     }
-    return std::format(R"({{{},"serviceType":{},"components":{}}})", members(listed),
+    return std::format(R"({{{},"serviceType":{},"components":{}}})", members(listed, logos),
         JsonText().number(details.service_type ? std::optional<std::int64_t>(*details.service_type) : std::nullopt), streams);
 }
 

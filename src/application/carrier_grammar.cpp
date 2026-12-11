@@ -239,40 +239,57 @@ std::expected<CarrierGrammar, CarrierError> CarrierGrammar::parse(std::string_vi
     return CarrierGrammar(*parsed);
 }
 
-std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::parse(std::span<const std::string> entries)
+namespace {
+
+/// @brief Reads every entry of a list, in order, and stops at the first one outside the grammar.
+/// @param entries The carriers as written.
+/// @return The carriers with their identities, repeats included, or the refusal.
+std::expected<std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>>, CarrierError> read_all(std::span<const std::string> entries)
 {
-    std::vector<std::shared_ptr<const domain::Multiplex>> carriers;
-    std::vector<MultiplexKey> identities;
-    MultiplexKeyReader reader;
+    std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>> carriers;
+    carriers.reserve(entries.size());
+    const MultiplexKeyReader reader;
     for (const auto& entry : entries) {
         const auto parsed = CarrierGrammar::parse(entry);
         if (!parsed) { return std::unexpected(parsed.error()); }
         auto carrier = parsed->multiplex();
-        const auto identity = reader.read(*carrier);
-        if (std::ranges::find(identities, identity) == identities.end()) {
-            identities.push_back(identity);
-            carriers.push_back(std::move(carrier));
-        }
+        carriers.emplace_back(reader.read(*carrier), std::move(carrier));
     }
-    return ExplicitCarrierPlan(std::move(carriers));
+    return carriers;
+}
+
+/// @brief Keeps the first carrier of each tuning, without reordering.
+/// @param read The carriers with their identities.
+/// @return The carriers.
+std::vector<std::shared_ptr<const domain::Multiplex>> first_of_each(const std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>>& read)
+{
+    std::vector<MultiplexKey> seen;
+    std::vector<std::shared_ptr<const domain::Multiplex>> kept;
+    for (const auto& [identity, carrier] : read) {
+        if (std::ranges::contains(seen, identity)) { continue; }
+        seen.push_back(identity);
+        kept.push_back(carrier);
+    }
+    return kept;
+}
+
+} // namespace
+
+std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::parse(std::span<const std::string> entries)
+{
+    auto read = read_all(entries);
+    if (!read) { return std::unexpected(read.error()); }
+    return ExplicitCarrierPlan(first_of_each(*read));
 }
 
 std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::choose(std::span<const std::string> entries)
 {
     if (entries.empty() || entries.size() > most) { return std::unexpected(CarrierError::count); }
-    std::vector<std::shared_ptr<const domain::Multiplex>> carriers;
-    std::vector<MultiplexKey> identities;
-    MultiplexKeyReader reader;
-    for (const auto& entry : entries) {
-        const auto parsed = CarrierGrammar::parse(entry);
-        if (!parsed) { return std::unexpected(parsed.error()); }
-        auto carrier = parsed->multiplex();
-        const auto identity = reader.read(*carrier);
-        if (std::ranges::find(identities, identity) != identities.end()) { return std::unexpected(CarrierError::duplicate); }
-        identities.push_back(identity);
-        carriers.push_back(std::move(carrier));
-    }
-    return ExplicitCarrierPlan(std::move(carriers));
+    auto read = read_all(entries);
+    if (!read) { return std::unexpected(read.error()); }
+    auto kept = first_of_each(*read);
+    if (kept.size() != read->size()) { return std::unexpected(CarrierError::duplicate); }
+    return ExplicitCarrierPlan(std::move(kept));
 }
 
 std::vector<CarrierAlternatives> ExplicitCarrierPlan::groups() const

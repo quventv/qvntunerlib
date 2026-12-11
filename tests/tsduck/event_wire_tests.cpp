@@ -22,6 +22,8 @@ struct Written {
     std::vector<qvn_td_rating> ratings;
     std::vector<qvn_td_event_component> components;
     std::string description;
+    std::string series;
+    std::string episode;
 };
 
 application::GuideEvent event_with(domain::EventDetails details)
@@ -35,12 +37,16 @@ Written write(const application::GuideEvent& event)
     EventDetailsWire().write(event, [&](const qvn_td_event_details& wire) {
         written.wire = wire;
         written.description.assign(wire.extended_description.data ? wire.extended_description.data : "", static_cast<std::size_t>(wire.extended_description.size));
+        written.series.assign(wire.series_crid.data ? wire.series_crid.data : "", static_cast<std::size_t>(wire.series_crid.size));
+        written.episode.assign(wire.episode_crid.data ? wire.episode_crid.data : "", static_cast<std::size_t>(wire.episode_crid.size));
         written.content.assign(wire.content, wire.content + wire.content_count * 2);
         for (std::uint64_t at = 0; at < wire.rating_count; ++at) { written.ratings.push_back(wire.ratings[at]); }
         for (std::uint64_t at = 0; at < wire.component_count; ++at) { written.components.push_back(wire.components[at]); }
     });
     // The copies stand in for the borrowed texts and arrays.
     written.wire.extended_description = {written.description.data(), written.description.size()};
+    written.wire.series_crid = {written.series.data(), written.series.size()};
+    written.wire.episode_crid = {written.episode.data(), written.episode.size()};
     written.wire.content = written.content.empty() ? nullptr : written.content.data();
     written.wire.ratings = written.ratings.empty() ? nullptr : written.ratings.data();
     written.wire.components = written.components.empty() ? nullptr : written.components.data();
@@ -179,4 +185,61 @@ TEST_CASE("Every refusal of details has its own stable name", "[tsduck][wire][ev
     CHECK(code_of(EventWireRefusal::text) == "text");
     CHECK(code_of(EventWireRefusal::country) == "country");
     CHECK(code_of(EventWireRefusal::language) == "language");
+}
+
+TEST_CASE("The CRIDs and the running status cross the wire and come back equal", "[tsduck][event][wire][crid]")
+{
+    auto details = everything();
+    details.series_crid = "crid://example.org/series-7";
+    details.episode_crid = "crid://example.org/series-7/3";
+    details.running_status = domain::RunningStatus::running;
+
+    const auto written = write(event_with(details));
+    const auto read = EventDetailsWire().read(written.wire);
+
+    CHECK(written.wire.running_status == 4);
+    REQUIRE(read);
+    CHECK(read->details == details);
+    CHECK(sizeof(qvn_td_event_details) == 128);
+}
+
+TEST_CASE("Details of only a CRID or only a running status are worth sending, and an event with neither is not", "[tsduck][event][wire][crid]")
+{
+    domain::EventDetails only_status;
+    only_status.running_status = domain::RunningStatus::off_air;
+    domain::EventDetails only_crid;
+    only_crid.episode_crid = "crid://a.b/c";
+
+    CHECK(EventDetailsWire().has_details(event_with(only_status)));
+    CHECK(EventDetailsWire().has_details(event_with(only_crid)));
+    CHECK_FALSE(EventDetailsWire().has_details(event_with({})));
+}
+
+TEST_CASE("A running status outside the six, a CRID with no bytes or too long and a structure of the older size are refused", "[tsduck][event][wire][crid]")
+{
+    auto details = everything();
+    details.series_crid = "crid://a.b/c";
+    auto written = write(event_with(details));
+
+    auto status = written;
+    status.wire.running_status = 6;
+    CHECK(EventDetailsWire().read(status.wire).error() == EventWireRefusal::running_status);
+    status.wire.running_status = 255;
+    CHECK(EventDetailsWire().read(status.wire).error() == EventWireRefusal::running_status);
+
+    auto nowhere = written;
+    nowhere.wire.series_crid = {nullptr, 4};
+    CHECK(EventDetailsWire().read(nowhere.wire).error() == EventWireRefusal::text);
+
+    const std::string long_crid(263, 'x');
+    auto too_long = written;
+    too_long.wire.episode_crid = {long_crid.data(), long_crid.size()};
+    CHECK(EventDetailsWire().read(too_long.wire).error() == EventWireRefusal::text);
+    const std::string longest(262, 'x');
+    too_long.wire.episode_crid = {longest.data(), longest.size()};
+    CHECK(EventDetailsWire().read(too_long.wire));
+
+    auto older = written;
+    older.wire.size = 88;
+    CHECK(EventDetailsWire().read(older.wire).error() == EventWireRefusal::structure_size);
 }

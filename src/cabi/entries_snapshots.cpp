@@ -114,6 +114,17 @@ void qvn_channels_destroy(qvn_channels* channels)
     delete channels;
 }
 
+qvn_status qvn_logo_get_info(const qvn_logo* logo, qvn_logo_info* out)
+{
+    if (!Arguments().all(logo, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("logo record", [&]() -> qvn_status { return Publication().into(out, Records().of(logo->logo)); });
+}
+
+void qvn_logo_destroy(qvn_logo* logo)
+{
+    delete logo;
+}
+
 qvn_status qvn_scan_report_status(const qvn_scan_report* report, qvn_scan_status* out)
 {
     if (!Arguments().all(report, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
@@ -172,6 +183,37 @@ qvn_status qvn_guide_get_rating(const qvn_guide* guide, uint64_t index, uint32_t
 void qvn_guide_destroy(qvn_guide* guide)
 {
     delete guide;
+}
+
+uint64_t qvn_guide_events_count(const qvn_guide_events* events)
+{
+    return events == nullptr ? 0 : events->events.size();
+}
+
+qvn_status qvn_guide_events_get(const qvn_guide_events* events, uint64_t index, qvn_guide_event* out)
+{
+    if (!Arguments().all(events, out) || index >= events->events.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(events->events[static_cast<std::size_t>(index)]));
+}
+
+const char* qvn_guide_events_genre(const qvn_guide_events* events, uint64_t index, uint32_t genre)
+{
+    if (events == nullptr || index >= events->events.size()) { return nullptr; }
+    const auto& genres = events->events[static_cast<std::size_t>(index)].genres;
+    return genre < genres.size() ? genres[genre].c_str() : nullptr;
+}
+
+qvn_status qvn_guide_events_rating(const qvn_guide_events* events, uint64_t index, uint32_t rating, qvn_guide_rating* out)
+{
+    if (!Arguments().all(events, out) || index >= events->events.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    const auto& ratings = events->events[static_cast<std::size_t>(index)].ratings;
+    if (rating >= ratings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(ratings[rating]));
+}
+
+void qvn_guide_events_destroy(qvn_guide_events* events)
+{
+    delete events;
 }
 
 uint64_t qvn_signal_count(const qvn_signal* signal)

@@ -81,6 +81,19 @@ Error ErrorMapping::of(application::LeaseError error) const noexcept
     std::unreachable();
 }
 
+Error ErrorMapping::of(application::LogoError error) const noexcept
+{
+    using application::LogoError;
+    switch (error) {
+    case LogoError::absent: return Error::logo_absent;
+    case LogoError::too_large: return Error::logo_too_large;
+    case LogoError::unsupported: return Error::logo_unsupported;
+    case LogoError::store_full: return Error::logo_store_full;
+    case LogoError::storage: return Error::tuner_failed;
+    }
+    std::unreachable();
+}
+
 Error ErrorMapping::of(application::BandPlanError error) const noexcept
 {
     using application::BandPlanError;

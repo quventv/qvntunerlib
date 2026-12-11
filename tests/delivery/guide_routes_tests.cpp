@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -15,6 +16,7 @@
 #include "delivery/guide_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
+#include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
 using namespace qvn;
@@ -52,7 +54,7 @@ public:
 
 struct Served {
     Served()
-        : signal(1), api(guide, lineup, scans, recordings, "", signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
+        : signal(1), api(guide, lineup, logos, scans, recordings, "", signal, devices, std::make_shared<qvn::application::SilentDiagnostics>(),
               delivery::NativeApiFrontend::default_signal_pace, {},
               delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::GuideRoutes>(lineup, events, network, wall, std::make_shared<qvn::application::SilentDiagnostics>())})
     {
@@ -71,6 +73,7 @@ struct Served {
     testing::RecordingDiagnostics diagnostics;
     application::NetworkClock network{wall, diagnostics};
     testing::SettableGuide guide;
+    qvn::application::LogoArchive logos = qvn::testing::memory_logos();
     testing::SettableLineup lineup;
     SettableEvents events;
     testing::ScriptedScans scans;
@@ -204,4 +207,58 @@ TEST_CASE("The clock comparison reports the skew, when it was seen and whether i
     REQUIRE(wide);
     CHECK(nlohmann::json::parse(wide->body).at("skewSeconds") == -(3 * 3600 + 60));
     CHECK(nlohmann::json::parse(wide->body).at("suspect") == true);
+}
+
+TEST_CASE("The guide window lists the events of one channel that overlap it, in order, and refuses a bad channel or window as the shared cases state", "[delivery][guide][window][contract]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/guideWindowCases.json");
+    const auto shared = nlohmann::json::parse(file);
+    constexpr std::chrono::sys_seconds base{std::chrono::seconds(1700000000)};
+    Served served;
+    {
+        const std::scoped_lock lock(served.lineup.mutex);
+        served.lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "Rai 1"}, 1},
+            NumberedService{ScannedService{8572, 203, ServiceId(2), std::nullopt, "Rai 2"}, 2}};
+    }
+    {
+        const std::scoped_lock lock(served.events.mutex);
+        auto described = event(1, 13, base + 3h, 30min, "Descritto");
+        described.details.series_crid = "crid://example.org/series-7";
+        described.details.episode_crid = "crid://example.org/series-7/3";
+        described.details.running_status = domain::RunningStatus::running;
+        served.events.held = {event(1, 14, base + 24h, 30min, "Alla fine"), event(1, 10, base - 2h, 1h, "Prima"), event(1, 11, base - 30min, 1h, "Inizia prima"),
+            described, event(1, 12, base + 24h - 30min, 30min, "Fino al bordo"), event(2, 20, base + 1h, 1h, "Altro canale")};
+    }
+    const auto answer = [&](const std::string& query) {
+        const auto reply = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide?" + query);
+        REQUIRE(reply);
+        return std::pair{reply->status, reply->body};
+    };
+
+    for (const auto& entry : shared.at("window").at("accepted")) {
+        INFO(entry.at("name").get<std::string>());
+        const auto [status, body] = answer(entry.at("query").get<std::string>());
+        REQUIRE(status == 200);
+        const auto events = nlohmann::json::parse(body);
+        REQUIRE(events.size() >= 3);
+        CHECK(events[0].at("title") == "Inizia prima");
+        CHECK(events[1].at("title") == "Descritto");
+        CHECK(events[1].at("seriesCrid") == "crid://example.org/series-7");
+        CHECK(events[1].at("episodeCrid") == "crid://example.org/series-7/3");
+        CHECK(events[1].at("runningStatus") == "running");
+        CHECK(events[0].at("seriesCrid").is_null());
+        CHECK(events[0].at("runningStatus") == "undefined");
+        for (const auto& each : events) { CHECK(each.at("title") != "Altro canale"); CHECK(each.at("title") != "Prima"); }
+        const bool longest = entry.at("name") == "the longest window";
+        CHECK((events.back().at("title") == "Alla fine") == longest);
+    }
+    for (const auto& entry : shared.at("window").at("refused")) {
+        INFO(entry.at("name").get<std::string>());
+        const auto [status, body] = answer(entry.at("query").get<std::string>());
+        CHECK(status == entry.at("status").get<int>());
+        CHECK(body == R"({"code":")" + entry.at("code").get<std::string>() + R"("})");
+    }
+    const auto [status, body] = answer("channel=2&from=1700000000&to=1700000600");
+    CHECK(status == 200);
+    CHECK(body == "[]");
 }
