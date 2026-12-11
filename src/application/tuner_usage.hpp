@@ -46,9 +46,31 @@ struct TunerUsage {
     StreamCounts counts{};
 };
 
+/// @brief Tells what holds each tuner.
+class TunerUsageSource {
+public:
+    /// @brief Destroys the source.
+    virtual ~TunerUsageSource() = default;
+
+    /// @brief Reads the usage of every tuner.
+    /// @return One entry for each tuner, in index order.
+    [[nodiscard]] virtual std::vector<TunerUsage> read() const = 0;
+
+protected:
+    /// @brief Only a derived class makes a source.
+    TunerUsageSource() = default;
+    /// @brief Makes a source as a copy of another, for a derived class.
+    /// @param other The source to copy.
+    TunerUsageSource(const TunerUsageSource& other) = default;
+    /// @brief Copies another source into this one, for a derived class.
+    /// @param other The source to copy.
+    /// @return This source.
+    TunerUsageSource& operator=(const TunerUsageSource& other) = default;
+};
+
 /// @brief Reads what holds each tuner from the sharing of the tuners and the activity of the receptions.
 /// @details It asks the machine nothing: the device of a tuner is the one the directory knew at its last listing.
-class TunerUsageReader final {
+class TunerUsageReader final : public TunerUsageSource {
 public:
     /// @brief Makes a reader over the parts of a session.
     /// @param sharing Who holds which tuner; it outlives the reader.
@@ -57,9 +79,8 @@ public:
     TunerUsageReader(const MultiplexSharing& sharing, const ReceptionActivitySource& activity, const DeviceDirectory& directory) noexcept
         : sharing_(sharing), activity_(activity), directory_(directory) {}
 
-    /// @brief Reads the usage of every tuner.
-    /// @return One entry for each tuner, in index order.
-    [[nodiscard]] std::vector<TunerUsage> read() const;
+    /// @inheritdoc
+    [[nodiscard]] std::vector<TunerUsage> read() const override;
 
 private:
     const MultiplexSharing& sharing_;

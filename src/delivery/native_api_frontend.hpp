@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "application/device_inventory.hpp"
+#include "application/device_views.hpp"
 #include "application/guide_source.hpp"
 #include "application/lineup_source.hpp"
 #include "application/recording_leases.hpp"
@@ -56,6 +57,14 @@ public:
         std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
         RouteGroups groups = {});
 
+    /// @brief Initializes the frontend over devices that keep their positions and say what they are doing.
+    /// @param views The devices; it outlives this object. The other parameters are those of the constructor over an inventory.
+    NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup, ScanDesk scans, application::RecordingLeases& recordings,
+        std::string token, const application::SignalReadings& signal, const application::DeviceViews& views,
+        std::shared_ptr<application::Diagnostics> diagnostics,
+        std::chrono::milliseconds signal_pace = default_signal_pace, LogFailures log_failures = {},
+        RouteGroups groups = {});
+
     ~NativeApiFrontend() override;
 
 protected:
@@ -94,7 +103,8 @@ private:
     application::RecordingLeases& recordings_;
     BearerToken token_;
     const application::SignalReadings& signal_;
-    const application::DeviceInventory& devices_;
+    std::unique_ptr<application::InventoryViews> owned_views_;
+    const application::DeviceViews& views_;
     std::chrono::milliseconds signal_pace_;
     mutable std::atomic<unsigned> signal_streams_{0};
     LogFailures log_failures_;

@@ -1,0 +1,285 @@
+#include "server/event_routes.hpp"
+
+#include <chrono>
+#include <concepts>
+#include <format>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "delivery/json_reply.hpp"
+#include "domain/contract.hpp"
+
+namespace qvn::server {
+
+namespace {
+
+constexpr std::string_view events_path = "/api/v1/events";
+
+using qvntuner::EventKind;
+
+[[nodiscard]] constexpr std::string_view scan_outcome(qvntuner::ScanOutcome outcome) noexcept
+{
+    switch (outcome) {
+    case qvntuner::ScanOutcome::none: return "none";
+    case qvntuner::ScanOutcome::completed: return "completed";
+    case qvntuner::ScanOutcome::interrupted: return "interrupted";
+    case qvntuner::ScanOutcome::nothing_found: return "nothing_found";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr std::string_view lineup_origin(qvntuner::LineupOrigin origin) noexcept
+{
+    switch (origin) {
+    case qvntuner::LineupOrigin::empty: return "empty";
+    case qvntuner::LineupOrigin::restored: return "restored";
+    case qvntuner::LineupOrigin::scanned: return "scanned";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr std::string_view device_change(qvntuner::DeviceChange change) noexcept
+{
+    switch (change) {
+    case qvntuner::DeviceChange::added: return "added";
+    case qvntuner::DeviceChange::state: return "state";
+    case qvntuner::DeviceChange::removed: return "removed";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr std::string_view guide_change(qvntuner::GuideChange change) noexcept
+{
+    switch (change) {
+    case qvntuner::GuideChange::updated: return "updated";
+    case qvntuner::GuideChange::refresh_finished: return "refresh_finished";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] constexpr std::string_view lease_change(qvntuner::LeaseChange change) noexcept
+{
+    switch (change) {
+    case qvntuner::LeaseChange::taken: return "taken";
+    case qvntuner::LeaseChange::released: return "released";
+    case qvntuner::LeaseChange::expired: return "expired";
+    }
+    return "unknown";
+}
+
+struct Rendered {
+    std::string_view name;
+    std::string data;
+};
+
+// Writes the name and the data of one alternative; an alternative with no branch does not compile.
+template <class Body>
+[[nodiscard]] Rendered render(const Body& body)
+{
+    if constexpr (std::same_as<Body, qvntuner::ScanEvent>) {
+        return {"scan", std::format(R"({{"finished":{},"asked":{},"total":{},"services":{},"outcome":"{}"}})", body.finished, body.asked, body.total,
+                            body.services, scan_outcome(body.outcome))};
+    } else if constexpr (std::same_as<Body, qvntuner::LineupEvent>) {
+        return {"lineup", std::format(R"({{"origin":"{}","channels":{}}})", lineup_origin(body.origin), body.channels)};
+    } else if constexpr (std::same_as<Body, qvntuner::DeviceEvent>) {
+        return {"device", std::format(R"({{"change":"{}","ordinal":{},"state":"{}"}})", device_change(body.change), body.ordinal, code_of(body.state))};
+    } else if constexpr (std::same_as<Body, qvntuner::GuideUpdateEvent>) {
+        return {"guide", std::format(R"({{"change":"{}","events":{},"outcome":"{}"}})", guide_change(body.change), body.events, code_of(body.outcome))};
+    } else if constexpr (std::same_as<Body, qvntuner::LeaseEvent>) {
+        return {"lease", std::format(R"({{"change":"{}","channel":{},"tuner":{}}})", lease_change(body.change), body.channel, body.tuner)};
+    } else if constexpr (std::same_as<Body, qvntuner::TunerEvent>) {
+        return {"tuner", std::format(R"({{"index":{},"state":"{}","channel":{}}})", body.index, code_of(body.use),
+                             body.channel ? std::to_string(*body.channel) : std::string("null"))};
+    } else if constexpr (std::same_as<Body, qvntuner::LaggedEvent>) {
+        return {"lagged", std::format(R"({{"missed":{}}})", body.missed)};
+    } else if constexpr (std::same_as<Body, qvntuner::EndedEvent>) {
+        return {"ended", std::string(R"({"reason":"session_closed"})")};
+    } else {
+        static_assert(sizeof(Body) == 0, "An alternative of EventBody has no frame.");
+    }
+}
+
+// Reads the kinds a request asks for: the list of `kinds`, all of them when the parameter is absent.
+[[nodiscard]] std::optional<std::vector<EventKind>> kinds_of(const httplib::Request& request)
+{
+    std::vector<EventKind> kinds;
+    if (!request.has_param("kinds")) {
+        for (std::size_t index = 0; index < qvntuner::event_kind_count; ++index) { kinds.push_back(static_cast<EventKind>(index)); }
+        return kinds;
+    }
+    const std::string list = request.get_param_value("kinds");
+    std::size_t from = 0;
+    while (from <= list.size()) {
+        const auto comma = list.find(',', from);
+        const std::string_view word = std::string_view(list).substr(from, comma == std::string::npos ? std::string::npos : comma - from);
+        std::optional<EventKind> found;
+        for (std::size_t index = 0; index < qvntuner::event_kind_count; ++index) {
+            if (qvntuner::code_of(static_cast<EventKind>(index)) == word) { found = static_cast<EventKind>(index); }
+        }
+        if (!found) { return std::nullopt; }
+        kinds.push_back(*found);
+        if (comma == std::string::npos) { break; }
+        from = comma + 1;
+    }
+    return kinds;
+}
+
+} // namespace
+
+void EventHandoff::deliver(const qvntuner::Event& event) noexcept
+{
+    std::unique_lock lock(mutex_);
+    space_.wait(lock, [this] { return !slot_.has_value() || closed_; });
+    if (closed_) { return; }
+    slot_ = event;
+    ready_.notify_one();
+}
+
+std::optional<qvntuner::Event> EventHandoff::take(std::chrono::milliseconds wait)
+{
+    std::unique_lock lock(mutex_);
+    ready_.wait_for(lock, wait, [this] { return slot_.has_value() || closed_; });
+    if (!slot_) { return std::nullopt; }
+    auto event = std::move(*slot_);
+    slot_.reset();
+    space_.notify_one();
+    return event;
+}
+
+void EventHandoff::close() noexcept
+{
+    const std::scoped_lock lock(mutex_);
+    closed_ = true;
+    slot_.reset();
+    space_.notify_all();
+    ready_.notify_all();
+}
+
+bool EventHandoff::closed() const noexcept
+{
+    const std::scoped_lock lock(mutex_);
+    return closed_;
+}
+
+void EventRoutes::close() noexcept
+{
+    std::vector<std::shared_ptr<EventHandoff>> open;
+    {
+        const std::scoped_lock lock(streams_mutex_);
+        closed_ = true;
+        for (const auto& stream : streams_) {
+            if (auto handoff = stream.lock()) { open.push_back(std::move(handoff)); }
+        }
+        streams_.clear();
+    }
+    for (const auto& handoff : open) { handoff->close(); }
+}
+
+EventRoutes::EventRoutes(session::SessionEventBus& bus, std::shared_ptr<application::Diagnostics> diagnostics, unsigned most)
+    : bus_(bus), diagnostics_(std::move(diagnostics)), most_(most)
+{
+    QVN_EXPECTS(diagnostics_ != nullptr);
+}
+
+void EventRoutes::mount(httplib::Server& server, const delivery::BearerToken& token)
+{
+    server.Get(std::string(events_path), [this, &token](const httplib::Request& request, httplib::Response& response) { serve(request, response, token); });
+}
+
+std::optional<std::string_view> EventRoutes::log_route(const httplib::Request& request) const
+{
+    return request.path == events_path ? std::optional<std::string_view>(events_path) : std::nullopt;
+}
+
+std::string EventRoutes::frame_of(const qvntuner::Event& event)
+{
+    const auto rendered = std::visit([](const auto& body) { return render(body); }, event.body);
+    return std::format("event: {}\nid: {}\ndata: {}\n\n", rendered.name, event.sequence, rendered.data);
+}
+
+void EventRoutes::serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token)
+{
+    if (!delivery::TokenGate(token).admits(request, response, "events.disabled")) {
+        diagnostics_->warning("events.unauthorized", "A request for the events without the token was refused.");
+        return;
+    }
+    const auto asked = kinds_of(request);
+    if (!asked || asked->empty()) {
+        diagnostics_->debug("events.invalid", "A request for the events named a kind this version does not know.");
+        delivery::JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "events.invalid");
+        return;
+    }
+    if (open_.fetch_add(1) >= most_) {
+        open_.fetch_sub(1);
+        diagnostics_->info("events.stream_refused", "A stream of events was refused: {} are open.", most_);
+        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+        return;
+    }
+    auto handoff = std::make_shared<EventHandoff>();
+    {
+        const std::scoped_lock lock(streams_mutex_);
+        if (closed_) {
+            open_.fetch_sub(1);
+            delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+            return;
+        }
+        std::erase_if(streams_, [](const std::weak_ptr<EventHandoff>& held) { return held.expired(); });
+        streams_.push_back(handoff);
+    }
+    const qvntuner::EventKinds kinds = [&] {
+        qvntuner::EventKinds selected;
+        for (const EventKind kind : *asked) { selected = selected.with(kind); }
+        return selected;
+    }();
+    auto made = bus_.subscribe(handoff, [kinds](const qvntuner::Event& event) {
+        const auto kind = qvntuner::kind_of(event.body);
+        return !kind || kinds.contains(*kind);
+    });
+    if (!made) {
+        open_.fetch_sub(1);
+        diagnostics_->info("events.stream_refused", "A stream of events was refused: the session serves the most subscriptions.");
+        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+        return;
+    }
+    struct Stream {
+        std::shared_ptr<EventHandoff> handoff;
+        std::shared_ptr<application::Subscribed> subscription;
+        bool opened = false;
+        bool finished = false;
+    };
+    auto stream = std::make_shared<Stream>(Stream{std::move(handoff), *made});
+    response.set_header("Cache-Control", "no-store");
+    response.set_chunked_content_provider(
+        "text/event-stream",
+        [stream](std::size_t, httplib::DataSink& sink) {
+            try {
+                std::string chunk;
+                if (!stream->opened) {
+                    stream->opened = true;
+                    chunk = "event: open\ndata: {\"api\":1}\n\n";
+                } else if (const auto event = stream->handoff->take(std::chrono::duration_cast<std::chrono::milliseconds>(keep_alive))) {
+                    chunk = frame_of(*event);
+                    stream->finished = std::holds_alternative<qvntuner::EndedEvent>(event->body);
+                } else if (stream->handoff->closed()) {
+                    return false;
+                } else {
+                    chunk = ": keep-alive\n\n";
+                }
+                if (!sink.write(chunk.data(), chunk.size())) { return false; }
+                if (stream->finished) { sink.done(); }
+                return true;
+            } catch (...) {
+                return false;
+            }
+        },
+        [this, stream](bool) {
+            stream->handoff->close();
+            stream->subscription->cancel();
+            open_.fetch_sub(1);
+        });
+}
+
+} // namespace qvn::server

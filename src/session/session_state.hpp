@@ -25,6 +25,7 @@
 #include "application/scan_use_case.hpp"
 #include "application/sharing_guide_tuners.hpp"
 #include "application/signal_board.hpp"
+#include "application/probed_readings.hpp"
 #include "application/signal_probe.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "application/tuner_usage.hpp"
@@ -127,6 +128,7 @@ struct qvntuner::Session::State {
     qvn::application::TunedChannelStreams streams;
     qvn::application::TunerUsageReader usage{sharing, streams, directory};
     qvn::application::SignalProbe probes{sharing, *receptions, signal, *diagnostics, *clock};
+    qvn::application::ProbedReadings probed{signal, probes};
     // Unmade before the reception, the sharing and the store.
     qvn::application::LineupCarriers carriers{lineup};
     qvn::application::SharingGuideTuners guide_tuners{sharing};

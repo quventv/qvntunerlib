@@ -152,17 +152,12 @@ std::vector<std::optional<SignalReading>> Session::signal() const
 {
     QVN_EXPECTS(state_ != nullptr);
     const FaultBoundary boundary(*state_->diagnostics);
-    // A read of the signal keeps a probe alive.
-    state_->probes.touch();
-    const auto probing = state_->probes.tuner();
     std::vector<std::optional<SignalReading>> readings;
     // Only bad_alloc can leave this reserve.
     readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
-        auto reading = boundary.falling_back("signal reading", std::optional<SignalReading>{},
-            [&] { return ValueMapping().of(tuner, state_->signal.read(tuner)); });
-        if (reading && probing == tuner) { reading->probe = true; }
-        readings.push_back(std::move(reading));
+        readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
+            [&] { return ValueMapping().of(tuner, state_->probed.read(tuner)); }));
     }
     return readings;
 }

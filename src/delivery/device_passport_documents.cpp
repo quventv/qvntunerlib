@@ -64,7 +64,8 @@ Json trial_of(const std::optional<application::TrialResult>& trial)
 
 } // namespace
 
-std::string DevicePassportDocuments::describe(const application::DevicePassport& passport, std::string_view library) const
+std::string DevicePassportDocuments::describe(const application::DevicePassport& passport, std::string_view library,
+    application::DeviceStatus status, application::DeviceLink link) const
 {
     Json systems = Json::array();
     for (const auto& system : passport.systems) { systems.push_back(system_of(system)); }
@@ -85,7 +86,9 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
                        {"productId", usb_id(device.product_id)},
                        {"model", std::string(device.model.view())},
                        {"driver", {{"name", text_of(device.driver.name)}, {"version", text_of(device.driver.version)}}},
-                       {"tunerGroup", group}}},
+                       {"tunerGroup", group},
+                       {"state", application::code_of(status)},
+                       {"connection", application::code_of(link)}}},
         {"systems", systems},
         {"measures", measures},
         {"probe", steps},

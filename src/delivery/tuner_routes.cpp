@@ -1,0 +1,72 @@
+#include "delivery/tuner_routes.hpp"
+
+#include <format>
+#include <string>
+#include <utility>
+
+#include "delivery/json_reply.hpp"
+#include "domain/contract.hpp"
+
+namespace qvn::delivery {
+
+namespace {
+
+constexpr std::string_view tuners_path = "/api/v1/tuners";
+
+[[nodiscard]] constexpr std::string_view code_of(application::TunerUseKind use) noexcept
+{
+    using Kind = application::TunerUseKind;
+    switch (use) {
+    case Kind::free: return "free";
+    case Kind::viewing: return "viewing";
+    case Kind::recording: return "recording";
+    case Kind::scanning: return "scanning";
+    case Kind::refreshing: return "refreshing";
+    case Kind::probing: return "probing";
+    }
+    return "unknown";
+}
+
+[[nodiscard]] std::string number_or_null(const std::optional<std::size_t>& value)
+{
+    return value ? std::to_string(*value) : std::string("null");
+}
+
+} // namespace
+
+TunerRoutes::TunerRoutes(const application::TunerUsageSource& usage, std::shared_ptr<application::Diagnostics> diagnostics)
+    : usage_(usage), diagnostics_(std::move(diagnostics))
+{
+    QVN_EXPECTS(diagnostics_ != nullptr);
+}
+
+void TunerRoutes::mount(httplib::Server& server, const BearerToken& token)
+{
+    server.Get(std::string(tuners_path), [this, &token](const httplib::Request& request, httplib::Response& response) { serve(request, response, token); });
+}
+
+std::optional<std::string_view> TunerRoutes::log_route(const httplib::Request& request) const
+{
+    return request.path == tuners_path ? std::optional<std::string_view>(tuners_path) : std::nullopt;
+}
+
+void TunerRoutes::serve(const httplib::Request& request, httplib::Response& response, const BearerToken& token) const
+{
+    if (!TokenGate(token).admits(request, response, "tuners.disabled")) {
+        diagnostics_->warning("tuners.unauthorized", "A request for the tuners without the token was refused.");
+        return;
+    }
+    JsonReply(response).uncached();
+    std::string document = "[";
+    for (const application::TunerUsage& tuner : usage_.read()) {
+        if (document.size() > 1) { document += ','; }
+        document += std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{}}})", tuner.index,
+            number_or_null(tuner.device), code_of(tuner.use), tuner.channel ? std::to_string(*tuner.channel) : std::string("null"), tuner.viewers,
+            tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors);
+    }
+    document += ']';
+    diagnostics_->trace("tuners.served", "The usage of the tuners was served.");
+    JsonReply(response).document(document);
+}
+
+} // namespace qvn::delivery

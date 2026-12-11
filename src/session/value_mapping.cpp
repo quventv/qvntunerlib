@@ -263,7 +263,7 @@ std::optional<qvntuner::SignalReading> ValueMapping::of(std::size_t tuner, const
 {
     if (!reading) { return std::nullopt; }
     return qvntuner::SignalReading{tuner, reading->locked, measure_of(reading->strength, *this), measure_of(reading->noise_ratio, *this),
-        measure_of(reading->quality, *this)};
+        measure_of(reading->quality, *this), reading->probe};
 }
 
 qvntuner::Device ValueMapping::of(const application::TunerDevice& device) const
