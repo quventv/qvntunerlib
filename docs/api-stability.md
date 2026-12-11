@@ -2,11 +2,7 @@
 
 Three surfaces are public: the C++ interface in `include/qvntuner/*.hpp`, the C interface in `include/qvntuner/qvntuner.h` with the shared library `qvntuner`, and the HTTP interface of the `qvntuner` host, specified in [native-api.md](native-api.md). Everything else is internal and may change in any release, a minor one included: the sources under `src/`, every header outside `include/qvntuner/`, the static libraries and CMake targets of the build, and every symbol the shared library does not list in `src/cabi/exports.txt`.
 
-## Before 1.0.0
-
-The library is at version 0.x, and the C interface is at version 1.0. A minor release of the library may change a public surface, and its entry in the changelog says what changed. The interfaces take the rules below from 1.0.0 on.
-
-## From 1.0.0
+## Rules
 
 | Surface | Version it carries | Stays the same within a major |
 |---|---|---|
@@ -28,13 +24,13 @@ The C interface supports 64-bit targets only, and the layout of each structure i
 
 The public names are those of namespace `qvntuner` that the headers in `include/qvntuner/*.hpp` declare. The C++ interface is supplied as static libraries with these headers, so a program links it into itself; the shared library `qvntuner` exports the functions of the C interface and nothing else, as `src/cabi/exports.txt` lists them. `QVNTUNER_API` marks the symbols of a build of the C++ interface as a shared library, which no build makes. Namespace `qvn`, the sources and every header outside `include/qvntuner/` are internal.
 
-From 1.0.0, within a major version, these stay as released: the names and signatures of the functions, classes and enumerations; the meaning of each function as [sdk.md](sdk.md) states it, threads and lifetimes included; the values of `Error` and the text `code_of` gives each one. An enumeration gains values at its end only. A structure of the interface gains a member only at its end and with a default value, so a caller that names its fields keeps compiling.
+Within a major version, these stay as released: the names and signatures of the functions, classes and enumerations; the meaning of each function as [sdk.md](sdk.md) states it, threads and lifetimes included; the values of `Error` and the text `code_of` gives each one. An enumeration gains values at its end only. A structure of the interface gains a member only at its end and with a default value, so a caller that names its fields keeps compiling.
 
 The C++ interface is a source interface. Its signatures carry types of the standard library (`std::expected`, `std::string`, `std::vector`, `std::span`) and the layout of its classes may change in a release, so a program is built again against the headers of the library it links, with the compiler and the standard library the library was built with. Only the C interface keeps a binary promise.
 
 ## The C interface: version and structures
 
-`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 0.9.0 is version 1.0.
+`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 1.0.0 is version 1.0.
 
 Each structure of the header starts with `struct_size`, which is its only version. The caller sets it to the `sizeof` of the structure in the header it compiled with, and `qvn_options_init` does it for the options. The library then follows these rules:
 

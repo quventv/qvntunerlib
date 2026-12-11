@@ -32,7 +32,7 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "vcpkg[.]cmake$" AND
     file(COPY_FILE "${_live555_source}/${_live555_name}" "$ENV{VCPKG_DOWNLOADS}/${_live555_name}" ONLY_IF_DIFFERENT)
 endif()
 
-project(qvntuner VERSION 0.9.9 LANGUAGES CXX C)
+project(qvntuner VERSION 1.0.0 LANGUAGES CXX C)
 
 set(QVN_SOURCE_COMMIT "dev" CACHE STRING "Source checkout SHA for packaged native telemetry")
 string(LENGTH "${QVN_SOURCE_COMMIT}" _commit_length)
@@ -71,7 +71,7 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-set(QVN_VERSION_SUFFIX "-rc04" CACHE STRING "Pre-release suffix of the stated version: empty or -rcNN.")
+set(QVN_VERSION_SUFFIX "" CACHE STRING "Pre-release suffix of the stated version: empty or -rcNN.")
 include(QvnVersion)
 qvn_version_of(_qvn_stated_version "${PROJECT_VERSION}" "${QVN_VERSION_SUFFIX}")
 set(QVN_VERSION "${_qvn_stated_version}" CACHE INTERNAL "The version the program, the library and the package state.")

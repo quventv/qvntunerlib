@@ -4,6 +4,18 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
+First stable release; the code is that of 0.9.9-rc04 with the fix for carriers that give no service table.
+
+### Fixed
+- Skip, in a scan through TSDuck, a carrier that gives its programme table and no service table within the wait, as a carrier without signal; on Windows a weak carrier listed services without a name, and those services took the channel numbers of named ones.
+- Write a warning with the code `tuner.no_service_table` when a carrier is received and gives no service table within the wait of its scan, through TSDuck and through the packet input alike, so that a scan that finds no channel says why.
+
+### Changed
+- Release the version as stable: the default of `QVN_VERSION_SUFFIX` is empty again, so the program, the library and the package state 1.0.0.
+- State in `docs/api-stability.md` the rules of stability as the ones in force from this release, where they were the rules of the version to come.
+
 ## [0.9.9-rc04] - 2026-12-11
 
 ### Fixed
