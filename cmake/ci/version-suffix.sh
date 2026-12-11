@@ -9,3 +9,15 @@ qvn_version_suffix() {
     }
     printf '%s' "$suffix"
 }
+
+# Prints the configure argument of the suffix for a kept build tree.
+# Without a suffix, -U lets the source default apply.
+qvn_version_suffix_argument() {
+    local suffix
+    suffix=$(qvn_version_suffix) || return
+    if [[ -n "$suffix" ]]; then
+        printf '%s' "-DQVN_VERSION_SUFFIX=$suffix"
+    else
+        printf '%s' '-UQVN_VERSION_SUFFIX'
+    fi
+}

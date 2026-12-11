@@ -140,6 +140,12 @@ set_tests_properties(qvn_version_suffix_is_checked PROPERTIES TIMEOUT 60)
 add_test(NAME qvn_macos_build_leaves_out_multicast COMMAND ${CMAKE_COMMAND} "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/ci/build-macos.sh"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckMacosTestRun.cmake)
 set_tests_properties(qvn_macos_build_leaves_out_multicast PROPERTIES TIMEOUT 30)
+foreach(_builder IN ITEMS build-macos.sh build-linux-jammy.sh build-windows.ps1)
+    get_filename_component(_name "${_builder}" NAME_WE)
+    add_test(NAME qvn_${_name}_clears_a_kept_suffix COMMAND ${CMAKE_COMMAND} "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/ci/${_builder}"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckVersionSuffixArgument.cmake)
+    set_tests_properties(qvn_${_name}_clears_a_kept_suffix PROPERTIES TIMEOUT 30)
+endforeach()
 
 if(APPLE)
     find_program(QVN_BASH bash)

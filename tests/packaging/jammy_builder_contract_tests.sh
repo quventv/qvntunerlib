@@ -140,9 +140,15 @@ done
 for bad in -rc1 -rc001 rc01 -beta -RC01 '-rc01 ' +rc01; do
     if QVN_VERSION_SUFFIX=$bad qvn_version_suffix >/dev/null 2>&1; then exit 1; fi
 done
+# A kept tree loses its cached suffix when none is given.
+[[ "$(QVN_VERSION_SUFFIX= qvn_version_suffix_argument)" == -UQVN_VERSION_SUFFIX ]]
+[[ "$(QVN_VERSION_SUFFIX=-rc04 qvn_version_suffix_argument)" == -DQVN_VERSION_SUFFIX=-rc04 ]]
+if QVN_VERSION_SUFFIX=-beta qvn_version_suffix_argument >/dev/null 2>&1; then exit 1; fi
+grep -q -F '"$version_argument"' "$(dirname "$1")/build-linux-jammy.sh"
+if grep -q -E ':\+-DQVN_VERSION_SUFFIX' "$(dirname "$1")/build-linux-jammy.sh"; then exit 1; fi
 # The sanitizer options are set before the build, which lists the tests by running them.
 build_script="$(dirname "$1")/build-linux-jammy.sh"
 environment_line=$(grep -n -F 'qvn_preset_environment "$preset"' "$build_script" | head -1 | cut -d: -f1)
 build_line=$(grep -n -F 'cmake --build "$build" --parallel' "$build_script" | head -1 | cut -d: -f1)
 [[ -n "$environment_line" && -n "$build_line" && "$environment_line" -lt "$build_line" ]]
-echo 'Jammy builder contracts: 46 cases passed'
+echo 'Jammy builder contracts: 51 cases passed'

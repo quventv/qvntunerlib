@@ -16,8 +16,8 @@ Import-Module (Join-Path $root 'cmake/NativePackageContracts.psm1') -Force
 Assert-NativeCheckout $root $SourceCommit
 $windows = Get-WindowsEnvironment $Environment
 $versionSuffix = Get-VersionSuffix
-# The source names the default; an empty suffix passes nothing.
-$suffixArgument = $versionSuffix ? @("-DQVN_VERSION_SUFFIX=$versionSuffix") : @()
+# Without a suffix, -U lets the source default apply.
+$suffixArgument = $versionSuffix ? "-DQVN_VERSION_SUFFIX=$versionSuffix" : '-UQVN_VERSION_SUFFIX'
 if (-not $env:VCToolsRedistDir -or -not (Get-Command cl.exe -CommandType Application -ErrorAction SilentlyContinue)) {
     throw "A Visual Studio $($windows.RedistFolder) developer environment is required"
 }
@@ -61,7 +61,7 @@ if (Test-Path -LiteralPath $msvcCache -PathType Leaf) {
 }
 Push-Location $root
 try {
-    cmake --preset msvc -B $msvc @reset -DCMAKE_BUILD_TYPE=Release "-DVCPKG_INSTALLED_DIR=$vcpkgInstalled" "-DVCPKG_TARGET_TRIPLET=$($windows.VcpkgTriplet)" "-DQVN_SOURCE_COMMIT=$SourceCommit" @suffixArgument `
+    cmake --preset msvc -B $msvc @reset -DCMAKE_BUILD_TYPE=Release "-DVCPKG_INSTALLED_DIR=$vcpkgInstalled" "-DVCPKG_TARGET_TRIPLET=$($windows.VcpkgTriplet)" "-DQVN_SOURCE_COMMIT=$SourceCommit" $suffixArgument `
         "-DQVN_HOST_TSP=$env:QVN_TSDUCK_FORK_ROOT/bin/Release-$($windows.MsvcPlatform)/tsp.exe"
     if ($LASTEXITCODE -ne 0) { throw 'MSVC configure failed' }
     cmake --build $msvc --target qvn_tsduck_bridge qvn_satip_bridge --parallel
@@ -84,6 +84,7 @@ $env:QVN_ENVIRONMENT = $windows.Name
 $env:QVN_OUTPUT = $Output.Replace('\', '/')
 $env:QVN_SOURCE_COMMIT = $SourceCommit
 $env:QVN_VERSION_SUFFIX = $versionSuffix
+$env:QVN_VERSION_ARGUMENT = $suffixArgument
 $hostScript = @'
 set -euo pipefail
 cd "$QVN_SOURCE_ROOT"
@@ -92,7 +93,7 @@ cmake --preset "$QVN_HOST_PRESET" -B "$QVN_HOST_BUILD" -DCMAKE_BUILD_TYPE=Releas
   -DQVN_TSDUCK_BRIDGE_DIR="$QVN_MSVC_BUILD/src/adapters/tsduck" -DQVN_SATIP_BRIDGE_DIR="$QVN_MSVC_BUILD/src/adapters/satip" \
   -DQVN_SENTRY=ON -DQVN_SENTRY_PREFIX="$QVN_VCPKG_INSTALLED/$QVN_TRIPLET" -Dsentry_DIR="$QVN_VCPKG_INSTALLED/$QVN_TRIPLET/share/sentry" \
   -DQVN_HOST_POWERSHELL="$(cygpath -m "$(command -v pwsh.exe)")" -DQVN_HOST_TSP="$(cygpath -m "$QVN_TSDUCK_FORK_ROOT")/bin/Release-$QVN_MSVC_PLATFORM/tsp.exe" \
-  -DQVN_SOURCE_COMMIT="$QVN_SOURCE_COMMIT" ${QVN_VERSION_SUFFIX:+-DQVN_VERSION_SUFFIX="$QVN_VERSION_SUFFIX"}
+  -DQVN_SOURCE_COMMIT="$QVN_SOURCE_COMMIT" "$QVN_VERSION_ARGUMENT"
 cmake --build "$QVN_HOST_BUILD" --parallel
 pwsh.exe -NoProfile -File "$(cygpath -m cmake/Invoke-SafeNativeTests.ps1)" -CTest "$(cygpath -m "$(command -v ctest)")" -Build "$QVN_HOST_BUILD"
 pwsh.exe -NoProfile -File "$(cygpath -m cmake/ci/package-windows.ps1)" -HostBuild "$QVN_HOST_BUILD" -MsvcBuild "$QVN_MSVC_BUILD" \

@@ -16,7 +16,7 @@ work=${2:?Expected an empty work folder}
 : "${VCPKG_ROOT:?A vcpkg checkout is required}"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/cmake/ci/version-suffix.sh"
-suffix=$(qvn_version_suffix)
+suffix_argument=$(qvn_version_suffix_argument)
 producer=$(tr -d '[:space:]' < "$root/cmake/ci/tsduck-revision")
 [[ "$producer" =~ ^[0-9a-f]{40}$ ]]
 # The USB tuner driver macOS lacks, built from its own repository at this revision, which holds the version below: the package
@@ -120,7 +120,7 @@ vcpkg_installed=/private/var/tmp/qvn-vcpkg-$arch
 CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" -DVCPKG_INSTALLED_DIR="$vcpkg_installed" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" ${suffix:+-DQVN_VERSION_SUFFIX="$suffix"} -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" "$suffix_argument" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
 cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
 # The load command of a linked file states the target asked for, not what its static parts need.
 if grep -q "was built for newer 'macOS' version" "$work/host.log"; then

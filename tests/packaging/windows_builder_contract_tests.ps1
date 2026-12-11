@@ -2,7 +2,7 @@ param([Parameter(Mandatory)] [string] $Source, [Parameter(Mandatory)] [string] $
 $ErrorActionPreference = 'Stop'
 $checks = 0
 $saved = @{}
-foreach ($name in 'VCToolsRedistDir','VSCMD_ARG_TGT_ARCH','TSDUCK','VCPKG_ROOT','QVN_TSDUCK_FORK_ROOT') {
+foreach ($name in 'VCToolsRedistDir','VSCMD_ARG_TGT_ARCH','TSDUCK','VCPKG_ROOT','QVN_TSDUCK_FORK_ROOT','QVN_VERSION_SUFFIX','QVN_VERSION_ARGUMENT') {
     $saved[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
@@ -12,7 +12,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $Source 'ci/build-windows.ps1') -Destination $ci
     @'
 function Assert-NativeCheckout {}
-function Get-VersionSuffix { return '' }
+function Get-VersionSuffix { return [string]$env:QVN_VERSION_SUFFIX }
 function Get-WindowsEnvironment {
     [pscustomobject]@{Name='UCRT64';RedistFolder='x64';HostTree='gcc';VcpkgTriplet='x64-windows';MsvcPlatform='x64'}
 }
@@ -30,6 +30,7 @@ $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'
     $inputBase = Join-Path ([IO.Path]::GetPathRoot($Fixture)) ('qvn-native-fixture-' + [Guid]::NewGuid().ToString('N'))
     $env:VCToolsRedistDir = Join-Path $layout 'redist'
     $env:VSCMD_ARG_TGT_ARCH = 'x64'
+    $env:QVN_VERSION_SUFFIX = $null
     & {
         function Get-Command {
             param([string] $Name, [string] $CommandType, [string] $ErrorAction)
@@ -53,6 +54,17 @@ $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'
         Require ($capture.Arguments -contains "-DVCPKG_INSTALLED_DIR=$(Join-Path $inputBase 'UCRT64/vcpkg_installed')") 'The native configure did not receive the neutral install prefix'
         Require ($env:VCPKG_ROOT -ceq (Join-Path $inputBase 'UCRT64/vcpkg')) 'The dependency checkout escaped its environment root'
         Require (-not (Test-Path -LiteralPath $inputBase)) 'The configuration fixture wrote an external input root'
+        Require (($capture.Arguments -contains '-UQVN_VERSION_SUFFIX') -and -not ($capture.Arguments -match '^-DQVN_VERSION_SUFFIX')) 'A build without a suffix kept the suffix of its cached tree'
+        $env:QVN_VERSION_SUFFIX = '-rc04'
+        try {
+            & (Join-Path $ci 'build-windows.ps1') -SourceCommit ('a' * 40) -WorkRoot $hostWork -Output (Join-Path $layout 'output') -Msys2Root $msys -DependencyRoot $inputBase
+            throw 'The builder did not configure its producer'
+        } catch {
+            Require ($_.Exception.Message -ceq 'fixture configuration captured') 'The builder failed before its native configuration with a suffix'
+        } finally {
+            $env:QVN_VERSION_SUFFIX = $null
+        }
+        Require (($capture.Arguments -contains '-DQVN_VERSION_SUFFIX=-rc04') -and ($capture.Arguments -notcontains '-UQVN_VERSION_SUFFIX')) 'A build with a suffix did not pass it'
         $msvcWork = Join-Path $hostWork 'msvc'
         New-Item -ItemType Directory -Path $msvcWork -Force | Out-Null
         foreach ($sample in @(@{Prefix='C:\old-private-inputs';Fresh=$true},
@@ -79,6 +91,7 @@ $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'
         }
     }
     $checks += 4 + [int]$IsWindows
+    $checks += 2
     $packageLayout = Join-Path $Fixture 'windows-package-wrapper'
     $packageCi = Join-Path $packageLayout 'cmake/ci'
     New-Item -ItemType Directory -Path $packageCi -Force | Out-Null
