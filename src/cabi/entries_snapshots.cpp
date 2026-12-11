@@ -56,6 +56,38 @@ void qvn_text_destroy(qvn_text* text)
     delete text;
 }
 
+uint64_t qvn_plans_count(const qvn_plans* plans)
+{
+    return plans == nullptr ? 0 : plans->items.size();
+}
+
+qvn_status qvn_plans_get(const qvn_plans* plans, uint64_t index, qvn_plan_info* out)
+{
+    if (!Arguments().all(plans, out) || index >= plans->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("plan record", [&]() -> qvn_status {
+        return Publication().into(out, Records().of(plans->items[static_cast<std::size_t>(index)]));
+    });
+}
+
+const char* qvn_plans_country(const qvn_plans* plans, uint64_t index, uint32_t country)
+{
+    if (plans == nullptr || index >= plans->items.size()) { return nullptr; }
+    const auto& countries = plans->items[static_cast<std::size_t>(index)].countries;
+    return country < countries.size() ? countries[country].c_str() : nullptr;
+}
+
+const char* qvn_plans_system(const qvn_plans* plans, uint64_t index, uint32_t system)
+{
+    if (plans == nullptr || index >= plans->items.size()) { return nullptr; }
+    const auto& systems = plans->items[static_cast<std::size_t>(index)].systems;
+    return system < systems.size() ? systems[system].c_str() : nullptr;
+}
+
+void qvn_plans_destroy(qvn_plans* plans)
+{
+    delete plans;
+}
+
 uint64_t qvn_channels_count(const qvn_channels* channels)
 {
     return channels == nullptr ? 0 : channels->channels.size();

@@ -12,6 +12,7 @@
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/scan_desk.hpp"
+#include "delivery/plan_routes.hpp"
 #include "delivery/service_routes.hpp"
 #include "domain/contract.hpp"
 #include "qvntuner/server.hpp"
@@ -36,7 +37,8 @@ qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Role
     qvn::delivery::NativeApiFrontend::RouteGroups groups{
         std::make_shared<qvn::delivery::ServiceRoutes>(roles.lineup, roles.diagnostics),
         std::make_shared<qvn::delivery::GuideRoutes>(roles.lineup, roles.events, roles.network, roles.wall, roles.diagnostics),
-        std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics)};
+        std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics),
+std::make_shared<qvn::delivery::PlanRoutes>(roles.plans, roles.lock_wait, roles.diagnostics)};
     if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.inventory, *roles.probe, roles.diagnostics)); }
     auto teletext_groups = teletext.routes();
     groups.insert(groups.end(), std::make_move_iterator(teletext_groups.begin()), std::make_move_iterator(teletext_groups.end()));

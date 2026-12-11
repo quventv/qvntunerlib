@@ -84,6 +84,7 @@ struct qvntuner::Session::State {
     std::unique_ptr<qvn::application::RecordingLeaseIds> ids;
     std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
+    std::chrono::milliseconds lock_wait;
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
     std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
     qvn::application::Lineup lineup;

@@ -62,6 +62,13 @@ private:
 
 } // namespace
 
+qvntuner::PlanInfo ValueMapping::of(const application::PlanSummary& summary, std::chrono::milliseconds lock_wait) const
+{
+    qvntuner::PlanInfo info{summary.name, summary.description.title, summary.description.countries, {}, summary.groups, summary.worst_case(lock_wait)};
+    for (const auto delivery : summary.deliveries) { info.systems.emplace_back(application::display_name_of(delivery)); }
+    return info;
+}
+
 qvntuner::Channel ValueMapping::of(const application::Channel& channel) const
 {
     const auto& service = channel.numbered.service;

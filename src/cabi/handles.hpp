@@ -7,6 +7,7 @@
 
 #include "cabi/catalog_source.hpp"
 #include "qvntuner/guide.hpp"
+#include "qvntuner/scan_request.hpp"
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/session.hpp"
 #include "qvntuner/types.hpp"
@@ -66,6 +67,12 @@ struct qvn_scan_report {
 struct qvn_guide {
     /// @brief One entry for each channel.
     std::vector<qvntuner::ChannelGuide> entries;
+};
+
+/// @brief The plans of the plan table with what is known of each.
+struct qvn_plans {
+    /// @brief The plans; the texts of the records point into them, so the vector is never resized after it is built.
+    std::vector<qvntuner::PlanInfo> items;
 };
 
 /// @brief What each tuner measures.

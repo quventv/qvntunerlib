@@ -19,6 +19,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       ids(std::move(dependencies.ids).take()),
       plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
+      lock_wait(options.lock_wait),
       probe(std::move(dependencies.probe)),
       satip_frontends(std::move(dependencies.satip_frontends)),
       sharing(backend->tuners(), options.lock_wait),
@@ -39,7 +40,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
-          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures}
+          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait}
 {
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }

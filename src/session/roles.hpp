@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -74,6 +75,8 @@ struct Roles {
     application::GuideRefreshControl& guide_refresh;
     /// @brief Counts the lines the log failed to write; empty where they are not counted.
     const std::function<std::uint64_t()>& log_failures;
+    /// @brief The longest wait for a tuner to lock, which the estimate of a scan is made from.
+    std::chrono::milliseconds lock_wait{};
 };
 
 } // namespace qvn::session

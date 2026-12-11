@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <map>
@@ -6,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "application/band_plan_registry.hpp"
 #include "application/multiplex_key.hpp"
@@ -302,4 +304,72 @@ TEST_CASE("Band plan errors carry distinct stable codes", "[band][registry]")
         codes.insert(code_of(error));
     }
     CHECK(codes.size() == 7);
+}
+
+TEST_CASE("The compiled table describes each plan: title, countries, systems and the groups and candidates a scan visits", "[band][registry][summary]")
+{
+    const auto summaries = BandPlanRegistry::embedded().summaries();
+    REQUIRE(summaries.size() == 4);
+    const auto& europe = summaries[0];
+    CHECK(europe.name == "europe");
+    CHECK(europe.description.title == "Europe, DVB-T and DVB-T2");
+    CHECK(std::ranges::is_sorted(europe.description.countries));
+    for (const auto* country : {"IT", "DE", "ES", "FR"}) { CHECK(std::ranges::find(europe.description.countries, country) != europe.description.countries.end()); }
+    CHECK(europe.deliveries == std::vector{application::MultiplexDelivery::dvb_t, application::MultiplexDelivery::dvb_t2});
+    CHECK(europe.groups == 36);
+    CHECK(europe.candidates == 72);
+    CHECK(europe.worst_case(std::chrono::milliseconds(8000)) == std::chrono::seconds(576));
+    CHECK(summaries[1].description.countries == std::vector<std::string>{"GB"});
+    CHECK(summaries[2].description.countries == std::vector<std::string>{"FR"});
+    const auto& usa = summaries[3];
+    CHECK(usa.description.title == "United States, ATSC");
+    CHECK(usa.deliveries == std::vector{application::MultiplexDelivery::atsc});
+    CHECK(usa.groups == 35);
+    CHECK(usa.candidates == 35);
+    CHECK(usa.worst_case(std::chrono::milliseconds(8000)) == std::chrono::seconds(280));
+}
+
+TEST_CASE("The estimate rounds up to whole seconds and does not overflow on the longest lock wait", "[band][registry][summary]")
+{
+    const application::PlanSummary summary{"p", {"p", {}}, {}, 1, 3};
+    CHECK(summary.worst_case(std::chrono::milliseconds(1)) == std::chrono::seconds(1));
+    CHECK(summary.worst_case(std::chrono::milliseconds(1000)) == std::chrono::seconds(3));
+    CHECK(summary.worst_case(std::chrono::milliseconds(60000)) == std::chrono::seconds(180));
+    CHECK(application::PlanSummary{"p", {"p", {}}, {}, 0, 0}.worst_case(std::chrono::milliseconds(8000)) == std::chrono::seconds(0));
+}
+
+TEST_CASE("A plan line without title or countries takes its name as title and names no country", "[band][registry][summary]")
+{
+    const auto registry = BandPlanRegistry::parse("lab terrestrial " + std::string(one_block) + "\n");
+    REQUIRE(registry);
+    const auto summaries = registry->summaries();
+    REQUIRE(summaries.size() == 1);
+    CHECK(summaries[0].description.title == "lab");
+    CHECK(summaries[0].description.countries.empty());
+}
+
+TEST_CASE("A title and a list of countries are read, the countries sorted, and a bad one refuses the line", "[band][registry][summary]")
+{
+    const auto parsed = BandPlanRegistry::parse("lab terrestrial " + std::string(one_block) + " title=A_B,_C countries=SE,AT,IT\n");
+    REQUIRE(parsed);
+    const auto summary = parsed->summaries().front();
+    CHECK(summary.description.title == "A B, C");
+    CHECK(summary.description.countries == std::vector<std::string>{"AT", "IT", "SE"});
+
+    const auto line = [](const std::string& options) { return "lab terrestrial " + std::string(one_block) + " " + options + "\n"; };
+    for (const auto* refused : {"countries=it", "countries=ITA", "countries=I", "countries=IT,IT", "countries=IT,", "countries=,IT", "countries=IT,,DE", "countries=I1", "countries=\xC3\x80X"}) {
+        INFO(refused);
+        CHECK(refusal_of(line(refused)) == BandPlanError::syntax);
+    }
+    CHECK(refusal_of(line("title=" + std::string(65, 'a'))) == BandPlanError::syntax);
+    CHECK(BandPlanRegistry::parse(line("title=" + std::string(64, 'a'))));
+    CHECK(refusal_of(line("title=a\x01" "b")) == BandPlanError::syntax);
+    CHECK(refusal_of(line("title=\xC3\xA8")) == BandPlanError::syntax);
+
+    std::string many = "countries=";
+    for (char first = 'A'; first <= 'C'; ++first) {
+        for (char second = 'A'; second <= 'Z'; ++second) { many += std::string{first, second} + ","; }
+    }
+    many.pop_back();
+    CHECK(refusal_of(line(many)) == BandPlanError::syntax);
 }

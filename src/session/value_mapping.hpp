@@ -1,8 +1,10 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <optional>
 
+#include "application/band_plan_registry.hpp"
 #include "application/channel_streams.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
@@ -17,6 +19,7 @@
 #include "domain/service_details.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/scan_request.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/types.hpp"
 
@@ -31,6 +34,12 @@ public:
     /// @param channel The channel with its carrier.
     /// @return The public channel; a channel with no carrier has frequency zero.
     [[nodiscard]] qvntuner::Channel of(const application::Channel& channel) const;
+
+    /// @brief Maps a plan of the plan table with what is known of it.
+    /// @param summary The summary of the plan.
+    /// @param lock_wait The longest wait for a tuner to lock, which the estimate is made from.
+    /// @return The public description of the plan.
+    [[nodiscard]] qvntuner::PlanInfo of(const application::PlanSummary& summary, std::chrono::milliseconds lock_wait) const;
 
     /// @brief Maps the origin of the line-up.
     /// @param origin The origin.

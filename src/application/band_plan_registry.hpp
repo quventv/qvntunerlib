@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <memory>
@@ -10,14 +11,51 @@
 
 #include "application/band_plan_error.hpp"
 #include "application/carrier_plan.hpp"
+#include "application/multiplex_key.hpp"
 
 namespace qvn::application {
+
+/// @brief What a table says of a plan besides its carriers.
+struct PlanDescription {
+    /// @brief The longest title, in characters.
+    static constexpr std::size_t longest_title = 64;
+    /// @brief The most countries a plan names.
+    static constexpr std::size_t most_countries = 64;
+
+    /// @brief The English name a caller shows next to the name of the plan; the name itself when the line gives none.
+    std::string title;
+    /// @brief The ISO 3166-1 alpha-2 codes of the countries the plan covers, in capitals and alphabetical order; empty when the line names none.
+    std::vector<std::string> countries;
+};
+
+/// @brief What a plan of a table holds, read without making a scan of it.
+struct PlanSummary {
+    /// @brief The name of the plan.
+    std::string name;
+    /// @brief What its line says of it.
+    PlanDescription description;
+    /// @brief The systems its carriers use, each once, in the order the first carrier that uses it comes.
+    std::vector<MultiplexDelivery> deliveries;
+    /// @brief The number of carrier groups, the frequencies a scan visits.
+    std::size_t groups;
+    /// @brief The number of candidates over all the groups, each a tuning a scan may try.
+    std::size_t candidates;
+
+    /// @brief Gives the longest a scan of the plan takes when nothing locks: every candidate waits the whole lock wait.
+    /// @param lock_wait The longest wait for a tuner to lock.
+    /// @return The time, rounded up to whole seconds.
+    [[nodiscard]] std::chrono::seconds worst_case(std::chrono::milliseconds lock_wait) const noexcept
+    {
+        return std::chrono::ceil<std::chrono::seconds>(lock_wait * static_cast<std::chrono::milliseconds::rep>(candidates));
+    }
+};
 
 /// @brief Names the band plans of a table and hands each out by name.
 /// @details A table is text, one plan per line: `name kind first/width*channels ...`. The name is lowercase letters,
 /// digits and hyphens; the kind selects the leaf that makes the plan; each block is the centre of its first channel,
 /// the channel width and the channel count, in hertz. The `cable` kind also takes `symbols=a,b,...`, the symbol rates
-/// to try on each channel, most likely first. Text from `#` to the end of a line is a comment.
+/// to try on each channel, most likely first. Every kind also takes `title=`, the English name of the plan with its words joined by `_`, and
+/// `countries=`, ISO 3166-1 alpha-2 codes separated by commas. Text from `#` to the end of a line is a comment.
 class BandPlanRegistry final {
 public:
     /// @brief The most bytes a table may hold.
@@ -45,6 +83,10 @@ public:
     /// @return The names, valid while the registry lives.
     [[nodiscard]] std::vector<std::string_view> names() const;
 
+    /// @brief Describes every plan, in table order.
+    /// @return The summaries.
+    [[nodiscard]] std::vector<PlanSummary> summaries() const;
+
     /// @brief Gets a plan by name.
     /// @param name The name, compared exactly.
     /// @return The plan, which holds at least one carrier group since a table refuses a block of no channels, or
@@ -55,6 +97,7 @@ private:
     struct Entry {
         std::string name;
         std::shared_ptr<const CarrierPlan> plan;
+        PlanDescription description;
     };
 
     explicit BandPlanRegistry(std::vector<Entry> entries) noexcept : entries_(std::move(entries)) {}

@@ -57,6 +57,18 @@ qvn_status qvn_session_plans(const qvn_session* session, qvn_strings** out)
     });
 }
 
+qvn_status qvn_session_plans_info(const qvn_session* session, qvn_plans** out)
+{
+    if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *out = nullptr;
+    return Boundary(session->log.get()).run("plan description", [&]() -> qvn_status {
+        auto snapshot = std::make_unique<qvn_plans>();
+        snapshot->items = session->session.plan_infos();
+        HandOver().give(out, std::move(snapshot));
+        return QVN_STATUS_OK;
+    });
+}
+
 qvn_status qvn_session_start_scan(qvn_session* session, const char* plan)
 {
     if (!Arguments().all(session)) { return QVN_STATUS_INVALID_ARGUMENT; }

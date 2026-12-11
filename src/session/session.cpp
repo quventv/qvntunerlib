@@ -70,6 +70,16 @@ std::vector<std::string> Session::plans() const
     });
 }
 
+std::vector<PlanInfo> Session::plan_infos() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).falling_back("plan description", std::vector<PlanInfo>{}, [this] {
+        std::vector<PlanInfo> described;
+        for (const auto& summary : state_->plans->summaries()) { described.push_back(ValueMapping().of(summary, state_->lock_wait)); }
+        return described;
+    });
+}
+
 std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number)
 {
     QVN_EXPECTS(state_ != nullptr);

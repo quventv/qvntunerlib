@@ -16,10 +16,10 @@ namespace qvn::application {
 
 namespace {
 
-constexpr std::string_view embedded_table = R"(europe terrestrial 177500000/7000000*8 474000000/8000000*28
-uk terrestrial 474000000/8000000*28
-france terrestrial 474000000/8000000*28
-usa atsc 57000000/6000000*3 79000000/6000000*2 177000000/6000000*7 473000000/6000000*23
+constexpr std::string_view embedded_table = R"(europe terrestrial 177500000/7000000*8 474000000/8000000*28 title=Europe,_DVB-T_and_DVB-T2 countries=AD,AL,AT,BA,BE,BG,CH,CY,CZ,DE,DK,EE,ES,FI,FR,GR,HR,HU,IE,IS,IT,LI,LT,LU,LV,MC,ME,MK,MT,NL,NO,PL,PT,RO,RS,SE,SI,SK,SM
+uk terrestrial 474000000/8000000*28 title=United_Kingdom,_DVB-T_and_DVB-T2 countries=GB
+france terrestrial 474000000/8000000*28 title=France,_DVB-T_and_DVB-T2 countries=FR
+usa atsc 57000000/6000000*3 79000000/6000000*2 177000000/6000000*7 473000000/6000000*23 title=United_States,_ATSC countries=US
 )";
 
 /// @brief Makes the plan of one kind from a checked grid.
@@ -143,10 +143,44 @@ std::expected<ChannelBlock, BandPlanError> block_of(std::string_view field)
     return ChannelBlock{*first, *width, *channels};
 }
 
+/// @brief Reads the `title` and `countries` options every kind takes.
+/// @param name The name of the plan, which is the title when the line gives none.
+/// @param options The options of the line; the two are marked read.
+/// @return The description, or `BandPlanError::syntax` for a title that is empty, too long or not plain text, and for a code that is not two capital letters or repeats.
+std::expected<PlanDescription, BandPlanError> description_of(std::string_view name, PlanOptions& options)
+{
+    PlanDescription description{std::string(name), {}};
+    if (const auto title = options.take("title")) {
+        description.title.assign(*title);
+        std::ranges::replace(description.title, '_', ' ');
+        const auto plain = [](char each) { return each >= ' ' && each <= '~'; };
+        if (description.title.size() > PlanDescription::longest_title || !std::ranges::all_of(description.title, plain)) { return std::unexpected(BandPlanError::syntax); }
+    }
+    if (auto countries = options.take("countries")) {
+        while (!countries->empty()) {
+            const auto end = std::min(countries->find(','), countries->size());
+            const auto code = countries->substr(0, end);
+            const bool valid = code.size() == 2 && std::ranges::all_of(code, [](char each) { return each >= 'A' && each <= 'Z'; });
+            if (!valid || description.countries.size() == PlanDescription::most_countries) { return std::unexpected(BandPlanError::syntax); }
+            description.countries.emplace_back(code);
+            countries->remove_prefix(std::min(end + 1, countries->size()));
+        }
+        std::ranges::sort(description.countries);
+        if (std::ranges::adjacent_find(description.countries) != description.countries.end()) { return std::unexpected(BandPlanError::syntax); }
+    }
+    return description;
+}
+
+/// @brief What a table line makes: the plan and what the line says of it.
+struct ParsedPlan {
+    std::shared_ptr<const CarrierPlan> plan;
+    PlanDescription description;
+};
+
 /// @brief Makes the plan a table line describes.
 /// @param fields The fields of the line: name, kind, then blocks and `key=text` options.
-/// @return The plan, or the reason the line was refused.
-std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> plan_of(std::span<const std::string_view> fields)
+/// @return The plan with its description, or the reason the line was refused.
+std::expected<ParsedPlan, BandPlanError> plan_of(std::span<const std::string_view> fields)
 {
     const auto kind = std::ranges::find_if(plan_kinds, [&fields](const PlanKind* each) { return each->name() == fields[1]; });
     if (kind == plan_kinds.end()) { return std::unexpected(BandPlanError::unknown_kind); }
@@ -166,9 +200,12 @@ std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> plan_of(std::sp
     if (!options) { return std::unexpected(options.error()); }
     auto grid = ChannelGrid::make(blocks);
     if (!grid) { return std::unexpected(grid.error()); }
+    auto description = description_of(fields[0], *options);
+    if (!description) { return std::unexpected(description.error()); }
     auto plan = (*kind)->make(std::move(*grid), *options);
-    if (plan && !options->unread().empty()) { return std::unexpected(BandPlanError::syntax); }
-    return plan;
+    if (!plan) { return std::unexpected(plan.error()); }
+    if (!options->unread().empty()) { return std::unexpected(BandPlanError::syntax); }
+    return ParsedPlan{std::move(*plan), std::move(*description)};
 }
 
 } // namespace
@@ -188,7 +225,7 @@ std::expected<BandPlanRegistry, BandPlanFailure> BandPlanRegistry::parse(std::st
         if (entries.size() == max_plans) { return refuse(BandPlanError::too_large); }
         auto plan = plan_of(fields);
         if (!plan) { return refuse(plan.error()); }
-        entries.push_back({std::string(fields[0]), std::move(*plan)});
+        entries.push_back({std::string(fields[0]), std::move(plan->plan), std::move(plan->description)});
     }
     if (entries.empty()) { return std::unexpected(BandPlanFailure{BandPlanError::empty}); }
     return BandPlanRegistry(std::move(entries));
@@ -215,6 +252,25 @@ std::vector<std::string_view> BandPlanRegistry::names() const
     names.reserve(entries_.size());
     for (const auto& entry : entries_) { names.push_back(entry.name); }
     return names;
+}
+
+std::vector<PlanSummary> BandPlanRegistry::summaries() const
+{
+    std::vector<PlanSummary> summaries;
+    summaries.reserve(entries_.size());
+    for (const auto& entry : entries_) {
+        PlanSummary summary{entry.name, entry.description, {}, 0, 0};
+        for (const auto& group : entry.plan->groups()) {
+            ++summary.groups;
+            for (const auto& candidate : group.candidates()) {
+                ++summary.candidates;
+                const auto delivery = MultiplexKeyReader().read(*candidate).delivery;
+                if (std::ranges::find(summary.deliveries, delivery) == summary.deliveries.end()) { summary.deliveries.push_back(delivery); }
+            }
+        }
+        summaries.push_back(std::move(summary));
+    }
+    return summaries;
 }
 
 std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> BandPlanRegistry::make(std::string_view name) const
