@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -134,9 +135,11 @@ qvn_status qvn_teletext_page_cells(const qvn_teletext_page* page, qvn_teletext_c
         std::size_t at = 0;
         for (const auto& row : page->page.cells) {
             for (const qvntuner::TeletextCell& cell : row) {
-                auto* const element = reinterpret_cast<qvn_teletext_cell*>(first + at * stride);
-                element->struct_size = static_cast<uint32_t>(stride);
-                if (const auto done = Publication().into(element, TeletextRecords().of(cell)); done != QVN_STATUS_OK) { return done; }
+                // Built aside and copied, since an element a caller sized oddly need not sit on the alignment of the record.
+                qvn_teletext_cell written{};
+                written.struct_size = static_cast<uint32_t>(stride);
+                if (const auto done = Publication().into(&written, TeletextRecords().of(cell)); done != QVN_STATUS_OK) { return done; }
+                std::memcpy(first + at * stride, &written, (std::min)(stride, sizeof written));
                 ++at;
             }
         }
