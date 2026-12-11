@@ -20,7 +20,7 @@ public:
     /// @pre The port is not null.
     ServiceRoutes(const application::LineupSource& lineup, std::shared_ptr<application::Diagnostics> diagnostics);
 
-    /// @brief Mounts `GET /api/v1/channels/<number>`.
+    /// @brief Mounts `GET /api/v1/channels/<number>` and `GET /api/v1/channels?service=<onid>.<tsid>.<sid>`.
     /// @param server The server of the native interface.
     /// @param token Not asked: the route only reads.
     void mount(httplib::Server& server, const BearerToken& token) override;

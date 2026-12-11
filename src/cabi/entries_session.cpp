@@ -13,6 +13,7 @@
 #include "cabi/statuses.hpp"
 #include "cabi/value_codes.hpp"
 #include "qvntuner/qvntuner.h"
+#include "qvntuner/channel_identity.hpp"
 #include "qvntuner/scan_request.hpp"
 
 using qvn::cabi::Arguments;
@@ -55,6 +56,36 @@ qvn_status qvn_session_plans(const qvn_session* session, qvn_strings** out)
     *out = nullptr;
     return Boundary(session->log.get()).run("plan listing", [&]() -> qvn_status {
         HandOver().give(out, std::make_unique<qvn_strings>(session->session.plans()));
+        return QVN_STATUS_OK;
+    });
+}
+
+qvn_status qvn_channel_identity_parse(const char* text, uint32_t* original_network, uint32_t* transport_stream, uint32_t* service)
+{
+    if (!Arguments().all(text, original_network, transport_stream, service)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("channel identity", [&]() -> qvn_status {
+        const auto parsed = qvntuner::parse_channel_identity(text);
+        if (!parsed) { return Statuses().of(parsed.error()); }
+        *original_network = parsed->original_network;
+        *transport_stream = parsed->transport_stream;
+        *service = parsed->service;
+        return QVN_STATUS_OK;
+    });
+}
+
+qvn_status qvn_session_find_channel(const qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_channels** out)
+{
+    if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *out = nullptr;
+    constexpr uint32_t most = 0xFFFF;
+    if (original_network > most || transport_stream > most || service > most) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary(session->log.get()).run("channel lookup", [&]() -> qvn_status {
+        const auto found = session->session.find_channel(qvntuner::ChannelIdentity{static_cast<uint16_t>(original_network), static_cast<uint16_t>(transport_stream), static_cast<uint16_t>(service)});
+        if (!found) { return Statuses().of(found.error()); }
+        auto snapshot = std::make_unique<qvn_channels>();
+        snapshot->channels.push_back(*found);
+        snapshot->components.push_back(Records().components_of(snapshot->channels.front()));
+        HandOver().give(out, std::move(snapshot));
         return QVN_STATUS_OK;
     });
 }
@@ -140,6 +171,24 @@ qvn_status qvn_session_open_channel(qvn_session* session, uint32_t number, qvn_s
         HandOver().give(out, std::make_unique<qvn_stream>(std::move(*opened), session->log));
         return QVN_STATUS_OK;
     });
+}
+
+qvn_status qvn_session_open_channel_by_identity(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service,
+    const qvn_open_options* options, qvn_stream** out)
+{
+    if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *out = nullptr;
+    constexpr uint32_t most = 0xFFFF;
+    if (original_network > most || transport_stream > most || service > most) { return QVN_STATUS_INVALID_ARGUMENT; }
+    uint32_t number = 0;
+    const auto looked_up = Boundary(session->log.get()).run("channel lookup", [&]() -> qvn_status {
+        const auto found = session->session.find_channel(qvntuner::ChannelIdentity{static_cast<uint16_t>(original_network), static_cast<uint16_t>(transport_stream), static_cast<uint16_t>(service)});
+        if (!found) { return Statuses().of(found.error()); }
+        number = found->number;
+        return QVN_STATUS_OK;
+    });
+    // The channel may leave the line-up before it opens.
+    return looked_up != QVN_STATUS_OK ? looked_up : qvn_session_open_channel_ex(session, number, options, out);
 }
 
 qvn_status qvn_session_signal(const qvn_session* session, qvn_signal** out)

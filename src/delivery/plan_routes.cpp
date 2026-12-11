@@ -1,6 +1,8 @@
 #include "delivery/plan_routes.hpp"
 
+#include <concepts>
 #include <format>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -17,7 +19,8 @@ constexpr std::string_view path = "/api/v1/scan/plans";
 /// @brief Writes a list of texts as a JSON array of strings.
 /// @param texts The texts.
 /// @return The array.
-template <typename Range>
+template <std::ranges::input_range Range>
+    requires std::convertible_to<std::ranges::range_reference_t<const Range&>, std::string_view>
 std::string strings(const Range& texts)
 {
     std::string document = "[";

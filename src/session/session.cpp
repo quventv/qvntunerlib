@@ -92,6 +92,30 @@ std::vector<PlanInfo> Session::plan_infos() const
     });
 }
 
+std::expected<Channel, Error> Session::find_channel(const ChannelIdentity& identity) const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("channel lookup", Error::tuner_failed, [&]() -> std::expected<Channel, Error> {
+        std::optional<Channel> found;
+        for (const auto& channel : state_->lineup.snapshot()) {
+            const auto& service = channel.numbered.service;
+            const bool same = service.original_network == identity.original_network && service.transport_stream == identity.transport_stream &&
+                service.service.value() == identity.service;
+            if (same && (!found || channel.numbered.number < found->number)) { found = ValueMapping().of(channel); }
+        }
+        if (!found) { return std::unexpected(Error::unknown_channel); }
+        return std::move(*found);
+    });
+}
+
+std::expected<ChannelStream, Error> Session::open_channel(const ChannelIdentity& identity, const OpenOptions& options)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    const auto found = find_channel(identity);
+    if (!found) { return std::unexpected(found.error()); }
+    return open_channel(found->number, options);
+}
+
 std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number)
 {
     QVN_EXPECTS(state_ != nullptr);

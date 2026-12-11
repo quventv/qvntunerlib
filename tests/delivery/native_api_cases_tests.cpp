@@ -13,6 +13,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "application/service_identity_text.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/lineup_origin_text.hpp"
 #include "delivery/native_api_frontend.hpp"
@@ -418,4 +419,47 @@ TEST_CASE("Each origin of the line-up has its wire name and a value outside the 
     CHECK(code_of(LineupOrigin::restored) == "restored");
     CHECK(code_of(LineupOrigin::scanned) == "scanned");
     CHECK_FALSE(code_of(static_cast<LineupOrigin>(-1)).has_value());
+}
+
+TEST_CASE("The identity cases are read as they are stated, and the route finds the lowest number of a service numbered twice", "[delivery][api][contract][identity]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/channelIdentityCases.json");
+    const auto shared = nlohmann::json::parse(file);
+    for (const auto& entry : shared.at("accepted")) {
+        INFO(entry.at("text").get<std::string>());
+        const auto read = ServiceIdentityText::from_text(entry.at("text").get<std::string>());
+        REQUIRE(read);
+        CHECK(read->original_network == entry.at("onid").get<std::uint16_t>());
+        CHECK(read->transport_stream == entry.at("tsid").get<std::uint16_t>());
+        CHECK(read->service.value() == entry.at("sid").get<std::uint16_t>());
+    }
+    for (const auto& text : shared.at("refused")) {
+        INFO(text.get<std::string>());
+        CHECK_FALSE(ServiceIdentityText::from_text(text.get<std::string>()));
+    }
+    CHECK(ServiceIdentityText::to_text(qvn::domain::ServiceIdentity{8572, 203, qvn::domain::ServiceId(1)}) == "8572.203.1");
+
+    Served served("", 1);
+    {
+        const std::scoped_lock lock(served.lineup.mutex);
+        served.lineup.listed = {NumberedService{ScannedService{8572, 203, qvn::domain::ServiceId(1), std::nullopt, "Cinque"}, 5},
+            NumberedService{ScannedService{8572, 203, qvn::domain::ServiceId(1), std::nullopt, "Due"}, 2},
+            NumberedService{ScannedService{8572, 203, qvn::domain::ServiceId(2), std::nullopt, "Altro"}, 9}};
+    }
+    for (const auto& entry : shared.at("query").at("accepted")) {
+        INFO(entry.at("name").get<std::string>());
+        const auto [status, body] = served.answer("/api/v1/channels?" + entry.at("query").get<std::string>());
+        CHECK(status == 200);
+        CHECK(body.find(R"("number":2,)") != std::string::npos);
+        CHECK(body.find("Due") != std::string::npos);
+    }
+    for (const auto& entry : shared.at("query").at("refused")) {
+        INFO(entry.at("name").get<std::string>());
+        const auto [status, body] = served.answer("/api/v1/channels?" + entry.at("query").get<std::string>());
+        CHECK(status == entry.at("status").get<int>());
+        CHECK(body == R"({"code":")" + entry.at("code").get<std::string>() + R"("})");
+    }
+    const auto [status, body] = served.answer("/api/v1/channels");
+    CHECK(status == 400);
+    CHECK(body == R"({"code":"channel.invalid_identity"})");
 }

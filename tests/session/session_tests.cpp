@@ -937,7 +937,7 @@ TEST_CASE("The generation of the snapshot is the one the session reports as soon
     CHECK_FALSE(session.scan_status().running);
 }
 
-// Each form of start_scan resolves to exactly one overload; an ambiguous call is no valid expression.
+// Each form of start_scan resolves to one overload.
 static_assert(requires(Session& session) { session.start_scan(); });
 static_assert(requires(Session& session) { session.start_scan(std::nullopt); });
 static_assert(requires(Session& session) { session.start_scan("uk"); });

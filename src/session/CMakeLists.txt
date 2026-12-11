@@ -2,6 +2,7 @@ find_package(spdlog CONFIG REQUIRED)
 
 add_library(qvn_session STATIC
     backend_catalogue.cpp
+    channel_identity.cpp
     channel_stream.cpp
     error_mapping.cpp
     recording_lease.cpp
