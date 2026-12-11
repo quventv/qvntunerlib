@@ -10,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/logo_images.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/logo_archive.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -22,18 +23,12 @@ using application::LogoError;
 using application::LogoKind;
 using application::LogoKinds;
 
-/// @brief Makes an image that starts with the given bytes and is filled up to a size.
-std::vector<std::byte> image(std::initializer_list<std::uint8_t> head, std::size_t size = 0)
-{
-    std::vector<std::byte> bytes;
-    for (const auto each : head) { bytes.push_back(static_cast<std::byte>(each)); }
-    if (bytes.size() < size) { bytes.resize(size, std::byte{0x5A}); }
-    return bytes;
-}
+using qvn::testing::LogoImage;
 
-std::vector<std::byte> png(std::size_t size = 16) { return image({0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, size); }
-std::vector<std::byte> jpeg(std::size_t size = 16) { return image({0xFF, 0xD8, 0xFF, 0xE0}, size); }
-std::vector<std::byte> webp(std::size_t size = 16) { return image({0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50}, size); }
+std::vector<std::byte> image(std::initializer_list<std::uint8_t> head, std::size_t size = 0) { return qvn::testing::image_with_head(head, size); }
+std::vector<std::byte> png(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::png, size); }
+std::vector<std::byte> jpeg(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::jpeg, size); }
+std::vector<std::byte> webp(std::size_t size = 16) { return qvn::testing::logo_image(LogoImage::webp, size); }
 
 domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
 
@@ -363,4 +358,17 @@ TEST_CASE("The version a read gave is kept, so a later question about the logo r
     CHECK(flaky->reads == 2);
     CHECK(archive.info(service(1))->version == first->info.version);
     CHECK(flaky->reads == 2);
+}
+TEST_CASE("A storage that fails again and again is warned of five times a minute, and the rest are held back", "[logo][logging]")
+{
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    auto storage = std::make_unique<FlakyStorage>();
+    storage->write_fails = true;
+    application::LogoArchive archive(std::move(storage), diagnostics);
+
+    for (unsigned attempt = 0; attempt < 20; ++attempt) { CHECK(archive.set(service(1), png()).error() == LogoError::storage); }
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.write_failed") == application::LogoArchive::warnings_per_minute);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == application::LogoArchive::warnings_per_minute);
+    CHECK(diagnostics->count(application::DiagnosticLevel::error) == 0);
 }

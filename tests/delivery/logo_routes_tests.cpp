@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../support/logo_images.hpp"
 #include "../support/precondition_trap.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/logo_routes.hpp"
@@ -30,19 +31,8 @@ namespace {
 
 constexpr const char* secret = "0123456789abcdef0123";
 
-std::string png(std::size_t size = 40)
-{
-    std::string bytes("\x89PNG\r\n\x1a\n", 8);
-    bytes.resize(size, 'x');
-    return bytes;
-}
-
-std::string jpeg(std::size_t size = 40)
-{
-    std::string bytes("\xFF\xD8\xFF\xE0", 4);
-    bytes.resize(size, 'y');
-    return bytes;
-}
+std::string png(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::png, size, 'x'); }
+std::string jpeg(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::jpeg, size, 'y'); }
 
 struct Served {
     explicit Served(std::string token = secret)

@@ -15,6 +15,7 @@
 #include "application/logo_archive.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "host/file_logo_storage.hpp"
+#include "../support/logo_images.hpp"
 #include "scratch_path.hpp"
 
 namespace {
@@ -24,16 +25,8 @@ namespace fs = std::filesystem;
 using application::LogoError;
 using application::LogoKind;
 
-std::vector<std::byte> bytes_of(std::initializer_list<std::uint8_t> head, std::size_t size)
-{
-    std::vector<std::byte> bytes;
-    for (const auto each : head) { bytes.push_back(static_cast<std::byte>(each)); }
-    bytes.resize(size, std::byte{0x33});
-    return bytes;
-}
-
-std::vector<std::byte> png(std::size_t size = 32) { return bytes_of({0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, size); }
-std::vector<std::byte> webp(std::size_t size = 32) { return bytes_of({0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50}, size); }
+std::vector<std::byte> png(std::size_t size = 32) { return qvn::testing::logo_image(qvn::testing::LogoImage::png, size, 0x33); }
+std::vector<std::byte> webp(std::size_t size = 32) { return qvn::testing::logo_image(qvn::testing::LogoImage::webp, size, 0x33); }
 
 domain::ServiceIdentity service(std::uint16_t number) { return {8572, 203, domain::ServiceId(number)}; }
 

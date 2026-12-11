@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <expected>
 #include <map>
 #include <memory>
@@ -10,9 +12,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/diagnostics.hpp"
+#include "application/rate_window.hpp"
 #include "domain/service_identity.hpp"
 
 namespace qvn::application {
@@ -223,6 +227,9 @@ protected:
 /// may fill a cache that the mutex guards.
 class LogoArchive final : public LogoCatalogue {
 public:
+    /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
+    static constexpr unsigned warnings_per_minute = 5;
+
     /// @brief Opens the archive over a storage and reads what it holds.
     /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo.
     /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
@@ -252,8 +259,27 @@ private:
     /// @return Nothing, or `LogoError::storage`.
     [[nodiscard]] std::expected<void, LogoError> know_version(const domain::ServiceIdentity& service, Held& held) const;
 
+    /// @brief Writes a warning unless the archive already wrote `warnings_per_minute` of them in the minute, and says how many it held back.
+    /// @param site The constant that names where the line arose.
+    /// @param format The message, in the format of `std::format`.
+    /// @param arguments The values of the message.
+    template <typename... Arguments>
+    void warn(std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) const
+    {
+        if (!warnings_.admit(RateWindow::Clock::now())) {
+            ++held_back_;
+            return;
+        }
+        if (held_back_ != 0) {
+            diagnostics_->debug("logo.warnings_capped", "{} warnings of the archive were held back.", std::exchange(held_back_, 0U));
+        }
+        diagnostics_->warning(site, format, std::forward<Arguments>(arguments)...);
+    }
+
     std::unique_ptr<LogoStorage> storage_;
     std::shared_ptr<Diagnostics> diagnostics_;
+    mutable RateWindow warnings_{warnings_per_minute, std::chrono::minutes(1)};
+    mutable unsigned held_back_ = 0;
     mutable std::mutex mutex_;
     mutable std::map<domain::ServiceIdentity, Held> held_;
 };

@@ -16,6 +16,7 @@
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "../support/discard.hpp"
+#include "../support/logo_images.hpp"
 #include "../support/present.hpp"
 #include "fake_backend.hpp"
 #include "precondition_trap.hpp"
@@ -949,12 +950,7 @@ static_assert(!std::is_convertible_v<const char*, qvntuner::ScanRequest>, "A tex
 
 namespace {
 
-std::vector<std::uint8_t> logo_png(std::size_t size = 24)
-{
-    std::vector<std::uint8_t> bytes{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-    bytes.resize(size, 0x11);
-    return bytes;
-}
+std::vector<std::uint8_t> logo_png(std::size_t size = 24) { return qvn::testing::logo_image<std::uint8_t>(qvn::testing::LogoImage::png, size, 0x11); }
 
 } // namespace
 
@@ -1151,4 +1147,22 @@ TEST_CASE("Readers of the line-up, the status and the plans never see a half-mad
     readers.clear();
 
     CHECK(torn == 0);
+}
+TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and nothing at Warning or Error", "[session][facade][scan][logging]")
+{
+    const auto state = new_state();
+    auto session = make_session(state);
+    const auto chosen = qvntuner::ChosenCarriers::make({qvntuner::CarrierSpec::parse("546000000").value(), qvntuner::CarrierSpec::parse("a:177000000").value()});
+    REQUIRE(chosen.has_value());
+
+    REQUIRE(session.start_scan(qvntuner::ScanRequest{*chosen}));
+
+    using qvn::application::DiagnosticLevel;
+    CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.chosen_carriers") == 1);
+    CHECK(state->diagnostics->last_message("session.chosen_carriers").find("2 chosen carriers") != std::string::npos);
+    CHECK(state->diagnostics->count(DiagnosticLevel::warning, "session.chosen_carriers_refused") == 0);
+    CHECK(state->diagnostics->count(DiagnosticLevel::error) == 0);
+    // A carrier is a frequency and no personal datum, yet no line names one.
+    CHECK(state->diagnostics->last_message("session.chosen_carriers").find("546000000") == std::string::npos);
+    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
 }

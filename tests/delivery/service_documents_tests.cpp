@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "delivery/service_documents.hpp"
+#include "../support/logo_images.hpp"
 #include "memory_logos.hpp"
 
 using namespace qvn;
@@ -116,7 +117,7 @@ TEST_CASE("A provider and a name with quotes, backslashes and control characters
 TEST_CASE("The logo of a service is its version and media type, and null for a service with none", "[delivery][documents][logo]")
 {
     auto archive = testing::memory_logos();
-    const std::vector<std::uint8_t> png{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x01};
+    const auto png = testing::logo_image<std::uint8_t>(testing::LogoImage::png, 10);
     const auto stored = archive.set({8572, 203, domain::ServiceId(1551)}, std::as_bytes(std::span(png)));
     REQUIRE(stored.has_value());
 

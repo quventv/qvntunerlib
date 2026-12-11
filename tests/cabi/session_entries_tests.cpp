@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/logo_images.hpp"
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
@@ -264,12 +265,8 @@ TEST_CASE("A session that threw in a role answers with the status of the C++ int
 }
 namespace {
 
-std::vector<uint8_t> logo_image(std::size_t size, uint8_t first = 0x89)
-{
-    std::vector<uint8_t> bytes{first, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
-    bytes.resize(size, 0x22);
-    return bytes;
-}
+std::vector<uint8_t> logo_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::png, size, 0x22); }
+std::vector<uint8_t> jpeg_image(std::size_t size) { return qvn::testing::logo_image<uint8_t>(qvn::testing::LogoImage::jpeg, size, 0x22); }
 
 } // namespace
 
@@ -484,7 +481,7 @@ TEST_CASE("A logo is read while another thread replaces it, and a snapshot taken
 {
     const auto session = open_handle(new_state());
     const auto first = logo_image(400);
-    const auto second = logo_image(500, 0xFF);
+    const auto second = jpeg_image(500);
     REQUIRE(qvn_session_logo_set(session.get(), 1, 2, 3, first.data(), first.size(), nullptr) == QVN_STATUS_OK);
     std::atomic<bool> stop{false};
     std::atomic<int> torn{0};

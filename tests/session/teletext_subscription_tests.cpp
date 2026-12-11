@@ -15,6 +15,7 @@
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
 #include "../support/eventually.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
 #include "session/teletext_events.hpp"
@@ -272,4 +273,44 @@ TEST_CASE("A thread the system refuses leaves no subscription and gives the use 
     const auto next = table.follow(qvntuner::TeletextPageChanges{}, sink);
     CHECK(next->active());
     next->cancel();
+}
+
+TEST_CASE("A subscription writes its start, its end and its cancellation at the levels of a lifecycle, and never a fault or a channel", "[session][teletext][subscription][logging]")
+{
+    Table table;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::trace);
+    const auto sink = std::make_shared<Collector>();
+    auto lease = table.sessions.acquire(channel);
+    REQUIRE(lease);
+    const auto started = session::TeletextSubscription::start(std::move(*lease), qvntuner::TeletextPageChanges{}, sink, table.steady, diagnostics);
+    REQUIRE(started);
+    using application::DiagnosticLevel;
+    CHECK(diagnostics->count(DiagnosticLevel::debug, "teletext.subscription_started") == 1);
+
+    table.streams.state_of(channel)->end(application::StreamEnd::source_ended);
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextEnded>(sink->events()).empty(); }));
+    CHECK(diagnostics->count(DiagnosticLevel::debug, "teletext.subscription_ended") == 1);
+    CHECK(diagnostics->last_message("teletext.subscription_ended").find("source ended") != std::string::npos);
+    (*started)->cancel();
+    CHECK(diagnostics->count(DiagnosticLevel::trace, "teletext.subscription_cancelled") == 1);
+    CHECK(diagnostics->count(DiagnosticLevel::warning) == 0);
+    CHECK(diagnostics->count(DiagnosticLevel::error) == 0);
+    for (const auto& line : diagnostics->lines()) { CHECK(line.message.find("channel") == std::string::npos); }
+}
+
+TEST_CASE("A session that ends its subscriptions writes one debug line for each and no warning", "[session][teletext][subscription][logging]")
+{
+    Table table;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const auto sink = std::make_shared<Collector>();
+    auto lease = table.sessions.acquire(channel);
+    REQUIRE(lease);
+    const auto started = session::TeletextSubscription::start(std::move(*lease), qvntuner::TeletextPageChanges{}, sink, table.steady, diagnostics);
+    REQUIRE(started);
+
+    (*started)->close();
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "teletext.subscription_closed") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 0);
 }
