@@ -42,7 +42,7 @@ public:
             std::string_view("pipe"), std::string_view("terrestrial parameters"), std::string_view("symbol rate"),
             std::string_view("satellite parameters"), std::string_view("cable parameters"), std::string_view("ATSC parameters"), std::string_view("polarisation"), std::string_view("delivery"), std::string_view("text"), std::string_view("packets"),
             std::string_view("callback"), std::string_view("carrier"), std::string_view("inventory request"),
-            std::string_view("tuner.invalid_request"), std::string_view("tuner.unknown")};
+            std::string_view("tuner.invalid_request"), std::string_view("tuner.unknown"), std::string_view("tuner.unsupported_system")};
         return std::ranges::find(known, text) != known.end() ? text : "bridge.foreign_diagnostic";
     }
 };

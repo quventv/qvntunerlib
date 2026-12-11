@@ -1,4 +1,4 @@
-add_library(qvn_host_options STATIC host_options.cpp)
+add_library(qvn_host_options STATIC device_choice.cpp host_options.cpp)
 add_library(qvn::host_options ALIAS qvn_host_options)
 target_include_directories(qvn_host_options PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(qvn_host_options PUBLIC qvn::application)

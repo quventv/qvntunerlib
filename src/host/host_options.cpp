@@ -133,7 +133,12 @@ constexpr std::array value_options{
         draft.backend_choice = BackendChoice::named;
         return {};
     }},
-    ValueOption{"--device", read_text<&HostOptions::device>},
+    ValueOption{"--device", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
+        if (value.empty()) { return std::unexpected(ValueRefusal{}); }
+        draft.options.device = value;
+        draft.options.device_named = true;
+        return {};
+    }},
     ValueOption{"--listen", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
         if (!is_ipv4(value)) { return std::unexpected(ValueRefusal{}); }
         draft.options.listen = value;
@@ -265,6 +270,7 @@ struct Collected {
     if (backend_choice == BackendChoice::named) { return std::unexpected("--emulate chooses the backend itself"); }
     options.backend = "recording";
     options.device = options.emulate;
+    options.device_named = true;
     // The recording is one multiplex: a nominal carrier names it.
     carrier_specs.emplace_back(emulated_carrier);
     return {};

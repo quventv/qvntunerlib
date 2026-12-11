@@ -71,7 +71,7 @@ The main options follow; service installation, the configuration file and the re
 | Option | Meaning | Default |
 |---|---|---|
 | `--backend <name>` | Source of reception: `tsduck` (local USB and PCIe tuners), `hdhomerun`, `satip` or `usbhost` | `tsduck` |
-| `--device <name>` | Device to open | `:0` |
+| `--device <name>` | Tuner to open; named as the host lists it. Without it, the `tsduck` backend takes the first tuner that receives the plan | first tuner (`:0`) |
 | `--carrier <spec>` | Carrier to receive, repeatable | European band plan |
 | `--emulate <file.ts>` | Receive from a recorded stream | |
 | `--plan <name>` | Band plan to scan: `europe`, `uk`, `france` or `usa` | `europe` |

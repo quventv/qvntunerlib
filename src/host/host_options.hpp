@@ -29,6 +29,8 @@ struct HostOptions {
     std::string backend = "tsduck";
     /// @brief The tuner or the address the backend receives from, in its own terms.
     std::string device = ":0";
+    /// @brief Whether a tuner was named, by --device, device= or --emulate; when it was not, the host chooses one by the plan.
+    bool device_named = false;
     /// @brief The IPv4 address the device is served on.
     std::string listen = "127.0.0.1";
     /// @brief The port the documents and the channels are served on.

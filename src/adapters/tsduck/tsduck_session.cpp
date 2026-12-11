@@ -22,12 +22,16 @@ namespace {
 
 using application::TunerError;
 
+/// @brief The cause the diagnostic names when a device is asked for a system it does not receive.
+constexpr std::string_view unsupported_system = "tuner.unsupported_system";
+
 /// @brief Retains the last TSDuck error.
 class FailureReport final : public ts::Report {
 public:
     FailureReport() : ts::Report(ts::Severity::Info) {}
 
     void clear() { last_.clear(); }
+    void note(std::string_view text) { last_ = text; }
     [[nodiscard]] const std::string& last() const noexcept { return last_; }
 
     // Unknown messages use the generic failure.
@@ -281,6 +285,11 @@ std::expected<void, TunerError> TsduckSession::tune_carrier(const domain::Multip
     state.tuner.setSignalTimeout(state.lock_wait);
     state.tuner.setSignalTimeoutSilent(false);
     ts::ModulationArgs args = Modulation().of(multiplex);
+    const auto& received = state.tuner.deliverySystems();
+    if (!received.empty() && !received.contains(args.delivery_system.value_or(ts::DS_UNDEFINED))) {
+        state.report.note(unsupported_system);
+        return std::unexpected(TunerError::failed);
+    }
     if (!state.tuner.tune(args)) {
         return std::unexpected(state.given_up(state.report.reason()));
     }

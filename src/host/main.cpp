@@ -21,9 +21,12 @@
 #include <spdlog/spdlog.h>
 
 #include "application/handled_exception.hpp"
+#include "application/device_inventory.hpp"
 #include "application/log_failure_counter.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "host/built_in_backends.hpp"
+#include "host/device_choice.hpp"
 #include "host/first_guide_refresh.hpp"
 #include "host/guide_keeper.hpp"
 #include "host/host_lifecycles.hpp"
@@ -103,6 +106,26 @@ std::string token_from_environment(spdlog::logger& log)
     return token;
 }
 
+/// @brief Settles the tuner the backend receives from: the one named, or the first that receives the plan.
+/// @param catalogue The backends of the build.
+/// @param options The effective host configuration.
+/// @param logging The logger of the host.
+/// @return What the backend is opened with, or the exit status of the host when no tuner receives the plan.
+std::expected<std::string, int> source_of(const session::BackendCatalogue& catalogue, const host::HostOptions& options, const Logging& logging)
+{
+    const auto inventory = [&]() -> std::unique_ptr<application::DeviceInventory> {
+        auto backend = catalogue.make(options.backend, application::BackendRequest(std::make_shared<application::SilentDiagnostics>(), options.device, options.lock_wait));
+        return backend ? (*backend)->inventory() : nullptr;
+    };
+    const auto chosen = host::DeviceChoice().of(options, inventory);
+    if (!chosen) {
+        SPDLOG_LOGGER_ERROR(logging.log, "{}", chosen.error());
+        return std::unexpected(2);
+    }
+    if (!chosen->notice.empty()) { SPDLOG_LOGGER_WARN(logging.log, "{}", chosen->notice); }
+    return chosen->source;
+}
+
 /// @brief Opens the session over the backend the host was asked for.
 /// @param options The effective host configuration.
 /// @param logging The logger of the host.
@@ -120,9 +143,11 @@ std::expected<qvntuner::Session, int> open_session(const host::HostOptions& opti
         SPDLOG_LOGGER_ERROR(logging.log, "{}: {} (this build holds: {})", session::code_of(session::BackendRefusal::unknown), options.backend, catalogue.listing());
         return std::unexpected(2);
     }
+    const auto source = source_of(catalogue, options, logging);
+    if (!source) { return std::unexpected(source.error()); }
     qvntuner::Options opening;
     opening.backend = options.backend;
-    opening.source = options.device;
+    opening.source = *source;
     opening.data_folder = options.data;
     opening.lock_wait = options.lock_wait;
     const host::HostParts parts{.log = logging.log, .failures = logging.failures, .plans = options.plans, .carrier_plan = options.carrier_plan,

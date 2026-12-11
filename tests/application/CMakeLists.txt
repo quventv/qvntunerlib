@@ -10,6 +10,8 @@ qvn_add_tests(qvn_application_tests
         hex_text_tests.cpp
         device_passport_tests.cpp
         device_quirks_tests.cpp
+        device_selection_tests.cpp
+        native_diagnostic_text_tests.cpp
         handled_exception_tests.cpp
         diagnostics_tests.cpp
         drop_report_tests.cpp
