@@ -34,6 +34,7 @@ public:
 std::vector<DeliverySystem> received_by(const TunerDevice& device, const DeviceQuirkTable* quirks)
 {
     std::vector<DeliverySystem> systems;
+    systems.reserve(device.systems.size());
     for (const auto& name : device.systems) {
         if (const auto system = delivery_system_named(name)) { systems.push_back(*system); }
     }

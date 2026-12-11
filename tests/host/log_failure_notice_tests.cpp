@@ -105,8 +105,10 @@ TEST_CASE("A failure text longer than the limit is cut", "[host][logging]")
 TEST_CASE("Failures that arrive together from several threads are all counted and told once", "[host][logging]")
 {
     Fixture fixture("busy");
+    constexpr int failing_threads = 8;
     std::vector<std::jthread> threads;
-    for (int each = 0; each < 8; ++each) {
+    threads.reserve(failing_threads);
+    for (int each = 0; each < failing_threads; ++each) {
         threads.emplace_back([&fixture] {
             for (int line = 0; line < 50; ++line) { fixture.logger.error("line"); }
         });
