@@ -122,12 +122,18 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
 {
     QVN_EXPECTS(diagnostics_ != nullptr);
     const auto peer = UdpAddresses().address(group.address, group.port);
-    if (!peer || !socket_.valid() || (host.starts_with("127.") && !group.on_loopback)) {
+    if (!peer || !socket_.valid()) {
+        diagnostics_->warning("satip.announcement", "The SSDP announcement has no valid group address or socket.");
+        return;
+    }
+    if (host.starts_with("127.") && !group.on_loopback) {
+        diagnostics_->debug("satip.announcement", "A loopback host announces no SSDP.");
         return;
     }
     peer_ = *peer;
     const auto local = host == "0.0.0.0" ? UdpAddresses().local_address_towards(peer_) : std::optional{host};
     if (!local || !socket_.bind(*local, 0)) {
+        diagnostics_->warning("satip.announcement", "The SSDP announcement could not bind a local address.");
         return;
     }
     // Without the setting, the system route decides.
@@ -136,7 +142,7 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     alive_ = device_.notification(location_, Presence::alive);
     byebye_ = device_.notification(location_, Presence::byebye);
     // Without the group, announcements alone find the device.
-    const bool bound = search_socket_.bind_shared("0.0.0.0", group.port).has_value();
+    const bool bound = search_socket_.bind_shared(group.bind_address, group.port).has_value();
     const auto joined = search_socket_.join_group(group.address, *local);
     if (!joined) {
         diagnostics_->warning("satip.announcement", "The SSDP group {} was not joined (system error {}).",
@@ -144,12 +150,15 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     }
     searching_ = bound && (joined.has_value() || group.serve_without_membership);
     started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
-    if (started_) {
+    if (!started_) {
+        diagnostics_->warning("satip.announcement", "The first SSDP notification was not sent.");
+    } else {
         try {
             worker_ = std::jthread([this](const std::stop_token& stop) { listen_and_announce(stop); });
         } catch (...) {
             socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
             started_ = false;
+            diagnostics_->warning("satip.announcement", "The SSDP announcement could not start its thread.");
         }
     }
 }

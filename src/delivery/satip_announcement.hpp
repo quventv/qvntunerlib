@@ -78,6 +78,8 @@ struct SsdpGroup {
     bool on_loopback = false;
     /// @brief Whether searches are answered when the group was not joined.
     bool serve_without_membership = false;
+    /// @brief The local address the search socket listens on, in dotted form.
+    std::string bind_address{"0.0.0.0"};
 };
 
 /// @brief Announces the opted-in SAT>IP device on the local network.

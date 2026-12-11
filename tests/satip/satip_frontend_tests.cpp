@@ -807,7 +807,7 @@ std::string answer_to_search(std::uint16_t port, int attempts)
 TEST_CASE("An announcement answers a search sent to the port of its group, with the description and the device", "[satip][ssdp]")
 {
     const auto port = free_udp_port();
-    const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(), delivery::SsdpGroup{"239.255.77.77", port, true, true});
+    const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(), delivery::SsdpGroup{"239.255.77.77", port, true, true, "127.0.0.1"});
     if (!announcement.started()) { SKIP("This machine does not carry multicast datagrams on its loopback interface."); }
 
     const auto answer = answer_to_search(port, 20);
@@ -823,7 +823,7 @@ TEST_CASE("Where the group cannot be joined the announcement serves searches onl
     // A unicast address is no group; the join fails.
     const auto port = free_udp_port();
     const auto warned = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    const delivery::SatIpAnnouncement refusing(uk_device(), "127.0.0.1", 5004, warned, delivery::SsdpGroup{"127.0.0.1", port, true, false});
+    const delivery::SatIpAnnouncement refusing(uk_device(), "127.0.0.1", 5004, warned, delivery::SsdpGroup{"127.0.0.1", port, true, false, "127.0.0.1"});
     if (!refusing.started()) { SKIP("This machine does not send a datagram to its own loopback address."); }
     CHECK(answer_to_search(port, 5).empty());
     CHECK(warned->count(qvn::application::DiagnosticLevel::warning, "satip.announcement") == 1);
@@ -831,7 +831,7 @@ TEST_CASE("Where the group cannot be joined the announcement serves searches onl
 
     const auto other = free_udp_port();
     const delivery::SatIpAnnouncement serving(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(),
-        delivery::SsdpGroup{"127.0.0.1", other, true, true});
+        delivery::SsdpGroup{"127.0.0.1", other, true, true, "127.0.0.1"});
     REQUIRE(serving.started());
     CHECK(answer_to_search(other, 20).starts_with("HTTP/1.1 200 OK"));
 }
@@ -860,4 +860,40 @@ TEST_CASE("The description frontend names its one route in the log and a request
     CHECK(log.contains("SAT>IP description GET /satip.xml -> 200"));
     CHECK(log.contains("SAT>IP description GET <unmatched> -> 404"));
     CHECK_FALSE(log.contains("secret-name"));
+}
+
+TEST_CASE("An announcement listens on the address its group names and on no other", "[satip][ssdp]")
+{
+#if !defined(__APPLE__)
+    const auto port = free_udp_port();
+    const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(),
+        delivery::SsdpGroup{"127.0.0.1", port, true, true, "127.0.0.1"});
+    REQUIRE(announcement.started());
+    REQUIRE(answer_to_search(port, 20).starts_with("HTTP/1.1 200 OK"));
+
+    const auto elsewhere = delivery::UdpAddresses().address("127.0.0.2", port);
+    REQUIRE(elsewhere);
+    delivery::UdpSocket client;
+    REQUIRE(client.bind("127.0.0.1", 0));
+    const auto text = search("ssdp:all");
+    const std::span bytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        static_cast<void>(client.send(bytes, qvn::testing::present(elsewhere)));
+        sockaddr_in sender{};
+        CHECK_FALSE(client.receive(100, sender).has_value());
+    }
+#else
+    SKIP("This machine carries no loopback address beside 127.0.0.1.");
+#endif
+}
+
+TEST_CASE("An announcement that cannot take its group address says so and does not start", "[satip][ssdp]")
+{
+    const auto warned = std::make_shared<qvn::testing::RecordingDiagnostics>();
+
+    const delivery::SatIpAnnouncement refused(uk_device(), "127.0.0.1", 5004, warned,
+        delivery::SsdpGroup{"not an address", free_udp_port(), true, true, "127.0.0.1"});
+
+    CHECK_FALSE(refused.started());
+    CHECK(warned->count(qvn::application::DiagnosticLevel::warning, "satip.announcement") == 1);
 }

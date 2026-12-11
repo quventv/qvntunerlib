@@ -110,6 +110,8 @@ constexpr auto drain_wait = 1ms;
 constexpr unsigned drain_rounds = 2;
 /// @brief Longest time a read keeps taking frames.
 constexpr auto batch_limit = 20ms;
+/// @brief The session timeout in seconds that RFC 2326 gives a server that states none.
+constexpr unsigned default_session_timeout = 60;
 
 [[nodiscard]] TunerError refused(int code)
 {
@@ -124,7 +126,7 @@ constexpr auto batch_limit = 20ms;
 /// @brief Owns the client, media session and single-threaded LIVE555 event scheduler.
 class SatIpSession::Connection final {
 public:
-    Connection(const SatIpEndpoint& endpoint, const std::string& url)
+    Connection(const SatIpEndpoint& endpoint, const std::string& url, application::Diagnostics& diagnostics) : diagnostics_(diagnostics)
     {
         batch_.reserve(buffer_.size());
         client_.reset(new SatIpClient(runtime_.environment(), endpoint.root(), url));
@@ -139,7 +141,7 @@ public:
                 client_->sendTeardownCommand(*session_, SatIpClient::answered);
                 static_cast<void>(wait_response(Clock::now() + 500ms, TunerError::gone));
             }
-        } catch (...) { /* Medium owners still close the underlying session. */ }
+        } catch (...) { diagnostics_.debug("satip.session", "The teardown of the session failed."); }
     }
 
     [[nodiscard]] std::expected<void, TunerError> probe()
@@ -210,7 +212,8 @@ public:
             return play;
         }
         playing_ = true;
-        const auto interval = (std::max)(1u, client_->sessionTimeoutParameter() / 2);
+        const auto stated = client_->sessionTimeoutParameter();
+        const auto interval = (std::max)(1u, (stated == 0 ? default_session_timeout : stated) / 2);
         keepalive_ = std::chrono::seconds(interval);
         next_keepalive_ = Clock::now() + keepalive_;
         return {};
@@ -386,6 +389,7 @@ private:
     Clock::time_point signal_at_{};
     Clock::time_point next_keepalive_{};
     std::chrono::seconds keepalive_{15};
+    application::Diagnostics& diagnostics_;
 };
 
 SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
@@ -404,7 +408,7 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     if (!query) {
         return std::unexpected(query.error());
     }
-    auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query));
+    auto connection = std::make_unique<Connection>(*endpoint, endpoint->setup(*query), diagnostics_);
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
         if (result.error() == TunerError::cancelled) { diagnostics_.debug("satip.session", "The reception was cancelled."); }
@@ -444,7 +448,7 @@ std::expected<void, TunerError> SatIpSession::present() const try
     if (index_ >= tuner_count || !endpoint) {
         return std::unexpected(TunerError::failed);
     }
-    Connection probe(*endpoint, endpoint->root());
+    Connection probe(*endpoint, endpoint->root(), diagnostics_);
     return probe.probe();
 } catch (...) {
     diagnostics_.warning("satip.session", "The server could not be probed.");

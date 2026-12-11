@@ -69,6 +69,8 @@ public:
     void burst(unsigned frames) { burst_ = frames; }
     /// @brief Makes the server read the SETUP request and never answer it, keeping the connection open.
     void mute_setup(bool value) { mute_setup_ = value; }
+    /// @brief Makes the server answer SETUP with a session identifier and no timeout parameter.
+    void omit_session_timeout(bool value) { omit_session_timeout_ = value; }
     [[nodiscard]] std::vector<std::string> requests()
     {
         const std::scoped_lock guard(mutex_);
@@ -135,7 +137,8 @@ private:
             const auto parsed = std::from_chars(request.data() + begin, request.data() + request.size(), port_number);
             if (parsed.ec != std::errc{} || port_number == 0 || port_number >= 65535) { return {}; }
             client_port_ = static_cast<std::uint16_t>(port_number);
-            response += "Session: 123456;timeout=30\r\ncom.ses.streamID: 7\r\nTransport: RTP/AVP;unicast;source=127.0.0.1;client_port=" +
+            response += std::string(omit_session_timeout_ ? "Session: 123456" : "Session: 123456;timeout=30") +
+                "\r\ncom.ses.streamID: 7\r\nTransport: RTP/AVP;unicast;source=127.0.0.1;client_port=" +
                 std::to_string(port_number) + "-" + std::to_string(port_number + 1) + ";server_port=" +
                 std::to_string(*rtp_port_) + "-" + std::to_string(*rtp_port_ + 1) + "\r\n";
         } else if (line.starts_with("PLAY ")) {
@@ -226,6 +229,7 @@ private:
     std::atomic<std::uint16_t> client_port_{0};
     std::atomic<unsigned> burst_{1};
     std::atomic<bool> mute_setup_{false};
+    std::atomic<bool> omit_session_timeout_{false};
     std::atomic<bool> busy_{false};
     std::atomic<bool> locked_{true};
     std::atomic<bool> playing_{false};
