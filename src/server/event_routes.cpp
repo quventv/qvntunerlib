@@ -255,7 +255,7 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
     response.set_header("Cache-Control", "no-store");
     response.set_chunked_content_provider(
         "text/event-stream",
-        [stream](std::size_t, httplib::DataSink& sink) {
+        [this, stream](std::size_t, httplib::DataSink& sink) {
             try {
                 std::string chunk;
                 if (!stream->opened) {
