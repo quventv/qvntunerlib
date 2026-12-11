@@ -8,6 +8,12 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 |---|---|---|---|---|
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.5.4 with the fixes of 0.5.5 | 2026-12-10 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.8.0 | 2026-12-10 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9 | 2026-12-10 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc03 | 2026-12-11 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc03 | 2026-12-11 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 and macOS | TSDuck on DirectShow BDA on Windows, qvnusbdvb on macOS | 0.9.9-rc04 | TBD |
+
+The trials of 2026-12-11 ran the code of 0.9.9-rc03 under the version number 1.0.0, which was withdrawn before its release.
 
 The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one, first on the small antenna supplied with the stick and then on a wall socket of a roof antenna; each row says which.
 
@@ -29,7 +35,7 @@ The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. T
 | Guide after the scan | 3,221 programmes on 298 channels, 2,794 with a description |
 | Another program holding the tuner, on 0.5.4 | Every carrier refused as `tuner.busy` for the whole band; stopping at the first refusal is proved by the suite, not yet on the device |
 
-The driver gives no calibrated strength or signal-to-noise ratio for this stick, so a reading carries the lock alone.
+On Windows the BDA driver gives no calibrated strength or signal-to-noise ratio for this stick, so a reading carries the lock alone. On macOS the hosted driver reports the strength and the signal-to-noise ratio, and no quality.
 
 ### Version 0.8.0
 
@@ -45,6 +51,44 @@ The driver gives no calibrated strength or signal-to-noise ratio for this stick,
 | Log | No error during the trials |
 
 Not tried on this version: DVB-C on a cable, the subtitles of the teletext, and a tuner on macOS or on Linux.
+
+### Version 0.9.9, Windows
+
+| Trial | Result |
+|---|---|
+| Band scan, European plan | 269 services on 12 carriers, with the names and channel numbers of the reference scan; the 46 missing were all at 498 MHz, which had no signal |
+| One channel, 52.7 minutes | No continuity error |
+| Guide, teletext page 100, a busy tuner and a tuning stopped while under way | Checked |
+
+### Version 0.9.9-rc03, Windows
+
+| Trial | Result |
+|---|---|
+| Opening with TSDuck `tsp` | Opened |
+| Start without `--device` | The DVB-T filter was chosen, with the warning that the first tuner does not receive what the plan asks for |
+| Scan of five carriers: 522, 546, 562, 586 and 594 MHz | 91 services, 24, 11, 11, 32 and 13 per carrier, as in the reference scan |
+| `/health` | No `logFailures` |
+| `--device` naming the DVB-C filter with a terrestrial plan | The warning with the systems of both sides, then "no carrier was tried", status 1 |
+| Rai 1, 300 s | 209.7 MB, 5.9 Mbit/s, no continuity error |
+| Guide | 11 channels with the event on the air and 10 with the next one |
+| Teletext page 100 | 12,921 bytes, HTTP 200 |
+
+### Version 0.9.9-rc03, macOS
+
+| Trial | Result |
+|---|---|
+| Probe, serve and host | Started; one Si2168 tuner listed with DVB-T, DVB-T2 and DVB-C; passport read |
+| Stick behind two USB 2 hubs | Reception unusable: the lock fell every second and the stream closed after 42.8 s; the cause was the hubs |
+| Stick plugged in directly, 546 MHz, 60 s, driver alone | Lock kept, 148.9 MB, no packet discarded, signal-to-noise ratio 24 to 27 dB |
+| Rai 1 through the host, 310 s | 232 MB, about 4,000 packets a second, 948 continuity errors (0.077 percent) |
+| Scans of single carriers through the host | 546 MHz 11 services, 586 MHz 32, 658 MHz 44; 626 MHz never locked on this input; 682 MHz ended as `tuner.no_signal`, while the driver alone locked it |
+| Guide | 80 events in 20.6 s on 546 MHz; 541 events in 20.6 s with a new data folder |
+| Programme maps | A scan could end with every service and no programme map; 0.9.9-rc04 waits for the maps |
+| Teletext | Not proved on this input |
+
+### Version 0.9.9-rc04
+
+TBD.
 
 ## Repeating a trial
 

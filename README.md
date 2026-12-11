@@ -22,23 +22,24 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 
 | Subject | State |
 |---|---|
-| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4 and 0.8.0: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)) |
+| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4, 0.8.0 and 0.9.9, and on 2026-12-11 with 0.9.9-rc03: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)); 0.9.9-rc04: TBD |
 | DVB-C on a cable | Not tried |
 | Subtitles carried by teletext | Not tried; pages are served, cues are covered by the suites only |
-| Tuners on Linux and on macOS | Not tried; the Linux passport reader and the macOS USB path run against scripted frontends and bridges |
+| Terrestrial reception on macOS through qvnusbdvb, with a Hauppauge WinTV-soloHD | Verified on 2026-12-11 with 0.9.9-rc03 and qvnusbdvb 0.2.2, the stick plugged in directly: scans of single carriers, a stream of 310 s and the guide ([trials](docs/hardware-trials.md)); behind two USB 2 hubs the reception failed; 0.9.9-rc04: TBD |
+| Tuners on Linux | Not tried; the Linux passport reader runs against scripted frontends |
 | HDHomeRun devices | Suites only, against a scripted protocol peer |
 | SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
 | Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
 | Recorded transport stream (`--emulate`) | Replays a file; this is what the suites and the examples use without a tuner |
 
-The trials claim nothing about other hardware. The driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone.
+The trials claim nothing about other hardware. On Windows the BDA driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone; on macOS the hosted driver reports both, but no quality.
 
 ## Platforms
 
 | Platform | Build and packages |
 |---|---|
 | Windows x64 | Builds, tests and packages with GCC 16.2 in MSYS2 UCRT64, with the TSDuck and SAT>IP bridges built by MSVC |
-| Windows Arm64 | Builds with clang in MSYS2 CLANGARM64; not guaranteed and not packaged |
+| Windows Arm64 | Not built; the `mingw-clang` preset targets clang in MSYS2 CLANGARM64, with no guarantee and no package |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder with GCC 16.2 |
 | Linux arm64 | The same builder, started on an ARM host, builds, tests and packages for `linux-arm64`; no ARM host has run it, so nothing of it has been built or tried |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) with AppleClang for Apple silicon, and for Intel under Rosetta on the same Mac; signed and notarized when an identity is given |
@@ -71,7 +72,7 @@ The main options follow; service installation, the configuration file and the re
 | Option | Meaning | Default |
 |---|---|---|
 | `--backend <name>` | Source of reception: `tsduck` (local USB and PCIe tuners), `hdhomerun`, `satip` or `usbhost` | `tsduck` |
-| `--device <name>` | Tuner to open; named as the host lists it. Without it, the `tsduck` backend takes the first tuner that receives the plan | first tuner (`:0`) |
+| `--device <name>` | Tuner to open; named as the host lists it. Without it, the `tsduck` backend takes the first tuner that receives the plan | the first tuner that receives the plan |
 | `--carrier <spec>` | Carrier to receive, repeatable | European band plan |
 | `--emulate <file.ts>` | Receive from a recorded stream | |
 | `--plan <name>` | Band plan to scan: `europe`, `uk`, `france` or `usa` | `europe` |
@@ -190,7 +191,7 @@ The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 mani
 | `build-linux-docker.sh <platform> <work> <revision>` | The pinned Ubuntu 22.04 builder, for `linux/amd64` or `linux/arm64` |
 | `build-macos.sh` | A Mac |
 
-The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets, and the fuzz harnesses through `msvc-fuzz`.
+The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets, and the fuzz harnesses through `msvc-fuzz`. One SAT>IP case joins a multicast group: it carries the CTest label `multicast`, which the Windows and macOS builders leave out with `-LE '^multicast$'` so that no test opens the firewall of a developer machine, and the Linux builder runs it in its container.
 
 ## Source layout
 
