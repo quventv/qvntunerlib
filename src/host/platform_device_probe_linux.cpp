@@ -17,10 +17,7 @@ class OwningLinuxProbe final : public application::DeviceCapabilityProbe {
 public:
     /// @brief Keeps the port the probe writes to.
     /// @param diagnostics The port; a precondition, it is not null.
-    explicit OwningLinuxProbe(std::shared_ptr<application::Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics))
-    {
-        QVN_EXPECTS(diagnostics_ != nullptr);
-    }
+    explicit OwningLinuxProbe(std::shared_ptr<application::Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics)) {}
 
     /// @inheritdoc
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(
@@ -40,6 +37,7 @@ private:
 
 std::unique_ptr<application::DeviceCapabilityProbe> PlatformDeviceProbe::make(DeviceProbeRequest request) const
 {
+    QVN_EXPECTS(request.diagnostics != nullptr);
     return std::make_unique<OwningLinuxProbe>(std::move(request.diagnostics));
 }
 

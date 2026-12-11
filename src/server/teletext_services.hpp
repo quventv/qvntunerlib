@@ -56,9 +56,11 @@ public:
     /// @brief Makes the group of teletext routes.
     /// @details Call it once: the group holds a reference to these services, and a second group would share their seats and sessions.
     /// @return The group.
+    /// @pre The routes were not made before.
     [[nodiscard]] delivery::NativeApiFrontend::RouteGroups routes();
 
 private:
+    bool routes_made_ = false;
     Parts parts_;
     delivery::TeletextRouteTimes times_;
     application::teletext::LineupTeletextPids pids_;

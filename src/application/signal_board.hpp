@@ -2,10 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <utility>
+#include <mutex>
 #include <optional>
 #include <string_view>
-#include <mutex>
+#include <utility>
 #include <vector>
 
 namespace qvn::application {
@@ -186,12 +186,20 @@ public:
     }
 
 private:
+    /// @brief What the board keeps for one tuner.
     struct Slot {
+        /// @brief The last reading, or nothing while the tuner is closed.
         std::optional<SignalReading> reading;
+        /// @brief The generation of the scan that publishes to the slot, or nothing when a reception or no scan does.
         std::optional<std::uint64_t> scan_generation;
+        /// @brief The newest generation a scan was opened with; an older or equal one is refused.
         std::uint64_t last_scan_generation = 0;
     };
 
+    /// @brief Keeps a scan reading while its generation still owns the slot.
+    /// @param tuner The zero-based index of the tuner.
+    /// @param generation The generation of the publication.
+    /// @param reading The reading.
     void publish_scan(std::size_t tuner, std::uint64_t generation, const SignalReading& reading) noexcept
     {
         const std::scoped_lock lock(mutex_);
@@ -200,6 +208,9 @@ private:
         }
     }
 
+    /// @brief Forgets the reading of a scan while its generation still owns the slot.
+    /// @param tuner The zero-based index of the tuner.
+    /// @param generation The generation of the publication.
     void clear_scan(std::size_t tuner, std::uint64_t generation) noexcept
     {
         const std::scoped_lock lock(mutex_);
@@ -209,7 +220,9 @@ private:
         }
     }
 
+    /// @brief Guards the slots.
     mutable std::mutex mutex_;
+    /// @brief The slot of each tuner.
     std::vector<Slot> readings_;
 };
 

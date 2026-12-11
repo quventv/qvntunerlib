@@ -89,7 +89,10 @@ public:
     [[nodiscard]] virtual std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait)
     {
         auto read_bytes = read(wait);
-        if (!read_bytes) { return std::unexpected(read_bytes.error()); }
+        if (!read_bytes) {
+            bytes.clear();
+            return std::unexpected(read_bytes.error());
+        }
         bytes = std::move(*read_bytes);
         return {};
     }

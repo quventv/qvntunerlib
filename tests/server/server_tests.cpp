@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -299,4 +300,80 @@ TEST_CASE("A SAT>IP frontend over a plan with no terrestrial or cable carrier is
     REQUIRE_FALSE(started);
     CHECK(started.error() == Error::invalid_option);
     CHECK(state->diagnostics->count(qvn::application::DiagnosticLevel::error, "server.satip") == 1);
+}
+
+TEST_CASE("A taken HDHomeRun port refuses the server after the native interface was started and leaves the native port free", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto first = Server::start(session, loopback());
+    REQUIRE(first);
+    std::uint16_t spare = 0;
+    {
+        const auto probe = Server::start(session, loopback());
+        REQUIRE(probe);
+        spare = probe->api_port();
+    }
+    auto taken = loopback();
+    taken.port = first->port();
+    taken.api_port = spare;
+    auto alone = loopback();
+    alone.api_port = spare;
+
+    const auto refused = Server::start(session, taken);
+
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == Error::listen_failed);
+    CHECK(Server::start(session, alone));
+    CHECK(httplib::Client("127.0.0.1", first->port()).Get("/discover.json"));
+}
+
+TEST_CASE("Discovery that cannot open is a warning and leaves the server serving", "[server]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto options = loopback();
+    options.discovery = qvntuner::DiscoveryOptions{"not an address"};
+
+    const auto started = Server::start(session, options);
+
+    REQUIRE(started);
+    CHECK(state->diagnostics->count(DiagnosticLevel::warning, "server.discovery") == 1);
+    CHECK(httplib::Client("127.0.0.1", started->api_port()).Get("/api/v1/health"));
+}
+
+TEST_CASE("The discovery document of the HDHomeRun frontend carries the name, the identifier and the tuners of the options", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {}, 2));
+    auto options = loopback();
+    options.name = "Salotto";
+    options.device_id = 0x00ABCDEF;
+
+    const auto started = Server::start(session, options);
+
+    REQUIRE(started);
+    const auto discover = httplib::Client("127.0.0.1", started->port()).Get("/discover.json");
+    REQUIRE(discover);
+    CHECK(discover->body.find(R"("FriendlyName":"Salotto")") != std::string::npos);
+    CHECK(discover->body.find(R"("DeviceID":"00ABCDEF")") != std::string::npos);
+    CHECK(discover->body.find(R"("TunerCount":2)") != std::string::npos);
+}
+
+TEST_CASE("A server assigned over another stops the frontends of the one it replaces", "[server]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto first = Server::start(session, loopback());
+    auto second = Server::start(session, loopback());
+    REQUIRE(first);
+    REQUIRE(second);
+    const auto replaced = first->api_port();
+    REQUIRE(httplib::Client("127.0.0.1", replaced).Get("/api/v1/health"));
+
+    *first = std::move(*second);
+
+    CHECK_FALSE(httplib::Client("127.0.0.1", replaced).Get("/api/v1/health"));
+    CHECK(httplib::Client("127.0.0.1", first->api_port()).Get("/api/v1/health"));
 }

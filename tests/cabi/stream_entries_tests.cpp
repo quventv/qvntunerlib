@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -75,6 +76,53 @@ TEST_CASE("The end of the source is final and says so", "[cabi][stream]")
     state->publishing.load()->close();
 
     REQUIRE(qvn_stream_read(stream.get(), buffer.data(), buffer.size(), 1000, &written, &end) == QVN_STATUS_OK);
+    CHECK(written == 0);
+    CHECK(end == QVN_STREAM_SOURCE_ENDED);
+}
+
+TEST_CASE("A read with no wait returns at once, idle when nothing is there and with the bytes once they are", "[cabi][stream]")
+{
+    const auto state = std::make_shared<qvn::testing::FakeBackendState>();
+    const auto session = open_handle(state, three_channels());
+    const auto stream = open_stream(session.get(), 3);
+    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    std::array<std::uint8_t, packet> buffer{};
+    std::uint64_t written = 99;
+    std::uint32_t end = 99;
+
+    const auto began = std::chrono::steady_clock::now();
+    REQUIRE(qvn_stream_read(stream.get(), buffer.data(), buffer.size(), 0, &written, &end) == QVN_STATUS_OK);
+
+    CHECK(std::chrono::steady_clock::now() - began < 1s);
+    CHECK(written == 0);
+    CHECK(end == QVN_STREAM_IDLE);
+    const std::vector<std::uint8_t> bytes{1, 2, 3};
+    state->publishing.load()->publish(bytes);
+    CHECK(within_two_seconds([&] {
+        return qvn_stream_read(stream.get(), buffer.data(), buffer.size(), 0, &written, &end) == QVN_STATUS_OK && written == 3;
+    }));
+    CHECK(end == QVN_STREAM_OPEN);
+}
+
+TEST_CASE("A read that may wait as long as a read can returns when the source ends", "[cabi][stream]")
+{
+    const auto state = std::make_shared<qvn::testing::FakeBackendState>();
+    const auto session = open_handle(state, three_channels());
+    const auto stream = open_stream(session.get(), 3);
+    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    auto* const source = state->publishing.load();
+    std::array<std::uint8_t, packet> buffer{};
+    std::uint64_t written = 99;
+    std::uint32_t end = 99;
+    const auto began = std::chrono::steady_clock::now();
+    std::jthread closer([source] {
+        std::this_thread::sleep_for(100ms);
+        source->close();
+    });
+
+    REQUIRE(qvn_stream_read(stream.get(), buffer.data(), buffer.size(), std::numeric_limits<std::uint32_t>::max(), &written, &end) == QVN_STATUS_OK);
+
+    CHECK(std::chrono::steady_clock::now() - began < 5s);
     CHECK(written == 0);
     CHECK(end == QVN_STREAM_SOURCE_ENDED);
 }

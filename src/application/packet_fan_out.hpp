@@ -59,7 +59,9 @@ public:
         [[nodiscard]] std::expected<void, StreamEnd> read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait);
 
         /// @brief Ends the reader as if its source had ended, and wakes a read that waits.
-        /// @details Bytes that arrived before are handed out first.
+        /// @details Bytes that arrived before are handed out first; the source goes on publishing to the reader while it is subscribed, so
+        /// bytes published after the call are kept and handed out before the end. A caller that must see no byte after an interruption
+        /// checks its own state before it reads, as `TunedChannelStreams` does.
         void interrupt();
 
     private:

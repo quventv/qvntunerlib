@@ -1,7 +1,5 @@
 #pragma once
 
-#include "application/scan_signal_observer.hpp"
-
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -13,6 +11,7 @@
 
 #include "application/channel_numbering.hpp"
 #include "application/multiplex_sharing.hpp"
+#include "application/scan_signal_observer.hpp"
 
 namespace qvn::application {
 

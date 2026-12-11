@@ -269,6 +269,24 @@ TEST_CASE("The quirk table of the host counts: a system it removes from a tuner 
     CHECK(chosen->source == "plain");
 }
 
+TEST_CASE("The refusal names each tuner with the systems its quirk leaves it", "[host][device]")
+{
+    auto options = options_over_terrestrial_plan();
+    auto quirks = std::make_shared<application::DeviceQuirkTable>();
+    REQUIRE(quirks->add(application::DeviceQuirk{0x2040, 0x8268, {application::DeliverySystem::dvb_t}}));
+    options.quirks = quirks;
+    TunerDevice quirked = device("quirked", {"DVB-T", "DVB-C"});
+    quirked.vendor_id = 0x2040;
+    quirked.product_id = 0x8268;
+    Maker inventory(std::vector<TunerDevice>{quirked});
+
+    const auto chosen = DeviceChoice().of(options, inventory.maker());
+
+    REQUIRE_FALSE(chosen.has_value());
+    CHECK_THAT(chosen.error(), ContainsSubstring("'quirked' (DVB-C)"));
+    CHECK_THAT(chosen.error(), !ContainsSubstring("DVB-T, DVB-C"));
+}
+
 TEST_CASE("A tuner is named by --device, by the device key of the configuration and by --emulate, and by nothing else", "[host][device][options]")
 {
     const std::vector<std::string_view> none;

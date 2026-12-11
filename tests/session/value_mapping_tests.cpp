@@ -11,6 +11,8 @@
 
 #include "application/guide_now.hpp"
 #include "application/multiplex_key.hpp"
+#include "../support/discard.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
 #include "device_passport_fixtures.hpp"
 #include "domain/multiplex.hpp"
@@ -386,6 +388,15 @@ TEST_CASE("A programme map that lists no stream is a list with none, which is no
     const auto mapped = ValueMapping().of(details);
 
     CHECK(testing::present(mapped.streams).empty());
+}
+
+TEST_CASE("A programme map that holds a null stream is a violation of the precondition", "[session][values][service]")
+{
+    const testing::PreconditionTrap trap;
+    domain::ServiceDetails details;
+    details.components = std::vector<std::shared_ptr<const domain::ServiceComponent>>{nullptr};
+
+    CHECK_THROWS_AS(testing::discard(ValueMapping().of(details)), testing::PreconditionViolation);
 }
 
 TEST_CASE("A channel carries the details of its service", "[session][values][service]")

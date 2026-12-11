@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <string>
@@ -10,17 +11,21 @@ namespace qvn::application {
 /// @brief Keeps a message for a log unless it may name a folder of the person.
 class LoggableMessage final {
 public:
-    /// @brief The most characters of a message that are kept.
+    /// @brief The most bytes of a message that are kept.
     static constexpr std::size_t longest = 200;
 
     /// @brief Gets what may be logged of a message.
     /// @param said The message.
-    /// @return The message cut to `longest` characters; "withheld" for one holding a slash or a backslash.
+    /// @return The message cut to `longest` bytes, at the start of a UTF-8 character; "withheld" for one holding a slash or a backslash.
     /// @exception std::bad_alloc The text could not be copied.
     [[nodiscard]] std::string of(std::string_view said) const
     {
         if (said.find_first_of("/\\") != std::string_view::npos) { return "withheld"; }
-        return std::string(said.substr(0, longest));
+        std::size_t length = (std::min)(said.size(), longest);
+        if (length < said.size()) {
+            while (length != 0 && (static_cast<unsigned char>(said[length]) & 0xc0u) == 0x80u) { --length; }
+        }
+        return std::string(said.substr(0, length));
     }
 };
 

@@ -119,7 +119,7 @@ public:
     /// @param other The session.
     /// @return Nothing; the function is deleted.
     Session& operator=(const Session& other) = delete;
-    /// @brief Stops a running scan, ends every stream and closes the device.
+    /// @brief Stops a running scan, ends every stream it opened and closes the device once no `Server` made over the session holds its state.
     ~Session();
 
     /// @brief Lists the channels of the line-up, in the order of their numbers.
@@ -224,7 +224,8 @@ private:
 };
 
 /// @brief The stream of one channel, read by one viewer; destroying it gives the tuner back.
-/// @details A stream is read from one thread at a time. It outlives nothing: when its session is destroyed it ends.
+/// @details A stream is read from one thread at a time. It may be held after its session is destroyed: it then ends, and every read
+/// gives `StreamEnd::source_ended`.
 class QVNTUNER_API ChannelStream {
 public:
     /// @brief Takes over another stream, which is left empty and may only be destroyed or assigned to.

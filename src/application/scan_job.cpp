@@ -176,6 +176,7 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
     }
     return {};
 }
+
 void ScanJob::request_stop() noexcept
 {
     const std::scoped_lock lock(mutex_);
@@ -308,4 +309,5 @@ void ScanJob::run(const std::stop_token& stop, Lease<ScanClaim> lease, SignalBoa
     status_.outcome = outcome;
     committing_ = false;
 }
+
 } // namespace qvn::application

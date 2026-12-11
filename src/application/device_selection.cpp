@@ -97,11 +97,16 @@ std::string DeviceSelection::describe_mismatch(const TunerDevice& device, std::s
 
 std::string DeviceSelection::describe(const DeviceRefusal& refusal) const
 {
+    return describe(refusal, nullptr);
+}
+
+std::string DeviceSelection::describe(const DeviceRefusal& refusal, const DeviceQuirkTable* quirks) const
+{
     std::string text = "No tuner receives what the plan asks for (" + named(refusal.needed) + "); the tuners found are ";
     if (refusal.found.empty()) { text += "none"; }
     for (std::size_t at = 0; at < refusal.found.size(); ++at) {
         if (at != 0) { text += ", "; }
-        text += "'" + refusal.found[at].name + "' (" + named(received_by(refusal.found[at], nullptr)) + ")";
+        text += "'" + refusal.found[at].name + "' (" + named(received_by(refusal.found[at], quirks)) + ")";
     }
     return text + "; name a tuner with --device.";
 }

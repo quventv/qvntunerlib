@@ -47,6 +47,7 @@ int record(const ExampleArguments& arguments)
     std::array<std::uint8_t, transport_packet_size * 64> buffer{};
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;
+    int status = 0;
     while (std::chrono::steady_clock::now() < until) {
         const auto count = stream->read(buffer, std::chrono::seconds(1));
         if (count) {
@@ -57,7 +58,8 @@ int record(const ExampleArguments& arguments)
             }
             written += *count;
         } else if (count.error() != qvntuner::StreamEnd::idle) {
-            std::cerr << "The channel ended.\n";
+            std::cerr << (count.error() == qvntuner::StreamEnd::too_slow ? "The channel was cut off: the file did not keep up with it.\n" : "The channel ended.\n");
+            status = exit_failure;
             break;
         }
     }
@@ -67,7 +69,7 @@ int record(const ExampleArguments& arguments)
         return exit_failure;
     }
     std::cout << written << " bytes written\n";
-    return 0;
+    return status;
 }
 
 } // namespace

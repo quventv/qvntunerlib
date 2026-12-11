@@ -174,6 +174,7 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
     }
     return report;
 }
+
 std::expected<void, TunerError> ScanUseCase::tune(Tuner& tuner, const domain::Multiplex& carrier,
     const std::function<bool()>& stop, ScanSignalObserver* observer) const
 {

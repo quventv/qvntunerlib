@@ -79,6 +79,18 @@ TEST_CASE("A session is refused for an option out of range or a plan the table l
     CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state, {}, 0), {}).error() == Error::backend_unavailable);
 }
 
+TEST_CASE("A lock wait of one millisecond and one of sixty seconds are accepted", "[session][facade]")
+{
+    const auto state = new_state();
+    qvntuner::Options shortest;
+    shortest.lock_wait = 1ms;
+    qvntuner::Options longest;
+    longest.lock_wait = 60'000ms;
+
+    CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state), shortest));
+    CHECK(qvntuner::SessionAccess().assemble(testing::dependencies_for(state), longest));
+}
+
 TEST_CASE("The plans of the table are listed in its order, and the session asks the first when none is named", "[session][facade]")
 {
     const auto state = new_state();
@@ -241,6 +253,23 @@ TEST_CASE("A stream is ended for good by the end of its source", "[session][faca
     const auto read = stream->read(1s);
     REQUIRE_FALSE(read);
     CHECK(read.error() == qvntuner::StreamEnd::source_ended);
+}
+
+TEST_CASE("A stream moved over another gives back the tuner of the one it replaces and keeps its own", "[session][facade][stream]")
+{
+    const auto state = new_state();
+    auto session = make_session(state,
+        {restored_channel(12, 2, 546'000'000), restored_channel(40, 3, 682'000'000), restored_channel(50, 4, 722'000'000)}, 2);
+    auto first = session.open_channel(12);
+    auto second = session.open_channel(40);
+    REQUIRE(first);
+    REQUIRE(second);
+    REQUIRE(session.open_channel(50).error() == Error::tuner_busy);
+
+    *first = std::move(*second);
+
+    CHECK(session.open_channel(50));
+    CHECK(session.open_channel(40));
 }
 
 TEST_CASE("A recording is held, opened, released twice without a fault, and then gone", "[session][facade][recording]")

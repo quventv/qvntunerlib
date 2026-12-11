@@ -2,11 +2,14 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -257,4 +260,48 @@ TEST_CASE("The allocating read gives at most the size of its own buffer", "[sess
     REQUIRE(second);
     CHECK(first->size() == OpenStream::allocating_read_size);
     CHECK(second->size() == 4 * 188);
+}
+
+namespace {
+
+/// @brief A stream that answers its reads from a list and keeps the `read_into` the base class gives.
+class AnsweringStream final : public qvn::application::ChannelStream {
+public:
+    using Answer = std::expected<std::vector<std::uint8_t>, StreamEnd>;
+
+    explicit AnsweringStream(std::vector<Answer> answers) : answers_(std::move(answers)) {}
+
+    Answer read(std::chrono::milliseconds) override
+    {
+        if (next_ == answers_.size()) { return std::unexpected(StreamEnd::source_ended); }
+        return answers_[next_++];
+    }
+
+private:
+    std::vector<Answer> answers_;
+    std::size_t next_ = 0;
+};
+
+} // namespace
+
+TEST_CASE("A stream that gives data, then nothing, then other data gives each byte once", "[session][registry]")
+{
+    std::vector<AnsweringStream::Answer> answers;
+    answers.emplace_back(std::vector<std::uint8_t>(188, 1));
+    answers.emplace_back(std::unexpected(StreamEnd::idle));
+    answers.emplace_back(std::vector<std::uint8_t>(188, 2));
+    const auto stream = std::make_shared<OpenStream>(std::make_unique<AnsweringStream>(std::move(answers)), std::make_shared<qvn::testing::RecordingDiagnostics>());
+    std::vector<std::uint8_t> buffer(188);
+
+    const auto first = stream->read(buffer, 1s);
+    const auto idle = stream->read(buffer, 1ms);
+    const auto third = stream->read(buffer, 1s);
+
+    REQUIRE(first);
+    CHECK(*first == 188);
+    REQUIRE_FALSE(idle);
+    CHECK(idle.error() == StreamEnd::idle);
+    REQUIRE(third);
+    CHECK(*third == 188);
+    CHECK(buffer.front() == 2);
 }

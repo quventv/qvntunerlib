@@ -65,7 +65,7 @@ std::expected<DeviceChoice::Chosen, std::string> DeviceChoice::of(const HostOpti
     }
     if (listed->empty()) { return Chosen{options.device, "No tuner was listed; " + options.device + " is used.", false}; }
     const auto chosen = selection.choose(*listed, needed, options.quirks.get());
-    if (!chosen) { return std::unexpected(selection.describe(chosen.error())); }
+    if (!chosen) { return std::unexpected(selection.describe(chosen.error(), options.quirks.get())); }
     if (*chosen == 0) { return Chosen{options.device, {}, false}; }
     const auto& name = (*listed)[*chosen].name;
     return Chosen{name, "The first tuner does not receive what the plan asks for; '" + name + "' does.", false};

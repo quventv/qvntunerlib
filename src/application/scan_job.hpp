@@ -77,6 +77,9 @@ public:
     ~ScanJob() override = default;
 
     /// @brief Starts a new scan, or resumes the next pending group on interruption.
+    /// @details The start holds the state lock while the generation of the scan is stored, so a call of `status` or `request_stop` made
+    /// meanwhile waits for that write; no call waits for a tuner.
+    /// @return Nothing once the scan is under way, or why it was not started.
     [[nodiscard]] std::expected<void, ScanStartError> start() override;
 
     /// @inheritdoc
@@ -86,6 +89,8 @@ public:
     void request_stop() noexcept override;
 
     /// @brief Gets a snapshot of the scan state without waiting for its tuner.
+    /// @details A start that is storing its generation holds the state lock, and this call waits for that write.
+    /// @return The state as it stands.
     [[nodiscard]] ScanStatus status() const override;
 
 private:
@@ -157,47 +162,92 @@ private:
     [[nodiscard]] std::expected<void, ScanStartError> abandon_start(std::unique_lock<std::mutex>& lock, std::optional<Previous>& previous,
         std::uint64_t generation);
 
+    /// @brief Runs the scan on its thread: receives the groups, gives the tuner back, commits the line-up and publishes the outcome.
+    /// @param stop Asks the scan to end at the next group.
+    /// @param lease The tuner reserved for the scan; it is given back before the outcome is published.
+    /// @param publication Publishes the signal of the tuner while the scan holds it.
     void run(const std::stop_token& stop, Lease<ScanClaim> lease, SignalBoard::ScanPublication publication);
 
     /// @brief Receives the groups of the scan; a failure is reported and read from the answer.
+    /// @param stop Asks the scan to end at the next group.
+    /// @param lease The tuner reserved for the scan.
+    /// @param publication Publishes the signal of the tuner while the scan holds it.
+    /// @param report Receives what the scan found.
     /// @return `Checkpoint::invalid` when the reception failed, which leaves the checkpoint unusable.
     [[nodiscard]] Checkpoint receive(const std::stop_token& stop, const Lease<ScanClaim>& lease, SignalBoard::ScanPublication& publication,
         ScanReport& report);
 
     /// @brief Gives the tuner back and reports what the reception left unsaid.
+    /// @param lease The tuner reserved for the scan.
+    /// @param report What the scan found; it is marked interrupted when the reservation was revoked.
     void end_reception(Lease<ScanClaim>& lease, ScanReport& report);
 
     /// @brief Assembles and keeps the line-up when the scan ran to its end.
+    /// @param stop Tells whether a stop was asked before the commit began.
+    /// @param report What the scan found.
     /// @return How the scan ended.
     [[nodiscard]] ScanOutcome commit(const std::stop_token& stop, ScanReport& report);
 
     /// @brief Reads the instant an interrupted scan may be resumed from.
+    /// @param outcome How the scan ended.
+    /// @param checkpoint Whether the checkpoint the scan left can be relied on.
     /// @return The instant, or nothing when the scan did not end interrupted with a usable checkpoint.
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> interruption_instant(ScanOutcome outcome, Checkpoint checkpoint);
+
+    /// @brief Lists the carriers of the groups with the count of channels each gave, none until it was asked.
+    /// @param groups The groups of the scan.
+    /// @return One entry for each group, in order.
     [[nodiscard]] std::vector<ScanBandEntry> make_band(std::span<const CarrierAlternatives> groups) const;
+
+    /// @brief Publishes the progress of the scan to the status.
+    /// @param step The groups asked and the services found so far.
+    /// @exception std::logic_error The step breaks the order of the band.
     void publish_progress(const ScanProgress& step);
+
+    /// @brief Gives a condition of the scan to the telemetry; a receiver that fails is ignored.
+    /// @param level How much the condition matters.
+    /// @param site The constant that names where the condition arose.
+    /// @param message The text.
     void report_condition(TelemetryLevel level, std::string_view site, std::string_view message) noexcept;
-    // Inside a handler only: the handled exception supplies the cause.
+
+    /// @brief Gives a fault of the scan to the telemetry with the cause of the exception being handled; call it inside a handler only.
+    /// @param site The constant that names where the fault arose.
+    /// @param what What the scan was doing.
     void report_failure(std::string_view site, std::string_view what) noexcept;
 
+    /// @brief The scan use case that visits the groups.
     const ScanUseCase& scan_;
+    /// @brief Reserves the tuner of the scan and gives it back.
     MultiplexSharing& sharing_;
+    /// @brief Holds the line-up a complete scan replaces.
     Lineup& lineup_;
+    /// @brief Publishes the signal of the tuner of the scan.
     SignalBoard& signals_;
+    /// @brief Stores the line-up and the generation of the scan.
     LineupPersistence& persistence_;
+    /// @brief Receives the refusals and faults of the scan.
     Telemetry& telemetry_;
+    /// @brief The groups of the plan the job was made with.
     const std::vector<CarrierAlternatives> configured_groups_;
-    // Group count before discovery, of the configured or chosen plan.
+    /// @brief The group count before discovery, of the configured or chosen plan.
     std::size_t base_groups_;
+    /// @brief The groups the scan asks, the discovered ones included.
     std::vector<CarrierAlternatives> groups_;
+    /// @brief What an interrupted scan keeps to resume from.
     ScanCheckpoint checkpoint_;
+    /// @brief Makes the tuner on the scanning thread.
     TunerFactory tuners_;
+    /// @brief Gives the instant a checkpoint is dated from.
     Clock clock_;
+    /// @brief The instant the last scan was interrupted, or nothing when it cannot be resumed.
     std::optional<std::chrono::steady_clock::time_point> interrupted_at_;
+    /// @brief Guards the state of the job; `start` holds it while the generation is stored.
     mutable std::mutex mutex_;
+    /// @brief The status `status` gives.
     ScanStatus status_;
+    /// @brief Whether the scan has begun to commit its line-up, after which a stop has no effect.
     bool committing_ = false;
-    // Last: joined before anything it reads is destroyed.
+    /// @brief The thread of the scan; it is the last member, so that it is joined before anything it reads is destroyed.
     std::jthread scanning_;
 };
 

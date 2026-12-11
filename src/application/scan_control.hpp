@@ -6,10 +6,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
 #include "application/carrier_plan.hpp"
 #include "application/tuner.hpp"
-#include <string_view>
 
 namespace qvn::application {
 
