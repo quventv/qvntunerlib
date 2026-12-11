@@ -15,10 +15,10 @@ qvn_coverage_layers=(domain application adapters delivery host session server ca
 qvn_preset_plan() {
     preset_cmake=${1:-} preset_stage=release preset_cmake_options=() preset_targets=() preset_ctest_filter=()
     case "${1:-}" in
-        gcc) preset_dir=build preset_build_type=Release preset_timeout=90 preset_divisor=1 preset_package=1 preset_coverage=0 ;;
+        gcc) preset_dir=build preset_build_type=Release preset_timeout=90 preset_divisor=1 preset_package=1 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4) ;;
         gcc-check) preset_cmake=gcc preset_dir=build-gcc-check preset_build_type=Release preset_timeout=90 preset_divisor=1 preset_package=0 preset_coverage=0 ;;
-        gcc-asan) preset_dir=build-gcc-asan preset_build_type= preset_timeout=300 preset_divisor=2 preset_package=0 preset_coverage=0 ;;
-        gcc-tsan) preset_dir=build-gcc-tsan preset_build_type= preset_timeout=900 preset_divisor=4 preset_package=0 preset_coverage=0 ;;
+        gcc-asan) preset_dir=build-gcc-asan preset_build_type= preset_timeout=300 preset_divisor=2 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4) ;;
+        gcc-tsan) preset_dir=build-gcc-tsan preset_build_type= preset_timeout=900 preset_divisor=4 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4) ;;
         gcc-coverage)
             preset_stage=coverage preset_dir=build-gcc-coverage preset_build_type= preset_timeout=300 preset_divisor=1
             preset_package=0 preset_coverage=1 ;;
