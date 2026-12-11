@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstdint>
+#include <expected>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #include "application/listener_lifecycle.hpp"
 #include "application/multiplex_streams.hpp"

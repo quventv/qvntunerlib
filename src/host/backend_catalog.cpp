@@ -1,7 +1,9 @@
 #include "qvntuner/catalog.hpp"
 
+#include <memory>
 #include <utility>
 
+#include "application/satip_frontend_factory.hpp"
 #include "domain/contract.hpp"
 #include "host/built_in_backends.hpp"
 #include "host/library_logger.hpp"

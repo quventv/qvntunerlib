@@ -1,6 +1,10 @@
 #include "application/listener_lifecycle.hpp"
 
+#include <cstdint>
+#include <expected>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace qvn::application {

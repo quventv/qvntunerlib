@@ -1,5 +1,6 @@
 #include "adapters/satip/satip_frontend.hpp"
 
+#include <memory>
 #include <utility>
 
 namespace qvn::adapters {

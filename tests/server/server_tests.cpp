@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -11,6 +12,7 @@
 #include "fake_backend.hpp"
 #include "precondition_trap.hpp"
 #include "qvntuner/server.hpp"
+#include "session/session_dependencies.hpp"
 #if defined(QVN_HAS_SATIP_FRONTEND)
 #include "adapters/satip/satip_frontend.hpp"
 #endif

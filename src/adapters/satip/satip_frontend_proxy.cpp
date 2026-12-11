@@ -8,6 +8,17 @@
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_status.hpp"
 
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace qvn::adapters {
 using namespace std::chrono_literals;

@@ -1,17 +1,25 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <httplib.h>
 
 #include "../support/present.hpp"
 #include "adapters/satip/satip_session.hpp"

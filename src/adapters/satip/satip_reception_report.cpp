@@ -1,8 +1,13 @@
 #include "adapters/satip/satip_reception_report.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace qvn::adapters {
 namespace {

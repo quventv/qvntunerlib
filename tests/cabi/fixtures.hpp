@@ -52,7 +52,7 @@ public:
     /// @return The session, or the reason it was not opened.
     [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open(const qvntuner::Options& options) const override
     {
-        return host::SessionOpener(catalogue_).open(options);
+        return host::SessionOpener(catalogue_, nullptr).open(options);
     }
 
 private:

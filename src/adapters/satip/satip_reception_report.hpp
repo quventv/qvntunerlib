@@ -3,7 +3,9 @@
 #include "application/signal_board.hpp"
 #include "adapters/satip/satip_tuning.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace qvn::adapters {

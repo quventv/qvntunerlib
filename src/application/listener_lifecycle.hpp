@@ -66,8 +66,11 @@ protected:
     [[nodiscard]] Diagnostics& diagnostics() const noexcept { return *diagnostics_; }
 
     /// @brief Binds and starts the protocol transport.
+    /// @param host The address to bind, as `start` was given it.
+    /// @param port The port, or zero for any free one.
+    /// @return The port bound, or `FrontendError::bind_failed` when the transport could not be opened.
     [[nodiscard]] virtual std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) = 0;
-    /// @brief Stops the protocol transport.
+    /// @brief Stops the protocol transport and waits for its serving thread; called only after a successful bind.
     virtual void shutdown() = 0;
 
 private:

@@ -6,6 +6,7 @@
 #include "qvntuner/session.hpp"
 #include <chrono>
 #include <memory>
+#include <utility>
 
 #include <spdlog/logger.h>
 
@@ -44,12 +45,8 @@ class SessionOpener final {
 public:
     /// @brief Makes the opener of a catalogue.
     /// @param backends The backends; the opener keeps its own copy. A backend it records as absent is `Error::backend_unavailable` when
-    /// asked for, and each session that is opened writes why it is absent, at the level of a warning. Its sessions have no SAT>IP frontend.
-    explicit SessionOpener(session::BackendCatalogue backends) noexcept : SessionOpener(std::move(backends), nullptr) {}
-
-    /// @brief Makes the opener of a catalogue whose sessions lend a maker of SAT>IP frontends to their servers.
-    /// @param backends The backends, as the other constructor takes them.
-    /// @param satip_frontends Makes the SAT>IP frontends; null opens sessions with none.
+    /// asked for, and each session that is opened writes why it is absent, at the level of a warning.
+    /// @param satip_frontends Makes the SAT>IP frontends the sessions lend to their servers; null opens sessions with none.
     SessionOpener(session::BackendCatalogue backends, std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends) noexcept
         : catalogue_(std::move(backends)), satip_frontends_(std::move(satip_frontends)) {}
 

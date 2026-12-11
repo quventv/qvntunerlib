@@ -1,5 +1,10 @@
 #include "server/frontend_refusal.hpp"
 
+#include <expected>
+#include <string_view>
+
+#include "application/listener_lifecycle.hpp"
+
 namespace qvntuner {
 
 std::unexpected<Error> FrontendRefusal::of(qvn::application::Diagnostics& diagnostics, std::string_view frontend,

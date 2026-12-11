@@ -62,12 +62,12 @@ struct Fixture {
         });
     }
 
-    [[nodiscard]] host::SessionOpener opener() const { return host::SessionOpener(catalogue); }
+    [[nodiscard]] host::SessionOpener opener() const { return host::SessionOpener(catalogue, nullptr); }
     [[nodiscard]] host::SessionOpener partial_opener() const
     {
         auto partial = catalogue;
         static_cast<void>(partial.record_absence("tsduck", "TSDuck bridge: unavailable, expected 3; Win32 error 126"));
-        return host::SessionOpener(std::move(partial));
+        return host::SessionOpener(std::move(partial), nullptr);
     }
 
     std::shared_ptr<testing::FakeBackendState> state = std::make_shared<testing::FakeBackendState>();

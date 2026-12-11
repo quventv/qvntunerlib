@@ -5,6 +5,7 @@
 #include "host/built_in_backends.hpp"
 
 #include <concepts>
+#include <memory>
 #include <utility>
 #include <exception>
 #include <stdexcept>
