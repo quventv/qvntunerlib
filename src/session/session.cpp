@@ -172,14 +172,7 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
 {
     QVN_EXPECTS(state_ != nullptr);
     auto located = state_->directory.locate(ordinal);
-    if (!located) {
-        switch (located.error().kind) {
-        case qvn::application::LocateRefusal::Kind::unknown_device: return std::unexpected(Error::unknown_device);
-        case qvn::application::LocateRefusal::Kind::gone: return std::unexpected(Error::tuner_gone);
-        case qvn::application::LocateRefusal::Kind::inventory_failed: return std::unexpected(ErrorMapping().of(located.error().cause));
-        }
-        std::unreachable();
-    }
+    if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
     return FaultBoundary(*state_->diagnostics).refusing("passport read", Error::tuner_failed, [&]() -> std::expected<Passport, Error> {

@@ -158,3 +158,74 @@ void qvn_signal_destroy(qvn_signal* signal)
 {
     delete signal;
 }
+
+uint64_t qvn_devices_count(const qvn_devices* devices)
+{
+    return devices == nullptr ? 0 : devices->items.size();
+}
+
+qvn_status qvn_devices_get(const qvn_devices* devices, uint64_t index, qvn_device* out)
+{
+    if (!Arguments().all(devices, out) || index >= devices->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary().run("device record", [&]() -> qvn_status { return Publication().into(out, Records().of(devices->items[static_cast<std::size_t>(index)])); });
+}
+
+const char* qvn_devices_system(const qvn_devices* devices, uint64_t device, uint64_t system)
+{
+    if (devices == nullptr || device >= devices->items.size()) { return nullptr; }
+    const auto& systems = devices->items[static_cast<std::size_t>(device)].systems;
+    return system >= systems.size() ? nullptr : systems[static_cast<std::size_t>(system)].c_str();
+}
+
+void qvn_devices_destroy(qvn_devices* devices)
+{
+    delete devices;
+}
+
+uint64_t qvn_tuners_count(const qvn_tuners* tuners)
+{
+    return tuners == nullptr ? 0 : tuners->items.size();
+}
+
+qvn_status qvn_tuners_get(const qvn_tuners* tuners, uint64_t index, qvn_tuner* out)
+{
+    if (!Arguments().all(tuners, out) || index >= tuners->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(tuners->items[static_cast<std::size_t>(index)]));
+}
+
+void qvn_tuners_destroy(qvn_tuners* tuners)
+{
+    delete tuners;
+}
+
+uint64_t qvn_leases_count(const qvn_leases* leases)
+{
+    return leases == nullptr ? 0 : leases->items.size();
+}
+
+qvn_status qvn_leases_get(const qvn_leases* leases, uint64_t index, qvn_lease_info* out)
+{
+    if (!Arguments().all(leases, out) || index >= leases->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, Records().of(leases->items[static_cast<std::size_t>(index)]));
+}
+
+void qvn_leases_destroy(qvn_leases* leases)
+{
+    delete leases;
+}
+
+uint64_t qvn_components_count(const qvn_components* components)
+{
+    return components == nullptr ? 0 : components->records.size();
+}
+
+qvn_status qvn_components_get(const qvn_components* components, uint64_t index, qvn_component* out)
+{
+    if (!Arguments().all(components, out) || index >= components->records.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Publication().into(out, components->records[static_cast<std::size_t>(index)]);
+}
+
+void qvn_components_destroy(qvn_components* components)
+{
+    delete components;
+}

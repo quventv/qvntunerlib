@@ -5,8 +5,10 @@
 #include <vector>
 
 #include "qvntuner/guide.hpp"
+#include "qvntuner/health.hpp"
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/service.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::cabi {
@@ -66,6 +68,31 @@ public:
     /// @param reading The reading, or nothing when the tuner is not open.
     /// @return The record.
     [[nodiscard]] qvn_signal_reading of(std::size_t tuner, const std::optional<qvntuner::SignalReading>& reading) const;
+
+    /// @brief Maps a device of the machine.
+    /// @param device The device.
+    /// @return The record, with the number of systems it receives.
+    [[nodiscard]] qvn_device of(const qvntuner::Device& device) const;
+
+    /// @brief Maps a lease the caller holds.
+    /// @param lease The lease; its identifier is pointed into.
+    /// @return The record.
+    [[nodiscard]] qvn_lease_info of(const qvntuner::RecordingLease& lease) const;
+
+    /// @brief Maps what holds a tuner.
+    /// @param occupancy The occupancy.
+    /// @return The record.
+    [[nodiscard]] qvn_tuner of(const qvntuner::TunerOccupancy& occupancy) const;
+
+    /// @brief Maps a recording lease that is held.
+    /// @param lease The lease; its identifier is pointed into.
+    /// @return The record.
+    [[nodiscard]] qvn_lease_info of(const qvntuner::RecordingLeaseInfo& lease) const;
+
+    /// @brief Maps how a session stands.
+    /// @param health The health.
+    /// @return The record.
+    [[nodiscard]] qvn_health of(const qvntuner::Health& health) const;
 
     /// @brief Maps the streams of the service of a channel, in order.
     /// @param channel The channel.
