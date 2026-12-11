@@ -9,7 +9,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Read only the calls of `ctest` in the check of the macOS build script, so that a comment that names `ctest` no longer fails it, and give the two scan cases that fill the packet cap a window of 60 seconds, so that a loaded machine under the thread sanitizer no longer ends them before the cap.
 
 ### Changed
-- Package the macOS tuner driver qvnusbdvb 0.2.3, which names its socket and its firmware files without their folders in its log and refuses a firmware folder under a folder it cannot search with its usage and status 2.
+- Package the macOS tuner driver qvnusbdvb 0.2.4, which names its socket and its firmware files without their folders in its log, refuses a firmware folder under a folder it cannot search with its usage and status 2, writes one warning or error at most five times a minute and refuses a control transfer whose setup states another length than its buffer.
 
 ## [1.0.0] - 2026-12-11
 
