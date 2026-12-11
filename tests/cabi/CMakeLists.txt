@@ -47,7 +47,7 @@ add_test(NAME cabi_exports_match_header COMMAND ${CMAKE_COMMAND}
     "-DHEADER=${PROJECT_SOURCE_DIR}/include/qvntuner/qvntuner.h" "-DEXPORTS=${PROJECT_SOURCE_DIR}/src/cabi/exports.txt"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckExportList.cmake")
 set_tests_properties(cabi_exports_match_header PROPERTIES TIMEOUT 90)
-# The statuses of the header run without a repeat or a hole.
+# Statuses of the header: no repeat, no hole.
 add_test(NAME cabi_status_numbers COMMAND ${CMAKE_COMMAND}
     "-DHEADER=${PROJECT_SOURCE_DIR}/include/qvntuner/qvntuner.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckStatusNumbers.cmake")
 set_tests_properties(cabi_status_numbers PROPERTIES TIMEOUT 90)

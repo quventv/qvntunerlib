@@ -66,6 +66,24 @@ private:
     /// @brief Tells whether two listed devices are the same device.
     [[nodiscard]] static bool same_device(const TunerDevice& left, const TunerDevice& right) noexcept;
 
+    /// @brief What one merge works on: which positions the listing claimed, where each listed device went, what changed.
+    struct Pass {
+        std::vector<bool> claimed;
+        std::vector<std::optional<std::size_t>> placed;
+        std::vector<std::size_t> unplaced;
+        std::vector<Update> additions;
+        std::vector<Update> removals;
+    };
+
+    /// @brief Finds the position of a known device the listing has not claimed yet.
+    [[nodiscard]] std::optional<std::size_t> find(const Pass& pass, const TunerDevice& device) const;
+    /// @brief Places the listed devices the roster knows, and notes the ones it does not.
+    void keep(Pass& pass, std::span<const TunerDevice> listed);
+    /// @brief Marks as gone the present devices the listing did not claim.
+    void retire(Pass& pass);
+    /// @brief Gives a new device a position, a free one or the gone one that has been gone longest.
+    [[nodiscard]] std::optional<std::size_t> admit(Pass& pass, const TunerDevice& device);
+
     mutable std::mutex mutex_;
     std::vector<Entry> entries_;
     std::vector<std::optional<std::size_t>> placed_;

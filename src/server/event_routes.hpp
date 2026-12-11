@@ -79,6 +79,10 @@ public:
 
 private:
     void serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token);
+    /// @brief Takes one of the places for streams and records the handoff, or writes the refusal.
+    [[nodiscard]] std::shared_ptr<EventHandoff> reserve(httplib::Response& response);
+    /// @brief Gives the response the chunked content that writes the frames of one stream.
+    void stream(httplib::Response& response, std::shared_ptr<EventHandoff> handoff, std::shared_ptr<application::Subscribed> subscription);
 
     session::SessionEventBus& bus_;
     std::shared_ptr<application::Diagnostics> diagnostics_;

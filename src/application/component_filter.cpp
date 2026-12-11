@@ -138,7 +138,7 @@ void ComponentFilter::apply(std::span<const std::uint8_t> section, std::vector<s
         const auto on_clock = [this](const ComponentEntry& entry) { return entry.pid == map_.clock; };
         const bool clock_listed = std::ranges::any_of(map_.components, on_clock);
         clock_only_ = clock_listed && !std::ranges::any_of(selected_, on_clock);
-        // A clock on an identifier the map does not list is the stream's own, and passes whole.
+        // An unlisted clock is the stream's own and passes whole.
         if (!clock_listed) { passing_.set(map_.clock); }
         if (kept != nullptr && map_pid_) { map_writer_.write(*map_pid_, map_.program, *kept); }
     }

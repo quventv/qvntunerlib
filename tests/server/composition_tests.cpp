@@ -84,7 +84,7 @@ TEST_CASE("Every route the native interface document describes is mounted by a s
         const auto answer = method == "GET" ? client.Get(path) : method == "POST" ? client.Post(path, "", "application/json")
             : method == "PUT" ? client.Put(path, "", "application/octet-stream") : client.Delete(path);
         REQUIRE(answer);
-        // A route the server does not mount answers 404 with no body; a refusal of its own always names a code.
+        // An unmounted route answers 404 with no body; a refusal names a code.
         CHECK((answer->status != 404 || !answer->body.empty()));
     }
 }

@@ -352,7 +352,7 @@ TEST_CASE("A map that ends in the packet where the next one begins is read, and 
     const auto second_total = 3 + static_cast<std::size_t>(((small[second_at + 6] & 0x0F) << 8) | small[second_at + 7]);
     REQUIRE(1 + tail + second_total <= packet_size - 4);
 
-    // The tail of the first map and the whole of the second share one packet, as a multiplexer that packs its sections does.
+    // The tail of one map and the whole of the next share a packet.
     std::vector<std::uint8_t> shared(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
     std::array<std::uint8_t, packet_size> packet;
     packet.fill(0xFF);
@@ -483,7 +483,7 @@ TEST_CASE("Ten thousand packets of components that are dropped or kept make no a
     filter.filter(payload, out);
     out.clear();
     {
-        const AllocationCount counted;
+        const qvn::testing::AllocationCount counted;
         for (int round = 0; round < 10000 / 6; ++round) {
             out.clear();
             filter.filter(payload, out);
@@ -493,7 +493,7 @@ TEST_CASE("Ten thousand packets of components that are dropped or kept make no a
     CHECK(out.size() == packet_size);
 }
 
-// Hidden: run it with `qvn_application_tests "[.benchmark]"` on a machine that builds.
+// Hidden: run it with the tag [.benchmark].
 TEST_CASE("The time of a packet through the filter, kept, dropped and passed whole", "[.benchmark][component]")
 {
     const auto source = source_of(cases().at("source"));

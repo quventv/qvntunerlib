@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -24,28 +25,22 @@ enum class ComponentClass {
     data,
 };
 
+/// @brief The names of the classes in the text form of a selection, in the order of the enumeration, which ends with `data`.
+inline constexpr std::array<std::string_view, 5> component_class_names{"video", "audio", "subtitle", "teletext", "data"};
+
+static_assert(static_cast<std::size_t>(ComponentClass::data) + 1 == component_class_names.size(), "A class was added: name it, and keep `data` last.");
+
+/// @brief The number of classes this version names.
+inline constexpr std::size_t component_class_count = component_class_names.size();
+
 /// @brief Gets the name of a class in the text form of a selection.
 /// @param kind The class.
 /// @return The name, with static storage; `unknown` for a value this version does not name.
 [[nodiscard]] constexpr std::string_view code_of(ComponentClass kind) noexcept
 {
-    switch (kind) {
-    case ComponentClass::video: return "video";
-    case ComponentClass::audio: return "audio";
-    case ComponentClass::subtitle: return "subtitle";
-    case ComponentClass::teletext: return "teletext";
-    case ComponentClass::data: return "data";
-    }
-    return "unknown";
+    const auto index = static_cast<std::size_t>(kind);
+    return index < component_class_names.size() ? component_class_names[index] : std::string_view("unknown");
 }
-
-/// @brief The number of classes this version names, derived from `code_of` so that a class added to the enumeration is counted.
-inline constexpr std::size_t component_class_count = [] {
-    std::size_t count = 0;
-    while (code_of(static_cast<ComponentClass>(count)) != "unknown") { ++count; }
-    return count;
-}();
-
 /// @brief Picks components by class and, when given, language and packet identifier.
 struct ComponentPick {
     /// @brief The class to pick.
@@ -124,6 +119,11 @@ public:
     /// @param component The component.
     /// @return True when the list picks every component or one pick matches by class, language and identifier.
     [[nodiscard]] bool matches(const ComponentFacts& component) const noexcept;
+
+    /// @brief Tells whether a listed component is picked.
+    /// @param component The component.
+    /// @return What `matches` says of its facts.
+    [[nodiscard]] bool matches(const ListedComponent& component) const noexcept { return matches(component.facts()); }
 
     /// @brief Gets the canonical text, which `parse` reads back; empty for the list that picks every component.
     /// @return The text.

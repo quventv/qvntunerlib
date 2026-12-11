@@ -24,7 +24,7 @@ constexpr std::string_view tuners_path = "/api/v1/tuners";
     case Kind::refreshing: return "refreshing";
     case Kind::probing: return "probing";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 [[nodiscard]] std::string number_or_null(const std::optional<std::size_t>& value)

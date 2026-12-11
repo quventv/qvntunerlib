@@ -60,7 +60,7 @@ std::vector<Probe> drain(ProbeQueue& queue)
     return taken;
 }
 
-// Records what it is given; a case can hold the call.
+// Records what it is given; a case can hold it.
 class Recorder final {
 public:
     void deliver(const Probe& event) noexcept

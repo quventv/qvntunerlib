@@ -77,7 +77,7 @@ bool ProgrammeMapReader::read(std::span<const std::uint8_t> section, ProgrammeMa
 {
     into.components.clear();
     if (section.size() < first_entry_offset + checksum_size || section[0] != map_table_id) { return false; }
-    // A programme map is one section; another is not this viewer's map.
+    // A programme map is one section.
     if (section[6] != 0 || section[7] != 0) {
         diagnostics_->trace("map.section", "A section of a programme map other than the first was set aside.");
         return false;
@@ -135,7 +135,7 @@ bool ProgrammeMapWriter::compose(const ProgrammeMap& map, std::span<const Compon
 
 void ProgrammeMapWriter::write(std::uint16_t pid, std::uint16_t program, std::vector<std::uint8_t>& out)
 {
-    // The payload starts with the pointer field, then the section: header, body, checksum.
+    // Pointer field, then header, body and checksum.
     payload_.clear();
     payload_.push_back(0);
     payload_.push_back(map_table_id);

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <utility>
 #include <vector>
 
 #include "application/device_inventory.hpp"
@@ -35,7 +36,7 @@ enum class DeviceStatus {
     case DeviceStatus::removed: return "removed";
     case DeviceStatus::error: return "error";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Gets the code of a connection in the documents of the native interface.
@@ -49,7 +50,7 @@ enum class DeviceStatus {
     case DeviceLink::pcie: return "pcie";
     case DeviceLink::unknown: return "unknown";
     }
-    return "invalid";
+    std::unreachable();
 }
 
 /// @brief One position of a list of devices: a device and what it is doing.

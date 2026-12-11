@@ -1,15 +1,15 @@
-# Refuses a capability that one of the three public surfaces has and another lacks.
-# Arguments: ROOT, the project folder; TABLE, the file that names each capability on the three surfaces.
+# Refuses a capability that one surface has and another lacks.
+# Arguments: ROOT, the project folder; TABLE, the capability table.
 #
-# A row of the table reads `capability | HTTP routes | C++ members | C functions`. Each of the last three fields is a list
-# separated by `, ` or the text `n/a: <reason>`, which exempts that surface for that capability and says why. The check fails for
-# a route of docs/native-api.md, a public member of a watched class of include/qvntuner or a function of exports.txt that no row
-# names, and for a name in a row that its surface does not hold.
+# Each row has four fields, separated by bars.
+# The last three list names, or say `n/a: <reason>`.
+# Fails for a route, member or export no row names,
+# and for a name that its surface does not hold.
 cmake_minimum_required(VERSION 3.31)
 
 set(watched_classes Session ChannelStream RecordingLease Server Subscription BackendCatalog)
 
-# Reads a file as a list of lines in which the characters CMake reads as list syntax are spelled out.
+# Reads a file as lines with list syntax spelled out.
 function(read_lines file out)
     file(READ "${file}" text)
     string(REPLACE ";" "<semi>" text "${text}")
@@ -20,7 +20,7 @@ function(read_lines file out)
     set(${out} "${text}" PARENT_SCOPE)
 endfunction()
 
-# The routes the native interface documents: the first code span of each table row that starts with a method.
+# The documented routes: the first code span of each method row.
 read_lines("${ROOT}/docs/native-api.md" doc_lines)
 set(doc_routes)
 foreach(line IN LISTS doc_lines)
@@ -33,7 +33,7 @@ list(REMOVE_DUPLICATES doc_routes)
 # The functions the shared library exports.
 file(STRINGS "${ROOT}/src/cabi/exports.txt" exports REGEX "^qvn_")
 
-# The public members of the watched classes: a function declared before `private:`, at the indent of a member.
+# Public members of watched classes: functions before `private:`.
 file(GLOB headers "${ROOT}/include/qvntuner/*.hpp")
 set(members)
 foreach(header IN LISTS headers)
@@ -59,7 +59,7 @@ set(named_members)
 set(named_exports)
 set(rows 0)
 
-# Checks the names of one field of a row against what its surface holds.
+# Checks the names of one field against its surface.
 function(check_field row field surface known out_named)
     string(STRIP "${field}" field)
     if(field MATCHES "^n/a: .+")

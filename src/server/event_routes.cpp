@@ -201,6 +201,26 @@ std::string EventRoutes::frame_of(const qvntuner::Event& event)
     return std::format("event: {}\nid: {}\ndata: {}\n\n", rendered.name, event.sequence, rendered.data);
 }
 
+std::shared_ptr<EventHandoff> EventRoutes::reserve(httplib::Response& response)
+{
+    if (open_.fetch_add(1) >= most_) {
+        open_.fetch_sub(1);
+        diagnostics_->info("events.stream_refused", "A stream of events was refused: {} are open.", most_);
+        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+        return nullptr;
+    }
+    auto handoff = std::make_shared<EventHandoff>();
+    const std::scoped_lock lock(streams_mutex_);
+    if (closed_) {
+        open_.fetch_sub(1);
+        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+        return nullptr;
+    }
+    std::erase_if(streams_, [](const std::weak_ptr<EventHandoff>& held) { return held.expired(); });
+    streams_.push_back(handoff);
+    return handoff;
+}
+
 void EventRoutes::serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token)
 {
     if (!delivery::TokenGate(token).admits(request, response, "events.disabled")) {
@@ -213,28 +233,10 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
         delivery::JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "events.invalid");
         return;
     }
-    if (open_.fetch_add(1) >= most_) {
-        open_.fetch_sub(1);
-        diagnostics_->info("events.stream_refused", "A stream of events was refused: {} are open.", most_);
-        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
-        return;
-    }
-    auto handoff = std::make_shared<EventHandoff>();
-    {
-        const std::scoped_lock lock(streams_mutex_);
-        if (closed_) {
-            open_.fetch_sub(1);
-            delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
-            return;
-        }
-        std::erase_if(streams_, [](const std::weak_ptr<EventHandoff>& held) { return held.expired(); });
-        streams_.push_back(handoff);
-    }
-    const qvntuner::EventKinds kinds = [&] {
-        qvntuner::EventKinds selected;
-        for (const EventKind kind : *asked) { selected = selected.with(kind); }
-        return selected;
-    }();
+    auto handoff = reserve(response);
+    if (!handoff) { return; }
+    qvntuner::EventKinds kinds;
+    for (const EventKind kind : *asked) { kinds = kinds.with(kind); }
     auto made = bus_.subscribe(handoff, [kinds](const qvntuner::Event& event) {
         const auto kind = qvntuner::kind_of(event.body);
         return !kind || kinds.contains(*kind);
@@ -245,13 +247,18 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
         delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
         return;
     }
+    stream(response, std::move(handoff), *made);
+}
+
+void EventRoutes::stream(httplib::Response& response, std::shared_ptr<EventHandoff> handoff, std::shared_ptr<application::Subscribed> subscription)
+{
     struct Stream {
         std::shared_ptr<EventHandoff> handoff;
         std::shared_ptr<application::Subscribed> subscription;
         bool opened = false;
         bool finished = false;
     };
-    auto stream = std::make_shared<Stream>(Stream{std::move(handoff), *made});
+    auto stream = std::make_shared<Stream>(Stream{std::move(handoff), std::move(subscription)});
     response.set_header("Cache-Control", "no-store");
     response.set_chunked_content_provider(
         "text/event-stream",
@@ -283,5 +290,4 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
             open_.fetch_sub(1);
         });
 }
-
 } // namespace qvn::server
