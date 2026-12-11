@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -38,6 +39,11 @@ public:
     /// @param platform The platform; null is refused.
     explicit TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform);
 
+    /// @brief Initializes the inventory with a shared platform and the source the backend receives from.
+    /// @param platform The platform; null is refused.
+    /// @param source The tuner the backend receives from: a name as the inventory writes it, or a position as `:<n>`.
+    TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source);
+
     /// @brief Initializes the inventory with a platform and reader.
     /// @param platform The platform; null is refused.
     /// @param reader The device reader; empty is refused.
@@ -45,6 +51,10 @@ public:
 
     /// @brief Gets tuners now, asking on a thread of its own.
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override;
+
+    /// @inheritdoc
+    /// @details The one tuner of the backend is made on the device its source names.
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const override;
 
     /// @brief Gets the devices as the platform reports them, with their selectors, asking on a thread of its own.
     /// @return The devices in the order `list` gives them before it makes their names selectable, or why they could not be read.
@@ -70,6 +80,7 @@ private:
 
     std::shared_ptr<const TsduckPlatform> platform_;
     Reader reader_;
+    std::string source_ = ":0";
 };
 
 } // namespace qvn::adapters

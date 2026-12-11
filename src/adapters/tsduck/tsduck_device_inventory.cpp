@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "application/device_source.hpp"
 #include "tsDeliverySystem.h"
 #include "tsDuckContext.h"
 #include "tsNullReport.h"
@@ -38,6 +39,7 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
         if (const auto id = platform.identify(path)) {
             device.vendor_id = id->vendor;
             device.product_id = id->product;
+            device.link = application::DeviceLink::usb;
         }
         for (const ts::DeliverySystem system : tuner->deliverySystems().toList()) {
             device.systems.push_back(ts::DeliverySystemEnum().name(system).toUTF8());
@@ -110,6 +112,17 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
 
 TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform)
     : TsduckDeviceInventory(std::move(platform), read_devices) {}
+
+TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source)
+    : TsduckDeviceInventory(std::move(platform), read_devices)
+{
+    source_ = std::move(source);
+}
+
+std::optional<std::size_t> TsduckDeviceInventory::device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const
+{
+    return tuner == 0 ? application::DeviceSource::position_in(listed, source_) : std::nullopt;
+}
 
 TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, Reader reader)
     : platform_(std::move(platform)), reader_(std::move(reader))

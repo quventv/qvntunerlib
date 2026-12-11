@@ -331,8 +331,8 @@ public:
     using Dispatcher = EventDispatcher<TEvent, Policy>;
     /// @brief The receiver of the events.
     using Receiver = typename Dispatcher::Receiver;
-    /// @brief Tells whether an event goes to a subscription.
-    using Filter = std::function<bool(const TEvent&)>;
+    /// @brief Tells whether an event goes to a subscription; it is called with the lock of the bus held, so it only reads the event.
+    using Filter = std::move_only_function<bool(const TEvent&) const>;
 
     /// @brief Makes a bus with no subscription.
     /// @param diagnostics Takes the lines about the bus; not null.
@@ -385,7 +385,7 @@ public:
                 const std::scoped_lock lock(mutex_);
                 for (const Entry& entry : entries_) {
                     auto dispatcher = entry.dispatcher.lock();
-                    if (dispatcher && (!entry.filter || entry.filter(event))) { targets.push_back(std::move(dispatcher)); }
+                    if (dispatcher && (!entry.filter || std::as_const(entry.filter)(event))) { targets.push_back(std::move(dispatcher)); }
                 }
             }
             for (const auto& dispatcher : targets) { dispatcher->offer(event); }

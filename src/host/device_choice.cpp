@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "application/device_selection.hpp"
+#include "application/device_source.hpp"
 #include "domain/contract.hpp"
 
 namespace qvn::host {
@@ -19,29 +20,15 @@ namespace {
 /// @brief The backend whose source names a tuner among those the machine lists.
 constexpr std::string_view tsduck_backend = "tsduck";
 
-/// @brief Compares two texts without regard to the case of ASCII letters.
-bool same_text(std::string_view left, std::string_view right)
-{
-    return std::ranges::equal(left, right, [](char a, char b) {
-        return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-    });
-}
-
 /// @brief Finds the listed tuner a source names.
 /// @param devices The listed tuners.
 /// @param source A name as the inventory writes it, or a position as `:<n>`.
 /// @return The tuner, or null when the source names none.
 const application::TunerDevice* named_in(std::span<const application::TunerDevice> devices, std::string_view source)
 {
-    if (source.size() > 1 && source.front() == ':') {
-        const auto digits = source.substr(1);
-        std::size_t position = 0;
-        const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), position);
-        if (error != std::errc{} || end != digits.data() + digits.size() || position >= devices.size()) { return nullptr; }
-        return &devices[position];
-    }
-    const auto found = std::ranges::find_if(devices, [source](const application::TunerDevice& each) { return same_text(each.name, source); });
-    return found == devices.end() ? nullptr : &*found;
+    if (source.empty()) { return nullptr; }
+    const auto position = application::DeviceSource::position_in(devices, source);
+    return position ? &devices[*position] : nullptr;
 }
 
 } // namespace
