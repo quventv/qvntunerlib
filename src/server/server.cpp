@@ -59,7 +59,7 @@ struct Server::State {
         : held(std::move(session)),
           roles(*held.roles),
           tuners(announced),
-          teletext({roles.channels, roles.lineup, roles.clock, roles.diagnostics}),
+          teletext({roles.teletext, roles.diagnostics}),
           api(roles.guide, roles.lineup, roles.logos, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
               roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, roles.log_failures,
               groups_of(roles, teletext)),

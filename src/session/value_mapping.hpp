@@ -12,6 +12,8 @@
 #include "application/guide_now.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/network_clock.hpp"
+#include "application/teletext/page_cache.hpp"
+#include "application/teletext/subtitle_extractor.hpp"
 #include "application/lineup.hpp"
 #include "application/logo_archive.hpp"
 #include "application/recording_leases.hpp"
@@ -28,6 +30,7 @@
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/tuners.hpp"
+#include "qvntuner/teletext.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::session {
@@ -47,6 +50,22 @@ public:
     /// @param logos The catalogue of the logos.
     /// @return The public channel, whose `logo` is empty when the catalogue holds none.
     [[nodiscard]] qvntuner::Channel of(const application::Channel& channel, const application::LogoCatalogue& logos) const;
+
+    /// @brief Maps the pages a channel holds to the index of its teletext.
+    /// @param keys The keys of the pages, one for each sub-code, in order.
+    /// @param sequence The number of the latest change of the channel.
+    /// @return The index: one entry for each page with its sub-codes.
+    [[nodiscard]] qvntuner::TeletextIndex of(const std::vector<application::teletext::TeletextPageKey>& keys, std::uint64_t sequence) const;
+
+    /// @brief Maps a decoded teletext page.
+    /// @param page The page.
+    /// @return The public page, cell for cell.
+    [[nodiscard]] qvntuner::TeletextPage of(const application::teletext::TeletextPage& page) const;
+
+    /// @brief Maps a subtitle.
+    /// @param cue The cue.
+    /// @return The public cue.
+    [[nodiscard]] qvntuner::TeletextCueShown of(const application::teletext::TeletextCue& cue) const;
 
     /// @brief Maps the format of a logo.
     /// @param kind The format.

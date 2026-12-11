@@ -31,7 +31,7 @@ class HttpDeliveryFrontend : public DeliveryFrontend {
 public:
     /// @brief The largest request body a route reads unless it says otherwise.
     static constexpr std::size_t largest_body = 64 * 1024;
-    /// @brief The largest request body of any route, which the server reads at most.
+    /// @brief The largest request body of any route, which the server reads at most; no route may state a limit above it.
     static constexpr std::size_t largest_request = 256 * 1024 + 1;
     /// @brief How long a response waits for a reader that takes nothing.
     static constexpr std::chrono::seconds write_deadline{10};
@@ -45,8 +45,8 @@ protected:
     virtual void mount(httplib::Server& server) = 0;
 
     /// @brief Gets the most bytes the body of a request may hold.
-    /// @details The declared length of a body is checked against it before the body is read. A request that declares no length, as a
-    /// chunked one, is bound by `largest_request` alone.
+    /// @details The declared length of a body is checked against it before the body is read. A request that declares a transfer coding, so
+    /// no length, is refused with 411 `request.length_required` before any limit is looked at.
     /// @param request The request, whose route is matched.
     /// @return `largest_body` unless a frontend names a route that takes more; never above `largest_request`.
     [[nodiscard]] virtual std::size_t body_limit(const httplib::Request& request) const noexcept;

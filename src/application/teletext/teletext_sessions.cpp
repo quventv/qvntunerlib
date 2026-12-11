@@ -233,12 +233,18 @@ TeletextSessions::Claim TeletextSessions::claim(std::uint32_t channel)
             continue;
         }
         const auto pid = pids_.pid_of(channel);
-        if (!pid.has_value()) { return Claim{TeletextOpenError::absent, std::move(ended)}; }
+        if (!pid.has_value()) { return Claim{pids_.lists(channel) ? TeletextOpenError::absent : TeletextOpenError::unknown_channel, std::move(ended)}; }
         if (sessions_.size() + opening_.size() >= limits_.max_sessions) { return Claim{TeletextOpenError::session_limit, std::move(ended)}; }
         opening_.insert(channel);
         return Claim{Marked{*pid}, std::move(ended)};
     }
 }
+std::expected<void, TeletextOpenError> TeletextSessions::availability(std::uint32_t channel) const
+{
+    if (pids_.pid_of(channel).has_value()) { return {}; }
+    return std::unexpected(pids_.lists(channel) ? TeletextOpenError::absent : TeletextOpenError::unknown_channel);
+}
+
 std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(std::uint32_t channel, std::uint16_t pid)
 {
     std::shared_ptr<TeletextSession> session;

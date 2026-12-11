@@ -68,7 +68,7 @@ private:
 struct TeletextPageEntry {
     /// @brief The page.
     TeletextAddress address;
-    /// @brief The sub-codes, each of four hexadecimal digits from 0x0000 to 0x3F7F, in the order the channel first sent them.
+    /// @brief The sub-codes, each of four hexadecimal digits from 0x0000 to 0x3F7F, in ascending order.
     std::vector<std::uint16_t> subcodes;
 };
 
@@ -76,7 +76,7 @@ struct TeletextPageEntry {
 struct TeletextIndex {
     /// @brief The number of changes the channel has stored; it only grows and tells a caller whether anything arrived since it last read.
     std::uint64_t sequence;
-    /// @brief The pages, in the order the channel first sent them; at most 512 pages are held, the one stored longest ago given up first.
+    /// @brief The pages, ordered by magazine and page number; at most 512 pages are held, the one stored longest ago given up first.
     std::vector<TeletextPageEntry> pages;
 };
 
@@ -213,8 +213,8 @@ struct TeletextPageStored {
     TeletextAddress address;
     /// @brief The sub-code.
     std::uint16_t subcode;
-    /// @brief The sequence the change got, as `TeletextIndex::sequence` counts.
-    std::uint64_t sequence;
+    /// @brief The number the change got, as `TeletextIndex::sequence` counts the changes of the channel.
+    std::uint64_t change;
 };
 
 /// @brief Gives one subtitle of the page a subscription asked for.
@@ -227,10 +227,14 @@ struct TeletextCueShown {
     std::vector<std::string> lines;
 };
 
-/// @brief Says that changes were lost because the subscriber fell behind; the pages are still in the channel.
-struct TeletextMissed {};
+/// @brief Says that events were lost because the subscriber fell behind; the pages are still in the channel.
+struct TeletextMissed {
+    /// @brief The events dropped; it adds up when more are dropped while this one waits.
+    std::uint64_t missed;
+};
 
 /// @brief Names why the teletext of a channel ended for a subscriber.
+/// @details A subscription whose session is destroyed ends with `stopped`.
 enum class TeletextEndReason {
     /// @brief The channel was lost: the tuner left or the session was destroyed.
     source_ended,
@@ -250,8 +254,17 @@ struct TeletextEnded {
     TeletextEndReason reason;
 };
 
-/// @brief What a subscription to teletext delivers.
-using TeletextEvent = std::variant<TeletextPageStored, TeletextCueShown, TeletextMissed, TeletextEnded>;
+/// @brief What an event of a subscription to teletext reports; the alternatives are closed, so a visitor without a branch for each is told by its compiler.
+using TeletextEventBody = std::variant<TeletextPageStored, TeletextCueShown, TeletextMissed, TeletextEnded>;
+
+/// @brief One event of a subscription to teletext with its place in the order.
+struct TeletextEvent {
+    /// @brief The number of the event within its subscription. It grows by one for every event the library makes for the subscription, so a gap
+    /// between two numbers delivered is a count of the events replaced while they waited.
+    std::uint64_t sequence = 0;
+    /// @brief What happened.
+    TeletextEventBody body{};
+};
 
 /// @brief Receives the events of a subscription to the teletext of one channel.
 /// @details The delivery is the one of every sink of the library, described at `Sink`: a thread for each subscription, events in order and

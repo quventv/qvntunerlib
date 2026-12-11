@@ -14,6 +14,7 @@
 #include "application/decimal_text.hpp"
 #include "application/handled_exception.hpp"
 #include "application/hex_text.hpp"
+#include "application/teletext/page_lookup.hpp"
 #include "delivery/json_reply.hpp"
 #include "domain/contract.hpp"
 #include "delivery/server_sent_events.hpp"
@@ -198,10 +199,10 @@ std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& 
         return std::nullopt;
     }
     const std::uint32_t channel = number->value();
-    if (!sessions_.carries(channel)) {
-        const auto code = application::teletext::code_of(TeletextOpenError::absent);
-        write_refusal(*diagnostics_, level_of(TeletextOpenError::absent), channel, code);
-        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, code);
+    if (const auto available = sessions_.availability(channel); !available) {
+        const auto code = application::teletext::code_of(available.error());
+        write_refusal(*diagnostics_, level_of(available.error()), channel, code);
+        JsonReply(response).refuse(status_of(available.error()), code);
         return std::nullopt;
     }
     return channel;
@@ -249,32 +250,15 @@ void TeletextRoutes::list(const httplib::Request& request, httplib::Response& re
     JsonReply(response).document(TeletextDocuments().list(cache.keys(), sequence));
 }
 
-std::optional<application::teletext::TeletextPage> TeletextRoutes::wait_for_page(const application::teletext::TeletextPageCache& cache,
-    const TeletextPageKey& wanted, PageMatch match, std::chrono::milliseconds wait) const
-{
-    const auto lookup = [&] { return match == PageMatch::exact ? cache.find(wanted) : cache.latest(wanted.magazine, wanted.page); };
-    const auto deadline = std::chrono::steady_clock::now() + wait;
-    auto sequence = cache.sequence();
-    auto found = lookup();
-    while (!found.has_value() && !cache.closed()) {
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (remaining <= std::chrono::milliseconds::zero()) { break; }
-        static_cast<void>(cache.wait_for_change(sequence, std::min(remaining, times_.keep_alive)));
-        sequence = cache.sequence();
-        found = lookup();
-    }
-    return found;
-}
-
 void TeletextRoutes::page(const httplib::Request& request, httplib::Response& response) const
 {
-    const PageMatch match = request.matches[3].matched ? PageMatch::exact : PageMatch::latest;
-    const std::optional<std::uint16_t> subcode = match == PageMatch::exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>() : std::optional<std::uint16_t>(0);
+    const auto match = request.matches[3].matched ? application::teletext::TeletextPageMatch::exact : application::teletext::TeletextPageMatch::latest;
+    const std::optional<std::uint16_t> subcode = match == application::teletext::TeletextPageMatch::exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>() : std::optional<std::uint16_t>(0);
     const auto wanted = subcode.has_value() ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
     if (!wanted.has_value()) { return refuse_page(response); }
     const auto admitted = admit(request, response);
     if (!admitted.has_value()) { return; }
-    const auto found = wait_for_page(admitted->lease->cache(), *wanted, match, admitted->wait.duration());
+    const auto found = application::teletext::TeletextPageLookup().find(admitted->lease->cache(), *wanted, match, admitted->wait.duration(), times_.keep_alive);
     if (!found.has_value()) { return refuse_page(response); }
     JsonReply(response).document(*rendered_.page(*found));
 }

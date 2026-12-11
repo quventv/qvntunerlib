@@ -142,6 +142,8 @@ public:
 
 class FixedPids final : public TeletextPidSource {
 public:
+    bool lists(std::uint32_t channel) const override { return pids.contains(channel) || without_teletext.contains(channel); }
+
     std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override
     {
         const auto found = pids.find(channel);
@@ -150,6 +152,8 @@ public:
     }
 
     std::map<std::uint32_t, std::uint16_t> pids{{7, teletext_pid}, {8, teletext_pid}, {9, teletext_pid}};
+    /// @brief Channels the line-up holds that carry no teletext.
+    std::set<std::uint32_t> without_teletext{20};
 };
 
 /// @brief Tells whether a session ended for a reason.

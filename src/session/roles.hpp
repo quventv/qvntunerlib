@@ -23,6 +23,7 @@
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
 #include "application/steady_clock.hpp"
+#include "application/teletext/teletext_sessions.hpp"
 #include "application/tuner_backend.hpp"
 #include "application/wall_clock.hpp"
 
@@ -56,6 +57,8 @@ struct Roles {
     const application::DeviceCapabilityProbe* probe;
     /// @brief Makes the SAT>IP frontends, or null where the session has none.
     const application::SatIpFrontendFactory* satip_frontends;
+    /// @brief The teletext sessions, one for each channel in use.
+    application::teletext::TeletextSessions& teletext;
     /// @brief The logos of the channels.
     application::LogoCatalogue& logos;
     /// @brief The plans a scan may ask.

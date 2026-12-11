@@ -1,5 +1,7 @@
 #include "application/teletext/lineup_teletext_pids.hpp"
 
+#include <algorithm>
+
 #include "domain/service_component.hpp"
 
 namespace qvn::application::teletext {
@@ -17,6 +19,12 @@ public:
 };
 
 } // namespace
+
+bool LineupTeletextPids::lists(std::uint32_t channel) const
+{
+    const auto services = lineup_.services();
+    return std::ranges::any_of(services, [channel](const NumberedService& numbered) { return numbered.number == channel; });
+}
 
 std::optional<std::uint16_t> LineupTeletextPids::pid_of(std::uint32_t channel) const
 {

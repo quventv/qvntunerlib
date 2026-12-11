@@ -32,6 +32,11 @@ class TeletextPidSource {
 public:
     virtual ~TeletextPidSource() = default;
 
+    /// @brief Tells whether the line-up holds a channel.
+    /// @param channel The number the line-up gives the channel.
+    /// @return `true` if it does, whether or not it carries teletext.
+    [[nodiscard]] virtual bool lists(std::uint32_t channel) const = 0;
+
     /// @brief Gets the PID of the teletext of a channel.
     /// @param channel The number the line-up gives the channel.
     /// @return The PID, or nothing when the channel has no teletext or is not known.
@@ -328,10 +333,11 @@ public:
     /// @return The lease, or why the session was not opened.
     [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> acquire(std::uint32_t channel);
 
-    /// @brief Tells whether a channel has a teletext PID, with nothing opened.
+    /// @brief Tells whether a channel can have a teletext session, with nothing opened.
     /// @param channel The channel number.
-    /// @return `true` if the PID source knows one.
-    [[nodiscard]] bool carries(std::uint32_t channel) const { return pids_.pid_of(channel).has_value(); }
+    /// @return Nothing when the channel is in the line-up and has a teletext PID; `TeletextOpenError::unknown_channel` when the line-up holds no such channel,
+    /// `TeletextOpenError::absent` when it holds it and it carries no teletext.
+    [[nodiscard]] std::expected<void, TeletextOpenError> availability(std::uint32_t channel) const;
 
     /// @brief Gets the clock of the sessions.
     /// @return The clock.

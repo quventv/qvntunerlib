@@ -51,12 +51,13 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
           qvn::session::BackendTuners(*backend)),
       streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
+      teletext(streams, teletext_pids, *clock, qvn::application::teletext::TeletextSessionLimits{}, teletext_reports, *diagnostics),
       guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock,
           qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
       log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
-          .satip_frontends = satip_frontends.get(), .logos = logos, .plans = *plans,
+          .satip_frontends = satip_frontends.get(), .teletext = teletext, .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait},
       watcher([this](bool with_devices) { return snapshot(with_devices); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
@@ -103,6 +104,15 @@ std::expected<void, Error> Session::State::start_scan(std::optional<ChosenPlan> 
         return {};
     });
 }
+
+std::expected<qvn::application::teletext::TeletextLease, Error> Session::State::open_teletext(std::uint32_t channel)
+{
+    auto lease = teletext.acquire(channel);
+    if (!lease) { return std::unexpected(qvn::session::ErrorMapping().of(lease.error())); }
+    return std::move(*lease);
+}
+
+Session::State::~State() { teletext_subscriptions.close(); }
 
 std::expected<void, Error> Session::State::start_guide_refresh()
 {

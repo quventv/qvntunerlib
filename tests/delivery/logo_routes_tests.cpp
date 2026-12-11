@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -14,6 +15,7 @@
 #include "application/silent_diagnostics.hpp"
 #include "delivery/logo_routes.hpp"
 #include "delivery/native_api_frontend.hpp"
+#include "loopback_http_peer.hpp"
 #include "delivery/service_routes.hpp"
 #include "memory_logos.hpp"
 #include "native_api_doubles.hpp"
@@ -321,4 +323,76 @@ TEST_CASE("The routes are the ones the contract names and the upload check reads
     CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo/")));
     CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/logo")));
     CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
+}
+namespace {
+
+/// @brief Sends one raw request on its own connection and reads the answer.
+/// @param port The port of the frontend.
+/// @param head The request line and the headers, without the blank line that ends them.
+/// @param body The bytes that follow the headers.
+/// @return Everything the server wrote before it closed or fell silent.
+std::string raw_exchange(std::uint16_t port, const std::string& head, const std::string& body)
+{
+    qvn::testing::LoopbackHttpPeer peer(port);
+    REQUIRE(peer.connected());
+    REQUIRE(peer.send(head + "\r\nHost: localhost\r\nConnection: close\r\n\r\n" + body));
+    return peer.read(std::chrono::seconds(4));
+}
+
+} // namespace
+
+TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
+{
+    Served served;
+    const std::string chunked = "\r\n5\r\nhello\r\n0\r\n\r\n";
+    const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
+
+    for (const std::string& head : {"PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked",
+             "POST /api/v1/scan HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked", "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked\r\nContent-Length: 5"}) {
+        INFO(head);
+        const auto answer = raw_exchange(served.port, head, chunked);
+        CHECK(answer.find("HTTP/1.1 411") != std::string::npos);
+        CHECK(answer.find(R"({"code":"request.length_required"})") != std::string::npos);
+    }
+    CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+}
+
+TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
+{
+    Served served;
+    const auto image = png(40);
+    const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 10";
+
+    const auto answer = raw_exchange(served.port, head, image);
+
+    CHECK(answer.find("HTTP/1.1 200") != std::string::npos);
+    CHECK(served.logos.info({8572, 203, ServiceId(1551)})->size == 10);
+}
+
+TEST_CASE("A declared length longer than the body keeps the logo as it was", "[delivery][logo][framing]")
+{
+    Served served;
+    const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 300";
+
+    const auto answer = raw_exchange(served.port, head, png(40));
+
+    CHECK(answer.find("HTTP/1.1 200") == std::string::npos);
+    CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+}
+
+TEST_CASE("A declared length over the limit is refused from the headers, with the body never sent", "[delivery][logo][framing]")
+{
+    Served served;
+    const std::string auth = "Authorization: Bearer " + std::string(secret);
+
+    const auto image = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: 262145", "");
+    CHECK(image.find("HTTP/1.1 413") != std::string::npos);
+    CHECK(image.find(R"({"code":"logo.too_large"})") != std::string::npos);
+    const auto scan = raw_exchange(served.port, "POST /api/v1/scan HTTP/1.1\r\n" + auth + "\r\nContent-Length: 65537", "");
+    CHECK(scan.find("HTTP/1.1 413") != std::string::npos);
+    const auto number = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: 99999999999999999999999", "");
+    CHECK(number.find("HTTP/1.1 413") != std::string::npos);
+    const auto garbled = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: ten", "");
+    CHECK(garbled.find("HTTP/1.1 2") == std::string::npos);
+    CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
 }

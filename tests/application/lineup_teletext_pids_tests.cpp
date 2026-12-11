@@ -54,6 +54,12 @@ TEST_CASE("The teletext of a channel is the first teletext stream its programme 
     CHECK_FALSE(pids.pid_of(10).has_value());
     CHECK_FALSE(pids.pid_of(11).has_value());
     CHECK_FALSE(pids.pid_of(0).has_value());
+    CHECK(pids.lists(7));
+    CHECK(pids.lists(8));
+    CHECK(pids.lists(9));
+    CHECK(pids.lists(10));
+    CHECK_FALSE(pids.lists(11));
+    CHECK_FALSE(pids.lists(0));
 }
 
 TEST_CASE("An empty line-up has the teletext of no channel", "[teletext][lineup]")
@@ -61,6 +67,7 @@ TEST_CASE("An empty line-up has the teletext of no channel", "[teletext][lineup]
     const FixedLineup lineup({});
 
     CHECK_FALSE(LineupTeletextPids(lineup).pid_of(1).has_value());
+    CHECK_FALSE(LineupTeletextPids(lineup).lists(1));
 }
 
 TEST_CASE("The report of an ended session is one debug line with what the decoder counted", "[teletext][report]")
