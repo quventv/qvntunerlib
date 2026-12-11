@@ -412,12 +412,43 @@ TEST_CASE("USB inventory names the tuner with the systems it receives, also whil
     const auto& described_idle = qvn::testing::present(*idle);
     const auto& described_busy = qvn::testing::present(*busy);
     CHECK(described_idle.name == "Demodulator");
+    CHECK(described_idle.link == application::DeviceLink::usb);
+    CHECK(described_busy.link == application::DeviceLink::usb);
     CHECK(described_idle.systems == std::vector<std::string>{"DVB-T", "DVB-C"});
     CHECK(described_busy.name == "Demodulator");
     CHECK(described_busy.systems == std::vector<std::string>{"DVB-T2", "DVB-C"});
     REQUIRE_FALSE(unnamed);
     CHECK(unnamed.error() == application::TunerError::failed);
 }
+TEST_CASE("The USB inventory says a device is on USB with its identifiers, and that only tuner zero is made on it")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"DVBC\"],\"state\":\"idle\","
+                           "\"capabilities\":{\"usb\":{\"vendor\":\"2040\",\"product\":\"8268\"},\"driver\":\"si2168\","
+                           "\"frequency_hz\":{\"min\":48000000,\"max\":870000000},\"symbol_rate\":null,\"multiple_plp\":true,\"fec_auto\":true}}\n");
+        fake.close(control);
+    });
+    const adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 500ms});
+    const auto inventory = backend.inventory();
+    const auto listed = inventory->list();
+    peer.join();
+
+    REQUIRE(listed);
+    REQUIRE(listed->size() == 1);
+    CHECK(listed->front().link == application::DeviceLink::usb);
+    CHECK(listed->front().vendor_id == std::uint16_t{0x2040});
+    CHECK(listed->front().product_id == std::uint16_t{0x8268});
+    CHECK(inventory->device_of_tuner(0, *listed) == std::optional<std::size_t>{0});
+    CHECK_FALSE(inventory->device_of_tuner(1, *listed));
+    CHECK_FALSE(inventory->device_of_tuner(0, std::span<const application::TunerDevice>{}));
+}
+
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")
 {
     testing::FakeBridge peer;

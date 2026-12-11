@@ -1,5 +1,8 @@
 #include "adapters/usbhost/usbhost_backend.hpp"
 
+#include <cstddef>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -22,6 +25,14 @@ public:
             return std::vector<application::TunerDevice>{std::move(**device)};
         }
         return {};
+    }
+
+    /// @inheritdoc
+    /// @details A bridge serves one tuner of one device, so only tuner zero is made on a device, the one the listing holds.
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const override
+    {
+        if (tuner != 0 || listed.empty()) { return std::nullopt; }
+        return 0;
     }
 
 private:

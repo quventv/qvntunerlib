@@ -701,6 +701,8 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
         received.emplace_back(application::code_of(system));
     }
     application::TunerDevice device{(**description).name, "", std::move(received)};
+    // Every device a bridge serves is on a USB bus, whatever else it says of itself.
+    device.link = application::DeviceLink::usb;
     if (const auto& capabilities = (**description).capabilities) {
         device.vendor_id = capabilities->vendor_id;
         device.product_id = capabilities->product_id;
