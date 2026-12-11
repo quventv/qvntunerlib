@@ -514,30 +514,38 @@ TEST_CASE("The USB inventory says a device is on USB with its identifiers, and t
     CHECK_FALSE(inventory->device_of_tuner(0, std::span<const application::TunerDevice>{}));
 }
 
-TEST_CASE("The USB identity is the serial number, else the bus and the ports, else nothing, and a member that is not well formed is left out")
+TEST_CASE("The USB identity is the model and the serial number, else the bus and the ports, else nothing, and a member that is not well formed is left out", "[usbhost][identity]")
 {
-    const std::array<std::string_view, 6> usb_members{
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,3],\"serial\":null}",
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,3],\"serial\":\"A1B2\"}",
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":1,\"port_path\":null,\"serial\":null}",
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,300],\"serial\":\"\"}",
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":\"2\",\"port_path\":[1,3],\"serial\":7}",
-        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":3,\"port_path\":[1,2,3,4,5,6,7,8],\"serial\":null}"};
+    struct Described {
+        std::string_view usb;
+        std::string_view identity;
+    };
+    const std::array<Described, 10> cases{{
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":null})", "usb:2-1.3"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1B2"})", "usb:2040:8268:A1B2"},
+        {R"({"vendor":"2040","product":"8268","bus":1,"port_path":null,"serial":null})", ""},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,300],"serial":""})", ""},
+        {R"({"vendor":"2040","product":"8268","bus":"2","port_path":[1,3],"serial":7})", ""},
+        {R"({"vendor":"2040","product":"8268","bus":3,"port_path":[1,2,3,4,5,6,7,8],"serial":null})", ""},
+        {R"({"vendor":"2040","product":"8268","bus":3,"port_path":[1,2,3,4,5,6,7],"serial":null})", "usb:3-1.2.3.4.5.6.7"},
+        {R"({"vendor":"0fe9","product":"00a1","bus":2,"port_path":[1],"serial":"A1B2"})", "usb:0fe9:00a1:A1B2"},
+        {R"({"vendor":null,"product":"8268","bus":2,"port_path":[1],"serial":"A1B2"})", "usb:A1B2"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1B2","extra":1})", "usb:2040:8268:A1B2"}}};
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
-        for (const std::string_view usb : usb_members) {
+        for (const Described& each : cases) {
             const auto control = fake.accept();
             static_cast<void>(fake.line(control));
             fake.send(control, std::string(greeting));
             static_cast<void>(fake.line(control));
-            fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\",\"capabilities\":{\"usb\":" + std::string(usb) + "}}\n");
+            fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\",\"capabilities\":{\"usb\":" + std::string(each.usb) + "}}\n");
             fake.close(control);
         }
     });
     const adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 500ms});
     std::vector<std::string> identities;
-    for (std::size_t each = 0; each < usb_members.size(); ++each) {
+    for (std::size_t at = 0; at < cases.size(); ++at) {
         const auto listed = backend.inventory()->list();
         REQUIRE(listed);
         REQUIRE(listed->size() == 1);
@@ -545,7 +553,13 @@ TEST_CASE("The USB identity is the serial number, else the bus and the ports, el
     }
     peer.join();
 
-    CHECK(identities == std::vector<std::string>{"usb:2-1.3", "usb:2040:8268:A1B2", "", "", "", ""});
+    for (std::size_t at = 0; at < cases.size(); ++at) {
+        INFO("case " << at);
+        CHECK(identities[at] == cases[at].identity);
+    }
+    // The model tells serials apart; the port does not.
+    CHECK(identities[1] != identities[7]);
+    CHECK(identities[1] == identities[9]);
 }
 
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")
