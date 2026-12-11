@@ -66,6 +66,8 @@ struct SignalReading {
     std::optional<SignalMeasure> noise_ratio;
     /// @brief The driver-reported fraction of successfully extracted data, when available.
     std::optional<SignalMeasure> quality{};
+    /// @brief Whether a signal probe holds the tuner, which the board does not know and a decorator of the readings sets.
+    bool probe = false;
 };
 
 /// @brief Reads the signal state of a set of tuners without changing it.

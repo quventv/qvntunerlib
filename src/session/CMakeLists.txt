@@ -1,6 +1,8 @@
 find_package(spdlog CONFIG REQUIRED)
 
 add_library(qvn_session STATIC
+    activity.cpp
+    activity_watcher.cpp
     backend_catalogue.cpp
     channel_identity.cpp
     channel_stream.cpp
@@ -14,6 +16,7 @@ add_library(qvn_session STATIC
     session_access.cpp
     session_state.cpp
     stream_registry.cpp
+    subscription.cpp
     value_mapping.cpp
     version.cpp)
 add_library(qvn::session ALIAS qvn_session)

@@ -60,9 +60,9 @@
     { "name": "quality without a noise ratio", "tuners": [ { "open": true, "locked": true, "strength": null, "noiseRatio": null, "quality": { "value": 65, "unit": "percent" } } ], "body": "[{\"tuner\":0,\"open\":true,\"locked\":true,\"strength\":null,\"noiseRatio\":null,\"quality\":{\"value\":65,\"unit\":\"percent\"}}]" }
   ],
   "devices": [
-    { "name": "identified USB tuner", "devices": [ { "name": "USB receiver", "detail": "", "systems": ["DVB-T"], "vendorId": "2040", "productId": "0265" } ], "body": "[{\"name\":\"USB receiver\",\"detail\":\"\",\"systems\":[\"DVB-T\"],\"vendorId\":\"2040\",\"productId\":\"0265\"}]" },
+    { "name": "identified USB tuner", "devices": [ { "name": "USB receiver", "detail": "", "systems": ["DVB-T"], "vendorId": "2040", "productId": "0265" } ], "body": "[{\"name\":\"USB receiver\",\"detail\":\"\",\"systems\":[\"DVB-T\"],\"vendorId\":\"2040\",\"productId\":\"0265\",\"state\":\"ready\",\"connection\":\"unknown\"}]" },
     { "name": "no tuner", "devices": [], "body": "[]" },
-    { "name": "a stick with two receivers", "devices": [ { "name": "Hauppauge WinTV-soloHD DVBT Tuner", "detail": "", "systems": ["DVB-T", "DVB-T2"] }, { "name": "Hauppauge WinTV-soloHD DVBC Tuner", "detail": "", "systems": ["DVB-C"] } ], "body": "[{\"name\":\"Hauppauge WinTV-soloHD DVBT Tuner\",\"detail\":\"\",\"systems\":[\"DVB-T\",\"DVB-T2\"],\"vendorId\":null,\"productId\":null},{\"name\":\"Hauppauge WinTV-soloHD DVBC Tuner\",\"detail\":\"\",\"systems\":[\"DVB-C\"],\"vendorId\":null,\"productId\":null}]" }
+    { "name": "a stick with two receivers", "devices": [ { "name": "Hauppauge WinTV-soloHD DVBT Tuner", "detail": "", "systems": ["DVB-T", "DVB-T2"] }, { "name": "Hauppauge WinTV-soloHD DVBC Tuner", "detail": "", "systems": ["DVB-C"] } ], "body": "[{\"name\":\"Hauppauge WinTV-soloHD DVBT Tuner\",\"detail\":\"\",\"systems\":[\"DVB-T\",\"DVB-T2\"],\"vendorId\":null,\"productId\":null,\"state\":\"ready\",\"connection\":\"unknown\"},{\"name\":\"Hauppauge WinTV-soloHD DVBC Tuner\",\"detail\":\"\",\"systems\":[\"DVB-C\"],\"vendorId\":null,\"productId\":null,\"state\":\"ready\",\"connection\":\"unknown\"}]" }
   ],
   "lineup": [
     { "name": "an empty line-up", "channels": [], "body": "[]" },

@@ -1,0 +1,93 @@
+{
+  "api": 1,
+  "validSelections": [
+    {"text": "video", "canonical": "video"},
+    {"text": "video,audio:ita,subtitle:eng,teletext,data", "canonical": "video,audio:ita,subtitle:eng,teletext,data"},
+    {"text": "audio@0x0101", "canonical": "audio@0x0101"},
+    {"text": "audio:ita@257", "canonical": "audio:ita@0x0101"},
+    {"text": "data@0x10", "canonical": "data@0x0010"},
+    {"text": "data@0x1ffe", "canonical": "data@0x1ffe"},
+    {"text": "audio:ita,audio:eng", "canonical": "audio:ita,audio:eng"},
+    {"text": "audio,audio:ita", "canonical": "audio,audio:ita"}
+  ],
+  "invalidSelections": [
+    {"name": "empty", "text": ""},
+    {"name": "an empty entry", "text": "video,"},
+    {"name": "a leading comma", "text": ",video"},
+    {"name": "a space", "text": "video, audio"},
+    {"name": "an unknown kind", "text": "sound"},
+    {"name": "a kind in capitals", "text": "Video"},
+    {"name": "a language in capitals", "text": "audio:ITA"},
+    {"name": "a language of two letters", "text": "audio:it"},
+    {"name": "a language of four letters", "text": "audio:ital"},
+    {"name": "a language with video", "text": "video:ita"},
+    {"name": "a language with data", "text": "data:ita"},
+    {"name": "two languages", "text": "audio:ita:eng"},
+    {"name": "an identifier below the range", "text": "audio@0x000f"},
+    {"name": "an identifier above the range", "text": "audio@0x1fff"},
+    {"name": "an identifier too large for sixteen bits", "text": "audio@65536"},
+    {"name": "an identifier that is no number", "text": "audio@abc"},
+    {"name": "an identifier with no digits", "text": "audio@"},
+    {"name": "a negative identifier", "text": "audio@-1"},
+    {"name": "a repeated entry", "text": "audio:ita,audio:ita"},
+    {"name": "a repeated entry spelled two ways", "text": "audio@257,audio@0x0101"},
+    {"name": "seventeen entries", "text": "video,audio,subtitle,teletext,data,audio:ita,audio:eng,audio:fra,audio:deu,audio:spa,subtitle:ita,subtitle:eng,subtitle:fra,subtitle:deu,subtitle:spa,teletext:ita,teletext:eng"},
+    {"name": "a control character", "text": "video\u0000"}
+  ],
+  "sixteenEntries": "video,audio,subtitle,teletext,data,audio:ita,audio:eng,audio:fra,audio:deu,audio:spa,subtitle:ita,subtitle:eng,subtitle:fra,subtitle:deu,subtitle:spa,teletext:ita",
+  "refusals": [
+    {"name": "an empty list on the stream of a channel", "path": "/auto/v1?components=", "status": 400, "body": "{\"code\":\"stream.invalid_components\"}", "tunerTaken": false},
+    {"name": "an unknown kind on the stream of a channel", "path": "/auto/v1?components=sound", "status": 400, "body": "{\"code\":\"stream.invalid_components\"}", "tunerTaken": false},
+    {"name": "a bad list on the stream of a lease", "path": "/auto/v1?lease=0123456789abcdef0123456789abcdef&components=audio:IT", "status": 400, "body": "{\"code\":\"stream.invalid_components\"}", "tunerTaken": false},
+    {"name": "the parameter given twice", "path": "/auto/v1?components=video&components=audio", "status": 400, "body": "{\"code\":\"stream.invalid_components\"}", "tunerTaken": false}
+  ],
+  "source": {
+    "name": "one programme of six components, the clock on the video",
+    "pcr": 256,
+    "components": [
+      {"pid": 256, "kind": "video"},
+      {"pid": 257, "kind": "audio", "language": "ita"},
+      {"pid": 258, "kind": "audio", "language": "eng"},
+      {"pid": 259, "kind": "subtitle", "language": "ita"},
+      {"pid": 260, "kind": "teletext", "language": "ita"},
+      {"pid": 261, "kind": "data"}
+    ]
+  },
+  "filter": [
+    {"name": "no selection carries everything", "selection": "", "kept": [256, 257, 258, 259, 260, 261], "clockOnly": false},
+    {"name": "one language of the audio leaves the clock alone on the video pid", "selection": "audio:eng", "kept": [258], "clockOnly": true},
+    {"name": "the video and one audio", "selection": "video,audio:ita", "kept": [256, 257], "clockOnly": false},
+    {"name": "a language nothing carries is no error", "selection": "audio:fra", "kept": [], "clockOnly": true},
+    {"name": "everything but the video and the audio", "selection": "subtitle,teletext,data", "kept": [259, 260, 261], "clockOnly": true},
+    {"name": "an identifier picks one component", "selection": "audio@258", "kept": [258], "clockOnly": true},
+    {"name": "language and identifier must both match", "selection": "audio:ita@258", "kept": [], "clockOnly": true},
+    {"name": "selectors that overlap keep each component once", "selection": "audio,audio:ita", "kept": [257, 258], "clockOnly": true},
+    {"name": "a kind with the identifier of another kind picks nothing", "selection": "video@257", "kept": [], "clockOnly": true}
+  ],
+  "tables": {
+    "alwaysDelivered": ["the table of programmes naming the service alone", "the rewritten map of the programme", "the packets of the clock"],
+    "rewrittenMapListsOnly": "the components kept, in the order of the source map",
+    "versionChangesWhen": "the list of components the map names changes",
+    "versionKeptWhen": "the source map changes in a way that leaves the kept list as it was"
+  },
+  "mapChange": {
+    "name": "the source changes its map while a stream is open",
+    "selection": "audio:ita",
+    "before": {"pcr": 256, "components": [{"pid": 256, "kind": "video"}, {"pid": 257, "kind": "audio", "language": "ita"}]},
+    "after": {"pcr": 512, "components": [{"pid": 512, "kind": "video"}, {"pid": 513, "kind": "audio", "language": "ita"}, {"pid": 514, "kind": "audio", "language": "eng"}]},
+    "listedBefore": [257],
+    "listedAfter": [513],
+    "clockOnlyAfter": true
+  },
+  "sharing": {
+    "name": "two viewers of one multiplex with different selections use one tuner",
+    "viewers": [{"selection": "audio:ita", "kept": [257]}, {"selection": "audio:eng", "kept": [258]}],
+    "tunersUsed": 1
+  },
+  "removeVideo": {
+    "name": "a selection that drops the video still carries a clock that decoders can follow",
+    "selection": "audio:ita",
+    "clockPid": 256,
+    "clockPacketsHave": ["the adaptation field with the clock", "no payload"]
+  }
+}

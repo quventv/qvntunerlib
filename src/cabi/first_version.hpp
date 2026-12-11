@@ -90,6 +90,52 @@ struct FirstVersion<qvn_plan_info> {
 template <>
 struct FirstVersion<qvn_logo_info> {
     static constexpr std::size_t size = 40;
+/// @brief The size of `qvn_device` in the first version: the end of `detail`.
+template <>
+struct FirstVersion<qvn_device> {
+    static constexpr std::size_t size = 48;
+};
+
+/// @brief The size of `qvn_tuner` in the first version: the end of `continuity_errors`.
+template <>
+struct FirstVersion<qvn_tuner> {
+    static constexpr std::size_t size = 72;
+};
+
+/// @brief The size of `qvn_lease_info` in the first version: the end of `id`.
+template <>
+struct FirstVersion<qvn_lease_info> {
+    static constexpr std::size_t size = 24;
+};
+
+/// @brief The size of `qvn_health` in the first version: the end of `log_failures`.
+template <>
+struct FirstVersion<qvn_health> {
+    static constexpr std::size_t size = 24;
+};
+
+/// @brief The size of `qvn_component_selector` in the first version: the end of `language`.
+template <>
+struct FirstVersion<qvn_component_selector> {
+    static constexpr std::size_t size = 24;
+};
+
+/// @brief The size of `qvn_open_options` in the first version: the end of `selectors`.
+template <>
+struct FirstVersion<qvn_open_options> {
+    static constexpr std::size_t size = 24;
+};
+
+/// @brief The size of `qvn_server_options` in the first version: the end of `discovery_address`.
+template <>
+struct FirstVersion<qvn_server_options> {
+    static constexpr std::size_t size = 64;
+};
+
+/// @brief The size of `qvn_event_callbacks` in the first version: the end of `on_ended`.
+template <>
+struct FirstVersion<qvn_event_callbacks> {
+    static constexpr std::size_t size = 80;
 };
 
 /// @brief Gets where a structure of the first version ends, from its last field.
@@ -117,4 +163,12 @@ static_assert(FirstVersion<qvn_guide_refresh_status>::size == end_after<qvn_guid
 static_assert(FirstVersion<qvn_signal_reading>::size == end_after<qvn_signal_reading>(offsetof(qvn_signal_reading, quality), sizeof(qvn_signal_reading::quality)));
 static_assert(FirstVersion<qvn_plan_info>::size == end_after<qvn_plan_info>(offsetof(qvn_plan_info, title), sizeof(qvn_plan_info::title)));
 static_assert(FirstVersion<qvn_logo_info>::size == end_after<qvn_logo_info>(offsetof(qvn_logo_info, bytes), sizeof(qvn_logo_info::bytes)));
+static_assert(FirstVersion<qvn_device>::size == end_after<qvn_device>(offsetof(qvn_device, detail), sizeof(qvn_device::detail)));
+static_assert(FirstVersion<qvn_tuner>::size == end_after<qvn_tuner>(offsetof(qvn_tuner, continuity_errors), sizeof(qvn_tuner::continuity_errors)));
+static_assert(FirstVersion<qvn_lease_info>::size == end_after<qvn_lease_info>(offsetof(qvn_lease_info, id), sizeof(qvn_lease_info::id)));
+static_assert(FirstVersion<qvn_health>::size == end_after<qvn_health>(offsetof(qvn_health, log_failures), sizeof(qvn_health::log_failures)));
+static_assert(FirstVersion<qvn_component_selector>::size == end_after<qvn_component_selector>(offsetof(qvn_component_selector, language), sizeof(qvn_component_selector::language)));
+static_assert(FirstVersion<qvn_open_options>::size == end_after<qvn_open_options>(offsetof(qvn_open_options, selectors), sizeof(qvn_open_options::selectors)));
+static_assert(FirstVersion<qvn_server_options>::size == end_after<qvn_server_options>(offsetof(qvn_server_options, discovery_address), sizeof(qvn_server_options::discovery_address)));
+static_assert(FirstVersion<qvn_event_callbacks>::size == end_after<qvn_event_callbacks>(offsetof(qvn_event_callbacks, on_ended), sizeof(qvn_event_callbacks::on_ended)));
 } // namespace qvn::cabi

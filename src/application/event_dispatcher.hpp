@@ -1,0 +1,468 @@
+#pragma once
+
+#include <algorithm>
+#include <concepts>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <expected>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "application/diagnostics.hpp"
+
+namespace qvn::application {
+
+/// @brief Receives the events of one subscription.
+/// @details A receiver is called from the thread of the dispatcher that serves it, never from two threads at once for one
+/// subscription. It may call back into the library and may cancel its own subscription.
+/// @tparam TEvent The type of event.
+template <class TEvent>
+class EventReceiver {
+public:
+    /// @brief Destroys the receiver.
+    virtual ~EventReceiver() = default;
+
+    /// @brief Receives one event.
+    /// @param event The event, valid during the call only.
+    virtual void deliver(const TEvent& event) noexcept = 0;
+
+protected:
+    /// @brief Only a derived class makes a receiver.
+    EventReceiver() = default;
+    /// @brief Makes a receiver as a copy of another, for a derived class.
+    /// @param other The receiver to copy.
+    EventReceiver(const EventReceiver& other) = default;
+    /// @brief Copies another receiver into this one, for a derived class.
+    /// @param other The receiver to copy.
+    /// @return This receiver.
+    EventReceiver& operator=(const EventReceiver& other) = default;
+};
+
+/// @brief Names what a kind of event needs to know of its values to be queued: which pending value a newer one replaces, how the
+/// numbering is written into a value, and the two values the queue makes itself.
+/// @tparam Policy The class that states it.
+/// @tparam TEvent The type of event.
+template <class Policy, class TEvent>
+concept EventPolicy = requires(TEvent& event, const TEvent& older, const TEvent& newer, std::uint64_t number) {
+    /// @brief Whether `newer` makes the pending `older` obsolete: the same subject, and `older` states progress and no fact.
+    { Policy::replaces(older, newer) } noexcept -> std::same_as<bool>;
+    /// @brief Writes the number of the event into it.
+    { Policy::stamp(event, number) } noexcept;
+    /// @brief Makes the event that says how many were lost, with its number.
+    { Policy::missed(number, number) } -> std::same_as<TEvent>;
+    /// @brief Makes the event that says that none follows, with its number.
+    { Policy::ended(number) } -> std::same_as<TEvent>;
+    /// @brief Gives the events a value stands for when it says that events were lost, and nothing for any other value.
+    { Policy::missed_count(older) } noexcept -> std::same_as<std::optional<std::uint64_t>>;
+};
+
+/// @brief Holds the events of one subscription that wait to be delivered: the queue and its rules, with no thread.
+/// @details A newer event replaces the pending ones it makes obsolete and goes to the end of the queue. When the queue is full it
+/// is emptied and one event that says how many were lost takes its place; an overflow while such an event waits adds to it. The end
+/// of the subscription is queued past the capacity, once, and nothing is accepted after it. Every event the queue makes or accepts
+/// takes the next number, so a gap between two numbers delivered counts the events replaced.
+/// @tparam TEvent The type of event.
+/// @tparam Policy The rules of the kind of event.
+template <class TEvent, EventPolicy<TEvent> Policy>
+class EventQueue {
+public:
+    /// @brief Makes an empty queue.
+    /// @param capacity The events it holds before it overflows; at least one.
+    explicit EventQueue(std::size_t capacity) : capacity_(std::max<std::size_t>(capacity, 1)) {}
+
+    /// @brief Accepts an event.
+    /// @param event The event; its number is written into it.
+    /// @return True when the queue overflowed and was emptied; false otherwise, also when the event was dropped for the end.
+    bool offer(TEvent event)
+    {
+        if (ended_) { return false; }
+        Policy::stamp(event, next_++);
+        std::erase_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); });
+        if (queue_.size() < capacity_) {
+            queue_.push_back(std::move(event));
+            return false;
+        }
+        std::uint64_t lost = 1;
+        for (const TEvent& pending : queue_) { lost += Policy::missed_count(pending).value_or(1); }
+        queue_.clear();
+        queue_.push_back(Policy::missed(lost, next_++));
+        return true;
+    }
+
+    /// @brief Queues the end of the subscription behind what waits.
+    /// @return True when it was queued; false when it already was.
+    bool end()
+    {
+        if (ended_) { return false; }
+        ended_ = true;
+        queue_.push_back(Policy::ended(next_++));
+        return true;
+    }
+
+    /// @brief Takes the event that waits longest.
+    /// @return The event, or nothing when none waits.
+    [[nodiscard]] std::optional<TEvent> take()
+    {
+        if (queue_.empty()) { return std::nullopt; }
+        std::optional<TEvent> event(std::move(queue_.front()));
+        queue_.pop_front();
+        return event;
+    }
+
+    /// @brief Drops every event that waits.
+    void clear() noexcept { queue_.clear(); }
+
+    /// @brief Tells whether no event waits.
+    /// @return True when none does.
+    [[nodiscard]] bool empty() const noexcept { return queue_.empty(); }
+
+    /// @brief Tells whether the end was queued.
+    /// @return True when it was.
+    [[nodiscard]] bool ended() const noexcept { return ended_; }
+
+    /// @brief Gets the number of events that wait.
+    /// @return The number.
+    [[nodiscard]] std::size_t size() const noexcept { return queue_.size(); }
+
+private:
+    std::size_t capacity_;
+    std::deque<TEvent> queue_;
+    std::uint64_t next_ = 1;
+    bool ended_ = false;
+};
+
+/// @brief Starts the thread that runs a body; a test replaces it with one that fails.
+using ThreadLauncher = std::function<std::thread(std::function<void()>)>;
+
+/// @brief Starts a thread of the system.
+/// @param body What the thread runs.
+/// @return The thread.
+/// @exception std::system_error The system refused a thread.
+[[nodiscard]] inline std::thread launch_system_thread(std::function<void()> body) { return std::thread(std::move(body)); }
+
+/// @brief What a subscription offers its holder, whatever kind of event it delivers.
+/// @details The public subscription is one type for the events of a session and the pages of a teletext channel, whose dispatchers
+/// are instances of one template for different events; this base lets it hold either without being a template itself.
+class Subscribed {
+public:
+    /// @brief Destroys the subscription, which cancels it.
+    virtual ~Subscribed() = default;
+
+    /// @brief Disconnects the receiver.
+    /// @details Called from another thread than the delivery one, it returns after the delivery under way has returned; called from
+    /// the receiver, it returns at once and no call follows the one under way. Cancelling twice is not an error.
+    virtual void cancel() noexcept = 0;
+
+    /// @brief Tells whether the receiver may still be called.
+    /// @return False once the subscription was cancelled or delivered its end.
+    [[nodiscard]] virtual bool active() const noexcept = 0;
+
+protected:
+    /// @brief Only a derived class makes a subscription.
+    Subscribed() = default;
+    /// @brief Makes a subscription as a copy of another, for a derived class.
+    /// @param other The subscription to copy.
+    Subscribed(const Subscribed& other) = default;
+    /// @brief Copies another subscription into this one, for a derived class.
+    /// @param other The subscription to copy.
+    /// @return This subscription.
+    Subscribed& operator=(const Subscribed& other) = default;
+};
+
+/// @brief Delivers the events of one subscription to its receiver from a thread of its own, in order.
+/// @details The state the thread uses is held apart and shared with it, so a receiver may destroy the dispatcher that serves it:
+/// the thread, which cannot join itself, is detached and ends once the call under way returns. The receiver is called with no lock held.
+/// @tparam TEvent The type of event.
+/// @tparam Policy The rules of the kind of event.
+template <class TEvent, EventPolicy<TEvent> Policy>
+class EventDispatcher final : public Subscribed {
+public:
+    /// @brief The receiver of the events.
+    using Receiver = EventReceiver<TEvent>;
+
+    /// @brief Starts the thread that delivers.
+    /// @param receiver Where the events go; it is held until the subscription ends. A null receiver makes a subscription that is not active.
+    /// @param diagnostics Takes the lines about the subscription; not null.
+    /// @param capacity The events the queue holds before it overflows.
+    /// @param launcher Starts the thread; a thread that cannot be made leaves a dispatcher that is not active, which `started` tells.
+    EventDispatcher(std::shared_ptr<Receiver> receiver, std::shared_ptr<Diagnostics> diagnostics, std::size_t capacity,
+        const ThreadLauncher& launcher = launch_system_thread)
+        : core_(std::make_shared<Core>(std::move(receiver), std::move(diagnostics), capacity))
+    {
+        if (core_->receiver == nullptr) {
+            core_->cancelled = true;
+            return;
+        }
+        try {
+            worker_ = launcher([core = core_] { run(*core); });
+            started_ = true;
+        } catch (...) {
+            core_->cancelled = true;
+            core_->diagnostics->warning("events.thread", "The thread of a subscription could not be made.");
+        }
+    }
+
+    EventDispatcher(const EventDispatcher&) = delete;
+    EventDispatcher& operator=(const EventDispatcher&) = delete;
+
+    /// @brief Cancels the subscription and waits for the thread, which a receiver that destroys its own subscription leaves to end alone.
+    ~EventDispatcher() override
+    {
+        cancel();
+        if (!worker_.joinable()) { return; }
+        if (worker_.get_id() == std::this_thread::get_id()) {
+            worker_.detach();
+        } else {
+            worker_.join();
+        }
+    }
+
+    /// @brief Tells whether the thread of the subscription was made.
+    /// @return False for a subscription with no receiver or one whose thread the system refused.
+    [[nodiscard]] bool started() const noexcept { return started_; }
+
+    /// @brief Hands an event to the subscription.
+    /// @param event The event.
+    /// @exception std::bad_alloc The queue could not grow.
+    void offer(TEvent event)
+    {
+        bool overflowed = false;
+        {
+            const std::scoped_lock lock(core_->mutex);
+            if (core_->cancelled) { return; }
+            overflowed = core_->queue.offer(std::move(event));
+            core_->wake.notify_one();
+        }
+        if (overflowed) { core_->diagnostics->warning("events.lagged", "A subscription fell behind and its queue was emptied."); }
+    }
+
+    /// @brief Queues the end of the subscription behind what waits, once, and lets the thread finish after delivering it.
+    void end() noexcept
+    {
+        const std::scoped_lock lock(core_->mutex);
+        if (core_->cancelled) { return; }
+        try {
+            if (core_->queue.end()) { core_->wake.notify_one(); }
+        } catch (...) {
+            core_->cancelled = true;
+            core_->wake.notify_all();
+            core_->diagnostics->error("events.end_fault", "The end of a subscription could not be queued; the subscription was cancelled.");
+        }
+    }
+
+    /// @brief Waits until the receiver was given the end, or the subscription was cancelled and no delivery is under way.
+    /// @details Called from the receiver it returns at once, since the receiver cannot wait for itself.
+    void wait_until_finished() noexcept
+    {
+        std::unique_lock lock(core_->mutex);
+        if (core_->worker == std::this_thread::get_id()) { return; }
+        core_->idle.wait(lock, [&] { return core_->finished || (core_->cancelled && !core_->delivering); });
+    }
+
+    /// @inheritdoc
+    void cancel() noexcept override
+    {
+        std::unique_lock lock(core_->mutex);
+        core_->cancelled = true;
+        core_->wake.notify_all();
+        if (core_->worker == std::this_thread::get_id()) { return; }
+        core_->idle.wait(lock, [&] { return !core_->delivering; });
+    }
+
+    /// @inheritdoc
+    [[nodiscard]] bool active() const noexcept override
+    {
+        const std::scoped_lock lock(core_->mutex);
+        return !core_->cancelled && !core_->finished;
+    }
+
+private:
+    /// @brief What the thread and the dispatcher share.
+    struct Core {
+        Core(std::shared_ptr<Receiver> to, std::shared_ptr<Diagnostics> port, std::size_t capacity)
+            : receiver(std::move(to)), diagnostics(std::move(port)), queue(capacity) {}
+
+        std::mutex mutex;
+        std::condition_variable wake;
+        std::condition_variable idle;
+        std::shared_ptr<Receiver> receiver;
+        std::shared_ptr<Diagnostics> diagnostics;
+        EventQueue<TEvent, Policy> queue;
+        std::thread::id worker{};
+        bool cancelled = false;
+        bool finished = false;
+        bool delivering = false;
+    };
+
+    static void run(Core& core)
+    {
+        std::unique_lock lock(core.mutex);
+        core.worker = std::this_thread::get_id();
+        while (true) {
+            core.wake.wait(lock, [&] { return core.cancelled || !core.queue.empty(); });
+            if (core.cancelled) { break; }
+            std::optional<TEvent> event = core.queue.take();
+            if (!event.has_value()) { continue; }
+            const bool last = core.queue.ended() && core.queue.empty();
+            core.delivering = true;
+            const std::shared_ptr<Receiver> receiver = core.receiver;
+            lock.unlock();
+            receiver->deliver(*event);
+            lock.lock();
+            core.delivering = false;
+            core.idle.notify_all();
+            if (last) { break; }
+        }
+        core.finished = true;
+        std::shared_ptr<Receiver> released = std::move(core.receiver);
+        core.idle.notify_all();
+        lock.unlock();
+        released.reset();
+    }
+
+    std::shared_ptr<Core> core_;
+    std::thread worker_;
+    bool started_ = false;
+};
+
+/// @brief Names why a subscription was refused.
+enum class SubscribeRefusal {
+    /// @brief The bus serves the most subscriptions it allows.
+    full,
+    /// @brief The bus was closed.
+    closed,
+    /// @brief The thread of the subscription could not be made.
+    unavailable,
+};
+
+/// @brief Offers each event to the subscriptions that want it, up to a limit.
+/// @details A subscription chooses the events it takes with a filter, applied before an event is queued, so an event it does not
+/// take makes no number for it. The bus holds no subscription: whoever subscribed owns the dispatcher, and one that is destroyed
+/// leaves the bus at once. Publishing takes the lock of the bus and then, briefly, that of one dispatcher; no receiver is called
+/// under either.
+/// @tparam TEvent The type of event.
+/// @tparam Policy The rules of the kind of event.
+template <class TEvent, EventPolicy<TEvent> Policy>
+class EventBus {
+public:
+    /// @brief The dispatcher of one subscription.
+    using Dispatcher = EventDispatcher<TEvent, Policy>;
+    /// @brief The receiver of the events.
+    using Receiver = typename Dispatcher::Receiver;
+    /// @brief Tells whether an event goes to a subscription; it is called with the lock of the bus held, so it only reads the event.
+    using Filter = std::move_only_function<bool(const TEvent&) const>;
+
+    /// @brief Makes a bus with no subscription.
+    /// @param diagnostics Takes the lines about the bus; not null.
+    /// @param limit The subscriptions served at once.
+    /// @param capacity The events the queue of a subscription holds before it overflows.
+    /// @param launcher Starts the thread of each subscription.
+    EventBus(std::shared_ptr<Diagnostics> diagnostics, std::size_t limit, std::size_t capacity, ThreadLauncher launcher = launch_system_thread)
+        : diagnostics_(std::move(diagnostics)), limit_(limit), capacity_(capacity), launcher_(std::move(launcher)) {}
+
+    EventBus(const EventBus&) = delete;
+    EventBus& operator=(const EventBus&) = delete;
+
+    /// @brief Ends every subscription.
+    ~EventBus() { close(); }
+
+    /// @brief Starts a subscription.
+    /// @param receiver Where the events go.
+    /// @param filter Which events it takes; empty takes all.
+    /// @return The dispatcher, which the caller owns, or why the subscription was refused.
+    /// @exception std::bad_alloc The subscription could not be recorded.
+    [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> subscribe(std::shared_ptr<Receiver> receiver, Filter filter)
+    {
+        // Declared first so that a dispatcher this call was the last to hold is destroyed after the lock is released.
+        std::vector<std::shared_ptr<Dispatcher>> seen;
+        const std::scoped_lock lock(mutex_);
+        if (closed_) { return std::unexpected(SubscribeRefusal::closed); }
+        std::erase_if(entries_, [&seen](const Entry& entry) {
+            auto dispatcher = entry.dispatcher.lock();
+            const bool gone = !dispatcher || !dispatcher->active();
+            if (dispatcher) { seen.push_back(std::move(dispatcher)); }
+            return gone;
+        });
+        if (entries_.size() >= limit_) {
+            diagnostics_->warning("events.limit", "A subscription was refused: {} are served.", entries_.size());
+            return std::unexpected(SubscribeRefusal::full);
+        }
+        auto dispatcher = std::make_shared<Dispatcher>(std::move(receiver), diagnostics_, capacity_, launcher_);
+        if (!dispatcher->started()) { return std::unexpected(SubscribeRefusal::unavailable); }
+        entries_.push_back(Entry{dispatcher, std::move(filter)});
+        diagnostics_->debug("events.subscribed", "A subscription was made; {} are served.", entries_.size());
+        return dispatcher;
+    }
+
+    /// @brief Offers an event to the subscriptions that take it.
+    /// @param event The event.
+    void publish(const TEvent& event) noexcept
+    {
+        std::vector<std::shared_ptr<Dispatcher>> targets;
+        try {
+            {
+                const std::scoped_lock lock(mutex_);
+                for (const Entry& entry : entries_) {
+                    auto dispatcher = entry.dispatcher.lock();
+                    if (dispatcher && (!entry.filter || std::as_const(entry.filter)(event))) { targets.push_back(std::move(dispatcher)); }
+                }
+            }
+            for (const auto& dispatcher : targets) { dispatcher->offer(event); }
+        } catch (...) {
+            diagnostics_->error("events.publish_fault", "An event could not be offered to the subscriptions.");
+        }
+    }
+
+    /// @brief Ends every subscription, waits until each has delivered its end, and refuses new ones.
+    void close() noexcept
+    {
+        std::vector<std::shared_ptr<Dispatcher>> ending;
+        try {
+            const std::scoped_lock lock(mutex_);
+            closed_ = true;
+            for (const Entry& entry : entries_) {
+                if (auto dispatcher = entry.dispatcher.lock()) { ending.push_back(std::move(dispatcher)); }
+            }
+            entries_.clear();
+        } catch (...) {
+            diagnostics_->error("events.close_fault", "The subscriptions could not be listed to be ended.");
+        }
+        for (const auto& dispatcher : ending) { dispatcher->end(); }
+        for (const auto& dispatcher : ending) { dispatcher->wait_until_finished(); }
+    }
+
+    /// @brief Counts the subscriptions that are served.
+    /// @return The number.
+    [[nodiscard]] std::size_t subscriptions() const
+    {
+        std::vector<std::shared_ptr<Dispatcher>> seen;
+        const std::scoped_lock lock(mutex_);
+        for (const Entry& entry : entries_) {
+            if (auto dispatcher = entry.dispatcher.lock(); dispatcher && dispatcher->active()) { seen.push_back(std::move(dispatcher)); }
+        }
+        return seen.size();
+    }
+private:
+    /// @brief One subscription the bus offers events to.
+    struct Entry {
+        std::weak_ptr<Dispatcher> dispatcher;
+        Filter filter;
+    };
+
+    mutable std::mutex mutex_;
+    std::shared_ptr<Diagnostics> diagnostics_;
+    std::size_t limit_;
+    std::size_t capacity_;
+    ThreadLauncher launcher_;
+    std::vector<Entry> entries_;
+    bool closed_ = false;
+};
+
+} // namespace qvn::application

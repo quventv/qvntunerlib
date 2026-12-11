@@ -87,6 +87,12 @@ public:
     {
         return std::vector<application::TunerDevice>{{"Emulated tuner", "recording", {}}};
     }
+
+    /// @inheritdoc
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const override
+    {
+        return tuner == 0 && !listed.empty() ? std::optional<std::size_t>(0) : std::nullopt;
+    }
 };
 
 } // namespace qvn::adapters

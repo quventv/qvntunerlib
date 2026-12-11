@@ -1,0 +1,468 @@
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "application/event_dispatcher.hpp"
+#include "application/silent_diagnostics.hpp"
+
+using namespace qvn::application;
+using namespace std::chrono_literals;
+
+namespace {
+
+// A value of the kind the queue is tested with: progress of a subject, a fact, or one of the two the queue makes.
+struct Probe {
+    enum class Kind { progress, fact, missed, ended };
+
+    std::uint64_t sequence = 0;
+    Kind kind = Kind::fact;
+    int subject = 0;
+    int value = 0;
+    std::uint64_t lost = 0;
+};
+
+struct ProbePolicy {
+    [[nodiscard]] static bool replaces(const Probe& older, const Probe& newer) noexcept
+    {
+        return older.kind == Probe::Kind::progress && newer.kind == Probe::Kind::progress && older.subject == newer.subject;
+    }
+    static void stamp(Probe& event, std::uint64_t number) noexcept { event.sequence = number; }
+    [[nodiscard]] static Probe missed(std::uint64_t count, std::uint64_t number) { return Probe{number, Probe::Kind::missed, 0, 0, count}; }
+    [[nodiscard]] static Probe ended(std::uint64_t number) { return Probe{number, Probe::Kind::ended, 0, 0, 0}; }
+    [[nodiscard]] static std::optional<std::uint64_t> missed_count(const Probe& event) noexcept
+    {
+        return event.kind == Probe::Kind::missed ? std::optional<std::uint64_t>(event.lost) : std::nullopt;
+    }
+};
+
+static_assert(EventPolicy<ProbePolicy, Probe>);
+
+using ProbeQueue = EventQueue<Probe, ProbePolicy>;
+using ProbeDispatcher = EventDispatcher<Probe, ProbePolicy>;
+using ProbeBus = EventBus<Probe, ProbePolicy>;
+
+Probe progress(int subject, int value) { return Probe{0, Probe::Kind::progress, subject, value, 0}; }
+Probe fact(int value) { return Probe{0, Probe::Kind::fact, 0, value, 0}; }
+
+std::vector<Probe> drain(ProbeQueue& queue)
+{
+    std::vector<Probe> taken;
+    while (auto event = queue.take()) { taken.push_back(*event); }
+    return taken;
+}
+
+// Records what it is given and lets a case hold the thread of the dispatcher inside a call.
+class Recorder final : public EventReceiver<Probe> {
+public:
+    void deliver(const Probe& event) noexcept override
+    {
+        std::function<void(const Probe&)> hook;
+        {
+            std::unique_lock lock(mutex_);
+            entered_ = true;
+            changed_.notify_all();
+            hook = on_event_;
+            gate_.wait(lock, [&] { return !closed_; });
+        }
+        if (hook) { hook(event); }
+        const std::scoped_lock lock(mutex_);
+        events_.push_back(event);
+        changed_.notify_all();
+    }
+
+    void hold() { const std::scoped_lock lock(mutex_); closed_ = true; entered_ = false; }
+    void release() { const std::scoped_lock lock(mutex_); closed_ = false; gate_.notify_all(); }
+    void on_event(std::function<void(const Probe&)> hook) { const std::scoped_lock lock(mutex_); on_event_ = std::move(hook); }
+
+    bool wait_entered()
+    {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, 10s, [&] { return entered_; });
+    }
+
+    bool wait_for_count(std::size_t count)
+    {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, 10s, [&] { return events_.size() >= count; });
+    }
+
+    [[nodiscard]] std::vector<Probe> events() const { const std::scoped_lock lock(mutex_); return events_; }
+
+private:
+    mutable std::mutex mutex_;
+    std::condition_variable changed_;
+    std::condition_variable gate_;
+    std::vector<Probe> events_;
+    std::function<void(const Probe&)> on_event_;
+    bool closed_ = false;
+    bool entered_ = false;
+};
+
+std::shared_ptr<Diagnostics> quiet() { return std::make_shared<SilentDiagnostics>(); }
+
+} // namespace
+
+TEST_CASE("A newer progress event replaces the pending one of its subject and goes to the end", "[events][queue]")
+{
+    ProbeQueue queue(64);
+    queue.offer(progress(0, 1));
+    queue.offer(progress(1, 1));
+    queue.offer(progress(0, 2));
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 2);
+    CHECK(taken[0].sequence == 2);
+    CHECK(taken[0].subject == 1);
+    CHECK(taken[1].sequence == 3);
+    CHECK(taken[1].value == 2);
+}
+
+TEST_CASE("A fact is never replaced, and progress of the same subject after it is queued behind it", "[events][queue]")
+{
+    ProbeQueue queue(64);
+    queue.offer(fact(1));
+    queue.offer(progress(0, 1));
+    queue.offer(fact(2));
+    queue.offer(progress(0, 2));
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 3);
+    CHECK(taken[0].value == 1);
+    CHECK(taken[1].value == 2);
+    CHECK(taken[2].sequence == 4);
+}
+
+TEST_CASE("A queue that overflows is emptied and holds one event that counts what was lost", "[events][queue]")
+{
+    ProbeQueue queue(64);
+    for (int index = 0; index < 64; ++index) { CHECK_FALSE(queue.offer(fact(index))); }
+    CHECK(queue.size() == 64);
+    CHECK(queue.offer(fact(64)));
+    REQUIRE(queue.size() == 1);
+    queue.offer(fact(65));
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 2);
+    CHECK(taken[0].kind == Probe::Kind::missed);
+    CHECK(taken[0].lost == 65);
+    CHECK(taken[0].sequence == 66);
+    CHECK(taken[1].sequence == 67);
+}
+
+TEST_CASE("A second overflow adds to the event that counts and makes no second one", "[events][queue]")
+{
+    ProbeQueue queue(64);
+    for (int index = 0; index < 129; ++index) { queue.offer(fact(index)); }
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 1);
+    CHECK(taken[0].kind == Probe::Kind::missed);
+    CHECK(taken[0].lost == 129);
+    CHECK(taken[0].sequence == 131);
+}
+
+TEST_CASE("A replacement never counts as a loss and cannot fill the queue", "[events][queue]")
+{
+    ProbeQueue queue(4);
+    for (int index = 0; index < 1000; ++index) { CHECK_FALSE(queue.offer(progress(0, index))); }
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 1);
+    CHECK(taken[0].value == 999);
+    CHECK(taken[0].sequence == 1000);
+}
+
+TEST_CASE("The end is queued past the capacity, once, and nothing is accepted after it", "[events][queue]")
+{
+    ProbeQueue queue(2);
+    queue.offer(fact(1));
+    queue.offer(fact(2));
+    CHECK(queue.end());
+    CHECK_FALSE(queue.end());
+    CHECK_FALSE(queue.offer(fact(3)));
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 3);
+    CHECK(taken[2].kind == Probe::Kind::ended);
+    CHECK(taken[2].sequence == 3);
+    CHECK(queue.ended());
+}
+
+TEST_CASE("A queue of capacity zero holds one event", "[events][queue]")
+{
+    ProbeQueue queue(0);
+    CHECK_FALSE(queue.offer(fact(1)));
+    CHECK(queue.offer(fact(2)));
+    CHECK(queue.size() == 1);
+}
+
+TEST_CASE("The dispatcher delivers in order and ends once, last", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    ProbeDispatcher dispatcher(recorder, quiet(), 64);
+    for (int index = 1; index <= 10; ++index) { dispatcher.offer(fact(index)); }
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+    const auto events = recorder->events();
+    REQUIRE(events.size() == 11);
+    for (std::size_t index = 0; index < 10; ++index) { CHECK(events[index].value == static_cast<int>(index) + 1); }
+    CHECK(events[10].kind == Probe::Kind::ended);
+    CHECK_FALSE(dispatcher.active());
+    dispatcher.offer(fact(99));
+    CHECK(recorder->events().size() == 11);
+}
+
+TEST_CASE("A slow receiver does not hold up the one that offers, and the overflow reaches it as one count", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    recorder->hold();
+    ProbeDispatcher dispatcher(recorder, quiet(), 8);
+    dispatcher.offer(fact(0));
+    REQUIRE(recorder->wait_entered());
+    for (int index = 1; index <= 20; ++index) { dispatcher.offer(fact(index)); }
+    recorder->release();
+    REQUIRE(recorder->wait_for_count(5));
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+    const auto events = recorder->events();
+    REQUIRE(events.size() == 6);
+    CHECK(events[0].value == 0);
+    CHECK(events[1].kind == Probe::Kind::missed);
+    CHECK(events[1].lost == 17);
+    CHECK(events[2].value == 18);
+    CHECK(events[3].value == 19);
+    CHECK(events[4].value == 20);
+    CHECK(events[5].kind == Probe::Kind::ended);
+}
+
+TEST_CASE("A receiver that cancels its own subscription is not called again and nothing deadlocks", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    ProbeDispatcher dispatcher(recorder, quiet(), 64);
+    recorder->on_event([&](const Probe&) { dispatcher.cancel(); });
+    dispatcher.offer(fact(1));
+    dispatcher.offer(fact(2));
+    REQUIRE(recorder->wait_for_count(1));
+    dispatcher.wait_until_finished();
+    CHECK_FALSE(dispatcher.active());
+    CHECK(recorder->events().size() == 1);
+}
+
+TEST_CASE("A receiver that destroys the dispatcher that serves it lets its thread end alone", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    auto dispatcher = std::make_unique<ProbeDispatcher>(recorder, quiet(), 64);
+    std::promise<void> destroyed;
+    std::promise<void> offered;
+    std::shared_future<void> offer_returned = offered.get_future().share();
+    recorder->on_event([&](const Probe&) {
+        offer_returned.wait();
+        dispatcher.reset();
+        destroyed.set_value();
+    });
+    dispatcher->offer(fact(1));
+    offered.set_value();
+    REQUIRE(destroyed.get_future().wait_for(10s) == std::future_status::ready);
+    CHECK(dispatcher == nullptr);
+    REQUIRE(recorder->wait_for_count(1));
+}
+
+TEST_CASE("Cancelling from another thread waits for the call under way, and no call follows", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    recorder->hold();
+    ProbeDispatcher dispatcher(recorder, quiet(), 64);
+    dispatcher.offer(fact(1));
+    REQUIRE(recorder->wait_entered());
+    dispatcher.offer(fact(2));
+    std::atomic<bool> cancelled{false};
+    std::thread canceller([&] {
+        dispatcher.cancel();
+        cancelled = true;
+    });
+    std::this_thread::sleep_for(50ms);
+    CHECK_FALSE(cancelled.load());
+    recorder->release();
+    canceller.join();
+    CHECK(cancelled.load());
+    CHECK(recorder->events().size() == 1);
+    CHECK_FALSE(dispatcher.active());
+}
+
+TEST_CASE("A cancelled subscription is not told that it ended", "[events][dispatcher]")
+{
+    const auto recorder = std::make_shared<Recorder>();
+    ProbeDispatcher dispatcher(recorder, quiet(), 64);
+    dispatcher.cancel();
+    dispatcher.end();
+    dispatcher.offer(fact(1));
+    dispatcher.cancel();
+    CHECK(recorder->events().empty());
+}
+
+TEST_CASE("A subscription with no receiver is not active and takes nothing", "[events][dispatcher]")
+{
+    ProbeDispatcher dispatcher(nullptr, quiet(), 64);
+    CHECK_FALSE(dispatcher.active());
+    dispatcher.offer(fact(1));
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+}
+
+TEST_CASE("The bus offers an event only to the subscriptions whose filter takes it, and numbers only those", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 8, 64);
+    const auto facts = std::make_shared<Recorder>();
+    const auto everything = std::make_shared<Recorder>();
+    const auto only_facts = bus.subscribe(facts, [](const Probe& event) { return event.kind == Probe::Kind::fact; });
+    const auto all = bus.subscribe(everything, {});
+    REQUIRE(only_facts.has_value());
+    REQUIRE(all.has_value());
+    bus.publish(progress(0, 1));
+    bus.publish(fact(2));
+    bus.close();
+    const auto taken = facts->events();
+    REQUIRE(taken.size() == 2);
+    CHECK(taken[0].sequence == 1);
+    CHECK(taken[0].value == 2);
+    CHECK(everything->events().size() == 3);
+}
+
+TEST_CASE("The bus refuses a subscription past its limit and gives the place back when one is cancelled or destroyed", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 2, 64);
+    auto first = bus.subscribe(std::make_shared<Recorder>(), {});
+    auto second = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    const auto refused = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == SubscribeRefusal::full);
+    CHECK(bus.subscriptions() == 2);
+    (*first)->cancel();
+    CHECK(bus.subscriptions() == 1);
+    auto third = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE(third.has_value());
+    second->reset();
+    CHECK(bus.subscriptions() == 1);
+    CHECK(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+}
+
+TEST_CASE("A closed bus ends every subscription once and refuses a new one", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 8, 64);
+    const auto recorder = std::make_shared<Recorder>();
+    const auto subscription = bus.subscribe(recorder, {});
+    REQUIRE(subscription.has_value());
+    bus.publish(fact(1));
+    bus.close();
+    bus.close();
+    const auto events = recorder->events();
+    REQUIRE(events.size() == 2);
+    CHECK(events[1].kind == Probe::Kind::ended);
+    const auto refused = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == SubscribeRefusal::closed);
+}
+
+TEST_CASE("A receiver that publishes from inside a call does not deadlock the bus", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 8, 64);
+    const auto recorder = std::make_shared<Recorder>();
+    const auto subscription = bus.subscribe(recorder, [](const Probe& event) { return event.kind != Probe::Kind::progress; });
+    REQUIRE(subscription.has_value());
+    std::atomic<int> republished{0};
+    recorder->on_event([&](const Probe& event) {
+        if (event.value == 1 && republished++ == 0) { bus.publish(fact(2)); }
+        (void)bus.subscriptions();
+    });
+    bus.publish(fact(1));
+    REQUIRE(recorder->wait_for_count(2));
+    bus.close();
+}
+
+TEST_CASE("A subscription destroyed while another thread publishes neither crashes nor deadlocks", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 64, 64);
+    std::atomic<bool> stop{false};
+    std::thread publisher([&] {
+        for (int index = 0; !stop.load(); ++index) { bus.publish(progress(index % 3, index)); }
+    });
+    for (int round = 0; round < 50; ++round) {
+        auto subscription = bus.subscribe(std::make_shared<Recorder>(), {});
+        REQUIRE(subscription.has_value());
+        std::this_thread::yield();
+        subscription->reset();
+    }
+    stop = true;
+    publisher.join();
+    bus.close();
+    CHECK(bus.subscriptions() == 0);
+}
+
+TEST_CASE("Concurrent publishers give each subscription strictly increasing numbers", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 8, 4096);
+    const auto recorder = std::make_shared<Recorder>();
+    const auto subscription = bus.subscribe(recorder, {});
+    REQUIRE(subscription.has_value());
+    constexpr int publishers = 4;
+    constexpr int each = 200;
+    std::vector<std::thread> threads;
+    for (int thread = 0; thread < publishers; ++thread) {
+        threads.emplace_back([&] {
+            for (int index = 0; index < each; ++index) { bus.publish(fact(index)); }
+        });
+    }
+    for (auto& thread : threads) { thread.join(); }
+    bus.close();
+    const auto events = recorder->events();
+    REQUIRE(events.size() == static_cast<std::size_t>(publishers * each) + 1);
+    for (std::size_t index = 1; index < events.size(); ++index) { CHECK(events[index].sequence > events[index - 1].sequence); }
+    CHECK(events.back().kind == Probe::Kind::ended);
+}
+
+TEST_CASE("A thread the system refuses leaves a subscription that never started, and the bus refuses it as unavailable", "[events][dispatcher]")
+{
+    std::atomic<int> attempts{0};
+    const ThreadLauncher refusing = [&attempts](std::function<void()>) -> std::thread {
+        ++attempts;
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    };
+    const auto recorder = std::make_shared<Recorder>();
+    ProbeBus bus(quiet(), 8, 64, refusing);
+    const auto refused = bus.subscribe(recorder, {});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == SubscribeRefusal::unavailable);
+    CHECK(attempts.load() == 1);
+    CHECK(bus.subscriptions() == 0);
+
+    ProbeDispatcher dispatcher(recorder, quiet(), 64, refusing);
+    CHECK_FALSE(dispatcher.started());
+    CHECK_FALSE(dispatcher.active());
+    dispatcher.offer(fact(1));
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+    dispatcher.cancel();
+    CHECK(recorder->events().empty());
+}
+
+TEST_CASE("A refused thread does not take a place of the bus, so the next subscription is served", "[events][bus]")
+{
+    std::atomic<bool> refuse{true};
+    const ThreadLauncher flaky = [&refuse](std::function<void()> body) -> std::thread {
+        if (refuse.load()) { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); }
+        return launch_system_thread(std::move(body));
+    };
+    ProbeBus bus(quiet(), 1, 64, flaky);
+    CHECK_FALSE(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+    refuse = false;
+    const auto served = bus.subscribe(std::make_shared<Recorder>(), {});
+    CHECK(served.has_value());
+    CHECK(bus.subscriptions() == 1);
+}

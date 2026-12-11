@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "application/stream_counters.hpp"
+
 namespace qvn::application {
 
 /// @brief Names why a reader got no more bytes of a stream.
@@ -92,6 +94,10 @@ public:
     /// @brief Determines whether the source ended.
     [[nodiscard]] bool closed() const;
 
+    /// @brief Gets what was published: the bytes, and the continuity errors found in them.
+    /// @return The counts, which stay at their last value after the source ended.
+    [[nodiscard]] StreamCounts counts() const noexcept { return counters_.counts(); }
+
     /// @brief Gets the readers still attached and not cut off.
     /// @return Their number.
     [[nodiscard]] std::size_t readers() const;
@@ -101,6 +107,7 @@ private:
     mutable std::mutex mutex_;
     std::vector<std::weak_ptr<Reader>> readers_;
     bool closed_ = false;
+    StreamCounters counters_;
 };
 
 } // namespace qvn::application

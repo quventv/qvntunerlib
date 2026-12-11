@@ -22,6 +22,7 @@ add_library(qvn_delivery STATIC
     json_reply.cpp
     json_text.cpp
     native_api_frontend.cpp
+    probe_routes.cpp
     system_recording_lease_ids.cpp
     recording_lease_documents.cpp
     scan_request_documents.cpp
@@ -33,6 +34,7 @@ add_library(qvn_delivery STATIC
     teletext_documents.cpp
     teletext_feeds.cpp
     teletext_routes.cpp
+    tuner_routes.cpp
     udp_socket.cpp)
 if(WIN32)
     target_link_libraries(qvn_delivery PUBLIC ws2_32 PRIVATE bcrypt)

@@ -19,10 +19,18 @@ public:
         if (present) {
             devices.emplace_back();
             devices.back().name = "SAT>IP";
+            devices.back().link = application::DeviceLink::network;
         } else if (present.error() != application::TunerError::gone) {
             return std::unexpected(present.error());
         }
         return devices;
+    }
+
+    /// @inheritdoc
+    /// @details Every frontend of the server is made on the one device it is.
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t, std::span<const application::TunerDevice> listed) const override
+    {
+        return listed.empty() ? std::nullopt : std::optional<std::size_t>(0);
     }
 
 private:

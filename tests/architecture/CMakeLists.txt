@@ -5,6 +5,10 @@ set_tests_properties(architecture_include_direction PROPERTIES TIMEOUT 90)
 add_test(NAME architecture_public_headers COMMAND ${CMAKE_COMMAND}
     "-DINCLUDE_ROOT=${PROJECT_SOURCE_DIR}/include" -P "${CMAKE_CURRENT_SOURCE_DIR}/PublicHeaders.cmake")
 set_tests_properties(architecture_public_headers PROPERTIES TIMEOUT 90)
+add_test(NAME architecture_surface_parity COMMAND ${CMAKE_COMMAND}
+    "-DROOT=${PROJECT_SOURCE_DIR}" "-DTABLE=${CMAKE_CURRENT_SOURCE_DIR}/surface_parity.txt"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/SurfaceParity.cmake")
+set_tests_properties(architecture_surface_parity PROPERTIES TIMEOUT 90)
 add_test(NAME architecture_error_table COMMAND ${CMAKE_COMMAND}
     "-DERROR_HEADER=${PROJECT_SOURCE_DIR}/include/qvntuner/error.hpp" "-DC_HEADER=${PROJECT_SOURCE_DIR}/include/qvntuner/qvntuner.h"
     "-DTABLE=${PROJECT_SOURCE_DIR}/docs/api-stability.md" -P "${CMAKE_CURRENT_SOURCE_DIR}/ErrorTable.cmake")

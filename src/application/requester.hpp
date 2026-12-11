@@ -15,6 +15,8 @@ enum class Requester {
     refresh,
     /// @brief A scan of a whole tuner; only a recording takes the tuner from it.
     scan,
+    /// @brief A signal probe of a whole tuner, held to point an antenna; anyone who asks for a tuner takes it from the probe first.
+    probe,
 };
 
 /// @brief Gets the lowercase name of a requester.
@@ -27,6 +29,7 @@ enum class Requester {
     case Requester::recording: return "recording";
     case Requester::refresh: return "refresh";
     case Requester::scan: return "scan";
+    case Requester::probe: return "probe";
     }
     std::unreachable();
 }

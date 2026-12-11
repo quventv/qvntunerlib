@@ -66,4 +66,10 @@ std::optional<Channel> Lineup::channel(std::uint32_t number) const
     return found == channels_.end() ? std::nullopt : std::optional(*found);
 }
 
+std::size_t Lineup::size() const
+{
+    const std::scoped_lock lock(mutex_);
+    return channels_.size();
+}
+
 } // namespace qvn::application

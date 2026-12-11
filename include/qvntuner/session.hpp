@@ -16,6 +16,7 @@
 
 #include "qvntuner/channel_identity.hpp"
 #include "qvntuner/error.hpp"
+#include "qvntuner/events.hpp"
 #include "qvntuner/export.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/logo.hpp"
@@ -23,6 +24,12 @@
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/selection.hpp"
 #include "qvntuner/teletext.hpp"
+#include "qvntuner/health.hpp"
+#include "qvntuner/passport.hpp"
+#include "qvntuner/scan_request.hpp"
+#include "qvntuner/selection.hpp"
+#include "qvntuner/service.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
 /// @brief The public interface of the library.
@@ -157,9 +164,11 @@ public:
 
     /// @brief Opens a channel for one viewer.
     /// @param number The number the line-up gives the channel.
+    /// @param options What the stream is opened with; the components it carries, all of them by default. Viewers of one multiplex
+    /// with different selections share one tuner.
     /// @return The stream, or `Error::unknown_channel`, `Error::tuner_busy`, `Error::no_signal`, `Error::plp_required`,
     /// `Error::plp_unsupported`, `Error::cancelled` or `Error::tuner_failed`.
-    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(std::uint32_t number);
+    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(std::uint32_t number, const OpenOptions& options = {});
 
     /// @brief Holds the tuner of a channel for a recording; a recording takes a tuner from a scan or a viewer.
     /// @param channel The number the line-up gives the channel.
@@ -170,8 +179,9 @@ public:
 
     /// @brief Opens the stream of a recording that is held.
     /// @param lease The lease `take_recording` returned.
+    /// @param options What the stream is opened with; the components it carries, all of them by default.
     /// @return The stream, or `Error::lease_unknown` when the lease expired or was released, or a tuner error.
-    [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease);
+    [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease, const OpenOptions& options = {});
 
     /// @brief Writes the guide as an XMLTV document in UTF-8, whose channel identifiers are the numbers of the line-up.
     /// @return The document, or `Error::tuner_failed` when an internal fault stopped the writing, which is not an empty guide:
@@ -210,14 +220,15 @@ public:
     /// one whose reading met an internal fault, which is written at error level.
     [[nodiscard]] std::vector<std::optional<SignalReading>> signal() const;
 
-    /// @brief Lists the tuners of the machine, as the system has them now.
-    /// @return The devices, or the tuner error that stopped the enumeration.
+    /// @brief Lists the tuners of the machine, as the system has them now, and the ones it had and has lost.
+    /// @return The devices in a stable order, each with its state and its connection; a device the system stopped listing keeps
+    /// its position with `DeviceState::removed`. Or the tuner error that stopped the enumeration.
     [[nodiscard]] std::expected<std::vector<Device>, Error> devices() const;
 
     /// @brief Reads what a tuner can do, without tuning it or writing one of its properties.
     /// @param ordinal The position of the device in the list `devices()` returns.
-    /// @return The passport, or `Error::unknown_device` for a position the list does not have,
-    /// `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
+    /// @return The passport, or `Error::unknown_device` for a position the list does not have, `Error::tuner_gone` for a device
+    /// that is removed, `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
     [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
 
     /// @brief Lists the plans a scan may ask, with what is known of each.
@@ -299,6 +310,41 @@ public:
     /// @param identity The identity of the service.
     /// @return Nothing, or `Error::logo_absent` when the archive held none, or `Error::tuner_failed` when the storage failed.
     [[nodiscard]] std::expected<void, Error> remove_channel_logo(const ChannelIdentity& identity);
+    /// @brief Lists the recording leases that are held.
+    /// @return The leases, in the order they were taken, or `Error::recording_disabled` when the session offers none.
+    [[nodiscard]] std::expected<std::vector<RecordingLeaseInfo>, Error> recording_leases() const;
+
+    /// @brief Tells how the session stands, without asking a tuner.
+    /// @return The health. An internal fault is written at error level and reads as the health of a session with an empty line-up,
+    /// no refusal and no failure of the log.
+    [[nodiscard]] Health health() const;
+
+    /// @brief Tells what holds each tuner and what has passed through it.
+    /// @return One entry for each tuner of the backend, in index order. An internal fault is written at error level and reads as
+    /// every tuner free with its counters at zero.
+    [[nodiscard]] std::vector<TunerOccupancy> tuners() const;
+
+    /// @brief Tunes a free tuner to a carrier so that its signal can be read while an antenna is pointed.
+    /// @details The probe holds a whole tuner and gives it up at once when a viewer, a recording lease, a scan or a refresh of the
+    /// guide asks for it. It is given up by itself five minutes after the last read of the signal, by `signal` or by a stream of
+    /// signal events of the HTTP interface. While it holds the tuner, `signal` gives its reading with `SignalReading::probe` set. A
+    /// probe that is running is replaced by the new one on the same tuner.
+    /// @param carrier The carrier, which `CarrierSpec::parse` checked.
+    /// @return The index of the tuner the probe holds, or `Error::tuner_busy` when every tuner is held by a holder that may not be
+    /// taken from, or the tuner error that stopped the tuning. A carrier the tuner cannot lock to is no refusal: the readings say
+    /// `locked` false.
+    [[nodiscard]] std::expected<std::size_t, Error> start_probe(const CarrierSpec& carrier);
+
+    /// @brief Gives up the probe, without waiting for the tuner; does nothing when none is running.
+    void stop_probe();
+
+    /// @brief Connects a sink to the events of the session.
+    /// @details A session serves at most 64 subscriptions at once, those of the HTTP and C interfaces included.
+    /// @param sink The sink; it is held until the subscription is cancelled.
+    /// @param kinds The kinds of event to deliver; `LaggedEvent` and `EndedEvent` are delivered whatever they are.
+    /// @return The subscription, or `Error::invalid_option` for a null sink or no kind, or `Error::events_busy` when 64
+    /// subscriptions are served.
+    [[nodiscard]] std::expected<Subscription, Error> subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds = EventKinds::all());
 
 private:
     struct State;
@@ -346,6 +392,15 @@ public:
     /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, of at most 24064 bytes, or why none
     /// came.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait);
+
+    /// @brief Lists the components the stream delivers now.
+    /// @details They are the components of the programme map of the service that the selection keeps, in the order of that map: what
+    /// the stream's own programme map, rewritten for this viewer, lists. The packet identifier of the programme clock is always
+    /// delivered; when its component is not kept it carries packets of the clock alone and is not listed. The list is empty until the
+    /// tables of the multiplex have named the service, which is also when the first bytes come, and it changes when the programme
+    /// map of the service changes while the stream is open.
+    /// @return The components, which a selection that picks none leaves empty.
+    [[nodiscard]] std::vector<Stream> components() const;
 
 private:
     struct State;

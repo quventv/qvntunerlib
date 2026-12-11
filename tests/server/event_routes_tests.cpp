@@ -1,0 +1,271 @@
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+
+#include "application/silent_diagnostics.hpp"
+#include "delivery/native_api_doubles.hpp"
+#include "delivery/native_api_frontend.hpp"
+#include "fake_backend.hpp"
+#include "settable_lineup.hpp"
+#include "qvntuner/server.hpp"
+#include "server/event_routes.hpp"
+
+using namespace std::chrono_literals;
+using namespace qvn;
+using qvntuner::Server;
+using qvntuner::ServerOptions;
+
+namespace {
+
+constexpr const char* token = "0123456789abcdef";
+
+ServerOptions loopback(std::string secret = token)
+{
+    ServerOptions options;
+    options.port = 0;
+    options.api_port = 0;
+    options.token = std::move(secret);
+    return options;
+}
+
+application::Channel channel(std::uint32_t number)
+{
+    return application::Channel{application::NumberedService{application::ScannedService{1, 1, domain::ServiceId(7), std::nullopt, "Rete"}, number},
+        std::make_shared<domain::TerrestrialMultiplex>(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+}
+
+httplib::Headers bearer(const std::string& secret = token) { return {{"Authorization", "Bearer " + secret}}; }
+
+nlohmann::json cases()
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/tunerCases.json");
+    return nlohmann::json::parse(file);
+}
+
+template <typename Condition>
+bool eventually(Condition&& condition)
+{
+    for (int attempt = 0; attempt < 5000; ++attempt) {
+        if (condition()) { return true; }
+        std::this_thread::sleep_for(2ms);
+    }
+    return false;
+}
+
+// Reads a stream of events in a thread of its own, keeping what came.
+class Reader {
+public:
+    Reader(std::uint16_t port, std::string path, httplib::Headers headers)
+        : thread_([this, port, path = std::move(path), headers = std::move(headers)] {
+              httplib::Client client("127.0.0.1", port);
+              client.set_read_timeout(30, 0);
+              const auto answer = client.Get(path, headers, [this](const char* data, std::size_t size) {
+                  const std::scoped_lock lock(mutex_);
+                  body_.append(data, size);
+                  return true;
+              });
+              const std::scoped_lock lock(mutex_);
+              status_ = answer ? answer->status : 0;
+              done_ = true;
+          })
+    {
+    }
+
+    ~Reader() { thread_.join(); }
+
+    [[nodiscard]] std::string body() const { const std::scoped_lock lock(mutex_); return body_; }
+    [[nodiscard]] bool done() const { const std::scoped_lock lock(mutex_); return done_; }
+    [[nodiscard]] int status() const { const std::scoped_lock lock(mutex_); return status_; }
+
+private:
+    mutable std::mutex mutex_;
+    std::string body_;
+    int status_ = 0;
+    bool done_ = false;
+    std::thread thread_;
+};
+
+bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+} // namespace
+
+TEST_CASE("Every event of the shared cases is written as the frame the cases state", "[server][events][contract]")
+{
+    using namespace qvntuner;
+    const std::vector<Event> events{
+        Event{7, ScanEvent{false, 3, 40, 12, ScanOutcome::none}},
+        Event{8, ScanEvent{true, 40, 40, 315, ScanOutcome::completed}},
+        Event{9, LineupEvent{LineupOrigin::scanned, 315}},
+        Event{10, DeviceEvent{DeviceChange::removed, 1, DeviceState::removed}},
+        Event{11, GuideUpdateEvent{GuideChange::refresh_finished, 8120, GuideRefreshOutcome::completed}},
+        Event{12, GuideUpdateEvent{GuideChange::updated, 8121, GuideRefreshOutcome::none}},
+        Event{13, LeaseEvent{LeaseChange::taken, 5, 0}},
+        Event{14, TunerEvent{0, TunerUse::recording, 5}},
+        Event{15, TunerEvent{0, TunerUse::free, std::nullopt}},
+        Event{16, LaggedEvent{65}},
+        Event{17, EndedEvent{EndReason::session_closed}}};
+    const auto shared = cases().at("events");
+    REQUIRE(shared.size() == events.size());
+    for (std::size_t at = 0; at < events.size(); ++at) {
+        INFO(shared[at].at("kind").get<std::string>());
+        CHECK(server::EventRoutes::frame_of(events[at]) == shared[at].at("frame").get<std::string>());
+    }
+}
+
+TEST_CASE("The handoff gives an event to the thread that takes it, and a closed one gives nothing", "[server][events]")
+{
+    server::EventHandoff handoff;
+    CHECK_FALSE(handoff.take(5ms).has_value());
+    std::thread giver([&] { handoff.deliver(qvntuner::Event{1, qvntuner::LaggedEvent{3}}); });
+    const auto taken = handoff.take(5s);
+    giver.join();
+    REQUIRE(taken.has_value());
+    CHECK(taken->sequence == 1);
+    handoff.close();
+    CHECK(handoff.closed());
+    handoff.deliver(qvntuner::Event{2, qvntuner::LaggedEvent{1}});
+    CHECK_FALSE(handoff.take(5ms).has_value());
+}
+
+TEST_CASE("A deliver that waits for the slot is released by close", "[server][events]")
+{
+    server::EventHandoff handoff;
+    handoff.deliver(qvntuner::Event{1, qvntuner::LaggedEvent{1}});
+    std::atomic<bool> returned{false};
+    std::thread giver([&] {
+        handoff.deliver(qvntuner::Event{2, qvntuner::LaggedEvent{2}});
+        returned = true;
+    });
+    std::this_thread::sleep_for(30ms);
+    CHECK_FALSE(returned.load());
+    handoff.close();
+    giver.join();
+    CHECK(returned.load());
+}
+
+TEST_CASE("The events are refused without the token, with a wrong one, on a host with none and for a kind that does not exist", "[server][events][contract]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+    auto server = Server::start(session, loopback());
+    REQUIRE(server);
+    httplib::Client client("127.0.0.1", server->api_port());
+    for (const auto& entry : cases().at("eventsAccess")) {
+        if (entry.contains("configuredToken")) { continue; }
+        INFO(entry.at("name").get<std::string>());
+        httplib::Headers headers;
+        if (entry.contains("sent")) { headers.emplace("Authorization", entry.at("sent").get<std::string>()); }
+        const auto answer = client.Get(entry.at("path").get<std::string>(), headers);
+        REQUIRE(answer);
+        CHECK(answer->status == entry.at("status").get<int>());
+        CHECK(answer->body == entry.at("body").get<std::string>());
+    }
+    for (const auto& entry : cases().at("eventRefusals")) {
+        if (entry.contains("openStreamsBefore")) { continue; }
+        INFO(entry.at("name").get<std::string>());
+        const auto answer = client.Get(entry.at("path").get<std::string>(), bearer());
+        REQUIRE(answer);
+        CHECK(answer->status == entry.at("status").get<int>());
+        CHECK(answer->body == entry.at("body").get<std::string>());
+    }
+
+    auto no_token = Server::start(session, loopback(""));
+    REQUIRE(no_token);
+    httplib::Client open("127.0.0.1", no_token->api_port());
+    const auto disabled = open.Get("/api/v1/events", bearer());
+    REQUIRE(disabled);
+    CHECK(disabled->status == 403);
+    CHECK(disabled->body == R"({"code":"events.disabled"})");
+}
+
+TEST_CASE("A stream tells the kinds it was asked for, as they happen, and ends with the server", "[server][events]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+    auto server = std::make_optional(Server::start(session, loopback()).value());
+    const auto port = server->api_port();
+    {
+        Reader reader(port, "/api/v1/events?kinds=lease", bearer());
+        REQUIRE(eventually([&] { return contains(reader.body(), "event: open"); }));
+        auto lease = session.take_recording(5);
+        REQUIRE(lease);
+        REQUIRE(eventually([&] { return contains(reader.body(), R"("change":"taken","channel":5)"); }));
+        REQUIRE(lease->release());
+        REQUIRE(eventually([&] { return contains(reader.body(), R"("change":"released","channel":5)"); }));
+        const auto body = reader.body();
+        CHECK_FALSE(contains(body, "event: tuner"));
+        CHECK_FALSE(contains(body, "event: scan"));
+        CHECK_FALSE(contains(body, "event: lagged"));
+        CHECK(contains(body, "event: lease\nid: 1\n"));
+        CHECK(contains(body, "event: lease\nid: 2\n"));
+        server.reset();
+        REQUIRE(eventually([&] { return reader.done(); }));
+    }
+}
+
+TEST_CASE("A stream past the limit is refused with the code of a busy stream, and the others end with the bus", "[server][events]")
+{
+    const auto diagnostics = std::make_shared<application::SilentDiagnostics>();
+    session::SessionEventBus bus(diagnostics, 64, 64);
+    testing::SettableGuide guide;
+    testing::SettableLineup lineup;
+    testing::ScriptedScans scans;
+    testing::SettableDevices devices;
+    application::DisabledRecordingLeases recordings;
+    application::SignalBoard signal(1);
+    auto routes = std::make_shared<server::EventRoutes>(bus, diagnostics, 2);
+    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
+        delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
+    const auto port = api.start("127.0.0.1", 0).value();
+    std::vector<std::unique_ptr<Reader>> readers;
+    for (unsigned stream = 0; stream < 2; ++stream) {
+        readers.push_back(std::make_unique<Reader>(port, "/api/v1/events", bearer()));
+        REQUIRE(eventually([&] { return contains(readers.back()->body(), "event: open"); }));
+    }
+    httplib::Client client("127.0.0.1", port);
+    const auto third = client.Get("/api/v1/events", bearer());
+    REQUIRE(third);
+    CHECK(third->status == 503);
+    CHECK(third->body == R"({"code":"events.busy"})");
+    bus.close();
+    for (const auto& reader : readers) {
+        REQUIRE(eventually([&] { return reader->done(); }));
+        CHECK(contains(reader->body(), "event: ended\nid: 1\ndata: {\"reason\":\"session_closed\"}"));
+    }
+}
+
+TEST_CASE("Closing the routes ends the streams that are open and refuses a new one", "[server][events]")
+{
+    const auto diagnostics = std::make_shared<application::SilentDiagnostics>();
+    session::SessionEventBus bus(diagnostics, 64, 64);
+    testing::SettableGuide guide;
+    testing::SettableLineup lineup;
+    testing::ScriptedScans scans;
+    testing::SettableDevices devices;
+    application::DisabledRecordingLeases recordings;
+    application::SignalBoard signal(1);
+    auto routes = std::make_shared<server::EventRoutes>(bus, diagnostics);
+    delivery::NativeApiFrontend api(guide, lineup, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
+        delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
+    const auto port = api.start("127.0.0.1", 0).value();
+    Reader reader(port, "/api/v1/events", bearer());
+    REQUIRE(eventually([&] { return contains(reader.body(), "event: open"); }));
+    routes->close();
+    REQUIRE(eventually([&] { return reader.done(); }));
+    httplib::Client client("127.0.0.1", port);
+    const auto after = client.Get("/api/v1/events", bearer());
+    REQUIRE(after);
+    CHECK(after->status == 503);
+}

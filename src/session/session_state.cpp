@@ -10,6 +10,7 @@
 #include "session/backend_tuners.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
+#include "session/value_mapping.hpp"
 
 namespace qvntuner {
 
@@ -55,11 +56,15 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
       log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
-          .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
+          .recordings = streams, .multiplexes = streams, .signal = probed, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .teletext = teletext, .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
-          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait}
+          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
+          .device_views = directory, .usage = usage, .probes = probes, .event_bus = event_bus},
+      watcher([this](bool with_devices) { return snapshot(with_devices); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
+          [this] { return event_bus.subscriptions(); }, diagnostics)
 {
+    streams.observe(relay);
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
 
@@ -120,17 +125,49 @@ std::expected<void, Error> Session::State::start_guide_refresh()
     });
 }
 
-std::expected<std::vector<qvn::application::TunerDevice>, Error> Session::State::inventory_entries() const
+
+std::expected<std::vector<qvntuner::Device>, Error> Session::State::device_list()
 {
-    return qvn::session::FaultBoundary(*diagnostics).refusing("device enumeration", Error::tuner_failed, [this]() -> std::expected<std::vector<qvn::application::TunerDevice>, Error> {
-        auto listed = inventory->list();
-        if (!listed) { return std::unexpected(qvn::session::ErrorMapping().of(listed.error())); }
-        return std::move(*listed);
+    return qvn::session::FaultBoundary(*diagnostics).refusing("device listing", Error::tuner_failed, [this]() -> std::expected<std::vector<qvntuner::Device>, Error> {
+        const auto views = directory.list();
+        if (!views) { return std::unexpected(qvn::session::ErrorMapping().of(views.error())); }
+        std::vector<qvntuner::Device> devices;
+        devices.reserve(views->size());
+        for (const auto& view : *views) { devices.push_back(qvn::session::ValueMapping().of(view)); }
+        return devices;
     });
+}
+
+std::vector<qvntuner::TunerOccupancy> Session::State::tuner_list() const
+{
+    return qvn::session::FaultBoundary(*diagnostics).falling_back("tuner usage read", std::vector<qvntuner::TunerOccupancy>{}, [this] {
+        std::vector<qvntuner::TunerOccupancy> occupancy;
+        for (const auto& entry : usage.read()) { occupancy.push_back(qvn::session::ValueMapping().of(entry)); }
+        return occupancy;
+    });
+}
+
+qvn::session::ActivitySnapshot Session::State::snapshot(bool with_devices)
+{
+    const qvn::session::ValueMapping mapping;
+    qvn::session::ActivitySnapshot reading;
+    reading.scan = mapping.of(scans.status());
+    reading.origin = mapping.of(lineup.origin());
+    reading.channels = lineup.size();
+    reading.refresh = mapping.of(guide_refresh.status());
+    reading.tuners = tuner_list();
+    if (with_devices) {
+        if (auto devices = device_list()) { reading.devices = std::move(*devices); }
+    }
+    return reading;
 }
 
 Session::State::~State()
 {
+    // The readers of the state stop first, then the subscriptions end, while everything they may ask of the session still stands.
+    watcher.stop();
+    probes.stop();
+    event_bus.close();
     diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
     guide_refresh.request_stop();

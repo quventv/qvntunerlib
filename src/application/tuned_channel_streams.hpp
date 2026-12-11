@@ -18,6 +18,7 @@
 #include "application/reception.hpp"
 #include "application/recording_leases.hpp"
 #include "application/recording_lease_ids.hpp"
+#include "application/stream_observer.hpp"
 
 namespace qvn::application {
 
@@ -25,7 +26,7 @@ namespace qvn::application {
 /// @details It outlives every stream it opened. One lock serializes its calls and the closing of its streams, and it is held while a
 /// tuner is leased: a call that takes the tuner from a scan or a guide refresh waits at most the `scan_release_wait` of the sharing for
 /// it to close, and the other calls and the closing of streams wait that long meanwhile.
-class TunedChannelStreams final : public ChannelStreams, public RecordingLeases, public MultiplexStreams {
+class TunedChannelStreams final : public ChannelStreams, public RecordingLeases, public MultiplexStreams, public ReceptionActivitySource {
 public:
     /// @brief The monotonic clock used for expiry of inactive leases.
     using Clock = std::chrono::steady_clock;
@@ -43,6 +44,14 @@ public:
         Now now = Clock::now);
 
     ~TunedChannelStreams() override;
+
+    /// @brief Tells an observer what happens to the leases and the receptions from now on.
+    /// @details Called before the first stream is opened; the observer must outlive this object.
+    /// @param observer The observer.
+    void observe(StreamObserver& observer) noexcept { observer_ = &observer; }
+
+    /// @inheritdoc
+    [[nodiscard]] std::vector<ReceptionActivity> activity() const override;
 
     /// @inheritdoc
     [[nodiscard]] bool available() const noexcept override { return true; }
@@ -73,8 +82,12 @@ private:
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
     void stop_reception(std::size_t tuner);
+    /// @brief Names how a lease came to an end.
+    enum class LeaseEnd { released, expired };
+
     [[nodiscard]] Recordings::iterator find_recording(std::string_view id);
-    void release_recording(Recordings::iterator recording);
+    void release_recording(Recordings::iterator recording, LeaseEnd end);
+    void remember_counts(std::size_t tuner, const StreamCounts& counts);
     [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
     void expire(std::optional<Clock::time_point> now);
     void wake();
@@ -86,10 +99,12 @@ private:
     RecordingLeaseIds& ids_;
     std::size_t viewer_backlog_;
     Now now_;
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     std::size_t generation_ = 0;
     std::vector<std::weak_ptr<Reception>> receptions_;
+    std::vector<StreamCounts> last_counts_;
+    StreamObserver* observer_ = nullptr;
     Recordings recordings_;
     std::jthread reaper_;
 };

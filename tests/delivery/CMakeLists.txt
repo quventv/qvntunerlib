@@ -29,6 +29,7 @@ qvn_add_tests(qvn_delivery_tests
         teletext_routes_tests.cpp
         service_documents_tests.cpp
         service_routes_tests.cpp
+        tuner_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
 target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
 

@@ -6,6 +6,7 @@
 
 #include "application/band_plan_registry.hpp"
 #include "application/channel_streams.hpp"
+#include "application/device_directory.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
 #include "application/guide_now.hpp"
@@ -19,13 +20,16 @@
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
 #include "domain/event_details.hpp"
+#include "application/tuner_usage.hpp"
 #include "domain/service_component.hpp"
 #include "domain/service_details.hpp"
+#include "qvntuner/devices.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/logo.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/service.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/teletext.hpp"
 #include "qvntuner/types.hpp"
 
@@ -124,6 +128,31 @@ public:
     /// @param device The device.
     /// @return The public device.
     [[nodiscard]] qvntuner::Device of(const application::TunerDevice& device) const;
+
+    /// @brief Maps what a device is doing.
+    /// @param status The status.
+    /// @return The public state.
+    [[nodiscard]] qvntuner::DeviceState of(application::DeviceStatus status) const noexcept;
+
+    /// @brief Maps how a backend knows a device to be connected.
+    /// @param link The connection.
+    /// @return The public connection.
+    [[nodiscard]] qvntuner::DeviceConnection of(application::DeviceLink link) const noexcept;
+
+    /// @brief Maps a device of the directory with what it is doing.
+    /// @param view The device and its status.
+    /// @return The public device, whose identity is not part of it.
+    [[nodiscard]] qvntuner::Device of(const application::DeviceView& view) const;
+
+    /// @brief Maps what holds a tuner.
+    /// @param use The use.
+    /// @return The public use.
+    [[nodiscard]] qvntuner::TunerUse of(application::TunerUseKind use) const noexcept;
+
+    /// @brief Maps what holds one tuner and what has passed through it.
+    /// @param usage The usage.
+    /// @return The public occupancy.
+    [[nodiscard]] qvntuner::TunerOccupancy of(const application::TunerUsage& usage) const;
 
     /// @brief Maps a value of the passport vocabulary of that name.
     /// @param value The value.

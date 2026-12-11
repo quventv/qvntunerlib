@@ -97,6 +97,12 @@ public:
         return devices;
     }
 
+    /// @inheritdoc
+    std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const override
+    {
+        return tuner < listed.size() ? std::optional<std::size_t>(tuner) : std::nullopt;
+    }
+
 private:
     /// A model one device has is its name; a model more than one has is told apart by position, as the real inventory tells devices apart.
     std::string named(std::size_t index) const

@@ -1,11 +1,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <utility>
 
 #include "cabi/arguments.hpp"
 #include "cabi/boundary.hpp"
+#include "cabi/hand_over.hpp"
 #include "cabi/handles.hpp"
+#include "cabi/records.hpp"
 #include "cabi/value_codes.hpp"
 #include "qvntuner/qvntuner.h"
 
@@ -28,4 +32,18 @@ qvn_status qvn_stream_read(qvn_stream* stream, uint8_t* into, uint64_t capacity,
 void qvn_stream_destroy(qvn_stream* stream)
 {
     delete stream;
+}
+
+qvn_status qvn_stream_components(const qvn_stream* stream, qvn_components** out)
+{
+    if (!Arguments().all(stream, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *out = nullptr;
+    return Boundary(stream->log.get()).run("stream components", [&]() -> qvn_status {
+        auto snapshot = std::make_unique<qvn_components>();
+        snapshot->streams = stream->stream.components();
+        snapshot->records.reserve(snapshot->streams.size());
+        for (const auto& component : snapshot->streams) { snapshot->records.push_back(qvn::cabi::Records().of(component)); }
+        qvn::cabi::HandOver().give(out, std::move(snapshot));
+        return QVN_STATUS_OK;
+    });
 }
