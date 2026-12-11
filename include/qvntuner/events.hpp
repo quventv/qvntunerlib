@@ -102,7 +102,7 @@ public:
     [[nodiscard]] friend constexpr bool operator==(EventKinds, EventKinds) noexcept = default;
 
 private:
-    [[nodiscard]] static constexpr std::uint32_t bit_of(EventKind kind) noexcept { return std::uint32_t{1} << static_cast<unsigned>(kind); }
+    [[nodiscard]] static constexpr std::uint32_t bit_of(EventKind kind) noexcept { return std::uint32_t{1} << std::to_underlying(kind); }
 
     std::uint32_t bits_ = 0;
 };

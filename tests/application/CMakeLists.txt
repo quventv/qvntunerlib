@@ -1,4 +1,5 @@
 find_package(nlohmann_json CONFIG REQUIRED)
+
 qvn_add_tests(qvn_application_tests
     SOURCES
         band_plan_registry_tests.cpp
@@ -12,7 +13,9 @@ qvn_add_tests(qvn_application_tests
         logo_archive_tests.cpp
         sha256_tests.cpp
         device_passport_tests.cpp
+        device_directory_tests.cpp
         device_quirks_tests.cpp
+        device_roster_tests.cpp
         device_selection_tests.cpp
         native_diagnostic_text_tests.cpp
         handled_exception_tests.cpp
@@ -38,6 +41,7 @@ qvn_add_tests(qvn_application_tests
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp
         plan_options_tests.cpp
+        probe_sharing_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
         recording_leases_tests.cpp
@@ -58,13 +62,17 @@ qvn_add_tests(qvn_application_tests
         scan_control_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
+        signal_probe_tests.cpp
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
+        stream_counters_tests.cpp
         lineup_teletext_pids_tests.cpp
         topology_passport_probe_tests.cpp
         unavailable_device_probe_tests.cpp
         tuned_channel_streams_tests.cpp
     LIBS qvn::application)
+target_link_libraries(qvn_application_tests PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(qvn_application_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
 # Counts the allocations of a case.
 target_sources(qvn_application_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/support/allocation_counter.cpp)

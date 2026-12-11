@@ -1,0 +1,49 @@
+#pragma once
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <system_error>
+
+#include "application/device_inventory.hpp"
+
+namespace qvn::application {
+
+/// @brief Finds the listed device a source names.
+/// @details A source is a position written as `:<n>`, or the name of a device as the inventory writes it, compared without regard to
+/// the case of ASCII letters. The empty source names the first device.
+class DeviceSource final {
+public:
+    /// @brief Finds the position a source names in a listing.
+    /// @param listed The listed devices.
+    /// @param source The source.
+    /// @return The position, or nothing when the source names none.
+    [[nodiscard]] static std::optional<std::size_t> position_in(std::span<const TunerDevice> listed, std::string_view source)
+    {
+        if (source.empty()) { return listed.empty() ? std::nullopt : std::optional<std::size_t>(0); }
+        if (source.size() > 1 && source.front() == ':') {
+            const auto digits = source.substr(1);
+            std::size_t position = 0;
+            const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), position);
+            if (error != std::errc{} || end != digits.data() + digits.size() || position >= listed.size()) { return std::nullopt; }
+            return position;
+        }
+        const auto found = std::ranges::find_if(listed, [source](const TunerDevice& each) { return same_text(each.name, source); });
+        if (found == listed.end()) { return std::nullopt; }
+        return static_cast<std::size_t>(found - listed.begin());
+    }
+
+private:
+    [[nodiscard]] static bool same_text(std::string_view left, std::string_view right) noexcept
+    {
+        return std::ranges::equal(left, right, [](char a, char b) {
+            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+        });
+    }
+};
+
+} // namespace qvn::application

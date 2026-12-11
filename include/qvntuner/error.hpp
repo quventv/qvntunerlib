@@ -88,6 +88,7 @@ enum class Error {
     /// @brief The archive holds `max_logos` logos for other services; a logo is removed to make room, and none is dropped in its place.
     logo_store_full,
     /// @brief The session already serves the most subscriptions to events it allows, which is eight.
+    /// @brief The session already serves the most subscriptions to events it allows, or the system could not make the thread of one.
     events_busy,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one the grammar refuses.
     invalid_component_selection,

@@ -1,0 +1,277 @@
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "application/device_directory.hpp"
+#include "application/tuner_usage.hpp"
+
+using namespace qvn::application;
+using namespace std::chrono_literals;
+using qvn::domain::Frequency;
+
+namespace {
+
+MultiplexKey mux(std::uint64_t hertz)
+{
+    return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, std::nullopt));
+}
+
+// Lists what a case sets, and says which device each tuner is on by the name of the device.
+class ScriptedInventory final : public DeviceInventory {
+public:
+    [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override
+    {
+        const std::scoped_lock lock(mutex_);
+        if (failure_) { return std::unexpected(*failure_); }
+        return devices_;
+    }
+
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const TunerDevice> listed) const override
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!says_ || tuner >= owners_.size()) { return std::nullopt; }
+        for (std::size_t at = 0; at < listed.size(); ++at) {
+            if (listed[at].name == owners_[tuner]) { return at; }
+        }
+        return std::nullopt;
+    }
+
+    void list_devices(std::vector<std::string> names)
+    {
+        const std::scoped_lock lock(mutex_);
+        devices_.clear();
+        for (auto& name : names) { devices_.push_back(TunerDevice{std::move(name), {}, {}}); }
+    }
+    void owned_by(std::vector<std::string> owners) { const std::scoped_lock lock(mutex_); owners_ = std::move(owners); }
+    void fail_with(std::optional<TunerError> failure) { const std::scoped_lock lock(mutex_); failure_ = failure; }
+    void say_nothing() { const std::scoped_lock lock(mutex_); says_ = false; }
+
+private:
+    mutable std::mutex mutex_;
+    std::vector<TunerDevice> devices_;
+    std::vector<std::string> owners_;
+    std::optional<TunerError> failure_;
+    bool says_ = true;
+};
+
+struct Rig {
+    explicit Rig(std::size_t tuners = 2) : sharing(tuners, 100ms), signal(tuners), directory(inventory, sharing, signal) {}
+
+    DeviceStatus status_of(std::size_t ordinal)
+    {
+        const auto listed = directory.list();
+        REQUIRE(listed.has_value());
+        return (*listed)[ordinal].status;
+    }
+
+    ScriptedInventory inventory;
+    MultiplexSharing sharing;
+    SignalBoard signal;
+    DeviceDirectory directory;
+};
+
+class FixedActivity final : public ReceptionActivitySource {
+public:
+    [[nodiscard]] std::vector<ReceptionActivity> activity() const override { return values; }
+    std::vector<ReceptionActivity> values;
+};
+
+} // namespace
+
+TEST_CASE("A device no tuner holds is ready, and one that is held is tuning until its tuner locks", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    const auto viewer = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    REQUIRE(viewer.has_value());
+    CHECK(rig.status_of(viewer->tuner()) == DeviceStatus::tuning);
+    CHECK(rig.status_of(1 - viewer->tuner()) == DeviceStatus::ready);
+    rig.signal.publish(viewer->tuner(), SignalReading{true, std::nullopt, std::nullopt});
+    CHECK(rig.status_of(viewer->tuner()) == DeviceStatus::locked);
+    rig.signal.publish(viewer->tuner(), SignalReading{false, std::nullopt, std::nullopt});
+    CHECK(rig.status_of(viewer->tuner()) == DeviceStatus::tuning);
+}
+
+TEST_CASE("A tuner held whole counts as held whatever holds it", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    const auto probe = rig.sharing.reserve_for_probe();
+    REQUIRE(probe.has_value());
+    CHECK(rig.status_of(probe->tuner()) == DeviceStatus::tuning);
+}
+
+TEST_CASE("A device with two tuners shows the more advanced of the two", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A"});
+    rig.inventory.owned_by({"A", "A"});
+    const auto first = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    const auto second = rig.sharing.lease<ViewerClaim>(mux(554'000'000));
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    rig.signal.publish(second->tuner(), SignalReading{true, std::nullopt, std::nullopt});
+    CHECK(rig.status_of(0) == DeviceStatus::locked);
+}
+
+TEST_CASE("A backend that does not say which device a tuner is on leaves every device ready", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.say_nothing();
+    const auto viewer = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    REQUIRE(viewer.has_value());
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    CHECK(rig.status_of(1) == DeviceStatus::ready);
+    CHECK_FALSE(rig.directory.ordinal_of_tuner(0).has_value());
+}
+
+TEST_CASE("A device the machine stops listing is removed and keeps its position", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    (void)rig.directory.list();
+    rig.inventory.list_devices({"B"});
+    const auto listed = rig.directory.list();
+    REQUIRE(listed.has_value());
+    REQUIRE(listed->size() == 2);
+    CHECK((*listed)[0].status == DeviceStatus::removed);
+    CHECK((*listed)[0].device.name == "A");
+    CHECK((*listed)[1].status == DeviceStatus::ready);
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    CHECK_FALSE(rig.directory.ordinal_of_tuner(0).has_value());
+}
+
+TEST_CASE("A failure shows as an error on an idle device until a success, and never hides a busy one", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    rig.directory.note_failure(0);
+    CHECK(rig.status_of(0) == DeviceStatus::error);
+    CHECK(rig.status_of(1) == DeviceStatus::ready);
+    rig.directory.note_success(0);
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    const auto viewer = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    REQUIRE(viewer.has_value());
+    rig.directory.note_failure(viewer->tuner());
+    CHECK(rig.status_of(viewer->tuner()) == DeviceStatus::tuning);
+    CHECK(rig.status_of(1 - viewer->tuner()) == DeviceStatus::ready);
+    rig.directory.note_failure(99);
+    rig.directory.note_success(99);
+}
+
+TEST_CASE("Locating a device gives the position the machine listed it at, whatever order it lists them in", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    (void)rig.directory.list();
+    rig.inventory.list_devices({"B", "A"});
+    const auto found = rig.directory.locate(0);
+    REQUIRE(found.has_value());
+    CHECK(found->view.device.name == "A");
+    CHECK(found->position == 1);
+    const auto other = rig.directory.locate(1);
+    REQUIRE(other.has_value());
+    CHECK(other->position == 0);
+}
+
+TEST_CASE("Locating refuses a position that is not there, a device that is gone and a machine that cannot be asked", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    (void)rig.directory.list();
+    const auto unknown = rig.directory.locate(5);
+    REQUIRE_FALSE(unknown.has_value());
+    CHECK(unknown.error().kind == LocateRefusal::Kind::unknown_device);
+    rig.inventory.list_devices({"B"});
+    const auto gone = rig.directory.locate(0);
+    REQUIRE_FALSE(gone.has_value());
+    CHECK(gone.error().kind == LocateRefusal::Kind::gone);
+    rig.inventory.fail_with(TunerError::failed);
+    const auto failed = rig.directory.locate(1);
+    REQUIRE_FALSE(failed.has_value());
+    CHECK(failed.error().kind == LocateRefusal::Kind::inventory_failed);
+    CHECK(failed.error().cause == TunerError::failed);
+    CHECK_FALSE(rig.directory.list().has_value());
+}
+
+TEST_CASE("The usage of a tuner says what holds it, and what a free one last carried stays", "[usage]")
+{
+    Rig rig(4);
+    rig.inventory.list_devices({"A", "B", "C", "D"});
+    rig.inventory.owned_by({"A", "B", "C", "D"});
+    (void)rig.directory.list();
+    FixedActivity activity;
+    activity.values = {ReceptionActivity{5, StreamCounts{1000, 2}}, ReceptionActivity{std::nullopt, StreamCounts{7, 0}}};
+    const TunerUsageReader reader(rig.sharing, activity, rig.directory);
+
+    const auto first = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    const auto second = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    const auto probe = rig.sharing.reserve_for_probe();
+    const auto scan = rig.sharing.reserve();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    REQUIRE(probe.has_value());
+    REQUIRE(scan.has_value());
+
+    const auto usage = reader.read();
+    REQUIRE(usage.size() == 4);
+    CHECK(usage[0].use == TunerUseKind::viewing);
+    CHECK(usage[0].viewers == 2);
+    CHECK(usage[0].channel == 5);
+    CHECK(usage[0].counts.bytes == 1000);
+    CHECK(usage[0].counts.continuity_errors == 2);
+    CHECK(usage[0].device == 0);
+    CHECK(usage[probe->tuner()].use == TunerUseKind::probing);
+    CHECK(usage[scan->tuner()].use == TunerUseKind::scanning);
+    CHECK_FALSE(usage[probe->tuner()].channel.has_value());
+}
+
+TEST_CASE("A recording outranks viewers on the same tuner, and a free tuner keeps its last counts but no channel", "[usage]")
+{
+    Rig rig(2);
+    rig.inventory.list_devices({"A"});
+    rig.inventory.owned_by({"A", "A"});
+    FixedActivity activity;
+    activity.values = {ReceptionActivity{9, StreamCounts{10, 1}}, ReceptionActivity{4, StreamCounts{99, 3}}};
+    const TunerUsageReader reader(rig.sharing, activity, rig.directory);
+    const auto viewer = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
+    const auto recording = rig.sharing.lease<RecordingClaim>(mux(546'000'000));
+    REQUIRE(viewer.has_value());
+    REQUIRE(recording.has_value());
+    const auto usage = reader.read();
+    REQUIRE(usage.size() == 2);
+    CHECK(usage[0].use == TunerUseKind::recording);
+    CHECK(usage[0].viewers == 1);
+    CHECK(usage[0].leases == 1);
+    CHECK(usage[1].use == TunerUseKind::free);
+    CHECK_FALSE(usage[1].channel.has_value());
+    CHECK(usage[1].counts.bytes == 99);
+}
+
+TEST_CASE("The usage of a session that never received is all free with zero counts", "[usage]")
+{
+    Rig rig(3);
+    FixedActivity activity;
+    const TunerUsageReader reader(rig.sharing, activity, rig.directory);
+    const auto usage = reader.read();
+    REQUIRE(usage.size() == 3);
+    for (const auto& entry : usage) {
+        CHECK(entry.use == TunerUseKind::free);
+        CHECK(entry.counts.bytes == 0);
+        CHECK_FALSE(entry.device.has_value());
+    }
+}

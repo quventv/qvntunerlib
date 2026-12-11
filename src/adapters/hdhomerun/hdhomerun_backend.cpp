@@ -21,8 +21,15 @@ public:
         std::vector<application::TunerDevice> devices;
         for (std::size_t index = 0; index < *count; ++index) {
             devices.push_back({"HDHomeRun " + std::to_string(index), source_, {}});
+            devices.back().link = application::DeviceLink::network;
         }
         return devices;
+    }
+
+    /// @inheritdoc
+    [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const application::TunerDevice> listed) const override
+    {
+        return tuner < listed.size() ? std::optional<std::size_t>(tuner) : std::nullopt;
     }
 
 private:

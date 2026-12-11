@@ -7,6 +7,7 @@
 #include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -637,4 +638,118 @@ TEST_CASE("The allocating read of a viewer is the buffered one with a buffer of 
     CHECK(buffer == std::vector<std::uint8_t>{1, 1});
     rig.publish({1});
     CHECK((*stream)->read(0ms).value() == std::vector<std::uint8_t>{1});
+}
+namespace {
+
+// Writes down what the streams tell it, one line each.
+class Seen final : public StreamObserver {
+public:
+    void lease_taken(const qvn::application::RecordingLease& lease) noexcept override { note("taken", lease); }
+    void lease_released(const qvn::application::RecordingLease& lease) noexcept override { note("released", lease); }
+    void lease_expired(const qvn::application::RecordingLease& lease) noexcept override { note("expired", lease); }
+    void reception_started(std::size_t tuner) noexcept override { lines.push_back("started " + std::to_string(tuner)); }
+    void reception_failed(std::size_t tuner, TunerError error) noexcept override
+    {
+        lines.push_back("failed " + std::to_string(tuner) + " " + std::string(code_of(error)));
+    }
+
+    std::vector<std::string> lines;
+
+private:
+    void note(const char* what, const qvn::application::RecordingLease& lease)
+    {
+        lines.push_back(std::string(what) + " " + std::to_string(lease.channel) + "@" + std::to_string(lease.tuner));
+    }
+};
+
+} // namespace
+
+TEST_CASE("The observer hears a lease taken and released once, with its channel and its tuner", "[application][recordings][observer]")
+{
+    Rig rig;
+    Seen seen;
+    rig.streams.observe(seen);
+    const auto lease = rig.streams.take(2);
+    REQUIRE(lease);
+    REQUIRE(rig.streams.release(lease->id));
+    CHECK(refusal_of(rig.streams.release(lease->id)) == ChannelOpenError::lease_unknown);
+    CHECK(seen.lines == std::vector<std::string>{"taken 2@0", "released 2@0"});
+}
+
+TEST_CASE("The observer hears a lease that nothing opened expire, and one that was refused not at all", "[application][recordings][observer]")
+{
+    std::atomic<int> seconds{0};
+    Rig rig(1, 1024, [&] { return TunedChannelStreams::Clock::time_point(std::chrono::seconds(seconds.load())); });
+    Seen seen;
+    rig.streams.observe(seen);
+    const auto first = rig.streams.take(1);
+    REQUIRE(first);
+    CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::tuner_busy);
+    seconds = 60;
+    CHECK(rig.streams.list().empty());
+    CHECK(seen.lines == std::vector<std::string>{"taken 1@0", "expired 1@0"});
+}
+
+TEST_CASE("The observer hears a reception start once for its viewers and a reception that is refused with its reason", "[application][channels][observer]")
+{
+    Rig rig;
+    Seen seen;
+    rig.streams.observe(seen);
+    rig.tuners.refusal = TunerError::no_signal;
+    CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::no_signal);
+    rig.tuners.refusal.reset();
+    const auto one = rig.streams.open(1);
+    const auto two = rig.streams.open(2);
+    REQUIRE(one);
+    REQUIRE(two);
+    CHECK(seen.lines == std::vector<std::string>{"failed 0 tuner.no_signal", "started 0"});
+}
+
+TEST_CASE("The activity of a tuner names its channel and counts its bytes, and keeps the counts after it is freed", "[application][channels][activity]")
+{
+    Rig rig;
+    CHECK(rig.streams.activity().empty());
+    {
+        const auto viewer = rig.streams.open(1);
+        REQUIRE(viewer);
+        rig.publish({1, 2, 2, 9, 1});
+        const auto during = rig.streams.activity();
+        REQUIRE(during.size() == 1);
+        CHECK(during[0].channel == 1);
+        CHECK(during[0].counts.bytes == 5);
+    }
+    const auto after = rig.streams.activity();
+    REQUIRE(after.size() == 1);
+    CHECK_FALSE(after[0].channel.has_value());
+    CHECK(after[0].counts.bytes == 5);
+    const auto other = rig.streams.open(3);
+    REQUIRE(other);
+    CHECK(rig.streams.activity()[0].counts.bytes == 0);
+    CHECK(rig.streams.activity()[0].channel == 3);
+}
+
+TEST_CASE("The channel of a recording is the channel of its tuner, and the oldest viewer names it otherwise", "[application][recordings][activity]")
+{
+    Rig rig;
+    const auto first = rig.streams.open(2);
+    const auto second = rig.streams.open(1);
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(rig.streams.activity()[0].channel == 2);
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease);
+    CHECK(rig.streams.activity()[0].channel == 1);
+    REQUIRE(rig.streams.release(lease->id));
+    CHECK(rig.streams.activity()[0].channel == 2);
+}
+
+TEST_CASE("A viewer that leaves takes its channel out of the activity", "[application][channels][activity]")
+{
+    Rig rig;
+    auto first = rig.streams.open(2);
+    const auto second = rig.streams.open(1);
+    REQUIRE(first);
+    REQUIRE(second);
+    first->reset();
+    CHECK(rig.streams.activity()[0].channel == 1);
 }

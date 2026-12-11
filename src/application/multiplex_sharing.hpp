@@ -77,9 +77,15 @@ class MultiplexSharing;
 template <typename Claim>
 concept SharedClaim = std::same_as<Claim, ViewerClaim> || std::same_as<Claim, RecordingClaim>;
 
+/// @brief Marks a lease taken to probe the signal: a whole tuner; any other holder takes it, and it is the first one taken from.
+struct ProbeClaim {
+    /// @brief What the lease is taken for.
+    static constexpr Requester requester = Requester::probe;
+};
+
 /// @brief Names the claims that hold a whole tuner and are released with their revocation observed.
 template <typename Claim>
-concept WholeTunerClaim = std::same_as<Claim, ScanClaim> || std::same_as<Claim, RefreshClaim>;
+concept WholeTunerClaim = std::same_as<Claim, ScanClaim> || std::same_as<Claim, RefreshClaim> || std::same_as<Claim, ProbeClaim>;
 
 /// @brief Names the claims a lease may be taken for, each of which says what it is taken for.
 template <typename Claim>
@@ -173,6 +179,27 @@ public:
     /// @return True when the refresh was revoked; otherwise false.
     [[nodiscard]] bool release_refresh(Lease<RefreshClaim>& lease) noexcept;
 
+    /// @brief Releases a probe lease and observes any revocation before release.
+    /// @param lease The probe reservation of this sharing.
+    /// @return True when the probe was revoked; otherwise false.
+    [[nodiscard]] bool release_probe(Lease<ProbeClaim>& lease) noexcept;
+
+    /// @brief What holds one tuner, read at one instant.
+    struct SlotView {
+        /// @brief The multiplex the tuner is locked to, or nothing while it is free or reserved whole.
+        std::optional<MultiplexKey> multiplex;
+        /// @brief The viewers that share the tuner.
+        std::size_t viewers = 0;
+        /// @brief The recordings that hold the tuner.
+        std::size_t recordings = 0;
+        /// @brief What the whole-tuner reservation is for, or nothing when none holds the tuner.
+        std::optional<Requester> reservation;
+    };
+
+    /// @brief Reads what holds each tuner.
+    /// @return One view for each tuner, in index order.
+    [[nodiscard]] std::vector<SlotView> view() const;
+
     /// @brief Gets the multiplex a tuner is locked to.
     /// @param tuner The zero-based index of the tuner.
     /// @return The multiplex, or none while the tuner is free.
@@ -200,6 +227,19 @@ public:
             return std::unexpected(share.error());
         }
         return Lease<RefreshClaim>(*this, std::move(*share));
+    }
+
+    /// @brief Takes a tuner nobody holds, to probe the signal on.
+    /// @details Any viewer, recording, scan or refresh takes the tuner from the probe: its share is revoked and the taker waits for it
+    /// to close. The probe takes nothing from anyone.
+    /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
+    [[nodiscard]] std::expected<Lease<ProbeClaim>, LeaseError> reserve_for_probe()
+    {
+        auto share = take_whole(ProbeClaim::requester);
+        if (!share) {
+            return std::unexpected(share.error());
+        }
+        return Lease<ProbeClaim>(*this, std::move(*share));
     }
 
 private:

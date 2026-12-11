@@ -25,6 +25,7 @@
 #include "adapters/tsduck/pending_details.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/tsduck/delivery_guard.hpp"
+#include "application/device_source.hpp"
 #include "application/no_service_table.hpp"
 
 #include <algorithm>
@@ -570,12 +571,19 @@ private:
 
 class InventoryProxy final : public DeviceInventory {
 public:
-    explicit InventoryProxy(SourceKind source) : source_(source) {}
+    InventoryProxy(SourceKind kind, std::string source) : kind_(kind), source_(std::move(source)) {}
+
+    std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const TunerDevice> listed) const override
+    {
+        if (tuner != 0) { return std::nullopt; }
+        if (kind_ == SourceKind::recording) { return listed.empty() ? std::nullopt : std::optional<std::size_t>(0); }
+        return DeviceSource::position_in(listed, source_);
+    }
 
     std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         CallbackOutput<std::vector<TunerDevice>> output{};
-        const auto status = bridge().inventory(wire_of(source_), &output,
+        const auto status = bridge().inventory(wire_of(kind_), &output,
             [](void* context, qvn_td_text name, qvn_td_text detail, const qvn_td_text* systems, uint64_t count, int32_t vendor, int32_t product) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
@@ -585,6 +593,7 @@ public:
                     if (vendor >= 0 && vendor <= UINT16_MAX && product >= 0 && product <= UINT16_MAX) {
                         device.vendor_id = static_cast<uint16_t>(vendor);
                         device.product_id = static_cast<uint16_t>(product);
+                        device.link = DeviceLink::usb;
                     }
                     for (uint64_t at = 0; at < count; ++at) { device.systems.push_back(as_string(systems[at])); }
                     out.value.push_back(std::move(device));
@@ -597,7 +606,8 @@ public:
         return std::move(output.value);
     }
 private:
-    SourceKind source_;
+    SourceKind kind_;
+    std::string source_;
 };
 
 class FilterProxy final : public ServiceFilter {
@@ -816,7 +826,7 @@ std::unique_ptr<ReceptionFactory> TsduckBridgeBackend::reception(const Reception
 {
     return std::make_unique<ReceptionProxy>(request_, SourceKind::device, parts);
 }
-std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::device); }
+std::unique_ptr<DeviceInventory> TsduckBridgeBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::device, request_.source); }
 
 TsduckTopologyReading::TsduckTopologyReading() { (void)bridge(); }
 
@@ -858,7 +868,7 @@ std::unique_ptr<ReceptionFactory> TsFileBackend::reception(const ReceptionParts&
 {
     return std::make_unique<ReceptionProxy>(request_, SourceKind::recording, parts);
 }
-std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::recording); }
+std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::make_unique<InventoryProxy>(SourceKind::recording, std::string{}); }
 
 std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures, std::shared_ptr<spdlog::logger> log)
 {

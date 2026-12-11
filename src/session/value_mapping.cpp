@@ -340,7 +340,68 @@ std::optional<qvntuner::SignalReading> ValueMapping::of(std::size_t tuner, const
 
 qvntuner::Device ValueMapping::of(const application::TunerDevice& device) const
 {
-    return qvntuner::Device{device.name, device.detail, device.systems, device.vendor_id, device.product_id};
+    qvntuner::Device shown{device.name, device.detail, device.systems, device.vendor_id, device.product_id};
+    shown.connection = of(device.link);
+    return shown;
+}
+
+qvntuner::DeviceState ValueMapping::of(application::DeviceStatus status) const noexcept
+{
+    using Internal = application::DeviceStatus;
+    switch (status) {
+    case Internal::ready: return qvntuner::DeviceState::ready;
+    case Internal::tuning: return qvntuner::DeviceState::tuning;
+    case Internal::locked: return qvntuner::DeviceState::locked;
+    case Internal::removed: return qvntuner::DeviceState::removed;
+    case Internal::error: return qvntuner::DeviceState::error;
+    }
+    std::unreachable();
+}
+
+qvntuner::DeviceConnection ValueMapping::of(application::DeviceLink link) const noexcept
+{
+    using Internal = application::DeviceLink;
+    switch (link) {
+    case Internal::usb: return qvntuner::DeviceConnection::usb;
+    case Internal::network: return qvntuner::DeviceConnection::network;
+    case Internal::pcie: return qvntuner::DeviceConnection::pcie;
+    case Internal::unknown: return qvntuner::DeviceConnection::unknown;
+    }
+    std::unreachable();
+}
+
+qvntuner::Device ValueMapping::of(const application::DeviceView& view) const
+{
+    auto shown = of(view.device);
+    shown.state = of(view.status);
+    return shown;
+}
+
+qvntuner::TunerUse ValueMapping::of(application::TunerUseKind use) const noexcept
+{
+    using Internal = application::TunerUseKind;
+    switch (use) {
+    case Internal::free: return qvntuner::TunerUse::free;
+    case Internal::viewing: return qvntuner::TunerUse::viewing;
+    case Internal::recording: return qvntuner::TunerUse::recording;
+    case Internal::scanning: return qvntuner::TunerUse::scanning;
+    case Internal::refreshing: return qvntuner::TunerUse::refreshing;
+    case Internal::probing: return qvntuner::TunerUse::probing;
+    }
+    std::unreachable();
+}
+
+qvntuner::TunerOccupancy ValueMapping::of(const application::TunerUsage& usage) const
+{
+    qvntuner::TunerOccupancy shown{usage.index};
+    shown.device = usage.device;
+    shown.use = of(usage.use);
+    shown.channel = usage.channel;
+    shown.viewers = usage.viewers;
+    shown.leases = usage.leases;
+    shown.bytes = usage.counts.bytes;
+    shown.continuity_errors = usage.counts.continuity_errors;
+    return shown;
 }
 
 qvntuner::PassportPlatform ValueMapping::of(application::PassportPlatform value) const noexcept
