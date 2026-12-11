@@ -40,7 +40,6 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
         placed[position] = found;
         if (!entry.present) {
             entry.present = true;
-            entry.failed = false;
             entry.gone_at = 0;
             additions.push_back({Change::added, *found});
         }
@@ -60,7 +59,7 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
     for (const std::size_t position : unplaced) {
         std::optional<std::size_t> slot;
         if (entries_.size() < most) {
-            entries_.push_back(Entry{listed[position], true, false, 0});
+            entries_.push_back(Entry{listed[position], true, 0});
             claimed.push_back(true);
             slot = entries_.size() - 1;
         } else {
@@ -69,7 +68,7 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
                 if (!slot || entries_[at].gone_at < entries_[*slot].gone_at) { slot = at; }
             }
             if (slot) {
-                entries_[*slot] = Entry{listed[position], true, false, 0};
+                entries_[*slot] = Entry{listed[position], true, 0};
                 claimed[*slot] = true;
             }
         }
@@ -87,18 +86,6 @@ std::optional<std::size_t> DeviceRoster::ordinal_of(std::size_t position) const
 {
     const std::scoped_lock lock(mutex_);
     return position < placed_.size() ? placed_[position] : std::nullopt;
-}
-
-void DeviceRoster::note_failure(std::size_t ordinal)
-{
-    const std::scoped_lock lock(mutex_);
-    if (ordinal < entries_.size()) { entries_[ordinal].failed = true; }
-}
-
-void DeviceRoster::note_success(std::size_t ordinal)
-{
-    const std::scoped_lock lock(mutex_);
-    if (ordinal < entries_.size()) { entries_[ordinal].failed = false; }
 }
 
 std::vector<DeviceRoster::Entry> DeviceRoster::entries() const

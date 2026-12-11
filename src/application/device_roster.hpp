@@ -28,8 +28,6 @@ public:
         TunerDevice device;
         /// @brief Whether the machine lists the device now.
         bool present = true;
-        /// @brief Whether the last attempt to open or tune the device failed, until one succeeds.
-        bool failed = false;
         /// @brief The order the device went away in, for a gone device; zero for a present one.
         std::uint64_t gone_at = 0;
     };
@@ -59,14 +57,6 @@ public:
     /// @param position The position in the listing `merge` was given last.
     /// @return The position in the roster, or nothing when the roster was full and did not keep the device.
     [[nodiscard]] std::optional<std::size_t> ordinal_of(std::size_t position) const;
-
-    /// @brief Records that the last attempt to open or tune a device failed.
-    /// @param ordinal The position in the roster; one the roster does not have is ignored.
-    void note_failure(std::size_t ordinal);
-
-    /// @brief Records that an attempt to open or tune a device succeeded, which clears a failure.
-    /// @param ordinal The position in the roster; one the roster does not have is ignored.
-    void note_success(std::size_t ordinal);
 
     /// @brief Copies the roster.
     /// @return The entries, in the order of their positions.

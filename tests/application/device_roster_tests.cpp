@@ -68,11 +68,10 @@ TEST_CASE("Every roster scenario of the shared cases keeps the positions it stat
     CHECK(replayed);
 }
 
-TEST_CASE("A device that goes and comes back takes the position it had, and its failure is forgotten", "[roster]")
+TEST_CASE("A device that goes and comes back takes the position it had", "[roster]")
 {
     DeviceRoster roster;
     (void)roster.merge(named({"A", "B"}));
-    roster.note_failure(0);
     const auto gone = roster.merge(named({"B"}));
     REQUIRE(gone.size() == 1);
     CHECK(gone[0].change == DeviceRoster::Change::removed);
@@ -83,7 +82,6 @@ TEST_CASE("A device that goes and comes back takes the position it had, and its 
     CHECK(back[0].change == DeviceRoster::Change::added);
     CHECK(back[0].ordinal == 0);
     CHECK(roster.entries()[0].present);
-    CHECK_FALSE(roster.entries()[0].failed);
     CHECK(roster.ordinal_of(0) == 1);
     CHECK(roster.ordinal_of(1) == 0);
 }
@@ -183,19 +181,6 @@ TEST_CASE("Past the limit a new device takes the position of the one gone longes
     CHECK(roster.entries().size() == DeviceRoster::most);
     CHECK_FALSE(roster.ordinal_of(listed.size() - 1).has_value());
     CHECK(roster.ordinal_of(0) == 0);
-}
-
-TEST_CASE("A failure is kept until a success, and a position the roster lacks is ignored", "[roster]")
-{
-    DeviceRoster roster;
-    (void)roster.merge(named({"A"}));
-    roster.note_failure(0);
-    CHECK(roster.entries()[0].failed);
-    roster.note_success(0);
-    CHECK_FALSE(roster.entries()[0].failed);
-    roster.note_failure(99);
-    roster.note_success(99);
-    CHECK(roster.entries().size() == 1);
 }
 
 TEST_CASE("An empty listing removes every device and a position past the listing has no place", "[roster]")
