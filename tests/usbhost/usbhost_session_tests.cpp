@@ -508,7 +508,7 @@ TEST_CASE("The USB inventory says a device is on USB with its identifiers, and t
     CHECK(listed->front().link == application::DeviceLink::usb);
     CHECK(listed->front().vendor_id == std::uint16_t{0x2040});
     CHECK(listed->front().product_id == std::uint16_t{0x8268});
-    CHECK(listed->front().identity == "usb:0014248576");
+    CHECK(listed->front().identity == "usb:2040:8268:0014248576");
     CHECK(inventory->device_of_tuner(0, *listed) == std::optional<std::size_t>{0});
     CHECK_FALSE(inventory->device_of_tuner(1, *listed));
     CHECK_FALSE(inventory->device_of_tuner(0, std::span<const application::TunerDevice>{}));
@@ -545,7 +545,7 @@ TEST_CASE("The USB identity is the serial number, else the bus and the ports, el
     }
     peer.join();
 
-    CHECK(identities == std::vector<std::string>{"usb:2-1.3", "usb:A1B2", "", "", "", ""});
+    CHECK(identities == std::vector<std::string>{"usb:2-1.3", "usb:2040:8268:A1B2", "", "", "", ""});
 }
 
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")

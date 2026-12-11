@@ -45,8 +45,8 @@ struct BridgeCapabilities {
 
 /// @brief Makes the text that tells one USB device from another of its model.
 /// @param capabilities What the bridge said of the device.
-/// @return `usb:<serial>` when the device has a serial number, otherwise `usb:<bus>-<ports>` with the ports joined by dots, and
-/// nothing when the bridge stated neither.
+/// @return `usb:<vendor>:<product>:<serial>` when the device has a serial number, the model left out where the bridge did not state it,
+/// otherwise `usb:<bus>-<ports>` with the ports joined by dots, and nothing when the bridge stated neither.
 [[nodiscard]] std::string usb_identity_of(const BridgeCapabilities& capabilities);
 
 /// @brief What the bridge says of the tuner it serves before any tuning.

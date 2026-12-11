@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -714,7 +715,7 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     if (state == "removed") {
         return std::unexpected(TunerError::gone);
     }
-    // Before a lock the strength is all an antenna needs, so a reading is given there too.
+    // Before a lock, the strength is what an antenna needs.
     if (state == "locked" || state == "tuning" || state == "no_signal") {
         return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb"),
             percentage(*status, "quality_percent")};
@@ -724,7 +725,12 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
 
 std::string usb_identity_of(const BridgeCapabilities& capabilities)
 {
-    if (capabilities.serial) { return "usb:" + *capabilities.serial; }
+    if (capabilities.serial) {
+        // A serial is unique only within a model.
+        const std::string model = capabilities.vendor_id && capabilities.product_id
+            ? std::format("{:04x}:{:04x}:", *capabilities.vendor_id, *capabilities.product_id) : std::string();
+        return "usb:" + model + *capabilities.serial;
+    }
     if (!capabilities.bus || capabilities.port_path.empty()) { return {}; }
     std::string identity = "usb:" + std::to_string(*capabilities.bus) + "-";
     for (const std::uint8_t port : capabilities.port_path) {
@@ -744,7 +750,7 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
         received.emplace_back(application::code_of(system));
     }
     application::TunerDevice device{(**description).name, "", std::move(received)};
-    // Every device a bridge serves is on a USB bus, whatever else it says of itself.
+    // Every device a bridge serves is on USB.
     device.link = application::DeviceLink::usb;
     if (const auto& capabilities = (**description).capabilities) {
         device.vendor_id = capabilities->vendor_id;
