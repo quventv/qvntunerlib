@@ -16,7 +16,10 @@ using qvn::domain::Frequency;
 
 namespace {
 
-static_assert(!requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.lease<ProbeClaim>(key); });
+// A claim that a viewer may not take cannot be leased by name.
+template <class Claim>
+concept CanLease = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.template lease<Claim>(key); };
+static_assert(!CanLease<ProbeClaim>);
 
 MultiplexKey mux(std::uint64_t hertz)
 {
