@@ -139,7 +139,14 @@ enum : qvn_status {
     /// @brief The text that names a service is not three decimal numbers separated by dots; `channel.invalid_identity`.
     QVN_STATUS_INVALID_CHANNEL_IDENTITY = 33,
     /// @brief The window of the guide is empty, reversed or longer than fourteen days; `guide.invalid_window`.
-    QVN_STATUS_INVALID_GUIDE_WINDOW = 34
+    QVN_STATUS_INVALID_GUIDE_WINDOW = 34,
+    // newsonn2: logos of channels.
+    /// @brief The archive of logos holds none for the service; `logo.absent`.
+    QVN_STATUS_LOGO_ABSENT = 35,
+    /// @brief The image is empty or larger than `QVN_LOGO_MAX_BYTES`, or the archive is full; `logo.too_large`.
+    QVN_STATUS_LOGO_TOO_LARGE = 36,
+    /// @brief The image is not a PNG, a JPEG or a WebP; `logo.unsupported`.
+    QVN_STATUS_LOGO_UNSUPPORTED = 37
 };
 
 /// @brief Tells whether a fact is known.
@@ -416,6 +423,20 @@ enum {
     QVN_TELETEXT_HEADER_SERIAL = 128
 };
 
+/// @brief The image format of a logo, as the first bytes of the image tell it.
+enum {
+    /// @brief PNG.
+    QVN_LOGO_PNG = 0,
+    /// @brief JPEG.
+    QVN_LOGO_JPEG = 1,
+    /// @brief WebP.
+    QVN_LOGO_WEBP = 2
+};
+
+/// @brief The most bytes a logo holds.
+#define QVN_LOGO_MAX_BYTES 262144
+/// @brief The most logos the archive holds, one for each service.
+#define QVN_LOGO_MOST 2048
 /// @brief The rows of a teletext page, row 0 the header.
 #define QVN_TELETEXT_ROWS 25
 /// @brief The columns of a teletext page.
@@ -459,6 +480,8 @@ typedef struct qvn_teletext_index qvn_teletext_index;
 typedef struct qvn_teletext_page qvn_teletext_page;
 /// @brief A subscription to the teletext of one channel; destroying it ends the delivery.
 typedef struct qvn_teletext_subscription qvn_teletext_subscription;
+/// @brief The logo of a service, a snapshot that owns its image and its texts.
+typedef struct qvn_logo qvn_logo;
 
 /// @brief Receives one line of the log.
 /// @details The library calls it from any thread it owns, concurrently, with at most five lines a minute for one place of the
@@ -547,6 +570,15 @@ typedef struct qvn_channel {
     const char* name;
     /// @brief The provider the network names, or an empty text; borrowed from the snapshot.
     const char* provider;
+    // newsonn2: added in interface 1.1.
+    /// @brief Nonzero when the archive of logos holds a logo for the identity of the service.
+    uint32_t has_logo;
+    /// @brief A `QVN_LOGO_*` value, read only when `has_logo` is nonzero.
+    uint32_t logo_format;
+    /// @brief The size of the logo in bytes, read only when `has_logo` is nonzero.
+    uint64_t logo_size;
+    /// @brief The version of the logo, 32 lowercase hexadecimal digits, or an empty text; borrowed from the snapshot.
+    const char* logo_version;
 } qvn_channel;
 
 /// @brief Where a scan stands.
@@ -739,6 +771,22 @@ typedef struct qvn_plan_info {
     const char* title;
 } qvn_plan_info;
 
+/// @brief What the archive holds for a service: the image and what is known of it.
+typedef struct qvn_logo_info {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_LOGO_*` value.
+    uint32_t format;
+    /// @brief The size of the image in bytes.
+    uint64_t size;
+    /// @brief The media type, such as `image/png`; borrowed from the snapshot.
+    const char* content_type;
+    /// @brief The version of the image, 32 lowercase hexadecimal digits; borrowed from the snapshot.
+    const char* version;
+    /// @brief The image, `size` bytes; borrowed from the snapshot.
+    const uint8_t* bytes;
+} qvn_logo_info;
+
 /// @brief One page of the index of a channel, with the number of its sub-codes.
 typedef struct qvn_teletext_entry {
     /// @brief The `sizeof` this structure had when the caller compiled.
@@ -821,7 +869,7 @@ typedef void (*qvn_teletext_function)(void* user, const qvn_teletext_event* even
 static_assert(sizeof(qvn_log_function) == 8, "A function pointer is eight bytes.");
 static_assert(sizeof(qvn_options) == 64, "The layout of qvn_options is fixed: two 32-bit fields and seven pointers.");
 static_assert(sizeof(qvn_component) == 40, "The layout of qvn_component is fixed: eight 32-bit fields and a pointer.");
-static_assert(sizeof(qvn_channel) == 72, "The layout of qvn_channel is fixed: twelve 32-bit fields, a 64-bit field and two pointers.");
+static_assert(sizeof(qvn_channel) == 96, "The layout of qvn_channel is fixed: fourteen 32-bit fields, two 64-bit fields and three pointers.");
 static_assert(sizeof(qvn_scan_status) == 80, "The layout of qvn_scan_status is fixed: eight 32-bit fields, five 64-bit ones and a pointer.");
 static_assert(sizeof(qvn_scan_band) == 24, "The layout of qvn_scan_band is fixed: two 32-bit fields and two 64-bit ones.");
 static_assert(sizeof(qvn_channel_guide) == 24, "The layout of qvn_channel_guide is fixed: four 32-bit fields and a pointer.");
@@ -830,6 +878,7 @@ static_assert(sizeof(qvn_guide_rating) == 16, "The layout of qvn_guide_rating is
 static_assert(sizeof(qvn_clock_comparison) == 32, "The layout of qvn_clock_comparison is fixed: four 32-bit fields and two 64-bit ones.");
 static_assert(sizeof(qvn_guide_refresh_status) == 56, "The layout of qvn_guide_refresh_status is fixed: six 32-bit fields and four 64-bit ones.");
 static_assert(sizeof(qvn_signal_reading) == 64, "The layout of qvn_signal_reading is fixed: ten 32-bit fields and three 64-bit ones.");
+static_assert(sizeof(qvn_logo_info) == 40, "The layout of qvn_logo_info is fixed: two 32-bit fields, a 64-bit one and three pointers.");
 static_assert(sizeof(qvn_plan_info) == 40, "The layout of qvn_plan_info is fixed: four 32-bit fields, a 64-bit one and two pointers.");
 static_assert(sizeof(qvn_teletext_entry) == 16, "The layout of qvn_teletext_entry is fixed: four 32-bit fields.");
 static_assert(sizeof(qvn_teletext_info) == 32, "The layout of qvn_teletext_info is fixed: six 32-bit fields and a 64-bit one.");
@@ -1344,6 +1393,46 @@ QVN_API void qvn_teletext_page_destroy(qvn_teletext_page* page);
 /// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_ARGUMENT` for a null callback, a feed this version does not name or an address out of range,
 /// or the statuses of `qvn_session_teletext_index`.
 [[nodiscard]] QVN_API qvn_status qvn_session_teletext_subscribe(qvn_session* session, uint32_t channel, uint32_t feed, uint32_t cue_address, qvn_teletext_function callback, void* user, qvn_teletext_subscription** out);
+
+/// @brief Gets the logo the archive holds for a service.
+/// @param session The session.
+/// @param original_network The identifier of the original network, from 0 to 65535.
+/// @param transport_stream The identifier of the transport stream, from 0 to 65535.
+/// @param service The identifier of the service, from 0 to 65535.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LOGO_ABSENT`, `QVN_STATUS_INVALID_ARGUMENT` for an identifier above 65535, `QVN_STATUS_TUNER_FAILED` when the storage failed, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_logo_get(const qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_logo** out);
+
+/// @brief Describes a logo snapshot.
+/// @param logo The snapshot.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_logo_get_info(const qvn_logo* logo, qvn_logo_info* out);
+
+/// @brief Destroys a logo snapshot; the image and the texts it gave are no longer valid.
+/// @param logo The snapshot, or null.
+QVN_API void qvn_logo_destroy(qvn_logo* logo);
+
+/// @brief Sets the logo of a service, replacing the one the archive holds.
+/// @details The format is read from the first bytes of the image. A session without a data folder keeps its logos in memory until it closes.
+/// @param session The session.
+/// @param original_network The identifier of the original network, from 0 to 65535.
+/// @param transport_stream The identifier of the transport stream, from 0 to 65535.
+/// @param service The identifier of the service, from 0 to 65535.
+/// @param image The image, `size` bytes.
+/// @param size The size of the image, from 1 to `QVN_LOGO_MAX_BYTES`.
+/// @param format Receives a `QVN_LOGO_*` value, or null when the caller wants none.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LOGO_TOO_LARGE` for an empty image, one over the limit or a full archive, `QVN_STATUS_LOGO_UNSUPPORTED`
+/// for any other format, `QVN_STATUS_TUNER_FAILED` when the storage failed, or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_session_logo_set(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, const uint8_t* image, uint64_t size, uint32_t* format);
+
+/// @brief Removes the logo of a service.
+/// @param session The session.
+/// @param original_network The identifier of the original network, from 0 to 65535.
+/// @param transport_stream The identifier of the transport stream, from 0 to 65535.
+/// @param service The identifier of the service, from 0 to 65535.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LOGO_ABSENT`, `QVN_STATUS_TUNER_FAILED` when the storage failed, or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_session_logo_remove(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service);
 
 /// @brief Ends the delivery of a subscription and gives the channel up once nobody else uses it.
 /// @details Called from the callback of the subscription, it takes effect when the callback returns; from another thread it waits for the

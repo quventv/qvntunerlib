@@ -9,6 +9,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Scan carriers the caller chose, up to 64, in the grammar of `--carrier`: `POST /scan` with `carriers`, `Session::start_scan(const ScanRequest&)`, `CarrierSpec::parse` and `qvn_session_start_scan_carriers`; the status of a scan says what it was asked to visit.
 - Give each guide event the CRID of its series and of its episode and the running status the broadcaster states, and list the events of one channel in a window of up to fourteen days: `GET /guide?channel=<n>&from=<unix>&to=<unix>`, `Session::guide_window` and `qvn_session_guide_window`.
 - Find and open a channel by the identity of its service, which a scan does not change: `GET /channels?service=<onid>.<tsid>.<sid>`, `Session::find_channel`, `Session::open_channel(const ChannelIdentity&)` and `qvn_session_find_channel`.
+- Keep a logo for each service in an archive keyed by its identity, which a scan does not change, and supply it to clients with the line-up: ``Session::channel_logo``, ``set_channel_logo`` and ``remove_channel_logo``, ``GET``, ``PUT`` and ``DELETE`` on ``/channels/<number>/logo`` and ``qvn_session_logo_get``, ``qvn_session_logo_set`` and ``qvn_session_logo_remove``; only PNG, JPEG and WebP are kept, as their first bytes tell, up to 256 KiB each.
 - Read the teletext of a channel from the C++ and the C interfaces as the HTTP interface serves it: the list of pages, one page or sub-code with a wait, and a subscription to the pages stored and to the subtitles of a page.
 
 ### Fixed

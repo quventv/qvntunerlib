@@ -22,6 +22,8 @@ qvn_guide_get
 qvn_guide_get_event
 qvn_guide_get_genre
 qvn_guide_get_rating
+qvn_logo_destroy
+qvn_logo_get_info
 qvn_options_init
 qvn_plans_count
 qvn_plans_country
@@ -41,6 +43,9 @@ qvn_session_guide_refresh_status
 qvn_session_guide_window
 qvn_session_guide_xmltv
 qvn_session_lineup_origin
+qvn_session_logo_get
+qvn_session_logo_remove
+qvn_session_logo_set
 qvn_session_open_channel
 qvn_session_open_channel_by_identity
 qvn_session_plans

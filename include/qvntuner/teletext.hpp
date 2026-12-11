@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "qvntuner/error.hpp"
+#include "qvntuner/events.hpp"
 #include "qvntuner/export.hpp"
 
 namespace qvntuner {
@@ -253,59 +254,8 @@ struct TeletextEnded {
 using TeletextEvent = std::variant<TeletextPageStored, TeletextCueShown, TeletextMissed, TeletextEnded>;
 
 /// @brief Receives the events of a subscription to the teletext of one channel.
-/// @details The library calls `deliver` from a thread of its own, one event after another and never at the same time with itself, in the
-/// order the events happened. It does not hold a lock of the session while it does, so an implementation may call the functions of the
-/// session. It must return quickly: a subscriber that falls behind by more than the queue of 64 events loses the oldest and is told with
-/// `TeletextMissed`. `TeletextEnded` is delivered last, once.
-class TeletextSink {
-public:
-    /// @brief Destroys the sink.
-    virtual ~TeletextSink() = default;
-
-    /// @brief Receives one event.
-    /// @param event The event, valid during the call.
-    virtual void deliver(const TeletextEvent& event) noexcept = 0;
-
-protected:
-    /// @brief Only a derived class makes a sink.
-    TeletextSink() = default;
-    /// @brief Makes a sink as a copy of another, for a derived class.
-    /// @param other The sink to copy.
-    TeletextSink(const TeletextSink& other) = default;
-    /// @brief Copies another sink into this one, for a derived class.
-    /// @param other The sink to copy.
-    /// @return This sink.
-    TeletextSink& operator=(const TeletextSink& other) = default;
-};
-
-/// @brief A subscription to the teletext of one channel; destroying it ends the delivery and lets the channel go once nobody else uses it.
-/// @details A subscription is moved, never copied. Destroying one from its own sink is allowed and takes effect when `deliver` returns;
-/// from another thread the destruction waits for the delivery in progress. After it, the sink is not called again.
-class QVNTUNER_API TeletextSubscription {
-public:
-    /// @brief Takes over another subscription, which is left empty and may only be destroyed or assigned to.
-    /// @param other The subscription to take from.
-    TeletextSubscription(TeletextSubscription&& other) noexcept;
-    /// @brief Takes over another subscription after ending the one this holds.
-    /// @param other The subscription to take from, which is left empty.
-    /// @return This subscription.
-    TeletextSubscription& operator=(TeletextSubscription&& other) noexcept;
-    /// @brief Refuses a copy: a subscription is the one holder of its delivery.
-    /// @param other The subscription.
-    TeletextSubscription(const TeletextSubscription& other) = delete;
-    /// @brief Refuses a copy: a subscription is the one holder of its delivery.
-    /// @param other The subscription.
-    /// @return Nothing; the function is deleted.
-    TeletextSubscription& operator=(const TeletextSubscription& other) = delete;
-    /// @brief Ends the delivery.
-    ~TeletextSubscription();
-
-private:
-    struct State;
-    friend class SessionAccess;
-    explicit TeletextSubscription(std::unique_ptr<State> state) noexcept;
-
-    std::unique_ptr<State> state_;
-};
-
+/// @details The delivery is the one of every sink of the library, described at `Sink`: a thread for each subscription, events in order and
+/// one at a time, a queue of 64 events, `TeletextMissed` in place of the events dropped when the sink falls behind, `TeletextEnded` last and
+/// once, and the functions of the session callable from the sink.
+using TeletextSink = Sink<TeletextEvent>;
 } // namespace qvntuner

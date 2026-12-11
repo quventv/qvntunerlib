@@ -80,6 +80,13 @@ enum class Error {
     invalid_channel_identity,
     /// @brief The window of the guide is empty, reversed or longer than fourteen days.
     invalid_guide_window,
+    // Added in 1.1.0 for the logos of channels.
+    /// @brief The archive holds no logo for the service.
+    logo_absent,
+    /// @brief The image is empty or larger than `max_logo_bytes`, or the archive holds `max_logos` logos already.
+    logo_too_large,
+    /// @brief The image is not a PNG, a JPEG or a WebP, as its first bytes tell, or is damaged beyond its signature.
+    logo_unsupported,
 };
 
 /// @brief Gets the stable code of an error.
@@ -123,6 +130,9 @@ enum class Error {
     case Error::invalid_carrier: return "scan.invalid_carrier";
     case Error::invalid_channel_identity: return "channel.invalid_identity";
     case Error::invalid_guide_window: return "guide.invalid_window";
+    case Error::logo_absent: return "logo.absent";
+    case Error::logo_too_large: return "logo.too_large";
+    case Error::logo_unsupported: return "logo.unsupported";
     }
     return "error.unknown";
 }

@@ -1,0 +1,8 @@
+# newsonn2: plans, chosen carriers, the guide window, the identity of a channel and teletext.
+plan infos | GET /scan/plans | Session::plan_infos | qvn_session_plans_info, qvn_plans_count, qvn_plans_get, qvn_plans_country, qvn_plans_system, qvn_plans_destroy
+chosen carriers | n/a: POST /scan of the scan row takes carriers | n/a: Session::start_scan of the scan row takes a ScanRequest | qvn_carrier_parse, qvn_session_start_scan_carriers
+guide window | GET /guide | Session::guide_window | qvn_session_guide_window, qvn_guide_events_count, qvn_guide_events_get, qvn_guide_events_genre, qvn_guide_events_rating, qvn_guide_events_destroy
+channel identity | GET /channels | Session::find_channel | qvn_channel_identity_parse, qvn_session_find_channel, qvn_session_open_channel_by_identity
+teletext pages | GET /channels/<n>/teletext | Session::teletext_pages | qvn_session_teletext_index, qvn_teletext_index_sequence, qvn_teletext_index_count, qvn_teletext_index_get, qvn_teletext_index_subcode, qvn_teletext_index_destroy
+teletext page | GET /channels/<n>/teletext/<page>[/<subcode>] | Session::teletext_page | qvn_session_teletext_page, qvn_teletext_page_info, qvn_teletext_page_cell, qvn_teletext_page_cells, qvn_teletext_page_destroy
+teletext events | GET /channels/<n>/teletext/events, GET /channels/<n>/teletext/subtitles/<page> | Session::teletext_subscribe | qvn_session_teletext_subscribe, qvn_teletext_subscription_destroylogo | GET /channels/<number>/logo, PUT /channels/<number>/logo, DELETE /channels/<number>/logo | Session::channel_logo, Session::set_channel_logo, Session::remove_channel_logo | qvn_session_logo_get, qvn_logo_get_info, qvn_logo_destroy, qvn_session_logo_set, qvn_session_logo_remove

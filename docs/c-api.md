@@ -38,6 +38,10 @@ The function a caller gives in `qvn_options::log_function` is called from thread
 
 `qvn_session_plans_info` gives a snapshot of the plans, read with `qvn_plans_count`, `qvn_plans_get`, `qvn_plans_country` and `qvn_plans_system`. `qvn_carrier_parse` checks a carrier in the grammar of `--carrier` and gives its full spelling, `qvn_session_start_scan_carriers` starts a scan of one to `QVN_SCAN_MOST_CARRIERS` carriers, and `qvn_scan_status` carries the `origin` and the `plan` of the last scan. `qvn_channel_identity_parse`, `qvn_session_find_channel` and `qvn_session_open_channel_by_identity` find and open a channel by its original network, transport stream and service; `qvn_session_find_channel` gives a snapshot of one channel, read as any other.
 
+## Logos
+
+`qvn_session_logo_get` gives a snapshot of the logo of a service, described by `qvn_logo_get_info` with its format, its size, its media type, its version and the bytes, which stay valid until `qvn_logo_destroy`. `qvn_session_logo_set` reads the format from the first bytes of the image and refuses a format other than PNG, JPEG and WebP with `QVN_STATUS_LOGO_UNSUPPORTED`; `qvn_session_logo_remove` removes the logo. `qvn_channel` carries `has_logo`, `logo_format`, `logo_size` and `logo_version` at its end.
+
 ## The guide of a window
 
 `qvn_session_guide_window` gives a snapshot of the events of one channel in a window of at most fourteen days, read with `qvn_guide_events_count`, `qvn_guide_events_get`, `qvn_guide_events_genre` and `qvn_guide_events_rating`. `qvn_guide_event` gains `running_status`, `series_crid` and `episode_crid` at its end, and so does `qvn_scan_status` its `origin` and `plan`; a program built with the first header keeps working, as the section on structures says.

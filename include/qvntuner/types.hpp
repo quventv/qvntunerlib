@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "qvntuner/logo.hpp"
 #include "qvntuner/service.hpp"
 
 namespace qvntuner {
@@ -31,6 +32,8 @@ struct Channel {
     std::uint64_t frequency_hz;
     /// @brief What the tables say of the service: its kind, its provider, its scrambling, its picture size and its streams.
     ServiceDetails details{};
+    /// @brief What the archive of logos holds for the identity of the service, or nothing.
+    std::optional<LogoInfo> logo{};
 };
 
 /// @brief Tells how the line-up came to be.
