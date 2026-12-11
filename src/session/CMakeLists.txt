@@ -6,6 +6,7 @@ add_library(qvn_session STATIC
     backend_catalogue.cpp
     channel_identity.cpp
     channel_stream.cpp
+    component_selection.cpp
     error_mapping.cpp
     recording_lease.cpp
     fault_boundary.cpp

@@ -5,6 +5,7 @@ qvn_add_tests(qvn_session_tests
         activity_tests.cpp
         activity_watcher_tests.cpp
         backend_catalogue_tests.cpp
+        component_selection_tests.cpp
         device_identity_tests.cpp
         error_mapping_tests.cpp
         event_policy_tests.cpp
