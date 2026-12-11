@@ -145,10 +145,6 @@ public:
         return std::span<const TeletextCell, columns>(cells_.data() + index * columns, columns);
     }
 
-    /// @brief Compares two pages.
-    /// @param left The first page.
-    /// @param right The second page.
-    /// @return `true` if the headers, the time stamps and every cell are equal.
     /// @brief Tells whether a row holds double height characters.
     /// @param index The row, 0 to 24.
     /// @return `true` if some cell of the row is the upper half of a double height character.
@@ -159,6 +155,10 @@ public:
         return std::ranges::any_of(cells, [](const TeletextCell& cell) { return cell.size == CellSize::double_height; });
     }
 
+    /// @brief Compares two pages.
+    /// @param left The first page.
+    /// @param right The second page.
+    /// @return `true` if the headers, the time stamps and every cell are equal.
     [[nodiscard]] friend bool operator==(const TeletextPage& left, const TeletextPage& right) noexcept = default;
 
 private:
