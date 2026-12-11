@@ -263,7 +263,7 @@ struct TeletextEvent {
     /// between two numbers delivered is a count of the events replaced while they waited.
     std::uint64_t sequence = 0;
     /// @brief What happened.
-    TeletextEventBody body{};
+    TeletextEventBody body;
 };
 
 /// @brief Receives the events of a subscription to the teletext of one channel.
