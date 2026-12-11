@@ -42,7 +42,7 @@ TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck]
     qvn_td_tuner_destroy(tuner);
 }
 
-TEST_CASE("Packet decoding crosses the C interface without allocating for the caller", "[tsduck][abi]")
+TEST_CASE("Packets that hold no service read as no signal, and an impossible request is refused", "[tsduck][abi]")
 {
     const std::array<uint8_t, 188> garbage{};
     const auto count = [](void* context, const qvn_td_service*) { ++*static_cast<int*>(context); };

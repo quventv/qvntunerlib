@@ -124,18 +124,30 @@ static_assert(sizeof(qvn_td_event_details) == 88 && offsetof(qvn_td_event_detail
 static_assert(sizeof(qvn_td_network_time) == 16 && offsetof(qvn_td_network_time, utc) == 8, "network time ABI");
 static_assert(sizeof(qvn_td_device_topology) == 48 && offsetof(qvn_td_device_topology, vendor) == 8 && offsetof(qvn_td_device_topology, tuner_group) == 14 &&
     offsetof(qvn_td_device_topology, driver_name) == 16 && offsetof(qvn_td_device_topology, driver_version) == 32, "device topology ABI");
-/** @brief Callbacks borrow their arguments only, never throw or reenter the DLL. */
+/* Callbacks borrow their arguments only, never throw or reenter the DLL. */
+/** @brief Receives one service of a read: the caller context and the service. */
 typedef void (QVN_TD_CALL *qvn_td_services_cb)(void*, const qvn_td_service*);
+/** @brief Receives one device: the caller context, its name and detail, its delivery systems with their count, and its USB vendor and product, -1 when absent. */
 typedef void (QVN_TD_CALL *qvn_td_device_cb)(void*, qvn_td_text, qvn_td_text, const qvn_td_text*, uint64_t, int32_t, int32_t);
+/** @brief Receives one carrier: the caller context and the carrier. */
 typedef void (QVN_TD_CALL *qvn_td_carrier_cb)(void*, const qvn_td_carrier*);
+/** @brief Receives one notice: the caller context and a QVN_TD_NOTICE_ code. */
 typedef void (QVN_TD_CALL *qvn_td_notice_cb)(void*, int32_t);
+/** @brief Receives whole transport packets: the caller context, the bytes and their count. */
 typedef void (QVN_TD_CALL *qvn_td_packets_cb)(void*, const uint8_t*, uint64_t);
+/** @brief Receives one announced event: the caller context and the event. */
 typedef void (QVN_TD_CALL *qvn_td_event_cb)(void*, const qvn_td_event*);
+/** @brief Receives one signal reading: the caller context and the reading. */
 typedef void (QVN_TD_CALL *qvn_td_signal_cb)(void*, const qvn_td_signal*);
+/** @brief Receives the end of a stream: the caller context. */
 typedef void (QVN_TD_CALL *qvn_td_end_cb)(void*);
+/** @brief Receives the description of one service: the caller context and the description. */
 typedef void (QVN_TD_CALL *qvn_td_service_details_cb)(void*, const qvn_td_service_details*);
+/** @brief Receives the details of one event, just before the event itself: the caller context and the details. */
 typedef void (QVN_TD_CALL *qvn_td_event_details_cb)(void*, const qvn_td_event_details*);
+/** @brief Receives one text: the caller context and the text. */
 typedef void (QVN_TD_CALL *qvn_td_text_cb)(void*, qvn_td_text);
+/** @brief Receives the instant a time table announced: the caller context and the instant. */
 typedef void (QVN_TD_CALL *qvn_td_time_cb)(void*, const qvn_td_network_time*);
 
 /** @brief Gets the ABI version. */

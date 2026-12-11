@@ -47,10 +47,15 @@ public:
     /// @param nit The network table.
     /// @param current The requested carrier, used only for the current transport's frequency fallback.
     /// @param transport The current transport identity, when the SDT identifies it.
+    /// @return The network evidence; none for an invalid table.
     [[nodiscard]] NitCarriers read(ts::DuckContext& duck, const ts::NIT& nit,
         const domain::Multiplex& current, std::optional<ts::TransportStreamId> transport) const;
 
     /// @brief Reads the NIT and actual SDT identity from a scanner.
+    /// @param duck The decoder context.
+    /// @param scanner The scanner that holds the tables.
+    /// @param current The requested carrier, used only for the current transport's frequency fallback.
+    /// @return The network evidence; none when the scanner holds no NIT.
     [[nodiscard]] NitCarriers read(ts::DuckContext& duck, const ts::TSScanner& scanner,
         const domain::Multiplex& current) const;
 

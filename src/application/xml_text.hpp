@@ -8,7 +8,7 @@
 
 namespace qvn::application {
 
-/// @brief Writes text as the content of an XML 1.0 element or attribute.
+/// @brief Writes text as the content of an XML 1.0 element, or as a double-quoted attribute value that holds no line break or tab.
 class XmlText final {
 public:
     /// @brief Escapes a text.

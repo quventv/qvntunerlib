@@ -88,7 +88,7 @@ public:
         std::vector<std::uint8_t> content;
         content.reserve(details.content.size() * 2);
         for (const auto& each : details.content) {
-            content.push_back(static_cast<std::uint8_t>((each.level1 << 4) | (each.level2 & 0x0F)));
+            content.push_back(static_cast<std::uint8_t>(((each.level1 & 0x0F) << 4) | (each.level2 & 0x0F)));
             content.push_back(each.user);
         }
         std::vector<qvn_td_rating> ratings;
@@ -159,6 +159,7 @@ public:
     }
 
 private:
+    /// @brief The longest text, in bytes, a description carries.
     static constexpr std::size_t longest_text = 1024 * 1024;
 
     /// @brief Finds why the fixed part of the details is refused.

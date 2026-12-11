@@ -169,9 +169,10 @@ int stream_command(char* const arguments[], const std::shared_ptr<const adapters
     return stream(arguments[2], *frequency, *seconds, platform, diagnostic, telemetry);
 }
 
-/// @brief Scans the carriers of the command line and prints what was found.
+/// @brief Scans the carriers of the command line, each as an 8 MHz terrestrial one, and prints what was found.
 /// @param count The number of arguments.
 /// @param arguments The command line, from the program name.
+/// @param platform The shared platform.
 /// @return The exit code.
 int scan_command(int count, char* const arguments[], const std::shared_ptr<const adapters::TsduckPlatform>& platform)
 {
@@ -207,6 +208,10 @@ int scan_command(int count, char* const arguments[], const std::shared_ptr<const
 
 } // namespace
 
+/// @brief Runs the probe: scans carriers or streams one, as the command line says.
+/// @param argc The number of arguments.
+/// @param argv The command line, from the program name.
+/// @return The exit code.
 int main(int argc, char* argv[])
 {
 #if defined(_WIN32)

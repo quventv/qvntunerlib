@@ -19,7 +19,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     const auto events = codec.restored(std::string(reinterpret_cast<const char*>(data), size), log);
     if (events && !events->empty()) {
-        // Accepted events are written and read back the same.
+        // Accepted events survive a write and a read, in number.
         const auto again = codec.restored(codec.written(*events, std::chrono::sys_seconds{}), log);
         if (!again || again->size() != events->size()) { std::abort(); }
     }

@@ -392,7 +392,6 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
-// Details go first, so the receiver holds them.
 /// @brief Replaces the registration held by a handle through the member that names it.
 /// @param handle The handle.
 /// @param receiver The member of the handle that holds the receiver.
@@ -412,6 +411,7 @@ int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*rece
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
     const adapters::EventDetailsWire wire;
+    // Details go first, so the receiver holds them.
     if (const auto target = details.current(); target && wire.has_details(event)) {
         wire.write(event, [&](const qvn_td_event_details& described) { target->callback(target->context, &described); });
     }

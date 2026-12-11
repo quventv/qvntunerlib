@@ -104,7 +104,7 @@ public:
         }
     }
 
-    ~Bridge() { (void)set_notice_cb(nullptr, nullptr); }
+    ~Bridge() = delete;
     Bridge(const Bridge&) = delete;
     Bridge& operator=(const Bridge&) = delete;
 
@@ -176,6 +176,11 @@ private:
     mutable std::atomic_flag folder_reported_{};
 };
 
+/// @brief Gets the bridge, loading it at the first call.
+/// @param failures The receiver of logging failures; only the first call's is kept.
+/// @param log The logger of the bridge; only the first call's is used, and `Bridge::use_log` replaces it.
+/// @return The bridge, which is never destroyed.
+/// @exception std::exception The library could not be loaded or refused the notice registration.
 Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {}, std::shared_ptr<spdlog::logger> log = {})
 {
     // Never destroyed: the bridge may be unloaded before process exit.
@@ -278,6 +283,9 @@ struct CallbackOutput {
 
 using Services = CallbackOutput<std::vector<ScannedService>>;
 
+/// @brief Takes one service of the bridge into the `Services` the context points to; a null service or a failure marks the output failed.
+/// @param context The `Services` to fill.
+/// @param each The service.
 void QVN_TD_CALL on_service(void* context, const qvn_td_service* each) noexcept
 {
     auto& output = *static_cast<Services*>(context);
@@ -308,6 +316,9 @@ struct Descriptions {
     CallbackState state = CallbackState::running;
 };
 
+/// @brief Takes one description of the bridge into the `Descriptions` the context points to; a refused one is counted.
+/// @param context The `Descriptions` to fill.
+/// @param each The description; null marks the output failed.
 void QVN_TD_CALL on_details(void* context, const qvn_td_service_details* each) noexcept
 {
     auto& output = *static_cast<Descriptions*>(context);
@@ -391,6 +402,10 @@ void attach_descriptions(std::vector<ScannedService>& services, const Call& call
     }
     report_attached(services.size(), attach(services, output->read), *output);
 }
+/// @brief Puts an event of the bridge into the guide store, with the details that came just before it.
+/// @param parts The store and the clock.
+/// @param event The event.
+/// @param pending The holder of the details received for it.
 void store_event(const ReceptionParts& parts, const qvn_td_event& event, PendingDetails& pending)
 {
     GuideEvent value{event.network, event.transport, domain::ServiceId(event.service), event.event,
@@ -443,6 +458,10 @@ void note_refused_details() noexcept
 {
     bridge().report([](spdlog::logger& logger) { SPDLOG_LOGGER_DEBUG(&logger, "A set of event details outside the contract was dropped."); });
 }
+
+/// @brief Takes one carrier of the bridge into the list the context points to; a null carrier or a failure marks the list failed.
+/// @param context The list to fill.
+/// @param carrier The carrier.
 void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexcept
 {
     auto& output = *static_cast<CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>>*>(context);
