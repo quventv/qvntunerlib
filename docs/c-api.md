@@ -1,6 +1,6 @@
 # The C interface
 
-The C interface lets a program in any language that can call C use the library: `include/qvntuner/qvntuner.h` declares it and the shared library `qvntuner` implements it. It covers the catalog of backends, the session, the line-up with the description of each service, scans, the guide and its refresh, the signal of each tuner and the stream of a channel. What it leaves out is listed in [api-stability.md](api-stability.md). The functions mirror those of the C++ interface in [sdk.md](sdk.md), whose behaviour they share.
+The C interface lets a program in any language that can call C use the library: `include/qvntuner/qvntuner.h` declares it and the shared library `qvntuner` implements it. It covers the catalog of backends, the session, the line-up with the description of each service, scans, the guide and its refresh, the signal of each tuner, the stream of a channel, the devices and their passports, the tuners and what holds them, recording leases, the signal probe, events and the server. What it leaves out is listed in [api-stability.md](api-stability.md). The functions mirror those of the C++ interface in [sdk.md](sdk.md), whose behaviour they share.
 
 The header needs C23, or C++; a test compiles it alone in each. It uses `static_assert` for the layouts it fixes, `[[nodiscard]]` on every function that returns a status, and an enumeration of the type of `qvn_status` for the statuses. The programs of the project that use the interface (the example, the smoke test of the library and the consumer of the package) are written in C23 too. The interface supports 64-bit targets only.
 
@@ -29,6 +29,14 @@ Each structure starts with `struct_size`, which the caller sets to the `sizeof` 
 A function may be called from any thread at the same time as any other. Destroying a handle must not overlap another call on that handle, or on a handle made from it, other than a stream.
 
 The function a caller gives in `qvn_options::log_function` is called from threads of the library, concurrently, with at most five lines a minute for one place of the code and one level. It must return quickly, must not throw and must not call into the library. It and its `log_user` pointer must outlive the session. A line is cut at 511 bytes.
+
+## Devices, tuners, leases, health and the server
+
+`qvn_session_devices` gives a snapshot of the devices, each with a state and a connection; a device the system stops listing keeps its position with `QVN_DEVICE_REMOVED`. `qvn_session_passport` gives the passport as the JSON document of version 1 that the HTTP interface serves, as a text. `qvn_session_tuners` gives what holds each tuner. `qvn_session_take_recording` makes a `qvn_lease`, `qvn_session_open_recording` opens its stream, `qvn_lease_release` gives the tuner back and `qvn_lease_destroy` does the same if the lease still holds it; a lease outlives its session, void. `qvn_session_recording_leases` lists the leases held. `qvn_session_health` fills a `qvn_health`. `qvn_session_start_probe` and `qvn_session_stop_probe` start and stop the signal probe, whose reading `qvn_signal_get` gives with `probe` set. `qvn_server_start` serves the frontends of a session from a `qvn_server_options`, `qvn_server_ports` reads the ports found, and `qvn_server_stop` stops them; the server keeps the state of its session, so the session may be destroyed first.
+
+## Events
+
+`qvn_session_subscribe` connects a `qvn_event_callbacks`: one function for each kind of event, a null function asking for none of that kind, and `on_lagged`, called whatever the others are. The library calls the functions from a thread of its own, one for each subscription, so two calls of one subscription never overlap and arrive in order. A function must not throw or jump out of the call. It may call any function of this interface on the session, with no lock of the library held, and may destroy its own subscription with `qvn_subscription_destroy`, which takes effect when it returns; it must not destroy the session. Each call gets the sequence number of the event and a structure valid during the call. The rules of the queue, of replacement and of `lagged` are those of the C++ interface in [sdk.md](sdk.md). The ninth subscription is refused with `QVN_STATUS_EVENTS_BUSY`.
 
 ## Reading a stream
 

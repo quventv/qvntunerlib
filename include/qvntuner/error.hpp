@@ -63,6 +63,8 @@ enum class Error {
     guide_refresh_empty_lineup,
     /// @brief The thread of the guide refresh could not be created.
     guide_refresh_worker_unavailable,
+    /// @brief The session already serves the most subscriptions to events it allows, which is eight.
+    events_busy,
 };
 
 /// @brief Gets the stable code of an error.
@@ -98,6 +100,7 @@ enum class Error {
     case Error::guide_refresh_running: return "guide.refresh_running";
     case Error::guide_refresh_empty_lineup: return "guide.refresh_empty_lineup";
     case Error::guide_refresh_worker_unavailable: return "guide.refresh_worker_unavailable";
+    case Error::events_busy: return "events.busy";
     }
     return "error.unknown";
 }

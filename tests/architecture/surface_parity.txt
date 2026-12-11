@@ -1,0 +1,38 @@
+# One row for each capability: capability | HTTP routes | C++ members | C functions.
+# A list is separated by ", ". "n/a: <reason>" exempts a surface and says why. SurfaceParity.cmake refuses a route, a public member
+# of a watched class or an exported function that no row names, and a name that its surface does not hold.
+
+# Session and line-up
+health | GET /health | Session::health | qvn_session_health
+line-up origin | n/a: GET /health carries it | Session::lineup_origin | qvn_session_lineup_origin
+line-up and channels | GET /lineup, GET /channels/<number> | Session::channels | qvn_session_channels, qvn_channels_count, qvn_channels_get, qvn_channels_component, qvn_channels_destroy
+open session | n/a: the host opens it from its command line | BackendCatalog::open | qvn_catalog_open, qvn_options_init
+backend catalog | n/a: the host names its backend on the command line | BackendCatalog::names, BackendCatalog::holds | qvn_catalog_create, qvn_catalog_destroy, qvn_catalog_names, qvn_catalog_holds
+destroy session | n/a: the process ends | n/a: the destructor | qvn_session_destroy
+version of the interface | n/a: GET /health carries the version | n/a: a free function | qvn_version, qvn_abi_version
+status codes | n/a: the refusals carry them | n/a: a free function | qvn_status_code
+text and list snapshots | n/a: documents are the texts | n/a: values of the language | qvn_strings_count, qvn_strings_get, qvn_strings_destroy, qvn_text_data, qvn_text_size, qvn_text_destroy
+
+# Scans
+scan | GET /scan, POST /scan, DELETE /scan | Session::start_scan, Session::stop_scan, Session::scan_status | qvn_session_start_scan, qvn_session_stop_scan, qvn_session_scan_status, qvn_scan_report_status, qvn_scan_report_band, qvn_scan_report_preview, qvn_scan_report_destroy
+plans | n/a: the plan table is the host's own | Session::plans | qvn_session_plans
+
+# Streams
+channel stream | n/a: the HDHomeRun frontend streams it | Session::open_channel, ChannelStream::read | qvn_session_open_channel, qvn_stream_read, qvn_stream_destroy
+
+# Guide
+guide | GET /guide/now, GET /guide.xml | Session::guide_now, Session::guide_xmltv | qvn_session_guide_now, qvn_session_guide_xmltv, qvn_guide_count, qvn_guide_get, qvn_guide_get_event, qvn_guide_get_genre, qvn_guide_get_rating, qvn_guide_destroy
+clock | GET /guide/clock | Session::clock_check | qvn_session_clock_check
+guide refresh | GET /guide/refresh, POST /guide/refresh, DELETE /guide/refresh | Session::start_guide_refresh, Session::stop_guide_refresh, Session::guide_refresh_status | qvn_session_start_guide_refresh, qvn_session_stop_guide_refresh, qvn_session_guide_refresh_status
+
+# newsonn1: devices, tuners, probe, leases, events, server
+signal | GET /signal | Session::signal | qvn_session_signal, qvn_signal_count, qvn_signal_get, qvn_signal_destroy
+devices | GET /devices | Session::devices | qvn_session_devices, qvn_devices_count, qvn_devices_get, qvn_devices_system, qvn_devices_destroy
+passport | GET /devices/<n>/capabilities | Session::passport | qvn_session_passport
+tuners | GET /tuners | Session::tuners | qvn_session_tuners, qvn_tuners_count, qvn_tuners_get, qvn_tuners_destroy
+signal probe | POST /signal/probe, DELETE /signal/probe | Session::start_probe, Session::stop_probe | qvn_session_start_probe, qvn_session_stop_probe
+recording leases | POST /recordings/leases, GET /recordings/leases, DELETE /recordings/leases/<id> | Session::take_recording, Session::recording_leases, RecordingLease::release | qvn_session_take_recording, qvn_session_recording_leases, qvn_lease_release, qvn_lease_destroy, qvn_leases_count, qvn_leases_get, qvn_leases_destroy
+lease description | n/a: the lease routes answer it | RecordingLease::id, RecordingLease::channel, RecordingLease::tuner | qvn_lease_get
+recording stream | n/a: GET /auto/v<number>?lease= of the HDHomeRun frontend streams it | Session::open_recording | qvn_session_open_recording
+events | GET /events | Session::subscribe, Subscription::cancel, Subscription::active | qvn_session_subscribe, qvn_subscription_destroy
+server | n/a: the server is the HTTP interface | Server::start, Server::port, Server::api_port | qvn_server_options_init, qvn_server_start, qvn_server_ports, qvn_server_stop

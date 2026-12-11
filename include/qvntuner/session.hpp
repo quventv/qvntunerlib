@@ -15,9 +15,13 @@
 #include <vector>
 
 #include "qvntuner/error.hpp"
+#include "qvntuner/events.hpp"
 #include "qvntuner/export.hpp"
 #include "qvntuner/guide.hpp"
+#include "qvntuner/health.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/scan_request.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
 /// @brief The public interface of the library.
@@ -205,15 +209,52 @@ public:
     /// one whose reading met an internal fault, which is written at error level.
     [[nodiscard]] std::vector<std::optional<SignalReading>> signal() const;
 
-    /// @brief Lists the tuners of the machine, as the system has them now.
-    /// @return The devices, or the tuner error that stopped the enumeration.
+    /// @brief Lists the tuners of the machine, as the system has them now, and the ones it had and has lost.
+    /// @return The devices in a stable order, each with its state and its connection; a device the system stopped listing keeps
+    /// its position with `DeviceState::removed`. Or the tuner error that stopped the enumeration.
     [[nodiscard]] std::expected<std::vector<Device>, Error> devices() const;
 
     /// @brief Reads what a tuner can do, without tuning it or writing one of its properties.
     /// @param ordinal The position of the device in the list `devices()` returns.
-    /// @return The passport, or `Error::unknown_device` for a position the list does not have,
-    /// `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
+    /// @return The passport, or `Error::unknown_device` for a position the list does not have, `Error::tuner_gone` for a device
+    /// that is removed, `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
     [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
+
+    /// @brief Lists the recording leases that are held.
+    /// @return The leases, in the order they were taken, or `Error::recording_disabled` when the session offers none.
+    [[nodiscard]] std::expected<std::vector<RecordingLeaseInfo>, Error> recording_leases() const;
+
+    /// @brief Tells how the session stands, without asking a tuner.
+    /// @return The health. An internal fault is written at error level and reads as the health of a session with an empty line-up,
+    /// no refusal and no failure of the log.
+    [[nodiscard]] Health health() const;
+
+    /// @brief Tells what holds each tuner and what has passed through it.
+    /// @return One entry for each tuner of the backend, in index order. An internal fault is written at error level and reads as
+    /// every tuner free with its counters at zero.
+    [[nodiscard]] std::vector<TunerOccupancy> tuners() const;
+
+    /// @brief Tunes a free tuner to a carrier so that its signal can be read while an antenna is pointed.
+    /// @details The probe holds a whole tuner and gives it up at once when a viewer, a recording lease, a scan or a refresh of the
+    /// guide asks for it. It is given up by itself five minutes after the last read of the signal, by `signal` or by a stream of
+    /// signal events of the HTTP interface. While it holds the tuner, `signal` gives its reading with `SignalReading::probe` set. A
+    /// probe that is running is replaced by the new one on the same tuner.
+    /// @param carrier The carrier, which `CarrierSpec::parse` checked.
+    /// @return The index of the tuner the probe holds, or `Error::tuner_busy` when every tuner is held by a holder that may not be
+    /// taken from, or the tuner error that stopped the tuning. A carrier the tuner cannot lock to is no refusal: the readings say
+    /// `locked` false.
+    [[nodiscard]] std::expected<std::size_t, Error> start_probe(const CarrierSpec& carrier);
+
+    /// @brief Gives up the probe, without waiting for the tuner; does nothing when none is running.
+    void stop_probe();
+
+    /// @brief Connects a sink to the events of the session.
+    /// @details At most eight subscriptions are served at once, the events of the HTTP interface included.
+    /// @param sink The sink; it is held until the subscription is cancelled.
+    /// @param kinds The kinds of event to deliver; `LaggedEvent` is delivered whatever they are.
+    /// @return The subscription, or `Error::invalid_option` for a null sink or no kind, or `Error::events_busy` when eight
+    /// subscriptions are served.
+    [[nodiscard]] std::expected<Subscription, Error> subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds = EventKinds::all());
 
 private:
     struct State;

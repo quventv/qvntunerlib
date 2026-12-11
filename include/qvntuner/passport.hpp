@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "qvntuner/devices.hpp"
 #include "qvntuner/error.hpp"
 
 namespace qvntuner {
@@ -467,6 +468,10 @@ struct Passport {
     std::vector<PassportNotice> notices{};
     /// @brief The trial tuning, when one was asked.
     std::optional<PassportTrial> trial{};
+    /// @brief What the device is doing, as `Device::state` gives it when the passport is read.
+    DeviceState state = DeviceState::ready;
+    /// @brief How the device is connected to the machine, as `Device::connection` gives it.
+    DeviceConnection connection = DeviceConnection::unknown;
 };
 
 } // namespace qvntuner

@@ -1,0 +1,236 @@
+{
+  "api": 1,
+  "devices": [
+    {
+      "name": "a removed device keeps its position and states",
+      "devices": [
+        {"name": "Hauppauge WinTV-soloHD", "detail": "DVB-T/T2", "systems": ["DVB-T", "DVB-T2"], "vendorId": "2040", "productId": "8268", "state": "locked", "connection": "usb"},
+        {"name": "Hauppauge WinTV-soloHD", "detail": "DVB-C", "systems": ["DVB-C"], "vendorId": "2040", "productId": "8268", "state": "removed", "connection": "usb"}
+      ],
+      "body": "[{\"name\":\"Hauppauge WinTV-soloHD\",\"detail\":\"DVB-T/T2\",\"systems\":[\"DVB-T\",\"DVB-T2\"],\"vendorId\":\"2040\",\"productId\":\"8268\",\"state\":\"locked\",\"connection\":\"usb\"},{\"name\":\"Hauppauge WinTV-soloHD\",\"detail\":\"DVB-C\",\"systems\":[\"DVB-C\"],\"vendorId\":\"2040\",\"productId\":\"8268\",\"state\":\"removed\",\"connection\":\"usb\"}]"
+    },
+    {
+      "name": "a network device with no identifiers",
+      "devices": [
+        {"name": "HDHomeRun", "detail": "", "systems": ["DVB-T"], "vendorId": null, "productId": null, "state": "ready", "connection": "network"}
+      ],
+      "body": "[{\"name\":\"HDHomeRun\",\"detail\":\"\",\"systems\":[\"DVB-T\"],\"vendorId\":null,\"productId\":null,\"state\":\"ready\",\"connection\":\"network\"}]"
+    }
+  ],
+  "deviceRoster": [
+    {
+      "name": "a device that goes away and comes back takes its position again",
+      "steps": [
+        {"listed": ["A", "B"], "expected": [["A", "ready"], ["B", "ready"]]},
+        {"listed": ["B"], "expected": [["A", "removed"], ["B", "ready"]]},
+        {"listed": ["C", "B"], "expected": [["A", "removed"], ["B", "ready"], ["C", "ready"]]},
+        {"listed": ["A", "B", "C"], "expected": [["A", "ready"], ["B", "ready"], ["C", "ready"]]}
+      ]
+    },
+    {
+      "name": "past 64 devices a new one takes the position of the removed one gone longest",
+      "limit": 64
+    }
+  ],
+  "passportDevice": {
+    "name": "the passport device carries the state and the connection after the tuner group",
+    "body": "{\"ordinal\":2,\"vendorId\":\"2040\",\"productId\":\"8268\",\"model\":\"Tuner\",\"driver\":{\"name\":\"hcw 5.2\",\"version\":\"10.0.1\"},\"tunerGroup\":1,\"state\":\"ready\",\"connection\":\"usb\"}",
+    "removed": {"status": 503, "code": "tuner.gone"}
+  },
+  "tuners": [
+    {
+      "name": "a free tuner",
+      "tuners": [
+        {"index": 0, "device": 0, "state": "free", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0}
+      ],
+      "body": "[{\"index\":0,\"device\":0,\"state\":\"free\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0}]"
+    },
+    {
+      "name": "a recorded and watched tuner beside a probing one",
+      "tuners": [
+        {"index": 0, "device": 0, "state": "recording", "channel": 5, "viewers": 2, "leases": 1, "bytes": 1048576, "continuityErrors": 3},
+        {"index": 1, "device": null, "state": "probing", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0}
+      ],
+      "body": "[{\"index\":0,\"device\":0,\"state\":\"recording\",\"channel\":5,\"viewers\":2,\"leases\":1,\"bytes\":1048576,\"continuityErrors\":3},{\"index\":1,\"device\":null,\"state\":\"probing\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0}]"
+    }
+  ],
+  "continuity": [
+    {"name": "a counter that follows is no error", "counters": [0, 1, 2, 3], "errors": 0},
+    {"name": "a counter that skips is one error", "counters": [0, 1, 3, 4], "errors": 1},
+    {"name": "one repeated packet is no error", "counters": [4, 4, 5], "errors": 0},
+    {"name": "a packet repeated twice is an error", "counters": [4, 4, 4, 5], "errors": 1},
+    {"name": "the counter wraps after fifteen", "counters": [14, 15, 0, 1], "errors": 0}
+  ],
+  "signal": [
+    {
+      "name": "the reading of a probed tuner carries the probe member and no other does",
+      "tuners": [
+        {"open": true, "locked": true, "probe": true, "strength": {"value": -52000, "unit": "millidecibel"}, "noiseRatio": {"value": 24000, "unit": "millidecibel"}, "quality": {"value": 98, "unit": "percent"}},
+        {"open": true, "locked": false, "probe": false, "strength": null, "noiseRatio": null, "quality": null}
+      ],
+      "body": "[{\"tuner\":0,\"open\":true,\"locked\":true,\"strength\":{\"value\":-52000,\"unit\":\"millidecibel\"},\"noiseRatio\":{\"value\":24000,\"unit\":\"millidecibel\"},\"quality\":{\"value\":98,\"unit\":\"percent\"},\"probe\":true},{\"tuner\":1,\"open\":true,\"locked\":false,\"strength\":null,\"noiseRatio\":null,\"quality\":null}]"
+    }
+  ],
+  "token": "0123456789abcdef",
+  "probe": [
+    {"name": "a probe needs the token", "method": "POST", "path": "/api/v1/signal/probe", "authorized": false, "requestBody": "{\"carrier\":\"546000000\"}", "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "a body that is no object", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "[]", "status": 400, "body": "{\"code\":\"probe.invalid\"}"},
+    {"name": "a carrier that is no text", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "{\"carrier\":546}", "status": 400, "body": "{\"code\":\"probe.invalid\"}"},
+    {"name": "a carrier outside the grammar", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "{\"carrier\":\"banana\"}", "status": 400, "body": "{\"code\":\"scan.invalid_carrier\"}"},
+    {"name": "no tuner may be taken", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "{\"carrier\":\"546000000\"}", "refusal": "tuner.busy", "status": 409, "body": "{\"code\":\"tuner.busy\"}"},
+    {"name": "a probe starts", "method": "POST", "path": "/api/v1/signal/probe", "authorized": true, "requestBody": "{\"carrier\":\"546000000\"}", "status": 202, "body": "{\"tuner\":0}"},
+    {"name": "stopping needs the token", "method": "DELETE", "path": "/api/v1/signal/probe", "authorized": false, "status": 401, "body": "{\"code\":\"token.invalid\"}"},
+    {"name": "stopping a probe", "method": "DELETE", "path": "/api/v1/signal/probe", "authorized": true, "status": 204, "body": ""},
+    {"name": "stopping again is no error", "method": "DELETE", "path": "/api/v1/signal/probe", "authorized": true, "status": 204, "body": ""}
+  ],
+  "probeDisabled": [
+    {"method": "POST", "path": "/api/v1/signal/probe", "requestBody": "{\"carrier\":\"546000000\"}", "status": 403, "body": "{\"code\":\"probe.disabled\"}"},
+    {"method": "DELETE", "path": "/api/v1/signal/probe", "status": 403, "body": "{\"code\":\"probe.disabled\"}"}
+  ],
+  "probeRelease": [
+    {"name": "a probe ends five minutes after the last read of the signal", "idleSeconds": 300},
+    {"name": "a read of the signal keeps it", "readEverySeconds": 200, "reads": 5, "stillRunning": true},
+    {"name": "a viewer takes the tuner at once", "taker": "viewer", "probeEnds": true},
+    {"name": "a recording lease takes the tuner at once", "taker": "recording", "probeEnds": true},
+    {"name": "a scan takes the tuner at once", "taker": "scan", "probeEnds": true},
+    {"name": "a refresh of the guide takes the tuner at once", "taker": "refresh", "probeEnds": true}
+  ],
+  "events": [
+    {"kind": "scan", "sequence": 7, "frame": "event: scan\nid: 7\ndata: {\"finished\":false,\"asked\":3,\"total\":40,\"services\":12,\"outcome\":\"none\"}\n\n"},
+    {"kind": "scan", "sequence": 8, "frame": "event: scan\nid: 8\ndata: {\"finished\":true,\"asked\":40,\"total\":40,\"services\":315,\"outcome\":\"completed\"}\n\n"},
+    {"kind": "lineup", "sequence": 9, "frame": "event: lineup\nid: 9\ndata: {\"origin\":\"scanned\",\"channels\":315}\n\n"},
+    {"kind": "device", "sequence": 10, "frame": "event: device\nid: 10\ndata: {\"change\":\"removed\",\"ordinal\":1,\"state\":\"removed\"}\n\n"},
+    {"kind": "guide", "sequence": 11, "frame": "event: guide\nid: 11\ndata: {\"change\":\"refresh_finished\",\"events\":8120,\"outcome\":\"completed\"}\n\n"},
+    {"kind": "guide", "sequence": 12, "frame": "event: guide\nid: 12\ndata: {\"change\":\"updated\",\"events\":8121,\"outcome\":\"none\"}\n\n"},
+    {"kind": "lease", "sequence": 13, "frame": "event: lease\nid: 13\ndata: {\"change\":\"taken\",\"channel\":5,\"tuner\":0}\n\n"},
+    {"kind": "tuner", "sequence": 14, "frame": "event: tuner\nid: 14\ndata: {\"index\":0,\"state\":\"recording\",\"channel\":5}\n\n"},
+    {"kind": "tuner", "sequence": 15, "frame": "event: tuner\nid: 15\ndata: {\"index\":0,\"state\":\"free\",\"channel\":null}\n\n"},
+    {"kind": "lagged", "sequence": 16, "frame": "event: lagged\nid: 16\ndata: {\"missed\":65}\n\n"},
+    {"kind": "ended", "sequence": 17, "frame": "event: ended\nid: 17\ndata: {\"reason\":\"session_closed\"}\n\n"}
+  ],
+  "eventRefusals": [
+    {"name": "a kind this version does not name", "path": "/api/v1/events?kinds=scan,weather", "status": 400, "body": "{\"code\":\"events.invalid\"}"},
+    {"name": "an empty selection", "path": "/api/v1/events?kinds=", "status": 400, "body": "{\"code\":\"events.invalid\"}"},
+    {"name": "the ninth subscription", "path": "/api/v1/events", "openBefore": 8, "status": 503, "body": "{\"code\":\"events.busy\"}"}
+  ],
+  "eventQueue": {
+    "capacity": 64,
+    "scenarios": [
+      {
+        "name": "a progress event is replaced by a newer one of its kind",
+        "kinds": ["scan"],
+        "offer": [
+          {"kind": "scan", "finished": false, "asked": 1},
+          {"kind": "scan", "finished": false, "asked": 2},
+          {"kind": "scan", "finished": false, "asked": 3}
+        ],
+        "delivered": [{"sequence": 3, "kind": "scan", "finished": false, "asked": 3}]
+      },
+      {
+        "name": "the end of a scan replaces a progress event and is never replaced",
+        "kinds": ["scan"],
+        "offer": [
+          {"kind": "scan", "finished": false, "asked": 1},
+          {"kind": "scan", "finished": true, "asked": 40},
+          {"kind": "scan", "finished": false, "asked": 2}
+        ],
+        "delivered": [
+          {"sequence": 2, "kind": "scan", "finished": true, "asked": 40},
+          {"sequence": 3, "kind": "scan", "finished": false, "asked": 2}
+        ]
+      },
+      {
+        "name": "a change of state is replaced by subject and the newer one goes to the end",
+        "kinds": ["device"],
+        "offer": [
+          {"kind": "device", "change": "state", "ordinal": 0, "state": "tuning"},
+          {"kind": "device", "change": "state", "ordinal": 1, "state": "tuning"},
+          {"kind": "device", "change": "state", "ordinal": 0, "state": "locked"}
+        ],
+        "delivered": [
+          {"sequence": 2, "kind": "device", "change": "state", "ordinal": 1, "state": "tuning"},
+          {"sequence": 3, "kind": "device", "change": "state", "ordinal": 0, "state": "locked"}
+        ]
+      },
+      {
+        "name": "a device added or removed is a fact and is queued",
+        "kinds": ["device"],
+        "offer": [
+          {"kind": "device", "change": "added", "ordinal": 1, "state": "ready"},
+          {"kind": "device", "change": "removed", "ordinal": 1, "state": "removed"},
+          {"kind": "device", "change": "added", "ordinal": 1, "state": "ready"}
+        ],
+        "delivered": [
+          {"sequence": 1, "kind": "device", "change": "added", "ordinal": 1, "state": "ready"},
+          {"sequence": 2, "kind": "device", "change": "removed", "ordinal": 1, "state": "removed"},
+          {"sequence": 3, "kind": "device", "change": "added", "ordinal": 1, "state": "ready"}
+        ]
+      },
+      {
+        "name": "every lease event is a fact and none replaces another",
+        "kinds": ["lease"],
+        "offer": [
+          {"kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
+          {"kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
+          {"kind": "lease", "change": "released", "channel": 5, "tuner": 0}
+        ],
+        "delivered": [
+          {"sequence": 1, "kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
+          {"sequence": 2, "kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
+          {"sequence": 3, "kind": "lease", "change": "released", "channel": 5, "tuner": 0}
+        ]
+      },
+      {
+        "name": "a kind that is not selected makes no event and takes no sequence number",
+        "kinds": ["device"],
+        "offer": [
+          {"kind": "scan", "finished": false, "asked": 1},
+          {"kind": "device", "change": "added", "ordinal": 0, "state": "ready"}
+        ],
+        "delivered": [{"sequence": 1, "kind": "device", "change": "added", "ordinal": 0, "state": "ready"}]
+      },
+      {
+        "name": "a full queue is emptied and one lagged event takes its place",
+        "kinds": ["lease"],
+        "offerRepeated": {"count": 65, "event": {"kind": "lease", "change": "taken", "channel": 5, "tuner": 0}},
+        "offer": [{"kind": "lease", "change": "released", "channel": 5, "tuner": 0}],
+        "delivered": [
+          {"sequence": 66, "kind": "lagged", "missed": 65},
+          {"sequence": 67, "kind": "lease", "change": "released", "channel": 5, "tuner": 0}
+        ]
+      },
+      {
+        "name": "a second overflow adds to the lagged event that waits and makes no second one",
+        "kinds": ["lease"],
+        "offerRepeated": {"count": 129, "event": {"kind": "lease", "change": "taken", "channel": 5, "tuner": 0}},
+        "offer": [],
+        "delivered": [{"sequence": 131, "kind": "lagged", "missed": 129}]
+      },
+      {
+        "name": "the end of the session is delivered last and once, after what waits",
+        "kinds": ["lease"],
+        "offer": [{"kind": "lease", "change": "taken", "channel": 5, "tuner": 0}],
+        "endSession": true,
+        "delivered": [
+          {"sequence": 1, "kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
+          {"sequence": 2, "kind": "ended", "reason": "session_closed"}
+        ]
+      },
+      {
+        "name": "a cancelled subscription is not told that it ended",
+        "kinds": ["lease"],
+        "offer": [],
+        "cancel": true,
+        "endSession": true,
+        "delivered": []
+      },
+      {
+        "name": "lagged is delivered whatever the selection",
+        "kinds": ["lease"],
+        "offerRepeated": {"count": 65, "event": {"kind": "lease", "change": "taken", "channel": 5, "tuner": 0}},
+        "offer": [],
+        "delivered": [{"sequence": 66, "kind": "lagged", "missed": 65}]
+      }
+    ]
+  }
+}

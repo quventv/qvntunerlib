@@ -4,6 +4,14 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Added
+- Give each device a `state` (`ready`, `tuning`, `locked`, `removed`, `error`) and a `connection` (`usb`, `network`, `pcie`, `unknown`) in the list of devices, `GET /devices`, the passport and `qvn_device`, and keep a device the system stops listing at its position with the state `removed` until it is connected again.
+- Report what holds each tuner with the bytes and the continuity errors of its multiplex: `GET /tuners`, `Session::tuners` and `qvn_session_tuners`.
+- Add the signal probe for pointing an antenna: `POST` and `DELETE /signal/probe`, `Session::start_probe` and `qvn_session_start_probe`, whose readings carry `probe`.
+- Add events without polling: `GET /events` as a stream of server-sent events, `Session::subscribe` with `Sink<TEvent>` and `Subscription`, and `qvn_session_subscribe` with `qvn_event_callbacks`; a slow reader gets a `lagged` event and the end of the session an `ended` one.
+- Bring devices, passports, recording leases, the list of leases, health and the server into the C interface and the list of leases and health into the C++ one, as `qvn_session_devices`, `qvn_session_passport`, `qvn_session_take_recording`, `qvn_session_recording_leases`, `qvn_session_health` and `qvn_server_start`.
+- Refuse a surface that lacks a capability another has, with a check that compares the routes of the HTTP interface, the members of the C++ interface and the exports of the C interface with `tests/architecture/surface_parity.txt`.
+
 ### Fixed
 - Order the library path of GCC 16 before the one of the system in the Linux builder image, so that the C interface and its examples link against the standard library of GCC 16 on arm64, where the file of the system sorted before the file of the compiler and the link failed on the symbols of GCC 16.
 

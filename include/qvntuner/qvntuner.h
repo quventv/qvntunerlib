@@ -46,7 +46,7 @@ extern "C" {
 /// @brief The major number of the interface; it changes when a function or a field is removed or changes meaning.
 #define QVN_ABI_MAJOR 1
 /// @brief The minor number of the interface; it changes when a function, a field at the end of a structure or a constant is added.
-#define QVN_ABI_MINOR 0
+#define QVN_ABI_MINOR 1
 /// @brief The number of the interface as `qvn_abi_version` gives it: the major in the high sixteen bits, the minor in the low ones.
 #define QVN_ABI_VERSION ((QVN_ABI_MAJOR << 16) | QVN_ABI_MINOR)
 
@@ -105,24 +105,26 @@ enum : qvn_status {
     QVN_STATUS_SCAN_PERSISTENCE_REFUSED = 16,
     /// @brief The thread of the scan could not be created; `scan.worker_unavailable`.
     QVN_STATUS_SCAN_WORKER_UNAVAILABLE = 17,
-    /// @brief The session offers no recording leases; `recording.disabled`. No function of this version returns it.
+    /// @brief The session offers no recording leases; `recording.disabled`.
     QVN_STATUS_RECORDING_DISABLED = 18,
-    /// @brief The recording lease does not exist; `lease.unknown`. No function of this version returns it.
+    /// @brief The recording lease does not exist, was released or expired; `lease.unknown`.
     QVN_STATUS_LEASE_UNKNOWN = 19,
     /// @brief The recording lease holds another channel; `lease.channel_mismatch`. No function of this version returns it.
     QVN_STATUS_LEASE_CHANNEL_MISMATCH = 20,
-    /// @brief The list of devices has no such device; `device.unknown`. No function of this version returns it.
+    /// @brief The list of devices has no such device; `device.unknown`.
     QVN_STATUS_UNKNOWN_DEVICE = 21,
-    /// @brief This platform cannot read the capabilities of the device; `device.passport_unavailable`. Not returned yet.
+    /// @brief This platform cannot read the capabilities of the device; `device.passport_unavailable`.
     QVN_STATUS_PASSPORT_UNAVAILABLE = 22,
-    /// @brief A frontend of the server could not listen; `server.listen_failed`. No function of this version returns it.
+    /// @brief A frontend of the server could not listen; `server.listen_failed`.
     QVN_STATUS_LISTEN_FAILED = 23,
     /// @brief A refresh of the guide is already running; `guide.refresh_running`.
     QVN_STATUS_GUIDE_REFRESH_RUNNING = 24,
     /// @brief The line-up names no carrier for a refresh to visit; `guide.refresh_empty_lineup`.
     QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP = 25,
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
-    QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26
+    QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
+    /// @brief The session already serves the most subscriptions to events it allows, which is eight; `events.busy`.
+    QVN_STATUS_EVENTS_BUSY = 35
 };
 
 /// @brief Tells whether a fact is known.
@@ -297,6 +299,76 @@ enum {
     QVN_STREAM_SOURCE_ENDED = 3
 };
 
+/// @brief What a device is doing.
+enum {
+    /// @brief The device is present and none of its tuners is held.
+    QVN_DEVICE_READY = 0,
+    /// @brief A tuner of the device is held and has not locked yet.
+    QVN_DEVICE_TUNING = 1,
+    /// @brief A tuner of the device is held and locked.
+    QVN_DEVICE_LOCKED = 2,
+    /// @brief The system no longer lists the device; it keeps its position until it is connected again.
+    QVN_DEVICE_REMOVED = 3,
+    /// @brief The last attempt to open or tune the device failed.
+    QVN_DEVICE_ERROR = 4
+};
+
+/// @brief How a device is connected to the machine.
+enum {
+    /// @brief USB.
+    QVN_CONNECTION_USB = 0,
+    /// @brief The network.
+    QVN_CONNECTION_NETWORK = 1,
+    /// @brief PCI Express.
+    QVN_CONNECTION_PCIE = 2,
+    /// @brief The platform does not say.
+    QVN_CONNECTION_UNKNOWN = 3
+};
+
+/// @brief What holds a tuner.
+enum {
+    /// @brief Nobody.
+    QVN_TUNER_FREE = 0,
+    /// @brief One or more viewers.
+    QVN_TUNER_VIEWING = 1,
+    /// @brief A recording lease.
+    QVN_TUNER_RECORDING = 2,
+    /// @brief A scan.
+    QVN_TUNER_SCANNING = 3,
+    /// @brief The refresh of the guide.
+    QVN_TUNER_REFRESHING = 4,
+    /// @brief A signal probe.
+    QVN_TUNER_PROBING = 5
+};
+
+/// @brief What happened to a device, in a `qvn_device_event`.
+enum {
+    /// @brief The system lists a device it did not list before.
+    QVN_DEVICE_CHANGE_ADDED = 0,
+    /// @brief The state of the device changed.
+    QVN_DEVICE_CHANGE_STATE = 1,
+    /// @brief The system no longer lists the device.
+    QVN_DEVICE_CHANGE_REMOVED = 2
+};
+
+/// @brief What happened to the guide, in a `qvn_guide_update_event`.
+enum {
+    /// @brief The guide holds events it did not hold.
+    QVN_GUIDE_CHANGE_UPDATED = 0,
+    /// @brief A refresh of the guide ended; `outcome` holds a `QVN_REFRESH_*` value.
+    QVN_GUIDE_CHANGE_REFRESH_FINISHED = 1
+};
+
+/// @brief What happened to a recording lease, in a `qvn_lease_event`.
+enum {
+    /// @brief A lease was taken.
+    QVN_LEASE_CHANGE_TAKEN = 0,
+    /// @brief A lease was released.
+    QVN_LEASE_CHANGE_RELEASED = 1,
+    /// @brief A lease no stream opened was dropped after its time ran out.
+    QVN_LEASE_CHANGE_EXPIRED = 2
+};
+
 /// @brief A catalog of the ways of receiving this build brings; sessions are opened from it.
 typedef struct qvn_catalog qvn_catalog;
 /// @brief A receiving device with its line-up, its scans, its guide and its streams.
@@ -315,6 +387,18 @@ typedef struct qvn_scan_report qvn_scan_report;
 typedef struct qvn_guide qvn_guide;
 /// @brief What each tuner measures, a snapshot.
 typedef struct qvn_signal qvn_signal;
+/// @brief The devices of the machine, a snapshot that owns their texts.
+typedef struct qvn_devices qvn_devices;
+/// @brief What holds each tuner, a snapshot.
+typedef struct qvn_tuners qvn_tuners;
+/// @brief The recording leases that are held, a snapshot that owns their identifiers.
+typedef struct qvn_leases qvn_leases;
+/// @brief A tuner held for a recording; destroying it gives the tuner back.
+typedef struct qvn_lease qvn_lease;
+/// @brief The connection of the callbacks of a session to its events; destroying it disconnects them.
+typedef struct qvn_subscription qvn_subscription;
+/// @brief The network frontends of a session; destroying it stops them.
+typedef struct qvn_server qvn_server;
 
 /// @brief Receives one line of the log.
 /// @details The library calls it from any thread it owns, concurrently, with at most five lines a minute for one place of the
@@ -557,7 +641,277 @@ typedef struct qvn_signal_reading {
     int64_t noise_ratio;
     /// @brief The quality, in `quality_unit`.
     int64_t quality;
+    /// @brief Nonzero when a signal probe holds the tuner. Added in interface 1.1; a caller built before it reads no such field.
+    uint32_t probe;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
 } qvn_signal_reading;
+
+/// @brief One device of the machine.
+typedef struct qvn_device {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_DEVICE_*` value.
+    uint32_t state;
+    /// @brief A `QVN_CONNECTION_*` value.
+    uint32_t connection;
+    /// @brief Nonzero when `vendor_id` is set.
+    uint32_t has_vendor_id;
+    /// @brief The USB vendor identifier.
+    uint32_t vendor_id;
+    /// @brief Nonzero when `product_id` is set.
+    uint32_t has_product_id;
+    /// @brief The USB product identifier.
+    uint32_t product_id;
+    /// @brief The number of reception systems `qvn_devices_system` gives for this device.
+    uint32_t system_count;
+    /// @brief The name the system gives the device; borrowed from the snapshot.
+    const char* name;
+    /// @brief The detail that tells two devices of one name apart, or an empty text; borrowed from the snapshot.
+    const char* detail;
+} qvn_device;
+
+/// @brief What holds one tuner and what has passed through it.
+typedef struct qvn_tuner {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_TUNER_*` value.
+    uint32_t use;
+    /// @brief Nonzero when `device` is set.
+    uint32_t has_device;
+    /// @brief Nonzero when `channel` is set.
+    uint32_t has_channel;
+    /// @brief The number of the channel the tuner is on.
+    uint32_t channel;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The zero-based index of the tuner.
+    uint64_t index;
+    /// @brief The position of the device the tuner is made on, in the list `qvn_session_devices` gives.
+    uint64_t device;
+    /// @brief The viewers reading the multiplex of the tuner.
+    uint64_t viewers;
+    /// @brief The recording leases holding the tuner.
+    uint64_t leases;
+    /// @brief The bytes of transport stream delivered for the current multiplex.
+    uint64_t bytes;
+    /// @brief The continuity errors found in them.
+    uint64_t continuity_errors;
+} qvn_tuner;
+
+/// @brief A recording lease that is held.
+typedef struct qvn_lease_info {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The number of the channel the lease holds.
+    uint32_t channel;
+    /// @brief The zero-based index of the tuner the lease holds.
+    uint64_t tuner;
+    /// @brief The opaque identifier; borrowed from the snapshot or the lease.
+    const char* id;
+} qvn_lease_info;
+
+/// @brief How a session stands.
+typedef struct qvn_health {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_LINEUP_*` value.
+    uint32_t lineup;
+    /// @brief Nonzero when the last attempt to start a scan was refused and `scan_refusal` holds why.
+    uint32_t has_scan_refusal;
+    /// @brief The `qvn_status` of the refusal.
+    int32_t scan_refusal;
+    /// @brief The lines the log failed to write since the session opened.
+    uint64_t log_failures;
+} qvn_health;
+
+/// @brief The progress of a scan, or its end.
+typedef struct qvn_scan_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief Nonzero when the scan ended.
+    uint32_t finished;
+    /// @brief A `QVN_SCAN_*` value; `QVN_SCAN_NONE` while the scan runs.
+    uint32_t outcome;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The carrier groups consumed so far.
+    uint64_t asked;
+    /// @brief The carrier groups the scan has to ask.
+    uint64_t total;
+    /// @brief The services found so far.
+    uint64_t services;
+} qvn_scan_event;
+
+/// @brief The line-up changed.
+typedef struct qvn_lineup_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_LINEUP_*` value.
+    uint32_t origin;
+    /// @brief The channels the line-up holds.
+    uint64_t channels;
+} qvn_lineup_event;
+
+/// @brief A device was added, removed or changed state.
+typedef struct qvn_device_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_DEVICE_CHANGE_*` value.
+    uint32_t change;
+    /// @brief A `QVN_DEVICE_*` value: the state after the change.
+    uint32_t state;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The position of the device in the list `qvn_session_devices` gives.
+    uint64_t ordinal;
+} qvn_device_event;
+
+/// @brief The guide changed.
+typedef struct qvn_guide_update_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_GUIDE_CHANGE_*` value.
+    uint32_t change;
+    /// @brief A `QVN_REFRESH_*` value; `QVN_REFRESH_NONE` for an update.
+    uint32_t outcome;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The events the guide holds.
+    uint64_t events;
+} qvn_guide_update_event;
+
+/// @brief A recording lease was taken, released or expired. It names no identifier.
+typedef struct qvn_lease_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_LEASE_CHANGE_*` value.
+    uint32_t change;
+    /// @brief The number of the channel the lease holds.
+    uint32_t channel;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The zero-based index of the tuner the lease holds.
+    uint64_t tuner;
+} qvn_lease_event;
+
+/// @brief What holds a tuner changed.
+typedef struct qvn_tuner_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_TUNER_*` value: what holds the tuner now.
+    uint32_t use;
+    /// @brief Nonzero when `channel` is set.
+    uint32_t has_channel;
+    /// @brief The number of the channel the tuner is on.
+    uint32_t channel;
+    /// @brief The zero-based index of the tuner.
+    uint64_t index;
+} qvn_tuner_event;
+
+/// @brief Events were lost because the callbacks fell behind.
+typedef struct qvn_lagged_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The events dropped.
+    uint64_t missed;
+} qvn_lagged_event;
+
+/// @brief Receives the progress or the end of a scan.
+/// @param user The pointer given in `qvn_event_callbacks::user`.
+/// @param sequence The number of the event within its subscription; a gap is a count of the events replaced while they waited.
+/// @param event The event, valid during the call only.
+typedef void (*qvn_scan_event_function)(void* user, uint64_t sequence, const qvn_scan_event* event);
+/// @brief Receives a change of the line-up. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_lineup_event_function)(void* user, uint64_t sequence, const qvn_lineup_event* event);
+/// @brief Receives a device added, removed or changed. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_device_event_function)(void* user, uint64_t sequence, const qvn_device_event* event);
+/// @brief Receives a change of the guide. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_guide_update_event_function)(void* user, uint64_t sequence, const qvn_guide_update_event* event);
+/// @brief Receives a recording lease taken, released or expired. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_lease_event_function)(void* user, uint64_t sequence, const qvn_lease_event* event);
+/// @brief Receives a change of what holds a tuner. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_tuner_event_function)(void* user, uint64_t sequence, const qvn_tuner_event* event);
+/// @brief Receives the count of events lost. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_lagged_event_function)(void* user, uint64_t sequence, const qvn_lagged_event* event);
+/// @brief Receives the end of the subscription. Parameters as `qvn_scan_event_function`.
+typedef void (*qvn_ended_event_function)(void* user, uint64_t sequence, const qvn_ended_event* event);
+
+/// @brief Why a subscription ended, in a `qvn_ended_event`.
+enum {
+    /// @brief The session was destroyed.
+    QVN_END_SESSION_CLOSED = 0
+};
+
+/// @brief The subscription ended and no event follows. It is delivered last and once, and never after the subscription was destroyed.
+typedef struct qvn_ended_event {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_END_*` value.
+    uint32_t reason;
+} qvn_ended_event;
+
+/// @brief The functions a subscription calls, one for each kind of event; a null one asks for none of that kind.
+/// @details The library calls them from a thread it owns, one thread for each subscription, so two calls of one subscription never
+/// overlap and arrive in the order of the queue. A function may be slow: the queue holds 64 events, and a subscription that falls
+/// behind receives `on_lagged` in their place, and the subscription ends with one call of `on_ended`. A function must not throw or jump out of the call; it may call any function of
+/// the interface on the session, with no lock of the library held, and may destroy its own subscription, which takes effect
+/// when it returns. `on_lagged` is called whatever the others are, when it is set. `user` and the functions must outlive the subscription.
+typedef struct qvn_event_callbacks {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The pointer handed to every function.
+    void* user;
+    /// @brief Called for the progress or the end of a scan.
+    qvn_scan_event_function on_scan;
+    /// @brief Called for a change of the line-up.
+    qvn_lineup_event_function on_lineup;
+    /// @brief Called for a device added, removed or changed.
+    qvn_device_event_function on_device;
+    /// @brief Called for a change of the guide.
+    qvn_guide_update_event_function on_guide;
+    /// @brief Called for a recording lease taken, released or expired.
+    qvn_lease_event_function on_lease;
+    /// @brief Called for a change of what holds a tuner.
+    qvn_tuner_event_function on_tuner;
+    /// @brief Called for the count of events lost.
+    qvn_lagged_event_function on_lagged;
+    /// @brief Called once, last, when the session is destroyed.
+    qvn_ended_event_function on_ended;
+} qvn_event_callbacks;
+
+/// @brief Holds what the network frontends of a session are made from.
+/// @details Start from `qvn_server_options_init`. A null text takes the default of the same option of the C++ interface.
+typedef struct qvn_server_options {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The identifier HDHomeRun clients keep the device by.
+    uint32_t device_id;
+    /// @brief The port of the HDHomeRun documents and channels, from 0 to 65535; zero takes a free port.
+    uint32_t port;
+    /// @brief The port of the native interface, from 0 to 65535; zero takes a free port.
+    uint32_t api_port;
+    /// @brief Nonzero answers discovery requests on the network, and announces the SAT>IP device when `enable_satip` is set too.
+    uint32_t enable_discovery;
+    /// @brief Nonzero serves the SAT>IP frontend.
+    uint32_t enable_satip;
+    /// @brief The RTSP port of the SAT>IP frontend, from 0 to 65535; zero takes a free port.
+    uint32_t satip_rtsp_port;
+    /// @brief The HTTP port of the description of the SAT>IP device, from 0 to 65535; zero takes a free port.
+    uint32_t satip_description_port;
+    /// @brief The IPv4 address every frontend listens on; null takes `127.0.0.1`.
+    const char* listen;
+    /// @brief The secret a request that changes the device carries, of sixteen characters or more; null or empty refuses those requests.
+    const char* token;
+    /// @brief The name a person reads in the documents of every frontend; null takes `Quven tuner`.
+    const char* name;
+    /// @brief The IPv4 address discovery answers are received on; null takes `0.0.0.0`.
+    const char* discovery_address;
+} qvn_server_options;
 
 static_assert(sizeof(qvn_log_function) == 8, "A function pointer is eight bytes.");
 static_assert(sizeof(qvn_options) == 64, "The layout of qvn_options is fixed: two 32-bit fields and seven pointers.");
@@ -570,7 +924,21 @@ static_assert(sizeof(qvn_guide_event) == 56, "The layout of qvn_guide_event is f
 static_assert(sizeof(qvn_guide_rating) == 16, "The layout of qvn_guide_rating is fixed: two 32-bit fields and a pointer.");
 static_assert(sizeof(qvn_clock_comparison) == 32, "The layout of qvn_clock_comparison is fixed: four 32-bit fields and two 64-bit ones.");
 static_assert(sizeof(qvn_guide_refresh_status) == 56, "The layout of qvn_guide_refresh_status is fixed: six 32-bit fields and four 64-bit ones.");
-static_assert(sizeof(qvn_signal_reading) == 64, "The layout of qvn_signal_reading is fixed: ten 32-bit fields and three 64-bit ones.");
+static_assert(sizeof(qvn_signal_reading) == 72, "The layout of qvn_signal_reading is fixed: twelve 32-bit fields and three 64-bit ones; the first 64 bytes are interface 1.0.");
+static_assert(sizeof(qvn_device) == 48, "The layout of qvn_device is fixed: eight 32-bit fields and two pointers.");
+static_assert(sizeof(qvn_tuner) == 72, "The layout of qvn_tuner is fixed: six 32-bit fields and six 64-bit ones.");
+static_assert(sizeof(qvn_lease_info) == 24, "The layout of qvn_lease_info is fixed: two 32-bit fields, a 64-bit one and a pointer.");
+static_assert(sizeof(qvn_health) == 24, "The layout of qvn_health is fixed: four 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_scan_event) == 40, "The layout of qvn_scan_event is fixed: four 32-bit fields and three 64-bit ones.");
+static_assert(sizeof(qvn_lineup_event) == 16, "The layout of qvn_lineup_event is fixed: two 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_device_event) == 24, "The layout of qvn_device_event is fixed: four 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_guide_update_event) == 24, "The layout of qvn_guide_update_event is fixed: four 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_lease_event) == 24, "The layout of qvn_lease_event is fixed: four 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_tuner_event) == 24, "The layout of qvn_tuner_event is fixed: four 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_lagged_event) == 16, "The layout of qvn_lagged_event is fixed: two 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_ended_event) == 8, "The layout of qvn_ended_event is fixed: two 32-bit fields.");
+static_assert(sizeof(qvn_event_callbacks) == 80, "The layout of qvn_event_callbacks is fixed: two 32-bit fields and nine pointers.");
+static_assert(sizeof(qvn_server_options) == 64, "The layout of qvn_server_options is fixed: eight 32-bit fields and four pointers.");
 
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.
@@ -866,6 +1234,185 @@ QVN_API uint64_t qvn_signal_count(const qvn_signal* signal);
 /// @brief Destroys a signal snapshot.
 /// @param signal The snapshot, or null.
 QVN_API void qvn_signal_destroy(qvn_signal* signal);
+
+/// @brief Lists the tuners of the machine as the system has them now, and the ones it had and has lost.
+/// @details The order is stable for the life of the session: a device the system stops listing keeps its position with
+/// `QVN_DEVICE_REMOVED` and takes it again when it is connected again.
+/// @param session The session.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK`, the tuner error that stopped the enumeration, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_devices(const qvn_session* session, qvn_devices** out);
+
+/// @brief Counts the devices of a snapshot.
+/// @param devices The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_devices_count(const qvn_devices* devices);
+
+/// @brief Gets one device of a snapshot.
+/// @param devices The snapshot.
+/// @param index The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a
+/// structure smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_devices_get(const qvn_devices* devices, uint64_t index, qvn_device* out);
+
+/// @brief Gets one reception system of a device, such as `DVB-T` or `DVB-T2`.
+/// @param devices The snapshot.
+/// @param device The position of the device, from zero.
+/// @param system The position of the system, from zero, below `qvn_device::system_count`.
+/// @return The name, borrowed from the snapshot, or null for a null snapshot or a position it does not have.
+QVN_API const char* qvn_devices_system(const qvn_devices* devices, uint64_t device, uint64_t system);
+
+/// @brief Destroys a snapshot of devices; the texts it gave are no longer valid.
+/// @param devices The snapshot, or null.
+QVN_API void qvn_devices_destroy(qvn_devices* devices);
+
+/// @brief Reads what a tuner can do, without tuning it or writing one of its properties.
+/// @param session The session.
+/// @param ordinal The position of the device in the list `qvn_session_devices` gives.
+/// @param out Receives the passport as the JSON document of version 1 that `GET /api/v1/devices/<n>/capabilities` serves, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_UNKNOWN_DEVICE` for a position the list does not have, `QVN_STATUS_TUNER_GONE` for a device
+/// that is removed, `QVN_STATUS_PASSPORT_UNAVAILABLE` where the platform has no probe, the tuner error that stopped the read, or a
+/// failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_passport(const qvn_session* session, uint64_t ordinal, qvn_text** out);
+
+/// @brief Tells what holds each tuner and what has passed through it.
+/// @param session The session.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK` or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_tuners(const qvn_session* session, qvn_tuners** out);
+
+/// @brief Counts the tuners of a snapshot, in index order.
+/// @param tuners The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_tuners_count(const qvn_tuners* tuners);
+
+/// @brief Gets one tuner of a snapshot.
+/// @param tuners The snapshot.
+/// @param index The position, which is the index of the tuner.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a
+/// structure smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_tuners_get(const qvn_tuners* tuners, uint64_t index, qvn_tuner* out);
+
+/// @brief Destroys a snapshot of tuners.
+/// @param tuners The snapshot, or null.
+QVN_API void qvn_tuners_destroy(qvn_tuners* tuners);
+
+/// @brief Tunes a free tuner to a carrier so that its signal can be read while an antenna is pointed.
+/// @details The probe holds a whole tuner and gives it up at once when a viewer, a recording lease, a scan or a refresh of the
+/// guide asks for it, and by itself five minutes after the last read of the signal. `qvn_signal_reading::probe` is set for it.
+/// @param session The session.
+/// @param carrier The carrier, in the form the option `--carrier` of the host takes.
+/// @param tuner Receives the zero-based index of the tuner the probe holds; may be null.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_CARRIER` for a text `qvn_carrier_parse` refuses, `QVN_STATUS_TUNER_BUSY`, the tuner
+/// error that stopped the tuning, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_start_probe(qvn_session* session, const char* carrier, uint64_t* tuner);
+
+/// @brief Gives up the probe, without waiting for the tuner; does nothing when none is running.
+/// @param session The session.
+/// @return `QVN_STATUS_OK` or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_stop_probe(qvn_session* session);
+
+/// @brief Holds the tuner of a channel for a recording; a recording takes a tuner from a scan or a viewer.
+/// @param session The session.
+/// @param channel The number the line-up gives the channel.
+/// @param out Receives the lease, or null on failure. A lease that nothing opens expires after sixty seconds.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_RECORDING_DISABLED`, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_TUNER_BUSY`, a tuner error, or
+/// a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_take_recording(qvn_session* session, uint32_t channel, qvn_lease** out);
+
+/// @brief Opens the stream of a recording that is held.
+/// @param session The session the lease was taken from.
+/// @param lease The lease.
+/// @param out Receives the stream, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LEASE_UNKNOWN` when the lease expired, was released or belongs to another session, a tuner
+/// error, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_open_recording(qvn_session* session, const qvn_lease* lease, qvn_stream** out);
+
+/// @brief Gets the channel, the tuner and the identifier of a lease.
+/// @param lease The lease.
+/// @param out The structure to fill; its `struct_size` is set by the caller. `id` is borrowed from the lease.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument or a structure smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_lease_get(const qvn_lease* lease, qvn_lease_info* out);
+
+/// @brief Gives the tuner back now.
+/// @param lease The lease.
+/// @return `QVN_STATUS_OK`, also when the lease was already released, expired or void, the tuner error that stopped the release, or
+/// a failure of this boundary. After it the lease holds nothing and is still destroyed.
+[[nodiscard]] QVN_API qvn_status qvn_lease_release(qvn_lease* lease);
+
+/// @brief Gives the tuner back if the lease still holds it, and destroys the lease. A lease outlives its session, void.
+/// @param lease The lease, or null.
+QVN_API void qvn_lease_destroy(qvn_lease* lease);
+
+/// @brief Lists the recording leases that are held, in the order they were taken.
+/// @param session The session.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_RECORDING_DISABLED` or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_recording_leases(const qvn_session* session, qvn_leases** out);
+
+/// @brief Counts the leases of a snapshot.
+/// @param leases The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_leases_count(const qvn_leases* leases);
+
+/// @brief Gets one lease of a snapshot.
+/// @param leases The snapshot.
+/// @param index The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller. `id` is borrowed from the snapshot.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a
+/// structure smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_leases_get(const qvn_leases* leases, uint64_t index, qvn_lease_info* out);
+
+/// @brief Destroys a snapshot of leases; the identifiers it gave are no longer valid. The leases themselves are untouched.
+/// @param leases The snapshot, or null.
+QVN_API void qvn_leases_destroy(qvn_leases* leases);
+
+/// @brief Tells how a session stands, without asking a tuner.
+/// @param session The session.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_health(const qvn_session* session, qvn_health* out);
+
+/// @brief Connects callbacks to the events of a session.
+/// @details At most eight subscriptions are served at once, the events of the HTTP interface included.
+/// @param session The session.
+/// @param callbacks The functions to call; a null function asks for none of its kind. The structure is copied before the function returns.
+/// @param out Receives the subscription, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_OPTION` when no function is set, `QVN_STATUS_EVENTS_BUSY`, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_subscribe(qvn_session* session, const qvn_event_callbacks* callbacks, qvn_subscription** out);
+
+/// @brief Disconnects the callbacks and destroys the subscription.
+/// @details Called from another thread than the delivery thread it returns after the call under way has returned; called from a
+/// callback it returns at once and no call follows the one under way.
+/// @param subscription The subscription, or null.
+QVN_API void qvn_subscription_destroy(qvn_subscription* subscription);
+
+/// @brief Fills a server options structure with the defaults.
+/// @param options The structure; it is written whole, and `struct_size` is set.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null pointer.
+[[nodiscard]] QVN_API qvn_status qvn_server_options_init(qvn_server_options* options);
+
+/// @brief Starts the HDHomeRun, native HTTP and SAT>IP frontends of a session.
+/// @details The server holds the state of the session, so the session may be destroyed before it and the frontends keep answering.
+/// @param session The session the frontends serve.
+/// @param options What the frontends are made from, started with `qvn_server_options_init`.
+/// @param out Receives the server, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_OPTION` for an option out of range or repeated, `QVN_STATUS_LISTEN_FAILED`, or a
+/// failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_server_start(qvn_session* session, const qvn_server_options* options, qvn_server** out);
+
+/// @brief Gets the ports the frontends listen on, which are the ones found when the options asked for zero.
+/// @param server The server.
+/// @param port Receives the port of the HDHomeRun frontend; may be null.
+/// @param api_port Receives the port of the native interface; may be null.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null server.
+[[nodiscard]] QVN_API qvn_status qvn_server_ports(const qvn_server* server, uint32_t* port, uint32_t* api_port);
+
+/// @brief Stops every frontend, waits for the requests under way and destroys the server.
+/// @param server The server, or null.
+QVN_API void qvn_server_stop(qvn_server* server);
 
 #ifdef __cplusplus
 }

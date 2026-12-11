@@ -22,6 +22,10 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/guide.hpp` | `GuideEvent`, `GuideRating`, `ChannelGuide`, `ClockComparison`, `GuideRefreshStatus` and `GuideRefreshOutcome`. |
 | `qvntuner/service.hpp` | `ServiceDetails`, `Stream` with its five stream types, and the enumerations of what a service is and carries. |
 | `qvntuner/passport.hpp` | `Passport` and the enumerations of what a tuner can do. |
+| `qvntuner/devices.hpp` | `DeviceState` and `DeviceConnection`. |
+| `qvntuner/tuners.hpp` | `TunerUse`, `TunerOccupancy` and `RecordingLeaseInfo`. |
+| `qvntuner/events.hpp` | `Event` with its alternatives, `EventKinds`, `EventSink` and `Subscription`. |
+| `qvntuner/health.hpp` | `Health`. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
 | `qvntuner/version.hpp` | `version()`. |
 | `qvntuner/server.hpp` | `Server`, `ServerOptions`, `DiscoveryOptions` and `SatIpOptions`, in the `qvntuner::server` component. |
@@ -44,6 +48,8 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 | Every function of `Session` except the destructor and the move operations | May be called from any thread at the same time as any other. |
 | Destructor and move operations of `Session` | Must not overlap another call on the same session. |
 | `ChannelStream::read` | One thread at a time on one stream; separate streams are independent. |
+| `EventSink::deliver` | Called from a thread of the library, one for each subscription; two calls of one subscription never overlap. |
+| `Subscription::cancel` | From any thread; from another thread than the delivery one it returns after the delivery under way has returned. |
 | `LogSink::write` | Called from any thread of the library, so an implementation must be safe for concurrent use. At most five lines a minute reach it for one place of the code and one level. |
 | `Server` | Started and destroyed from one thread; its frontends serve requests on threads of their own. |
 
@@ -54,6 +60,7 @@ A `Session`, a `ChannelStream`, a `RecordingLease` or a `Server` that was moved 
 | A running scan | Stopped. |
 | A running refresh of the guide | Stopped. |
 | An open `ChannelStream` | Ended: `read` gives `StreamEnd::source_ended`. The stream may be read and destroyed after the session. |
+| A `Subscription` | Void: no event follows, and cancelling it is not an error. |
 | A `RecordingLease` | Void. Nothing releases it, as its tuner went with the session. |
 | A `Server` over it | Keeps serving: the server holds the state of the session. The scan stops, the streams end and the device closes when the last of the two is gone. |
 
@@ -76,6 +83,22 @@ Each `Channel` carries `details`, a `ServiceDetails`: its `kind` (television, ra
 ## The refresh of the guide
 
 `start_guide_refresh` starts a refresh on a thread of its own and returns at once: the event tables of each carrier of the line-up are read in turn, on a tuner nobody holds, which a viewer, a recording or a scan may take at any moment and the refresh then lets go. It returns `Error::guide_refresh_running` when one is running, `Error::guide_refresh_empty_lineup` when the line-up names no carrier and `Error::guide_refresh_worker_unavailable` when the thread could not be made. `guide_refresh_status` says where it stands (`running`, the carriers `total`, `visited` and `skipped`, the `events` the guide holds, how the last one ended as a `GuideRefreshOutcome`, and the `refusal` of the last start), and `stop_guide_refresh` asks it to stop without waiting. Destroying the session stops it. A session and a host that serves the same line-up each run their own refresh: they share nothing.
+
+## Devices, tuners and leases
+
+`devices()` lists the devices in an order that holds for the life of the session. Each `Device` carries a `state` and a `connection`; a device the system stops listing stays at its position with `DeviceState::removed` and takes the position back when it is connected again, so a program that keeps an ordinal keeps pointing at the same unit. `passport(ordinal)` of a removed device answers `Error::tuner_gone`. The passport carries the same `state` and `connection`.
+
+`tuners()` answers one `TunerOccupancy` for each tuner: what holds it (`TunerUse`), the channel, the viewers and leases on it, and the bytes and continuity errors of its current multiplex. It reads the state of the session and never asks a tuner. `recording_leases()` lists the leases that are held, with their identifiers, and answers `Error::recording_disabled` when the session offers none; `take_recording`, `open_recording` and `RecordingLease::release` are as before.
+
+`health()` answers a `Health`: how the line-up came to be, why the last start of a scan was refused, and how many lines the log failed to write. It asks no tuner and cannot fail.
+
+## The signal probe
+
+`start_probe(carrier)` tunes a free tuner to a carrier, in the form the option `--carrier` takes, and answers the index of the tuner. While the probe runs, `signal()` gives the reading of that tuner with `SignalReading::probe` set. A viewer, a recording lease, a scan or a refresh of the guide takes the tuner from the probe at once; the probe ends by itself five minutes after the last read of the signal, whoever made it. `stop_probe()` gives it up without waiting. A carrier the tuner cannot lock to is not a refusal: the readings say `locked` false, which is what a person pointing an antenna wants to watch.
+
+## Events
+
+`subscribe(sink, kinds)` connects an `EventSink` to the events of the session and answers a `Subscription`, which disconnects when it is destroyed. An `Event` is a sequence number and a `std::variant` of closed alternatives (`ScanEvent`, `LineupEvent`, `DeviceEvent`, `GuideUpdateEvent`, `LeaseEvent`, `TunerEvent`, `LaggedEvent` and `EndedEvent`), so a visitor without a branch for each is told by its compiler when a version adds one. The sink is a `Sink<TEvent>` and `Subscription` is one type for every kind of event the library delivers; `EventSink` is `Sink<Event>`, and `narrow` serves a subscription of a narrower event type with a sink of a wider one. The library calls the sink from a thread of its own, one for each subscription: events of one subscription arrive in order and never at the same time. When the session is destroyed the sink receives one `EndedEvent`, last, unless its subscription was cancelled. The queue of a subscription holds 64 events. A progress event is replaced by a newer one of the same kind and subject while it waits; an event that states a fact is queued; when the queue is full it is emptied and one `LaggedEvent` takes its place, after which the program reads the state it follows. The sequence grows by one for each event made, so a gap counts the events replaced. A sink may call any function of the session and may cancel its own subscription, which takes effect when it returns; it must not destroy the session. A lease event names no identifier. At most eight subscriptions are served at once, those of the HTTP interface included, and the ninth gets `Error::events_busy`.
 
 ## Options
 
