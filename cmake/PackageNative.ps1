@@ -339,6 +339,11 @@ try {
     if ((Invoke-NativeProbe $packaged '--check-runtime') -cne 'runtime ready') { throw 'Packaged backend runtime probe failed' }
     if ($IsMacOS) { Assert-HostedDriverVersion (Invoke-NativeProbe (Join-Path $folder 'qvnusbdvb') '--version') $HostedDriverVersion }
     if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -match '^crashpad_handler') { throw 'Crashpad must not be packaged' }
+    # The tree and the build folder name the builder; on macOS so do the folders the runtime came from and the system's folders of a user and of a run.
+    $builderPaths = @($root, $build)
+    if ($IsMacOS) { $builderPaths += $runtimeRoots + @('/Users/', '/private/tmp/', '/var/folders/') }
+    if ($IsWindows) { $builderPaths += $env:USERPROFILE }
+    Assert-NoBuilderPaths $folder $builderPaths
     $submission = if ($NotaryProfile) { Invoke-MacNotarization $folder $NotaryProfile }
     $names = [string[]]@($files.Keys)
     [Array]::Sort($names, [StringComparer]::Ordinal)

@@ -348,6 +348,19 @@ try {
     Refuses {Assert-HostedDriverVersion 'usage: qvnusbdvb probe' '0.2.2'} 'a program that prints its usage' 'version mismatch'
     Refuses {Assert-HostedDriverVersion '' '0.2.2'} 'a program that says nothing' 'version mismatch'
     Refuses {Assert-HostedDriverVersion 'qvnusbdvb 0.2.2' '0.2'} 'an expected value that is no version' 'is not a version'
+    $named = Join-Path $fixture 'builder-paths'
+    New-Item -ItemType Directory -Path $named | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $named 'clean.bin'), [Text.Encoding]::ASCII.GetBytes('built at /opt/none/src/main.cpp'))
+    Assert-NoBuilderPaths $named @('/Users/', '/work/tree'); $cases++
+    [IO.File]::WriteAllBytes((Join-Path $named 'named.bin'), [byte[]](0, 1) + [Text.Encoding]::ASCII.GetBytes('x /Users/someone/src/main.cpp') + [byte[]](0))
+    Refuses {Assert-NoBuilderPaths $named @('/Users/')} 'a path that names a user' 'building machine'
+    Remove-Item -LiteralPath (Join-Path $named 'named.bin')
+    [IO.File]::WriteAllBytes((Join-Path $named 'wide.bin'), [byte[]](1) + [Text.Encoding]::Unicode.GetBytes('C:\Users\someone\src') + [byte[]](0, 0))
+    Refuses {Assert-NoBuilderPaths $named @('C:\Users\')} 'a UTF-16 path that names a user' 'building machine'
+    Remove-Item -LiteralPath (Join-Path $named 'wide.bin')
+    [IO.File]::WriteAllBytes((Join-Path $named 'other.bin'), [Text.Encoding]::ASCII.GetBytes('C:/work/tree/src/main.cpp'))
+    Refuses {Assert-NoBuilderPaths $named @('C:\work\tree')} 'a path written with the other separator' 'building machine'
+    Refuses {Assert-NoBuilderPaths $named @('/work/tree', 'C:/work/tree/src')} 'a path found in a file of the package' 'other.bin'
     $shell=(Get-Process -Id $PID).Path
     Refuses {Invoke-NativeProbe $shell @('-NoProfile','-Command','Start-Sleep -Seconds 30') 100} 'probe deadline' 'timed out'
     # A shell that has to start gets a wide deadline.

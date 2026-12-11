@@ -44,6 +44,11 @@ endif()
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/std:c++latest>)
 endif()
+# A shipped binary names its sources from the tree and its objects from the build folder, never by the path of the machine that built it.
+# A coverage build keeps the real paths: the coverage tools read the sources where they stand.
+if(NOT MSVC AND NOT CMAKE_CXX_FLAGS MATCHES "--coverage|-fprofile")
+    add_compile_options(-ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build)
+endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
