@@ -22,26 +22,34 @@ TeletextAddress address_of(std::uint8_t magazine, std::uint8_t page)
 }
 
 /// @brief Makes a page whose corners and flags are all different, so that a record that mixes two of them shows.
-std::unique_ptr<qvn_teletext_page> marked_page()
+qvn_teletext_page make_marked_page()
 {
-    auto held = std::make_unique<qvn_teletext_page>(qvn_teletext_page{qvntuner::TeletextPage{.address = address_of(8, 0xA5), .subcode = 0x3F7F,
-        .pts = 90'000, .flags = {true, true, true, true, true, true, true, true}, .national_option = 5, .cells = {}}});
-    auto& cells = held->page.cells;
-    cells[0][0] = {U'A', U'́', qvntuner::TeletextColour::red, qvntuner::TeletextColour::blue, qvntuner::TeletextCellFlags::flashing};
+    qvn_teletext_page held{qvntuner::TeletextPage{.address = address_of(8, 0xA5), .subcode = 0x3F7F,
+        .pts = 90'000, .flags = {true, true, true, true, true, true, true, true}, .national_option = 5, .cells = {}}};
+    auto& cells = held.page.cells;
+    cells[0][0] = {U'A', U'\u0301', qvntuner::TeletextColour::red, qvntuner::TeletextColour::blue, qvntuner::TeletextCellFlags::flashing};
     cells[0][39] = {U'B', 0, qvntuner::TeletextColour::white, qvntuner::TeletextColour::black, qvntuner::TeletextCellFlags::mosaic | qvntuner::TeletextCellFlags::boxed};
-    cells[24][0] = {U'è', 0, qvntuner::TeletextColour::cyan, qvntuner::TeletextColour::magenta, qvntuner::TeletextCellFlags::double_height_lower};
+    cells[24][0] = {U'\u00E8', 0, qvntuner::TeletextColour::cyan, qvntuner::TeletextColour::magenta, qvntuner::TeletextCellFlags::double_height_lower};
     cells[24][39] = {U'Z', 0, qvntuner::TeletextColour::green, qvntuner::TeletextColour::yellow, qvntuner::TeletextCellFlags::concealed};
     return held;
+}
+
+/// @brief The page every case reads, built once; a case that changes a page changes a copy.
+const qvn_teletext_page& marked_page()
+{
+    static const qvn_teletext_page shared = make_marked_page();
+    return shared;
 }
 
 } // namespace
 
 TEST_CASE("The header of a teletext page carries every control bit and the time stamp", "[cabi][teletext]")
 {
-    const auto page = marked_page();
+    auto changed = marked_page();
+    const auto* const page = &marked_page();
     qvn_teletext_info info{};
     info.struct_size = sizeof info;
-    REQUIRE(qvn_teletext_page_info(page.get(), &info) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_info(page, &info) == QVN_STATUS_OK);
     CHECK(info.address == QVN_TELETEXT_ADDRESS(8, 0xA5));
     CHECK(info.subcode == 0x3F7F);
     CHECK(info.national_option == 5);
@@ -52,54 +60,54 @@ TEST_CASE("The header of a teletext page carries every control bit and the time 
         | QVN_TELETEXT_HEADER_INHIBIT_DISPLAY | QVN_TELETEXT_HEADER_SERIAL;
     CHECK(info.header_flags == every_bit);
 
-    page->page.pts.reset();
-    page->page.flags = {};
-    page->page.flags.update = true;
-    REQUIRE(qvn_teletext_page_info(page.get(), &info) == QVN_STATUS_OK);
+    changed.page.pts.reset();
+    changed.page.flags = {};
+    changed.page.flags.update = true;
+    REQUIRE(qvn_teletext_page_info(&changed, &info) == QVN_STATUS_OK);
     CHECK(info.has_pts == 0);
     CHECK(info.header_flags == QVN_TELETEXT_HEADER_UPDATE);
 
     qvn_teletext_info too_small{};
     too_small.struct_size = 31;
-    CHECK(qvn_teletext_page_info(page.get(), &too_small) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_teletext_page_info(page, &too_small) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_teletext_page_info(nullptr, &info) == QVN_STATUS_INVALID_ARGUMENT);
 }
 
 TEST_CASE("A cell of a teletext page is read by row and column and the edges are refused", "[cabi][teletext]")
 {
-    const auto page = marked_page();
+    const auto* const page = &marked_page();
     qvn_teletext_cell cell{};
     cell.struct_size = sizeof cell;
-    REQUIRE(qvn_teletext_page_cell(page.get(), 0, 0, &cell) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_cell(page, 0, 0, &cell) == QVN_STATUS_OK);
     CHECK(cell.character == U'A');
     CHECK(cell.combining == U'́');
     CHECK(cell.foreground == 1);
     CHECK(cell.background == 4);
     CHECK(cell.flags == QVN_TELETEXT_CELL_FLASHING);
-    REQUIRE(qvn_teletext_page_cell(page.get(), 0, 39, &cell) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_cell(page, 0, 39, &cell) == QVN_STATUS_OK);
     CHECK(cell.flags == (QVN_TELETEXT_CELL_MOSAIC | QVN_TELETEXT_CELL_BOXED));
-    REQUIRE(qvn_teletext_page_cell(page.get(), 24, 0, &cell) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_cell(page, 24, 0, &cell) == QVN_STATUS_OK);
     CHECK(cell.character == 0xE8);
     CHECK(cell.foreground == 6);
     CHECK(cell.background == 5);
     CHECK(cell.flags == QVN_TELETEXT_CELL_DOUBLE_HEIGHT_LOWER);
-    REQUIRE(qvn_teletext_page_cell(page.get(), 24, 39, &cell) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_cell(page, 24, 39, &cell) == QVN_STATUS_OK);
     CHECK(cell.character == U'Z');
     CHECK(cell.flags == QVN_TELETEXT_CELL_CONCEALED);
 
-    CHECK(qvn_teletext_page_cell(page.get(), QVN_TELETEXT_ROWS, 0, &cell) == QVN_STATUS_INVALID_ARGUMENT);
-    CHECK(qvn_teletext_page_cell(page.get(), 0, QVN_TELETEXT_COLUMNS, &cell) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_teletext_page_cell(page, QVN_TELETEXT_ROWS, 0, &cell) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_teletext_page_cell(page, 0, QVN_TELETEXT_COLUMNS, &cell) == QVN_STATUS_INVALID_ARGUMENT);
     qvn_teletext_cell too_small{};
     too_small.struct_size = 23;
-    CHECK(qvn_teletext_page_cell(page.get(), 0, 0, &too_small) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_teletext_page_cell(page, 0, 0, &too_small) == QVN_STATUS_INVALID_ARGUMENT);
 }
 
 TEST_CASE("The whole grid is written row by row, as far apart as the caller's size says and no further", "[cabi][teletext]")
 {
-    const auto page = marked_page();
+    const auto* const page = &marked_page();
     std::vector<qvn_teletext_cell> grid(QVN_TELETEXT_CELLS);
     for (auto& cell : grid) { cell.struct_size = sizeof cell; }
-    REQUIRE(qvn_teletext_page_cells(page.get(), grid.data(), grid.size()) == QVN_STATUS_OK);
+    REQUIRE(qvn_teletext_page_cells(page, grid.data(), grid.size()) == QVN_STATUS_OK);
     CHECK(grid[0].character == U'A');
     CHECK(grid[39].character == U'B');
     CHECK(grid[24 * 40].character == 0xE8);
@@ -111,14 +119,14 @@ TEST_CASE("The whole grid is written row by row, as far apart as the caller's si
     {
         std::vector<qvn_teletext_cell> short_grid(QVN_TELETEXT_CELLS - 1);
         for (auto& cell : short_grid) { cell.struct_size = sizeof cell; cell.character = 0x2022; }
-        CHECK(qvn_teletext_page_cells(page.get(), short_grid.data(), short_grid.size()) == QVN_STATUS_INVALID_ARGUMENT);
+        CHECK(qvn_teletext_page_cells(page, short_grid.data(), short_grid.size()) == QVN_STATUS_INVALID_ARGUMENT);
         CHECK(short_grid[0].character == 0x2022);
     }
     SECTION("a first element smaller than the first version is refused")
     {
         std::vector<qvn_teletext_cell> small(QVN_TELETEXT_CELLS);
         small[0].struct_size = 20;
-        CHECK(qvn_teletext_page_cells(page.get(), small.data(), small.size()) == QVN_STATUS_INVALID_ARGUMENT);
+        CHECK(qvn_teletext_page_cells(page, small.data(), small.size()) == QVN_STATUS_INVALID_ARGUMENT);
     }
     SECTION("a caller whose elements are larger gets them that far apart with the bytes past the first version left alone")
     {
@@ -128,7 +136,7 @@ TEST_CASE("The whole grid is written row by row, as far apart as the caller's si
             const std::uint32_t declared = stride;
             std::memcpy(raw.data() + at * stride, &declared, sizeof declared);
         }
-        REQUIRE(qvn_teletext_page_cells(page.get(), reinterpret_cast<qvn_teletext_cell*>(raw.data()), QVN_TELETEXT_CELLS) == QVN_STATUS_OK);
+        REQUIRE(qvn_teletext_page_cells(page, reinterpret_cast<qvn_teletext_cell*>(raw.data()), QVN_TELETEXT_CELLS) == QVN_STATUS_OK);
         qvn_teletext_cell blank{};
         std::memcpy(&blank, raw.data() + 41 * stride, sizeof blank);
         CHECK(blank.character == U' ');
