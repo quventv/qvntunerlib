@@ -6,12 +6,14 @@ add_library(qvn_session STATIC
     backend_catalogue.cpp
     channel_identity.cpp
     channel_stream.cpp
+    component_selection.cpp
     error_mapping.cpp
     recording_lease.cpp
     fault_boundary.cpp
     scan_pause.cpp
     scan_request.cpp
     session.cpp
+    teletext_address.cpp
     teletext_events.cpp
     session_access.cpp
     session_state.cpp

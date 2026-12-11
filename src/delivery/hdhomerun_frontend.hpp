@@ -66,7 +66,12 @@ private:
 
     /// @brief Opens a viewer stream, asking again a short while when the tuner is busy, or the stream of a recording lease.
     [[nodiscard]] std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> open_channel(
-        std::uint32_t number, const httplib::Request& request, application::Requester requester) const;
+        std::uint32_t number, const httplib::Request& request, application::Requester requester, const application::ComponentPicks& picks) const;
+
+    /// @brief Reads the components a request asks for.
+    /// @param request The request.
+    /// @return Every component when the request has no `components` parameter, the picks it names, or nothing for a parameter given more than once or one that is not valid.
+    [[nodiscard]] std::optional<application::ComponentPicks> picks_of(const httplib::Request& request) const;
 
     /// @brief Writes the refusal of a channel that did not open.
     void refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const;

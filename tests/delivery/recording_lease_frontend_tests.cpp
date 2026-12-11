@@ -80,9 +80,25 @@ public:
         }
         return std::make_unique<Packet>();
     }
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks) override
+    {
+        {
+            const std::scoped_lock lock(picks_mutex);
+            picked = picks.text();
+        }
+        return open(number);
+    }
+    [[nodiscard]] std::string picks_text() const
+    {
+        const std::scoped_lock lock(picks_mutex);
+        return picked;
+    }
     std::atomic<unsigned> opened{0};
     std::atomic<unsigned> active{0};
     std::atomic<bool> burst{false};
+private:
+    mutable std::mutex picks_mutex;
+    std::string picked;
 };
 class Recordings final : public RecordingLeases {
 public:
@@ -110,6 +126,19 @@ public:
         return {};
     }
     std::vector<RecordingLease> list() override { const std::scoped_lock lock(mutex_); return held ? std::vector<RecordingLease>{*held} : std::vector<RecordingLease>{}; }
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t channel, std::string_view id, const ComponentPicks& picks) override
+    {
+        {
+            const std::scoped_lock lock(mutex_);
+            picked = picks.text();
+        }
+        return open(channel, id);
+    }
+    [[nodiscard]] std::string picks_text()
+    {
+        const std::scoped_lock lock(mutex_);
+        return picked;
+    }
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t channel, std::string_view id) override
     {
         const std::scoped_lock lock(mutex_);
@@ -127,6 +156,7 @@ public:
 private:
     std::mutex mutex_;
     std::optional<RecordingLease> held;
+    std::string picked;
 };
 
 struct Rig {
@@ -421,4 +451,33 @@ TEST_CASE("A failed recording release is not reported as a completed or already-
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.recordings.list().size() == 1);
+}
+
+TEST_CASE("The components of a stream are refused before a tuner is taken and reach the opener when valid", "[delivery][components]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/componentCases.json");
+    const auto cases = nlohmann::json::parse(file);
+    Rig rig{std::string(token)};
+    httplib::Client client("127.0.0.1", rig.hdhr_port);
+    for (const auto& entry : cases.at("refusals")) {
+        INFO(entry.at("name").get<std::string>());
+        const auto answer = client.Get(entry.at("path").get<std::string>());
+        REQUIRE(answer);
+        CHECK(answer->status == entry.at("status").get<int>());
+        CHECK(answer->body == entry.at("body").get<std::string>());
+    }
+    CHECK(rig.viewers.opened == 0);
+    CHECK(rig.recordings.opened == 0);
+
+    const auto viewer = client.Get("/auto/v1?components=video,audio:ita@0x0101");
+    REQUIRE(viewer);
+    CHECK(viewer->status == 200);
+    CHECK(rig.viewers.picks_text() == "video,audio:ita@0x0101");
+
+    const auto taken = rig.recordings.take(1);
+    REQUIRE(taken);
+    const auto recorded = client.Get("/auto/v1?lease=" + std::string(fixed_id) + "&components=subtitle");
+    REQUIRE(recorded);
+    CHECK(recorded->status == 200);
+    CHECK(rig.recordings.picks_text() == "subtitle");
 }

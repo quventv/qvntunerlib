@@ -4,6 +4,8 @@ add_library(qvn_application STATIC
     carrier_grammar.cpp
     channel_grid.cpp
     channel_numbering.cpp
+    component_filter.cpp
+    component_pick.cpp
     device_passport.cpp
     device_directory.cpp
     device_quirks.cpp

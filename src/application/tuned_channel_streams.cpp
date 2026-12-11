@@ -94,9 +94,9 @@ public:
     using Claim = std::variant<Lease<ViewerClaim>, std::shared_ptr<Recording>>;
 
     Stream(TunedChannelStreams& owner, Claim claim, std::shared_ptr<Reception> reception, std::unique_ptr<ServiceFilter> filter,
-        std::optional<std::uint32_t> channel = std::nullopt)
+        std::optional<std::uint32_t> channel = std::nullopt, const ComponentFilter* listing = nullptr)
         : owner_(owner), claim_(std::move(claim)), reception_(std::move(reception)), reader_(reception_->packets.subscribe()),
-          filter_(std::move(filter)), channel_(channel)
+          filter_(std::move(filter)), listing_(listing), channel_(channel)
     {
         if (channel_) { reception_->viewers.push_back(*channel_); }
     }
@@ -167,6 +167,8 @@ public:
         interrupted_ = true;
         reader_->interrupt();
     }
+
+    std::vector<ListedComponent> components() const override { return listing_ != nullptr ? listing_->listed() : std::vector<ListedComponent>{}; }
 private:
     [[nodiscard]] bool revoked() const
     {
@@ -184,6 +186,7 @@ private:
     std::shared_ptr<Reception> reception_;
     std::shared_ptr<PacketFanOut::Reader> reader_;
     std::unique_ptr<ServiceFilter> filter_;
+    const ComponentFilter* listing_;
     std::vector<std::uint8_t> incoming_;
     std::atomic<bool> interrupted_{false};
     std::optional<std::uint32_t> channel_;
@@ -203,6 +206,11 @@ TunedChannelStreams::~TunedChannelStreams()
 }
 
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open(std::uint32_t number)
+{
+    return open_selected(number, ComponentPicks{});
+}
+
+std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open_selected(std::uint32_t number, const ComponentPicks& picks)
 {
     const auto channel = lineup_.channel(number);
     if (!channel) {
@@ -224,7 +232,9 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (!filter) {
         return std::unexpected(ChannelOpenError::failed);
     }
-    return std::make_unique<Stream>(*this, std::move(*lease), std::move(*reception), std::move(filter), number);
+    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks);
+    const auto* listing = selected.get();
+    return std::make_unique<Stream>(*this, std::move(*lease), std::move(*reception), std::move(selected), number, listing);
 }
 
 std::expected<MultiplexView, ChannelOpenError> TunedChannelStreams::open_multiplex(const domain::Multiplex& multiplex)
@@ -303,6 +313,12 @@ std::vector<RecordingLease> TunedChannelStreams::list()
 
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open(std::uint32_t number, std::string_view id)
 {
+    return open_selected(number, id, ComponentPicks{});
+}
+
+std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open_selected(std::uint32_t number, std::string_view id,
+    const ComponentPicks& picks)
+{
     const std::scoped_lock lock(mutex_);
     expire(read_clock());
     const auto found = find_recording(id);
@@ -321,7 +337,9 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (!filter) {
         return std::unexpected(ChannelOpenError::failed);
     }
-    auto stream = std::make_unique<Stream>(*this, recording, std::move(*reception), std::move(filter));
+    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks);
+    const auto* listing = selected.get();
+    auto stream = std::make_unique<Stream>(*this, recording, std::move(*reception), std::move(selected), std::nullopt, listing);
     ++recording->active_streams;
     wake();
     return stream;

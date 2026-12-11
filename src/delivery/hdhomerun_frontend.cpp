@@ -10,6 +10,7 @@
 #include "application/channel_number.hpp"
 #include "application/handled_exception.hpp"
 #include "delivery/deadline_stream.hpp"
+#include "delivery/json_reply.hpp"
 #include "delivery/recording_lease_documents.hpp"
 
 namespace qvn::delivery {
@@ -151,11 +152,19 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
     const bool recording = requester == application::Requester::recording;
     const std::string_view audience = application::name_of(requester);
     const auto query = std::string_view(request.target).substr(request.target.find('?') + 1);
-    if (recording && (request.get_param_value_count("lease") != 1 || query != "lease=" + request.get_param_value("lease"))) {
+    const bool components = request.has_param("components");
+    const bool query_is_known = query == "lease=" + request.get_param_value("lease") || (components && request.params.size() == 2);
+    if (recording && (request.get_param_value_count("lease") != 1 || !query_is_known)) {
         RecordingLeaseDocuments().refuse(application::ChannelOpenError::lease_unknown, response);
         return;
     }
-    auto opened = open_channel(*number, request, requester);
+    const auto picks = picks_of(request);
+    if (!picks) {
+        diagnostics().debug("hdhomerun.components_refused", "Channel {} was asked for a list of components that is not valid.", *number);
+        JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "stream.invalid_components");
+        return;
+    }
+    auto opened = open_channel(*number, request, requester, *picks);
     if (recording) {
         response.set_header("Cache-Control", "no-store");
     }
@@ -168,11 +177,20 @@ void HdHomeRunFrontend::serve_channel(const httplib::Request& request, httplib::
     stream_channel(response, std::move(*opened), *number, audience);
 }
 
+std::optional<application::ComponentPicks> HdHomeRunFrontend::picks_of(const httplib::Request& request) const
+{
+    switch (request.get_param_value_count("components")) {
+    case 0: return application::ComponentPicks{};
+    case 1: return application::ComponentPicks::parse(request.get_param_value("components"));
+    default: return std::nullopt;
+    }
+}
+
 std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelOpenError> HdHomeRunFrontend::open_channel(
-    std::uint32_t number, const httplib::Request& request, application::Requester requester) const
+    std::uint32_t number, const httplib::Request& request, application::Requester requester, const application::ComponentPicks& picks) const
 {
     const bool recording = requester == application::Requester::recording;
-    auto opened = recording ? recordings_.open(number, request.get_param_value("lease")) : streams_.open(number);
+    auto opened = recording ? recordings_.open_selected(number, request.get_param_value("lease"), picks) : streams_.open_selected(number, picks);
     if (recording || opened || opened.error() != application::ChannelOpenError::tuner_busy) { return opened; }
     // A viewer that left is noticed late: ask again.
     const auto seat = departures_.take();
@@ -180,7 +198,7 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
     for (const auto until = std::chrono::steady_clock::now() + departure_grace;
          !opened && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
         std::this_thread::sleep_for(departure_poll);
-        opened = streams_.open(number);
+        opened = streams_.open_selected(number, picks);
     }
     return opened;
 }

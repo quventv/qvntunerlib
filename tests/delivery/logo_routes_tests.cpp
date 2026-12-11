@@ -112,9 +112,9 @@ TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in 
     const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(), "image/png")->body);
     const std::string tag = "\"" + stored.at("version").get<std::string>() + "\"";
 
-    for (const std::string& header : {tag, "W/" + tag, "\"other\", " + tag, "*", " " + tag + " ,\"x\""}) {
+    for (const std::string& header : std::vector<std::string>{tag, "W/" + tag, "\"other\", " + tag, "*", " " + tag + " ,\"x\""}) {
         INFO(header);
-        const auto reply = client.Get(logo_path, {{"If-None-Match", header}});
+        const auto reply = client.Get(logo_path, httplib::Headers{{"If-None-Match", header}});
         REQUIRE(reply);
         CHECK(reply->status == 304);
         CHECK(reply->body.empty());
@@ -122,7 +122,7 @@ TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in 
     }
     for (const std::string& header : {std::string("\"stale\""), std::string("\"\""), std::string(""), tag.substr(0, tag.size() - 2) + "\""}) {
         INFO(header);
-        const auto reply = client.Get(logo_path, {{"If-None-Match", header}});
+        const auto reply = client.Get(logo_path, httplib::Headers{{"If-None-Match", header}});
         REQUIRE(reply);
         CHECK(reply->status == 200);
     }
