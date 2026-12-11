@@ -161,7 +161,7 @@ struct qvntuner::Session::State {
     qvn::application::teletext::LineupTeletextPids teletext_pids{lineup};
     qvn::application::teletext::TeletextReportLog teletext_reports{*diagnostics};
     qvn::application::teletext::TeletextSessions teletext;
-    // Ended before the teletext sessions go: a subscription holds a use of one.
+    // Ended first, since a subscription holds a session.
     qvn::session::TeletextSubscriptions teletext_subscriptions;
     qvn::application::ProbedReadings probed{signal, probes};
     // Unmade before the reception, the sharing and the store.

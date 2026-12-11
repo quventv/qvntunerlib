@@ -82,7 +82,7 @@ void LogoRoutes::refuse_oversized(httplib::Response& response) { JsonReply(respo
 
 void LogoRoutes::mount(httplib::Server& server, const BearerToken& token)
 {
-    // The service of the channel the path names, or the refusal written to the response.
+    // The service the path names, or the refusal written.
     const auto service_of = [this](const httplib::Request& request, httplib::Response& response) -> std::optional<domain::ServiceIdentity> {
         const auto number = application::ChannelNumber::from_text(request.matches[1].str());
         if (!number) {

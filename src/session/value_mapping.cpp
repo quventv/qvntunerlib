@@ -87,7 +87,7 @@ qvntuner::Channel ValueMapping::of(const application::Channel& channel, const ap
     return mapped;
 }
 
-// The limits of the archive are the ones the public interface states.
+// The archive limits are the public ones.
 static_assert(application::LogoKinds::most_bytes == qvntuner::max_logo_bytes);
 static_assert(application::LogoCatalogue::most_logos == qvntuner::max_logos);
 

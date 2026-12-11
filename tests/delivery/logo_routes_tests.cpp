@@ -223,7 +223,7 @@ TEST_CASE("An image of the largest size is kept, past the ordinary body limit, a
     CHECK(client.Put(logo_path, Served::authorized(), png(100 * 1024), "image/png")->status == 200);
 
     const auto over = client.Put(logo_path, Served::authorized(), png(application::LogoKinds::most_bytes + 1), "image/png");
-    // The reply may be lost to the connection the server closes without reading the body.
+    // The reply may be lost when the server closes.
     if (over) {
         CHECK(over->status == 413);
         CHECK(over->body == R"({"code":"logo.too_large"})");

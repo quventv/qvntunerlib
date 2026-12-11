@@ -143,7 +143,7 @@ std::expected<TeletextPage, Error> Session::teletext_page(std::uint32_t channel,
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("teletext page", Error::tuner_failed, [&]() -> std::expected<TeletextPage, Error> {
-        // Page FF is the filler that ends a page, and no channel holds it.
+        // Page FF is the filler; no channel holds it.
         if (address.page() == TeletextAddress::last_page) { return std::unexpected(Error::teletext_page_unknown); }
         auto lease = state_->open_teletext(channel);
         if (!lease) { return std::unexpected(lease.error()); }

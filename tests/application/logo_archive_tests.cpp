@@ -82,7 +82,7 @@ TEST_CASE("The format of an image is read from its first bytes whatever it is na
     CHECK(LogoKinds::of(png()) == LogoKind::png);
     CHECK(LogoKinds::of(jpeg()) == LogoKind::jpeg);
     CHECK(LogoKinds::of(webp()) == LogoKind::webp);
-    // The four bytes that sit in the size field of a RIFF file are not read.
+    // The four size bytes of a RIFF file are not read.
     CHECK(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0xFF, 0xFF, 0xFF, 0xFF, 0x57, 0x45, 0x42, 0x50})) == LogoKind::webp);
 }
 
@@ -97,7 +97,7 @@ TEST_CASE("An image that is no PNG, JPEG or WebP is refused, whatever it pretend
     CHECK_FALSE(LogoKinds::of(image({0xFF, 0xD8})).has_value());
     CHECK_FALSE(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42})).has_value());
     CHECK_FALSE(LogoKinds::of({}).has_value());
-    // A script after a valid signature is still an image to the archive: it never reads the rest.
+    // A script after a valid signature is not read.
     CHECK(LogoKinds::of(image({0xFF, 0xD8, 0xFF, 0x3C, 0x73, 0x63, 0x72, 0x69, 0x70, 0x74})) == LogoKind::jpeg);
 }
 

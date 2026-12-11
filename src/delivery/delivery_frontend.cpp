@@ -25,7 +25,7 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
     server.set_payload_max_length(largest_request);
     server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) {
-        // A body of no declared length cannot be checked against the limit of its route before it is read.
+        // A body without a length cannot meet its limit.
         if (request.has_header("Transfer-Encoding")) {
             response.status = httplib::StatusCode::LengthRequired_411;
             JsonReply(response).refuse(httplib::StatusCode::LengthRequired_411, "request.length_required");
@@ -35,7 +35,7 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
         if (declared.empty()) { return httplib::Server::HandlerResponse::Unhandled; }
         std::uint64_t length = 0;
         const auto parsed = std::from_chars(declared.data(), declared.data() + declared.size(), length);
-        // A length that is no number is left to the library, which refuses the request.
+        // The library refuses a length that is no number.
         if (parsed.ec == std::errc::invalid_argument) { return httplib::Server::HandlerResponse::Unhandled; }
         if (parsed.ec != std::errc::result_out_of_range && length <= body_limit(request)) { return httplib::Server::HandlerResponse::Unhandled; }
         response.status = httplib::StatusCode::PayloadTooLarge_413;
