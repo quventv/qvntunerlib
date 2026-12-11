@@ -7,6 +7,7 @@
 
 #include "cabi/callback_sink.hpp"
 #include "cabi/catalog_source.hpp"
+#include "cabi/teletext_sink.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/scan_request.hpp"
 #include "qvntuner/server.hpp"
@@ -134,6 +135,28 @@ struct qvn_components {
 struct qvn_subscription {
     /// @brief The functions of the caller; the subscription holds them too, and they outlive it by this handle.
     std::shared_ptr<qvn::cabi::CallbackSink> sink;
+    /// @brief The connection; it is cancelled before the sink goes.
+    qvntuner::Subscription subscription;
+    /// @brief The relay of the log, or null.
+    std::shared_ptr<qvntuner::LogSink> log;
+};
+
+/// @brief The pages a channel has sent, made once and never changed.
+struct qvn_teletext_index {
+    /// @brief The index.
+    qvntuner::TeletextIndex index;
+};
+
+/// @brief One decoded teletext page, made once and never changed.
+struct qvn_teletext_page {
+    /// @brief The page.
+    qvntuner::TeletextPage page;
+};
+
+/// @brief The connection of the function of a caller to the teletext of a channel.
+struct qvn_teletext_subscription {
+    /// @brief The function of the caller; the subscription holds it too, and it outlives it by this handle.
+    std::shared_ptr<qvn::cabi::TeletextCallbackSink> sink;
     /// @brief The connection; it is cancelled before the sink goes.
     qvntuner::Subscription subscription;
     /// @brief The relay of the log, or null.

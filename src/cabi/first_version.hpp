@@ -32,6 +32,24 @@ struct FirstVersion<qvn_channel> {
     static constexpr std::size_t size = 72;
 };
 
+/// @brief The size of `qvn_teletext_entry` in the first version: the end of `reserved`.
+template <>
+struct FirstVersion<qvn_teletext_entry> {
+    static constexpr std::size_t size = 16;
+};
+
+/// @brief The size of `qvn_teletext_info` in the first version: the end of `pts`.
+template <>
+struct FirstVersion<qvn_teletext_info> {
+    static constexpr std::size_t size = 32;
+};
+
+/// @brief The size of `qvn_teletext_cell` in the first version: the end of `flags`.
+template <>
+struct FirstVersion<qvn_teletext_cell> {
+    static constexpr std::size_t size = 24;
+};
+
 /// @brief The size of `qvn_scan_status` in the first version: the end of `generation`.
 template <>
 struct FirstVersion<qvn_scan_status> {
