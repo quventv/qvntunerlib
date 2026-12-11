@@ -90,6 +90,8 @@ struct FirstVersion<qvn_plan_info> {
 template <>
 struct FirstVersion<qvn_logo_info> {
     static constexpr std::size_t size = 40;
+};
+
 /// @brief The size of `qvn_device` in the first version: the end of `detail`.
 template <>
 struct FirstVersion<qvn_device> {

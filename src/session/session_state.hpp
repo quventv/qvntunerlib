@@ -65,7 +65,7 @@ struct qvntuner::Session::State {
     /// @param plan The plan a scan asks when none is named; it holds at least one carrier group.
     State(qvn::session::SessionDependencies dependencies, const Options& options, std::shared_ptr<const qvn::application::CarrierPlan> plan);
 
-    /// @brief Ends every open stream, then unmakes the rest.
+    /// @brief Stops the readers of the state, ends the subscriptions to events and to teletext, then every open stream, and unmakes the rest.
     ~State();
 
     State(const State&) = delete;
@@ -102,9 +102,6 @@ struct qvntuner::Session::State {
     /// @param channel The number the line-up gives the channel.
     /// @return The use of the session, or the error that says why none was opened.
     [[nodiscard]] std::expected<qvn::application::teletext::TeletextLease, Error> open_teletext(std::uint32_t channel);
-
-    /// @brief Ends the subscriptions to teletext, which hold uses of the teletext sessions, before the members they rely on are destroyed.
-    ~State();
 
     /// @brief Starts a refresh of the guide and maps the reason it did not start.
     /// @return Nothing once under way, or the reason it did not start.
