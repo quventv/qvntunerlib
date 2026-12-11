@@ -108,6 +108,12 @@ public:
 
     /// @brief Takes the event that waits longest.
     /// @return The event, or nothing when none waits.
+    // GCC 16 reads a moved variant of vectors as uninitialized.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wuninitialized"
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
     [[nodiscard]] std::optional<TEvent> take()
     {
         if (queue_.empty()) { return std::nullopt; }
@@ -115,6 +121,9 @@ public:
         queue_.pop_front();
         return std::optional<TEvent>(std::move(event));
     }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
     /// @brief Drops every event that waits.
     void clear() noexcept { queue_.clear(); }
