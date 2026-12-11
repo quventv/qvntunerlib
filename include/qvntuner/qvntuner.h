@@ -327,9 +327,9 @@ enum {
     QVN_RUNNING_UNDEFINED = 0,
     /// @brief The event is not running.
     QVN_RUNNING_NOT_RUNNING = 1,
-    /// @brief The event starts in a few minutes.
+    /// @brief The event starts in a few seconds.
     QVN_RUNNING_STARTS_SOON = 2,
-    /// @brief The event is paused.
+    /// @brief The event is pausing.
     QVN_RUNNING_PAUSED = 3,
     /// @brief The event is on the air.
     QVN_RUNNING_RUNNING = 4,

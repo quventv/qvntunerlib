@@ -60,9 +60,9 @@ enum class RunningStatus : std::uint8_t {
     undefined,
     /// @brief The event is not running.
     not_running,
-    /// @brief The event starts in a few minutes.
+    /// @brief The event starts in a few seconds.
     starts_soon,
-    /// @brief The event is paused.
+    /// @brief The event is pausing.
     paused,
     /// @brief The event is on the air.
     running,
