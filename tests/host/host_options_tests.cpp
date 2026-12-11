@@ -435,6 +435,7 @@ TEST_CASE("A quirk file is read from disk within its limit and refused when it i
     const auto read = HostOptionsReader().read_with_file(read_file);
     const auto oversized = HostOptionsReader().read_with_file(too_large);
     const auto folder_named = HostOptionsReader().read_with_file(not_a_file);
+    std::filesystem::remove_all(folder);
 
     REQUIRE(read.has_value());
     REQUIRE(read->quirks != nullptr);

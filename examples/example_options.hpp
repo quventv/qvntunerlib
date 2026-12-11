@@ -59,7 +59,7 @@ public:
     /// @brief Reads `--backend`, `--source` and `--data` from the command line.
     /// @param argc The number of arguments.
     /// @param argv The arguments.
-    /// @return The arguments, or the message that says which option has no value.
+    /// @return The arguments, or the message that says which option has no value or is not one of the three.
     [[nodiscard]] static std::expected<ExampleArguments, std::string> read(int argc, char** argv)
     {
         ExampleArguments arguments;
@@ -67,6 +67,7 @@ public:
             const std::string_view argument = argv[at];
             std::string* target = arguments.target_of(argument);
             if (target == nullptr) {
+                if (argument.starts_with("--")) { return std::unexpected("The option " + std::string(argument) + " is not known."); }
                 arguments.rest.emplace_back(argument);
             } else if (at + 1 < argc) {
                 *target = argv[++at];

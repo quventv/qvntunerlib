@@ -30,6 +30,8 @@ TeletextServices::TeletextServices(const Parts& parts, const Options& options)
 
 delivery::NativeApiFrontend::RouteGroups TeletextServices::routes()
 {
+    QVN_EXPECTS(!routes_made_);
+    routes_made_ = true;
     return {std::make_shared<delivery::TeletextRoutes>(sessions_, parts_.diagnostics, times_)};
 }
 

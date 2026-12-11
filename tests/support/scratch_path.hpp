@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <mutex>
 #include <random>
@@ -48,18 +50,25 @@ public:
     }
 
     /// @brief Removes what stands at every path taken and forgets them.
-    void remove()
+    /// @return The number of paths that could not be removed; each is named with its cause on the standard error.
+    std::size_t remove()
     {
         std::vector<std::filesystem::path> taken;
         {
             const std::lock_guard lock(mutex_);
             taken.swap(paths_);
         }
+        std::size_t failed = 0;
         for (const auto& path : taken) {
             std::error_code ignored;
             std::filesystem::permissions(path, std::filesystem::perms::owner_all, std::filesystem::perm_options::add, ignored);
-            std::filesystem::remove_all(path, ignored);
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+            if (!error) { continue; }
+            ++failed;
+            std::fprintf(stderr, "The scratch path %s was not removed: %s\n", path.string().c_str(), error.message().c_str());
         }
+        return failed;
     }
 
 private:

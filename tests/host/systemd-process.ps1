@@ -166,6 +166,44 @@ try {
         $childErrors.WaitAsync([TimeSpan]::FromSeconds(2)).GetAwaiter().GetResult() | Set-Content -LiteralPath (Join-Path $Work 'restored-child.log')
     }
     Write-Output 'Restart fixture: restored lineup and generation one before readiness; explicit scan advanced to generation two.'
+    function Test-Running([int] $Id) {
+        $stat = "/proc/$Id/stat"
+        if (-not (Test-Path -LiteralPath $stat)) { return $false }
+        return (((Get-Content -LiteralPath $stat -ErrorAction SilentlyContinue) -split ' ')[2]) -ne 'Z'
+    }
+    # The shell is the parent the child names; killing it must end the child.
+    $orphanInfo = [Diagnostics.ProcessStartInfo]::new('/bin/sh')
+    $orphanInfo.UseShellExecute = $false
+    $orphanInfo.RedirectStandardOutput = $true
+    $orphanInfo.RedirectStandardError = $true
+    $orphanInfo.Environment['QVNTUNER_TOKEN'] = $childToken
+    foreach ($arg in @('-c', '"$0" --child $$ --emulate "$1" --data "$2" & echo "child-pid=$!" >&2; wait', $Executable, $gate, $data)) { $orphanInfo.ArgumentList.Add($arg) }
+    $orphanShell = $null; $orphanPid = 0
+    try {
+        $orphanShell = [Diagnostics.Process]::Start($orphanInfo)
+        $readyTask = $orphanShell.StandardOutput.ReadLineAsync()
+        $lineTask = $orphanShell.StandardError.ReadLineAsync()
+        $deadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ($orphanPid -eq 0 -and [DateTime]::UtcNow -lt $deadline) {
+            if (-not $lineTask.Wait(200)) { continue }
+            $line = $lineTask.GetAwaiter().GetResult()
+            if ($null -eq $line) { break }
+            if ($line -match '^child-pid=(\d+)$') { $orphanPid = [int]$Matches[1] } else { $lineTask = $orphanShell.StandardError.ReadLineAsync() }
+        }
+        if ($orphanPid -eq 0) { throw 'The shell did not name its child' }
+        if (-not $readyTask.Wait(5000) -or -not ($readyTask.GetAwaiter().GetResult() | ConvertFrom-Json).ready) { throw 'The child of the shell did not become ready' }
+        if ([FixtureFifo]::kill($orphanShell.Id, 9) -ne 0) { throw 'Cannot end the parent of the child' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        while ((Test-Running $orphanPid) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        if (Test-Running $orphanPid) { throw 'A child whose parent was killed did not end' }
+        Write-Output 'Orphan fixture: a child whose parent was killed ended by itself.'
+    } finally {
+        if ($orphanPid -ne 0 -and (Test-Running $orphanPid)) { $null = [FixtureFifo]::kill($orphanPid, 9) }
+        if ($orphanShell) {
+            if (-not $orphanShell.HasExited) { $orphanShell.Kill() }
+            $orphanShell.Dispose()
+        }
+    }
     # The same guide keeps the first guide refresh from starting, so the persistence refusal is the only one the host can meet.
     [IO.File]::WriteAllText((Join-Path $data 'guide.json'), ('{"version":1,"savedAt":0,"events":[' + $futureEvent + ']}'))
     $oldBytes = [IO.File]::ReadAllBytes($persisted)

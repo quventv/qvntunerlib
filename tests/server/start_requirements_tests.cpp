@@ -66,6 +66,30 @@ TEST_CASE("One port for two frontends is refused, and two free ports are not", "
     CHECK(diagnostics.count(DiagnosticLevel::error, "server.options") == 1);
 }
 
+TEST_CASE("A port that a SAT>IP frontend repeats is refused, and distinct or free ports are not", "[server][requirements]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    const auto refused = [&](std::uint16_t port, std::uint16_t api_port, SatIpOptions satip) {
+        auto options = options_with("", port, api_port);
+        options.satip = satip;
+        return StartRequirements().met(options, 1, diagnostics);
+    };
+
+    const auto defaults_on_the_http_ports = refused(5004, 5005, SatIpOptions{5004, 5005});
+    const auto rtsp_on_the_native_port = refused(5004, 5005, SatIpOptions{5005, 8555});
+    const auto description_on_the_device_port = refused(5004, 5005, SatIpOptions{8554, 5004});
+    const auto the_two_of_satip_together = refused(5004, 5005, SatIpOptions{9000, 9000});
+
+    REQUIRE_FALSE(defaults_on_the_http_ports);
+    CHECK(defaults_on_the_http_ports.error() == Error::invalid_option);
+    REQUIRE_FALSE(rtsp_on_the_native_port);
+    REQUIRE_FALSE(description_on_the_device_port);
+    REQUIRE_FALSE(the_two_of_satip_together);
+    CHECK(refused(5004, 5005, SatIpOptions{8554, 8555}));
+    CHECK(refused(0, 0, SatIpOptions{0, 0}));
+    CHECK(diagnostics.count(DiagnosticLevel::error, "server.options") == 4);
+}
+
 TEST_CASE("A backend with no tuner or more than 255 is refused, and one with 255 is not", "[server][requirements]")
 {
     qvn::testing::RecordingDiagnostics diagnostics;

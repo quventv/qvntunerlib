@@ -56,3 +56,16 @@ TEST_CASE("A message is kept to its limit and withheld when it may name a folder
     CHECK(LoggableMessage().of(R"(cannot open C:\Users\someone)") == "withheld");
     CHECK(LoggableMessage().of("cannot open /home/someone") == "withheld");
 }
+
+TEST_CASE("A message is cut before the character the limit falls in", "[application][exception]")
+{
+    using qvn::application::LoggableMessage;
+    const std::string two_bytes = "\xC3\xA9";
+    const std::string three_bytes = "\xE2\x82\xAC";
+
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest - 1, 'x') + two_bytes + "y") == std::string(LoggableMessage::longest - 1, 'x'));
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest - 1, 'x') + three_bytes) == std::string(LoggableMessage::longest - 1, 'x'));
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest - 2, 'x') + three_bytes) == std::string(LoggableMessage::longest - 2, 'x'));
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest - 2, 'x') + two_bytes + "y") == std::string(LoggableMessage::longest - 2, 'x') + two_bytes);
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest + 1, '\xA9')).empty());
+}

@@ -1,7 +1,11 @@
+#include <algorithm>
 #include <memory>
+#include <sstream>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <spdlog/logger.h>
+#include <spdlog/sinks/ostream_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 #include <spdlog/spdlog.h>
 
@@ -39,6 +43,30 @@ TEST_CASE("Making the logger of the library leaves the default logger of the pro
 
     CHECK(spdlog::default_logger() == before);
     CHECK(logger != before);
+}
+
+TEST_CASE("The capped logger of the library passes five identical lines of one site a minute and no more", "[host][logging]")
+{
+    std::ostringstream output;
+    const auto logger = LibraryLogger().make(std::vector<spdlog::sink_ptr>{std::make_shared<spdlog::sinks::ostream_sink_mt>(output)});
+    logger->set_pattern("%v");
+
+    for (int at = 0; at < 100; ++at) { logger->log(spdlog::source_loc("bridge.cpp", 7, "note"), spdlog::level::warn, "HDHomeRun reception: tuner.failed."); }
+    logger->flush();
+
+    CHECK(logger->name() == "qvntuner");
+    CHECK(std::ranges::count(output.str(), '\n') == 5);
+}
+
+TEST_CASE("The logger a catalog writes to is capped and writes to the standard error", "[host][logging]")
+{
+    const auto before = spdlog::default_logger();
+
+    const auto logger = LibraryLogger().capped();
+
+    CHECK(logger->name() == "qvntuner");
+    CHECK(logger->sinks().size() == 1);
+    CHECK(spdlog::default_logger() == before);
 }
 
 TEST_CASE("Opening a catalog and a session writes nothing to the standard output and leaves the default logger alone", "[host][logging]")

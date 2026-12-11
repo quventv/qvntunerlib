@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
@@ -79,6 +80,20 @@ TEST_CASE("The teletext services serve the channels of the line-up that carry te
     CHECK(invalid->status == 400);
     CHECK(invalid->body == R"({"code":"channel.invalid"})");
     CHECK(streams.opens == 1);
+}
+
+TEST_CASE("The routes of the teletext services are made once", "[server][teletext]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    testing::ScriptedStreams streams;
+    const FixedLineup lineup({});
+    const application::SystemSteadyClock steady;
+    server::TeletextServices services(parts_of(streams, lineup, steady), server::TeletextServices::Options{testing::limits(), {}});
+
+    const auto first = services.routes();
+
+    CHECK(first.size() == 1U);
+    CHECK_THROWS_AS(qvn::testing::discard(services.routes()), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("The teletext services need a diagnostics port", "[server][teletext]")

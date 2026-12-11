@@ -64,6 +64,25 @@ TEST_CASE("Removing twice removes once and forgets the paths", "[support][scratc
     fs::remove_all(path);
 }
 
+#if defined(_WIN32)
+TEST_CASE("A path that cannot be removed is counted and the others are still removed", "[support][scratch]")
+{
+    ScratchPaths holder;
+    const auto busy = ScratchPath("qvn-scratch-busy", {}, holder).path();
+    const auto plain = ScratchPath("qvn-scratch-plain", {}, holder).path();
+    fs::create_directory(busy);
+    fs::create_directory(plain);
+    std::ofstream open_file(busy / "open.txt");
+
+    const auto failed = holder.remove();
+    open_file.close();
+
+    CHECK(failed == 1U);
+    CHECK_FALSE(fs::exists(plain));
+    fs::remove_all(busy);
+}
+#endif
+
 #if !defined(_WIN32)
 TEST_CASE("A read-only folder is removed with what it holds", "[support][scratch]")
 {

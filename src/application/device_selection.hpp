@@ -61,6 +61,12 @@ public:
     /// @param refusal The refusal.
     /// @return The sentence, which names each device with the systems it receives and the systems the plan asks for.
     [[nodiscard]] std::string describe(const DeviceRefusal& refusal) const;
+
+    /// @brief Writes a refusal as a sentence for a person, with the systems each device receives less those its quirk removes.
+    /// @param refusal The refusal.
+    /// @param quirks The quirks of the known devices that the choice applied, or null for none.
+    /// @return The sentence, which names each device with the systems it receives and the systems the plan asks for.
+    [[nodiscard]] std::string describe(const DeviceRefusal& refusal, const DeviceQuirkTable* quirks) const;
 };
 
 } // namespace qvn::application
