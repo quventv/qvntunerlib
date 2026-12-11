@@ -11,9 +11,10 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9 | 2026-12-10 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc03 | 2026-12-11 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc03 | 2026-12-11 |
-| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 and macOS | TSDuck on DirectShow BDA on Windows, qvnusbdvb on macOS | 0.9.9-rc04 | TBD |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc04 | 2026-12-11 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc04 | TBD |
 
-The trials of 2026-12-11 ran the code of 0.9.9-rc03 under the version number 1.0.0, which was withdrawn before its release.
+The trials of 0.9.9-rc03 on 2026-12-11 ran its code under the version number 1.0.0, which was withdrawn before its release.
 
 The stick shows two tuner filters, one for DVB-C and one for DVB-T and DVB-T2. The trials used the terrestrial one, first on the small antenna supplied with the stick and then on a wall socket of a roof antenna; each row says which.
 
@@ -87,7 +88,18 @@ Not tried on this version: DVB-C on a cable, the subtitles of the teletext, and 
 | Teletext, 546 MHz, after a scan with every programme map | 10 channels of 11 with a teletext component, Rai 3 without; on Rai 1 the index after 1.8 s, 120 pages after about 20 s and 171 after about 60 s; page 100 answered HTTP 200 with 25 rows of 40 cells |
 | Accented letters of teletext | Correct on pages 101, 102, 103 and 120, such as "Legalità" |
 
-### Version 0.9.9-rc04
+### Version 0.9.9-rc04, macOS
+
+The arm64 package of 0.9.9-rc04 with qvnusbdvb 0.2.2, the small antenna supplied with the stick, and the stick plugged in directly.
+
+| Trial | Result |
+|---|---|
+| Scan of five carriers | 87 services in 44 s, every one with its programme map, and 33 teletext components: 546 MHz 11 services, 586 MHz 32 and 658 MHz 44, each carrier in 1 to 2 s; 626 and 682 MHz did not lock with this antenna |
+| Rai 1, 311 s | 221 MB, no continuity error, no transport error indicator; locked in 30 readings of 30, strength -59 to -62 dBm, signal-to-noise ratio 31.5 to 33.75 dB |
+| Teletext | 151 pages after about 20 s; page 100 with 25 rows of 40 cells; accented letters correct on page 101 |
+| `GET /api/v1/devices` | Vendor `2040` and product `8268`, and no serial number |
+
+### Version 0.9.9-rc04, Windows
 
 TBD.
 
