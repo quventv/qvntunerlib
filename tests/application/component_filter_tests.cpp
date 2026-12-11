@@ -352,7 +352,7 @@ TEST_CASE("A map that ends in the packet where the next one begins is read, and 
     const auto second_total = 3 + static_cast<std::size_t>(((small[second_at + 6] & 0x0F) << 8) | small[second_at + 7]);
     REQUIRE(1 + tail + second_total <= packet_size - 4);
 
-    // The tail of one map and the whole of the next share a packet.
+    // One map ends where the next begins.
     std::vector<std::uint8_t> shared(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
     std::array<std::uint8_t, packet_size> packet;
     packet.fill(0xFF);

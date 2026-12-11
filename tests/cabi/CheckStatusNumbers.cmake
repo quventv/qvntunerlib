@@ -1,6 +1,6 @@
 # Refuses statuses that repeat a number or leave a gap.
 # Argument: HEADER.
-# Positive statuses are `qvntuner::Error` plus one; negative ones are the boundary's.
+# Positive statuses are the error plus one.
 cmake_minimum_required(VERSION 3.31)
 
 file(STRINGS "${HEADER}" lines REGEX "^[ \t]*QVN_STATUS_[A-Z0-9_]+ = -?[0-9]+,?[ \t]*$")

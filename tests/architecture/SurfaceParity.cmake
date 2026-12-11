@@ -20,7 +20,7 @@ function(read_lines file out)
     set(${out} "${text}" PARENT_SCOPE)
 endfunction()
 
-# The documented routes: the first code span of each method row.
+# The documented routes: first code span of each row.
 read_lines("${ROOT}/docs/native-api.md" doc_lines)
 set(doc_routes)
 foreach(line IN LISTS doc_lines)
