@@ -12,8 +12,8 @@
 namespace qvn::application {
 
 /// @brief Hears what happens to the leases and the receptions of the streams a session opens.
-/// @details The observer is called with the lock of the opener held, so it must return quickly and call nothing that opens or
-/// closes a stream.
+/// @details The observer is called after the lock of the opener is released, from the thread that made the change, in the order the
+/// changes of one call happened, so it may call the library. Two threads that change things at once may be heard in either order.
 class StreamObserver {
 public:
     /// @brief Destroys the observer.

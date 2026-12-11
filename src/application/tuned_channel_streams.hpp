@@ -86,21 +86,22 @@ public:
 
 private:
     class Reception;
+    class Notices;
     class Stream;
     struct Recording;
     using Recordings = std::map<std::string, std::shared_ptr<Recording>, std::less<>>;
 
-    [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner);
+    [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner, Notices& notices);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
     void stop_reception(std::size_t tuner);
     /// @brief Names how a lease came to an end.
     enum class LeaseEnd { released, expired };
 
     [[nodiscard]] Recordings::iterator find_recording(std::string_view id);
-    void release_recording(Recordings::iterator recording, LeaseEnd end);
+    void release_recording(Recordings::iterator recording, LeaseEnd end, Notices& notices);
     void remember_counts(std::size_t tuner, const StreamCounts& counts);
     [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
-    void expire(std::optional<Clock::time_point> now);
+    void expire(std::optional<Clock::time_point> now, Notices& notices);
     void wake();
     void reap(const std::stop_token& stop);
 

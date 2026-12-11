@@ -814,3 +814,38 @@ TEST_CASE("A stream of a source that cannot filter refuses a selection and still
     CHECK(plain.open_selected(1, ComponentPicks{}).error() == ChannelOpenError::tuner_busy);
     CHECK(plain.open_selected(1, ComponentPicks::parse("video").value()).error() == ChannelOpenError::failed);
 }
+
+TEST_CASE("An observer that calls the opener from its callback does not wait for the lock it was called under", "[application][recordings]")
+{
+    class Reentrant final : public StreamObserver {
+    public:
+        explicit Reentrant(TunedChannelStreams& streams) : streams_(streams) {}
+        void lease_taken(const RecordingLease&) noexcept override { listed = streams_.list().size(); }
+        void lease_released(const RecordingLease&) noexcept override
+        {
+            ++released;
+            static_cast<void>(streams_.activity());
+        }
+        void lease_expired(const RecordingLease&) noexcept override {}
+        void reception_started(std::size_t) noexcept override { ++started; }
+        void reception_failed(std::size_t, TunerError) noexcept override {}
+
+        std::size_t listed = 0;
+        int released = 0;
+        int started = 0;
+
+    private:
+        TunedChannelStreams& streams_;
+    };
+    Rig rig;
+    Reentrant observer(rig.streams);
+    rig.streams.observe(observer);
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease.has_value());
+    CHECK(observer.listed == 1);
+    const auto viewer = rig.streams.open(1);
+    REQUIRE(viewer.has_value());
+    CHECK(observer.started == 1);
+    REQUIRE(rig.streams.release(lease->id).has_value());
+    CHECK(observer.released == 1);
+}
