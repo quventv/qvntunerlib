@@ -232,7 +232,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (!filter) {
         return std::unexpected(ChannelOpenError::failed);
     }
-    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks);
+    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks, diagnostics_);
     const auto* listing = selected.get();
     return std::make_unique<Stream>(*this, std::move(*lease), std::move(*reception), std::move(selected), number, listing);
 }
@@ -337,7 +337,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (!filter) {
         return std::unexpected(ChannelOpenError::failed);
     }
-    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks);
+    auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks, diagnostics_);
     const auto* listing = selected.get();
     auto stream = std::make_unique<Stream>(*this, recording, std::move(*reception), std::move(selected), std::nullopt, listing);
     ++recording->active_streams;

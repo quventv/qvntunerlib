@@ -103,8 +103,8 @@ struct ComponentFilter::Map {
     std::vector<ListedComponent> components;
 };
 
-ComponentFilter::ComponentFilter(std::unique_ptr<ServiceFilter> inner, ComponentPicks picks)
-    : inner_(std::move(inner)), picks_(std::move(picks))
+ComponentFilter::ComponentFilter(std::unique_ptr<ServiceFilter> inner, ComponentPicks picks, std::shared_ptr<Diagnostics> diagnostics)
+    : inner_(std::move(inner)), picks_(std::move(picks)), diagnostics_(std::move(diagnostics))
 {
 }
 
@@ -199,15 +199,28 @@ std::optional<ComponentFilter::Map> ComponentFilter::read_map(std::span<const st
     }
     if (section_.size() < 3) { return std::nullopt; }
     const auto length = static_cast<std::size_t>(((section_[1] & 0x0F) << 8) | section_[2]);
-    if (section_[0] != map_table_id || length < 13 || length > 1021) { section_.clear(); return std::nullopt; }
+    if (section_[0] != map_table_id || length < 13 || length > 1021) {
+        if (diagnostics_) { diagnostics_->warning("component_filter.map_malformed", "A programme map with table {} and length {} was dropped.", section_[0], length); }
+        section_.clear();
+        return std::nullopt;
+    }
     if (section_.size() < 3 + length) { return std::nullopt; }
     const std::span<const std::uint8_t> whole(section_.data(), 3 + length);
+    if (crc_of(whole) != 0) {
+        if (diagnostics_) { diagnostics_->warning("component_filter.map_checksum", "A programme map of {} bytes failed its checksum and was dropped.", whole.size()); }
+        section_.clear();
+        return std::nullopt;
+    }
     Map map;
     map.program = static_cast<std::uint16_t>((whole[3] << 8) | whole[4]);
     map.clock = static_cast<std::uint16_t>(((whole[8] & 0x1F) << 8) | whole[9]);
     const auto program_info = static_cast<std::size_t>(((whole[10] & 0x0F) << 8) | whole[11]);
     const auto end = whole.size() - 4;
-    if (12 + program_info > end) { section_.clear(); return std::nullopt; }
+    if (12 + program_info > end) {
+        if (diagnostics_) { diagnostics_->warning("component_filter.map_malformed", "A programme map whose program descriptors overrun it was dropped."); }
+        section_.clear();
+        return std::nullopt;
+    }
     map.program_descriptors.assign(whole.begin() + 12, whole.begin() + 12 + static_cast<std::ptrdiff_t>(program_info));
     for (std::size_t at = 12 + program_info; at + 5 <= end;) {
         const auto info = static_cast<std::size_t>(((whole[at + 3] & 0x0F) << 8) | whole[at + 4]);
@@ -241,6 +254,7 @@ void ComponentFilter::apply(Map map, std::vector<std::uint8_t>* kept)
     }
     clock_only_ = std::ranges::none_of(selected, [&](const ListedComponent& component) { return component.pid == map.clock; });
     map.components = selected;
+    if (diagnostics_) { diagnostics_->debug("component_filter.map_read", "The programme map names {} components and {} are kept.", all_.size(), selected.size()); }
     if (kept != nullptr) { write_map(map, *kept); }
     const std::scoped_lock lock(mutex_);
     listed_ = std::move(selected);
@@ -262,7 +276,10 @@ void ComponentFilter::write_map(const Map& map, std::vector<std::uint8_t>& kept)
         body.insert(body.end(), component.descriptors.begin(), component.descriptors.end());
     }
     if (body != last_body_) {
-        if (!last_body_.empty()) { version_ = static_cast<std::uint8_t>((version_ + 1) & 0x1F); }
+        if (!last_body_.empty()) {
+            version_ = static_cast<std::uint8_t>((version_ + 1) & 0x1F);
+            if (diagnostics_) { diagnostics_->info("component_filter.map_changed", "The kept components changed and the map is now at version {}.", version_); }
+        }
         last_body_ = body;
     }
     std::vector<std::uint8_t> section{map_table_id, 0, 0, static_cast<std::uint8_t>(map.program >> 8), static_cast<std::uint8_t>(map.program),

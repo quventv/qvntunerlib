@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "application/component_filter.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "synthetic_service.hpp"
 
 using namespace qvn::application;
@@ -182,4 +183,105 @@ TEST_CASE("Listing the components while another thread feeds the filter is safe"
     feeder.join();
     CHECK(largest <= 1);
     CHECK(filter.listed().size() == 1);
+}
+
+namespace {
+
+/// Finds the first packet of the map and gives the offset of its first byte.
+std::size_t map_packet(const std::vector<std::uint8_t>& stream)
+{
+    for (std::size_t at = 0; at + packet_size <= stream.size(); at += packet_size) {
+        if (pid_of(&stream[at]) == map_pid) { return at; }
+    }
+    FAIL("The stream has no map.");
+    return 0;
+}
+
+std::size_t warnings_of(const qvn::testing::RecordingDiagnostics& diagnostics)
+{
+    std::size_t count = 0;
+    for (const auto& line : diagnostics.lines()) { count += line.level == DiagnosticLevel::warning ? 1 : 0; }
+    return count;
+}
+
+} // namespace
+
+TEST_CASE("A map that fails its checksum is dropped and warned about, never given a good checksum", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    auto stream = stream_of(source);
+    stream[map_packet(stream) + 20] ^= 0x01;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"), diagnostics);
+    const auto out = run(filter, stream);
+    CHECK_FALSE(map_of(out).found);
+    CHECK(filter.listed().empty());
+    CHECK(pids_of(out).count(257) == 0);
+    CHECK(warnings_of(*diagnostics) == 1);
+}
+
+TEST_CASE("A map whose length contradicts its table is dropped and warned about", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    auto stream = stream_of(source);
+    const auto at = map_packet(stream);
+    stream[at + 6] = static_cast<std::uint8_t>((stream[at + 6] & 0xF0) | 0x0F);
+    stream[at + 7] = 0xFF;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("video"), diagnostics);
+    const auto out = run(filter, stream);
+    CHECK_FALSE(map_of(out).found);
+    CHECK(filter.listed().empty());
+    CHECK(warnings_of(*diagnostics) == 1);
+}
+
+TEST_CASE("A map cut short by the start of a new one is replaced by the new one", "[component][hostile]")
+{
+    Source big;
+    big.clock = 0x100;
+    for (std::uint16_t pid = 0x100; pid < 0x100 + 40; ++pid) { big.components.push_back({pid, pid == 0x100 ? "video" : "audio", "ita"}); }
+    const auto whole = stream_of(big);
+    const auto first = map_packet(whole);
+    std::vector<std::uint8_t> torn(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(first + packet_size));
+    const auto good = stream_of(source_of(cases().at("source")));
+    torn.insert(torn.end(), good.begin(), good.end());
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("video"));
+    const auto map = map_of(run(filter, torn));
+    REQUIRE(map.found);
+    CHECK(map.crc_ok);
+    CHECK(map.pids == std::vector<std::uint16_t>{256});
+}
+
+TEST_CASE("The tail of a map without its head is ignored", "[component][hostile]")
+{
+    Source big;
+    big.clock = 0x100;
+    for (std::uint16_t pid = 0x100; pid < 0x100 + 40; ++pid) { big.components.push_back({pid, pid == 0x100 ? "video" : "audio", "ita"}); }
+    const auto whole = stream_of(big);
+    const auto first = map_packet(whole);
+    std::vector<std::uint8_t> headless(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(packet_size));
+    headless.insert(headless.end(), whole.begin() + static_cast<std::ptrdiff_t>(first + packet_size), whole.end());
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("video"));
+    const auto out = run(filter, headless);
+    CHECK_FALSE(map_of(out).found);
+    CHECK(filter.listed().empty());
+}
+
+TEST_CASE("A good map is written at debug level and its change of kept components at info level", "[component]")
+{
+    const auto all = cases();
+    const auto change = all.at("mapChange");
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of(change.at("selection").get<std::string>()), diagnostics);
+    run(filter, stream_of(source_of(change.at("before"))));
+    run(filter, stream_of(source_of(change.at("after"))));
+    std::size_t debug = 0;
+    std::size_t info = 0;
+    for (const auto& line : diagnostics->lines()) {
+        debug += line.level == DiagnosticLevel::debug ? 1 : 0;
+        info += line.level == DiagnosticLevel::info ? 1 : 0;
+    }
+    CHECK(debug == 2);
+    CHECK(info == 1);
+    CHECK(warnings_of(*diagnostics) == 0);
 }

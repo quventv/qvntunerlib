@@ -51,6 +51,11 @@ public:
     /// @param observer The observer.
     void observe(StreamObserver& observer) noexcept { observer_ = &observer; }
 
+    /// @brief Gives the filters of the streams a port to write what they find in the tables.
+    /// @details Called before the first stream is opened.
+    /// @param diagnostics The port, or null to write nothing.
+    void log_to(std::shared_ptr<Diagnostics> diagnostics) noexcept { diagnostics_ = std::move(diagnostics); }
+
     /// @inheritdoc
     [[nodiscard]] std::vector<ReceptionActivity> activity() const override;
 
@@ -111,6 +116,7 @@ private:
     std::vector<std::weak_ptr<Reception>> receptions_;
     std::vector<StreamCounts> last_counts_;
     StreamObserver* observer_ = nullptr;
+    std::shared_ptr<Diagnostics> diagnostics_;
     Recordings recordings_;
     std::jthread reaper_;
 };

@@ -65,6 +65,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           [this] { return event_bus.subscriptions(); }, diagnostics)
 {
     streams.observe(relay);
+    streams.log_to(diagnostics);
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
 
