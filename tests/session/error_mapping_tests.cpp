@@ -18,7 +18,10 @@ constexpr std::array every_error{Error::invalid_option, Error::unknown_backend, 
     Error::plp_required, Error::plp_unsupported, Error::cancelled, Error::scan_already_running, Error::scan_generation_exhausted,
     Error::scan_persistence_refused, Error::scan_worker_unavailable, Error::recording_disabled, Error::lease_unknown,
     Error::lease_channel_mismatch, Error::unknown_device, Error::passport_unavailable, Error::listen_failed, Error::guide_refresh_running,
-    Error::guide_refresh_empty_lineup, Error::guide_refresh_worker_unavailable};
+    Error::guide_refresh_empty_lineup, Error::guide_refresh_worker_unavailable,
+    Error::events_busy, Error::invalid_component_selection, Error::teletext_absent, Error::teletext_session_limit, Error::teletext_opening,
+    Error::teletext_busy, Error::teletext_page_unknown, Error::invalid_carrier, Error::invalid_channel_identity, Error::invalid_guide_window,
+    Error::logo_absent, Error::logo_too_large, Error::logo_unsupported, Error::logo_store_full};
 
 constexpr std::string_view unknown_code = "error.unknown";
 

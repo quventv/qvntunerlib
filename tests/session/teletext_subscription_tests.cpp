@@ -1,0 +1,275 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <variant>
+#include <vector>
+
+#include "../application/teletext_service_stream.hpp"
+#include "../application/teletext_session_fakes.hpp"
+#include "../support/eventually.hpp"
+#include "application/silent_diagnostics.hpp"
+#include "application/steady_clock.hpp"
+#include "session/teletext_events.hpp"
+
+using namespace qvn;
+using namespace std::chrono_literals;
+using qvntuner::TeletextEvent;
+
+namespace {
+
+constexpr std::uint32_t channel = 7;
+
+/// @brief The table of teletext sessions of a session, over scripted streams of a channel that carries teletext.
+class Table final {
+public:
+    Table() : sessions(streams, pids, steady, testing::TeletextSessionLimits{}, observer, diagnostics) {}
+
+    testing::ScriptedStreams streams;
+    testing::FixedPids pids;
+    application::SystemSteadyClock steady;
+    application::SilentDiagnostics diagnostics;
+    testing::SilentSessionObserver observer;
+    application::teletext::TeletextSessions sessions;
+
+    /// @brief Subscribes to the channel with a sink.
+    [[nodiscard]] std::shared_ptr<session::TeletextSubscription> follow(const qvntuner::TeletextFeed& feed, std::shared_ptr<qvntuner::TeletextSink> sink)
+    {
+        auto lease = sessions.acquire(channel);
+        REQUIRE(lease);
+        auto started = session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), steady, std::make_shared<application::SilentDiagnostics>());
+        REQUIRE(started);
+        return *started;
+    }
+};
+
+/// @brief Keeps the events a subscription delivers, and can hold the delivery or act from inside the sink.
+class Collector final : public qvntuner::TeletextSink {
+public:
+    void deliver(const TeletextEvent& event) noexcept override
+    {
+        {
+            std::unique_lock lock(mutex_);
+            changed_.wait(lock, [this] { return !held_; });
+        }
+        if (action) { action(event); }
+        {
+            const std::scoped_lock lock(mutex_);
+            events_.push_back(event);
+        }
+        changed_.notify_all();
+    }
+
+    void hold()
+    {
+        const std::scoped_lock lock(mutex_);
+        held_ = true;
+    }
+
+    void release()
+    {
+        {
+            const std::scoped_lock lock(mutex_);
+            held_ = false;
+        }
+        changed_.notify_all();
+    }
+
+    [[nodiscard]] std::vector<TeletextEvent> events()
+    {
+        const std::scoped_lock lock(mutex_);
+        return events_;
+    }
+
+    [[nodiscard]] std::size_t count() { return events().size(); }
+
+    std::function<void(const TeletextEvent&)> action;
+
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::vector<TeletextEvent> events_;
+    bool held_ = false;
+};
+
+template <class Body>
+std::vector<const Body*> bodies_of(const std::vector<TeletextEvent>& events)
+{
+    std::vector<const Body*> found;
+    for (const auto& event : events) {
+        if (const auto* body = std::get_if<Body>(&event.body)) { found.push_back(body); }
+    }
+    return found;
+}
+
+/// @brief Writes a transport stream of many pages, one transport packet each, for a queue to overflow on.
+std::vector<std::uint8_t> many_pages(std::uint16_t pid, unsigned count)
+{
+    const testing::TeletextStreamBuilder stream;
+    const testing::TeletextPageBuilder pages;
+    std::vector<std::uint8_t> all;
+    for (unsigned at = 0; at < count; ++at) {
+        const auto packets = stream.transport(pid, stream.pes({stream.unit(1, 0, pages.header_data(static_cast<std::uint8_t>(at), 0))}, true, 0, 90'000ULL * (at + 1)),
+            static_cast<std::uint8_t>(at & 15));
+        for (const auto& each : packets) { all.insert(all.end(), each.begin(), each.end()); }
+    }
+    return all;
+}
+
+/// @brief Writes the header of one more page, which is what completes the page before it: a page is stored when the next one begins.
+std::vector<std::uint8_t> next_header(std::uint16_t pid, unsigned magazine, std::uint8_t page, std::uint8_t counter)
+{
+    const testing::TeletextStreamBuilder stream;
+    const testing::TeletextPageBuilder pages;
+    std::vector<std::uint8_t> all;
+    for (const auto& each : stream.transport(pid, stream.pes({stream.unit(magazine, 0, pages.header_data(page, 0))}, true, 0, 900'000), counter)) {
+        all.insert(all.end(), each.begin(), each.end());
+    }
+    return all;
+}
+
+/// @brief Appends the bytes of one stream to another.
+std::vector<std::uint8_t> joined(std::vector<std::uint8_t> first, const std::vector<std::uint8_t>& second)
+{
+    first.insert(first.end(), second.begin(), second.end());
+    return first;
+}
+
+} // namespace
+
+TEST_CASE("The pages a channel stores are told in the order they were stored, one number after another", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    table.streams.state_of(channel)->push(joined(testing::service_stream(testing::teletext_pid), next_header(testing::teletext_pid, 1, 0x12, 2)));
+    REQUIRE(testing::eventually([&] { return bodies_of<qvntuner::TeletextPageStored>(sink->events()).size() >= 2; }));
+
+    const auto events = sink->events();
+    const auto stored = bodies_of<qvntuner::TeletextPageStored>(events);
+    CHECK(stored[0]->address == qvntuner::TeletextAddress::from_parts(1, 0x10).value());
+    CHECK(stored[1]->address == qvntuner::TeletextAddress::from_parts(1, 0x11).value());
+    CHECK(stored[0]->change < stored[1]->change);
+    for (std::size_t at = 1; at < events.size(); ++at) {
+        CHECK(events[at].sequence == events[at - 1].sequence + 1);
+    }
+    subscription->cancel();
+    CHECK_FALSE(subscription->active());
+}
+
+TEST_CASE("A subtitle is told with its lines and how long it was shown, once the page that clears it arrives", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    const auto subscription = table.follow(qvntuner::TeletextSubtitleCues{qvntuner::TeletextAddress::from_parts(8, 0x88).value()}, sink);
+    table.streams.state_of(channel)->push(joined(testing::subtitle_stream(testing::teletext_pid), next_header(testing::teletext_pid, 8, 0x90, 2)));
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextCueShown>(sink->events()).empty(); }));
+
+    const auto heard = sink->events();
+    const auto cues = bodies_of<qvntuner::TeletextCueShown>(heard);
+    REQUIRE(cues.size() == 1);
+    CHECK(cues[0]->lines == std::vector<std::string>{"Hi"});
+    CHECK(cues[0]->start_ticks == 90'000);
+    CHECK(cues[0]->duration_ticks == 180'000);
+    CHECK(bodies_of<qvntuner::TeletextPageStored>(heard).empty());
+    subscription->cancel();
+}
+
+TEST_CASE("A session that is closed tells each subscription it was stopped, once and last", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextPageStored>(sink->events()).empty(); }));
+
+    subscription->close();
+
+    const auto events = sink->events();
+    const auto ended = bodies_of<qvntuner::TeletextEnded>(events);
+    REQUIRE(ended.size() == 1);
+    CHECK(ended[0]->reason == qvntuner::TeletextEndReason::stopped);
+    CHECK(std::holds_alternative<qvntuner::TeletextEnded>(events.back().body));
+    CHECK_FALSE(subscription->active());
+    const auto after = sink->count();
+    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
+    std::this_thread::sleep_for(150ms);
+    CHECK(sink->count() == after);
+}
+
+TEST_CASE("A channel whose source ends ends the subscription with the loss of the channel", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    table.streams.state_of(channel)->end(application::StreamEnd::source_ended);
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextEnded>(sink->events()).empty(); }));
+
+    const auto heard = sink->events();
+    const auto ended = bodies_of<qvntuner::TeletextEnded>(heard);
+    REQUIRE(ended.size() == 1);
+    CHECK(ended[0]->reason == qvntuner::TeletextEndReason::source_ended);
+}
+
+TEST_CASE("A sink that falls behind loses the oldest events, is told how many, and the numbers show the gap", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    sink->hold();
+    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, 120));
+    // The first event is held inside the sink; the rest wait in the queue, which holds 64 and is then emptied.
+    std::this_thread::sleep_for(500ms);
+    sink->release();
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextMissed>(sink->events()).empty(); }));
+
+    const auto events = sink->events();
+    const auto missed = bodies_of<qvntuner::TeletextMissed>(events);
+    CHECK(missed[0]->missed > 0);
+    for (std::size_t at = 1; at < events.size(); ++at) {
+        CHECK(events[at].sequence > events[at - 1].sequence);
+    }
+    subscription->cancel();
+}
+
+TEST_CASE("A sink that cancels its own subscription is not called again and nothing waits for it", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    std::shared_ptr<session::TeletextSubscription> subscription;
+    sink->action = [&](const TeletextEvent&) { subscription->cancel(); };
+    subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
+    REQUIRE(testing::eventually([&] { return sink->count() >= 1; }));
+    REQUIRE(testing::eventually([&] { return !subscription->active(); }));
+
+    const auto heard = sink->count();
+    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
+    std::this_thread::sleep_for(150ms);
+    CHECK(sink->count() == heard);
+    CHECK(bodies_of<qvntuner::TeletextEnded>(sink->events()).empty());
+}
+
+TEST_CASE("A thread the system refuses leaves no subscription and gives the use of the channel back", "[session][teletext][subscription]")
+{
+    Table table;
+    const auto sink = std::make_shared<Collector>();
+    const application::ThreadLauncher refusing = [](std::function<void()>) -> std::thread { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); };
+    auto lease = table.sessions.acquire(channel);
+    REQUIRE(lease);
+    const auto refused = session::TeletextSubscription::start(std::move(*lease), qvntuner::TeletextPageChanges{}, sink, table.steady,
+        std::make_shared<application::SilentDiagnostics>(), refusing);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::SubscribeRefusal::unavailable);
+
+    const auto next = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    CHECK(next->active());
+    next->cancel();
+}
