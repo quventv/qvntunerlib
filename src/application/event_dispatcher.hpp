@@ -111,9 +111,9 @@ public:
     [[nodiscard]] std::optional<TEvent> take()
     {
         if (queue_.empty()) { return std::nullopt; }
-        std::optional<TEvent> event(std::move(queue_.front()));
+        TEvent event = std::move(queue_.front());
         queue_.pop_front();
-        return event;
+        return std::optional<TEvent>(std::move(event));
     }
 
     /// @brief Drops every event that waits.
