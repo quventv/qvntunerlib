@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <initializer_list>
+#include <string>
 #include <utility>
 
 namespace qvn::application {
 
 bool DeviceRoster::same_device(const TunerDevice& left, const TunerDevice& right) noexcept
 {
+    if (!left.identity.empty() && !right.identity.empty()) { return left.identity == right.identity; }
     return left.name == right.name && left.detail == right.detail && left.vendor_id == right.vendor_id && left.product_id == right.product_id;
 }
 
@@ -42,7 +44,10 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
             entry.gone_at = 0;
             additions.push_back({Change::added, *found});
         }
+        // A listing that gives no identity does not make the roster forget the one it learned.
+        std::string identity = std::move(entry.device.identity);
         entry.device = listed[position];
+        if (entry.device.identity.empty()) { entry.device.identity = std::move(identity); }
     }
 
     for (std::size_t at = 0; at < entries_.size(); ++at) {

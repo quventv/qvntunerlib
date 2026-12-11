@@ -12,9 +12,9 @@
 namespace qvn::application {
 
 /// @brief Keeps the devices a session has seen at positions that do not change.
-/// @details Each listing of the machine is merged into the roster. A device is the same device when its name, its detail and its
-/// identifiers are, so two units of one model that report the same detail are told apart only by the order they were listed in: the
-/// first listed takes the first position. A device the machine stops listing stays at its position, marked as gone, until it is
+/// @details Each listing of the machine is merged into the roster. A device is the same device when its identity is, if both
+/// listings give one; otherwise when its name, its detail and its identifiers are, so two units of one model that report no identity
+/// are told apart only by the order they were listed in: the first listed takes the first position. A device the machine stops listing stays at its position, marked as gone, until it is
 /// listed again. The roster holds at most `most` devices; past that a new device takes the position of the gone one that has been gone
 /// longest, and a new device with no gone one to take is not kept. A roster is safe for any number of threads.
 class DeviceRoster final {
