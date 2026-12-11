@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <expected>
 #include <filesystem>
@@ -560,6 +561,48 @@ TEST_CASE("The USB identity is the model and the serial number, else the bus and
     // The model tells serials apart; the port does not.
     CHECK(identities[1] != identities[7]);
     CHECK(identities[1] == identities[9]);
+}
+
+TEST_CASE("A place that is not well formed is a warning, a place that is null is not, and no line holds the serial number", "[usbhost][identity][log]")
+{
+    const std::array<std::string_view, 3> usb_members{
+        R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"SECRET-77"})",
+        R"({"vendor":"2040","product":"8268","bus":null,"port_path":null,"serial":null})",
+        R"({"vendor":"2040","product":"8268","bus":"2","port_path":[1,3],"serial":"SECRET-77"})"};
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        for (const std::string_view usb : usb_members) {
+            const auto control = fake.accept();
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(greeting));
+            static_cast<void>(fake.line(control));
+            fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\",\"capabilities\":{\"usb\":" + std::string(usb) + "}}\n");
+            fake.close(control);
+        }
+    });
+    testing::RecordingDiagnostics diagnostics;
+    diagnostics.take_from(application::DiagnosticLevel::trace);
+    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
+
+    const auto whole = bridge.device();
+    const auto after_whole = diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge");
+    const auto unknown = bridge.device();
+    const auto after_unknown = diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge");
+    const auto refused = bridge.device();
+    peer.join();
+
+    REQUIRE((whole && unknown && refused));
+    CHECK(after_whole == 0);
+    CHECK(after_unknown == 0);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 1);
+    const auto lines = diagnostics.lines();
+    CHECK(std::ranges::count_if(lines, [](const auto& line) { return line.message.find("is named by") != std::string::npos; }) == 3);
+    CHECK(qvn::testing::present(*whole).identity == "usb:2040:8268:SECRET-77");
+    CHECK(qvn::testing::present(*refused).identity == "usb:2040:8268:SECRET-77");
+    for (const auto& line : lines) {
+        CHECK(line.message.find("SECRET") == std::string::npos);
+    }
 }
 
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")

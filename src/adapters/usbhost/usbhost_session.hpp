@@ -31,6 +31,8 @@ struct BridgeCapabilities {
     std::vector<std::uint8_t> port_path;
     /// @brief The serial number of the device. It identifies hardware and is written in no log and no document.
     std::optional<std::string> serial;
+    /// @brief Whether the bridge stated a bus, ports or a serial number that is not well formed, and so left out of this record.
+    bool placement_refused = false;
     /// @brief The name of the driver that serves the device.
     std::optional<std::string> driver;
     /// @brief The carrier frequencies the frontend covers, in hertz.

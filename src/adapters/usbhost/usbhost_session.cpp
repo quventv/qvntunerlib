@@ -496,19 +496,26 @@ std::optional<std::uint8_t> byte_of(const Json& value)
 void placement_of(const Json& usb, BridgeCapabilities& capabilities)
 {
     constexpr std::size_t deepest = 7;
-    if (const auto bus = usb.find("bus"); bus != usb.end()) { capabilities.bus = byte_of(*bus); }
-    if (const auto ports = usb.find("port_path"); ports != usb.end() && ports->is_array() && ports->size() <= deepest) {
-        for (const Json& port : *ports) {
-            const auto number = byte_of(port);
-            if (!number) {
-                capabilities.port_path.clear();
-                break;
-            }
-            capabilities.port_path.push_back(*number);
-        }
+    // A null member is unknown; a malformed one is refused.
+    const auto stated = [&usb](const char* key) { const auto found = usb.find(key); return found != usb.end() && !found->is_null(); };
+    if (const auto bus = usb.find("bus"); stated("bus")) {
+        capabilities.bus = byte_of(*bus);
+        capabilities.placement_refused |= !capabilities.bus;
     }
-    if (const auto serial = usb.find("serial"); serial != usb.end() && serial->is_string() && !serial->get_ref<const std::string&>().empty()) {
-        capabilities.serial = serial->get<std::string>();
+    if (const auto ports = usb.find("port_path"); stated("port_path")) {
+        bool whole = ports->is_array() && ports->size() <= deepest;
+        for (const Json& port : *ports) {
+            const auto number = whole ? byte_of(port) : std::nullopt;
+            whole = whole && number;
+            if (whole) { capabilities.port_path.push_back(*number); }
+        }
+        if (!whole) { capabilities.port_path.clear(); }
+        capabilities.placement_refused |= !whole;
+    }
+    if (const auto serial = usb.find("serial"); stated("serial")) {
+        const bool whole = serial->is_string() && !serial->get_ref<const std::string&>().empty();
+        if (whole) { capabilities.serial = serial->get<std::string>(); }
+        capabilities.placement_refused |= !whole;
     }
 }
 
@@ -756,6 +763,10 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
         device.vendor_id = capabilities->vendor_id;
         device.product_id = capabilities->product_id;
         device.identity = usb_identity_of(*capabilities);
+        if (capabilities->placement_refused) {
+            diagnostics_.warning(site, "The bridge states a place or a serial number that is not well formed; the device is named without it.");
+        }
+        diagnostics_.debug(site, "The device is named by {}.", capabilities->serial ? "its model and serial number" : device.identity.empty() ? "its name alone" : "its place");
     }
     return std::optional<application::TunerDevice>(std::move(device));
 }
