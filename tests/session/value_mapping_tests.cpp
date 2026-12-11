@@ -473,7 +473,7 @@ TEST_CASE("Every format of a logo reaches the public format of the same signatur
     }
 }
 
-// GCC 16 reads the moved version of a logo as uninitialized.
+// GCC 16 wrongly reads this moved version as uninitialized.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
