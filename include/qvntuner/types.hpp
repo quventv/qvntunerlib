@@ -123,9 +123,10 @@ struct SignalReading {
 /// @brief Describes one tuner of the machine.
 /// @details The position of a device in the list `Session::devices` returns is stable for the life of the session: a device the
 /// system stops listing stays at its position with `DeviceState::removed`, and takes the position again when it is connected
-/// again. Two devices are the same when their name, detail and identifiers are, so two units of one model that report the same
-/// detail are told apart only by the order they appeared in. The list holds 64 devices at most; past that, a new device takes the
-/// position of the removed one that has been gone longest.
+/// again. Two devices are the same when the identity the backend gives them is, which no interface shows; a backend that gives none
+/// is told by name, detail and identifiers, so two units of one model that report the same detail are told apart only by the order
+/// they appeared in. The list holds 64 devices at most; past that, a new device takes the position of the removed one that has been
+/// gone longest.
 struct Device {
     /// @brief The name the system gives the device.
     std::string name;

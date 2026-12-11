@@ -37,6 +37,11 @@ struct TunerDevice {
     std::optional<std::uint16_t> product_id{};
     /// @brief How the backend that lists the device knows it to be connected.
     DeviceLink link = DeviceLink::unknown;
+    /// @brief Tells two units of one model apart: an opaque text the backend makes from what it has, such as the bus and port of a USB
+    /// device with its serial number, a path or a network address; empty when the backend has nothing better than the name.
+    /// @details It is an identifier of hardware, so it stays inside the library: no document, no value of the public interfaces and no
+    /// line of the log carries it.
+    std::string identity{};
 
     /// @brief Tells whether two entries describe the same device.
     [[nodiscard]] friend bool operator==(const TunerDevice&, const TunerDevice&) = default;

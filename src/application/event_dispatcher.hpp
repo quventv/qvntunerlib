@@ -138,7 +138,18 @@ private:
     bool ended_ = false;
 };
 
-/// @brief What a subscription offers its holder, whatever its events are.
+/// @brief Starts the thread that runs a body; a test replaces it with one that fails.
+using ThreadLauncher = std::function<std::thread(std::function<void()>)>;
+
+/// @brief Starts a thread of the system.
+/// @param body What the thread runs.
+/// @return The thread.
+/// @exception std::system_error The system refused a thread.
+[[nodiscard]] inline std::thread launch_system_thread(std::function<void()> body) { return std::thread(std::move(body)); }
+
+/// @brief What a subscription offers its holder, whatever kind of event it delivers.
+/// @details The public subscription is one type for the events of a session and the pages of a teletext channel, whose dispatchers
+/// are instances of one template for different events; this base lets it hold either without being a template itself.
 class Subscribed {
 public:
     /// @brief Destroys the subscription, which cancels it.
@@ -180,15 +191,22 @@ public:
     /// @param receiver Where the events go; it is held until the subscription ends. A null receiver makes a subscription that is not active.
     /// @param diagnostics Takes the lines about the subscription; not null.
     /// @param capacity The events the queue holds before it overflows.
-    /// @exception std::system_error The thread could not be made.
-    EventDispatcher(std::shared_ptr<Receiver> receiver, std::shared_ptr<Diagnostics> diagnostics, std::size_t capacity)
+    /// @param launcher Starts the thread; a thread that cannot be made leaves a dispatcher that is not active, which `started` tells.
+    EventDispatcher(std::shared_ptr<Receiver> receiver, std::shared_ptr<Diagnostics> diagnostics, std::size_t capacity,
+        const ThreadLauncher& launcher = launch_system_thread)
         : core_(std::make_shared<Core>(std::move(receiver), std::move(diagnostics), capacity))
     {
         if (core_->receiver == nullptr) {
             core_->cancelled = true;
             return;
         }
-        worker_ = std::thread([core = core_] { run(*core); });
+        try {
+            worker_ = launcher([core = core_] { run(*core); });
+            started_ = true;
+        } catch (...) {
+            core_->cancelled = true;
+            core_->diagnostics->warning("events.thread", "The thread of a subscription could not be made.");
+        }
     }
 
     EventDispatcher(const EventDispatcher&) = delete;
@@ -205,6 +223,10 @@ public:
             worker_.join();
         }
     }
+
+    /// @brief Tells whether the thread of the subscription was made.
+    /// @return False for a subscription with no receiver or one whose thread the system refused.
+    [[nodiscard]] bool started() const noexcept { return started_; }
 
     /// @brief Hands an event to the subscription.
     /// @param event The event.
@@ -307,6 +329,7 @@ private:
 
     std::shared_ptr<Core> core_;
     std::thread worker_;
+    bool started_ = false;
 };
 
 /// @brief Names why a subscription was refused.
@@ -315,6 +338,8 @@ enum class SubscribeRefusal {
     full,
     /// @brief The bus was closed.
     closed,
+    /// @brief The thread of the subscription could not be made.
+    unavailable,
 };
 
 /// @brief Offers each event to the subscriptions that want it, up to a limit.
@@ -338,8 +363,9 @@ public:
     /// @param diagnostics Takes the lines about the bus; not null.
     /// @param limit The subscriptions served at once.
     /// @param capacity The events the queue of a subscription holds before it overflows.
-    EventBus(std::shared_ptr<Diagnostics> diagnostics, std::size_t limit, std::size_t capacity)
-        : diagnostics_(std::move(diagnostics)), limit_(limit), capacity_(capacity) {}
+    /// @param launcher Starts the thread of each subscription.
+    EventBus(std::shared_ptr<Diagnostics> diagnostics, std::size_t limit, std::size_t capacity, ThreadLauncher launcher = launch_system_thread)
+        : diagnostics_(std::move(diagnostics)), limit_(limit), capacity_(capacity), launcher_(std::move(launcher)) {}
 
     EventBus(const EventBus&) = delete;
     EventBus& operator=(const EventBus&) = delete;
@@ -352,7 +378,6 @@ public:
     /// @param filter Which events it takes; empty takes all.
     /// @return The dispatcher, which the caller owns, or why the subscription was refused.
     /// @exception std::bad_alloc The subscription could not be recorded.
-    /// @exception std::system_error The thread could not be made.
     [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> subscribe(std::shared_ptr<Receiver> receiver, Filter filter)
     {
         // Declared first so that a dispatcher this call was the last to hold is destroyed after the lock is released.
@@ -369,7 +394,8 @@ public:
             diagnostics_->warning("events.limit", "A subscription was refused: {} are served.", entries_.size());
             return std::unexpected(SubscribeRefusal::full);
         }
-        auto dispatcher = std::make_shared<Dispatcher>(std::move(receiver), diagnostics_, capacity_);
+        auto dispatcher = std::make_shared<Dispatcher>(std::move(receiver), diagnostics_, capacity_, launcher_);
+        if (!dispatcher->started()) { return std::unexpected(SubscribeRefusal::unavailable); }
         entries_.push_back(Entry{dispatcher, std::move(filter)});
         diagnostics_->debug("events.subscribed", "A subscription was made; {} are served.", entries_.size());
         return dispatcher;
@@ -434,6 +460,7 @@ private:
     std::shared_ptr<Diagnostics> diagnostics_;
     std::size_t limit_;
     std::size_t capacity_;
+    ThreadLauncher launcher_;
     std::vector<Entry> entries_;
     bool closed_ = false;
 };

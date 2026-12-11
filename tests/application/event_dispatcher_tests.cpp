@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -424,4 +425,44 @@ TEST_CASE("Concurrent publishers give each subscription strictly increasing numb
     REQUIRE(events.size() == static_cast<std::size_t>(publishers * each) + 1);
     for (std::size_t index = 1; index < events.size(); ++index) { CHECK(events[index].sequence > events[index - 1].sequence); }
     CHECK(events.back().kind == Probe::Kind::ended);
+}
+
+TEST_CASE("A thread the system refuses leaves a subscription that never started, and the bus refuses it as unavailable", "[events][dispatcher]")
+{
+    std::atomic<int> attempts{0};
+    const ThreadLauncher refusing = [&attempts](std::function<void()>) -> std::thread {
+        ++attempts;
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    };
+    const auto recorder = std::make_shared<Recorder>();
+    ProbeBus bus(quiet(), 8, 64, refusing);
+    const auto refused = bus.subscribe(recorder, {});
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == SubscribeRefusal::unavailable);
+    CHECK(attempts.load() == 1);
+    CHECK(bus.subscriptions() == 0);
+
+    ProbeDispatcher dispatcher(recorder, quiet(), 64, refusing);
+    CHECK_FALSE(dispatcher.started());
+    CHECK_FALSE(dispatcher.active());
+    dispatcher.offer(fact(1));
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+    dispatcher.cancel();
+    CHECK(recorder->events().empty());
+}
+
+TEST_CASE("A refused thread does not take a place of the bus, so the next subscription is served", "[events][bus]")
+{
+    std::atomic<bool> refuse{true};
+    const ThreadLauncher flaky = [&refuse](std::function<void()> body) -> std::thread {
+        if (refuse.load()) { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); }
+        return launch_system_thread(std::move(body));
+    };
+    ProbeBus bus(quiet(), 1, 64, flaky);
+    CHECK_FALSE(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+    refuse = false;
+    const auto served = bus.subscribe(std::make_shared<Recorder>(), {});
+    CHECK(served.has_value());
+    CHECK(bus.subscriptions() == 1);
 }

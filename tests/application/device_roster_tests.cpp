@@ -244,3 +244,46 @@ TEST_CASE("A source names a device by position, by name without regard to case, 
     CHECK(DeviceSource::position_in(listed, "") == 0);
     CHECK_FALSE(DeviceSource::position_in({}, "").has_value());
 }
+
+TEST_CASE("An identity tells two units that look alike apart wherever they are listed", "[roster][identity]")
+{
+    DeviceRoster roster;
+    auto first = device("Stick");
+    first.identity = "usb:1-2:AAA";
+    auto second = device("Stick");
+    second.identity = "usb:1-3:BBB";
+    (void)roster.merge(std::vector<TunerDevice>{first, second});
+    // Listed in the other order, each unit keeps the position its identity had.
+    CHECK(roster.merge(std::vector<TunerDevice>{second, first}).empty());
+    CHECK(roster.ordinal_of(0) == 1);
+    CHECK(roster.ordinal_of(1) == 0);
+    // Only the second is listed: the first goes, whichever came first in the listing.
+    const auto changes = roster.merge(std::vector<TunerDevice>{second});
+    REQUIRE(changes.size() == 1);
+    CHECK(changes[0].ordinal == 0);
+    CHECK(roster.entries()[1].present);
+}
+
+TEST_CASE("A unit that is renamed is the same unit while its identity is the same", "[roster][identity]")
+{
+    DeviceRoster roster;
+    auto before = device("Old name", "x");
+    before.identity = "usb:1-2:AAA";
+    auto after = device("New name", "y");
+    after.identity = "usb:1-2:AAA";
+    (void)roster.merge(std::vector<TunerDevice>{before});
+    CHECK(roster.merge(std::vector<TunerDevice>{after}).empty());
+    CHECK(roster.entries().size() == 1);
+    CHECK(roster.entries()[0].device.name == "New name");
+}
+
+TEST_CASE("A listing with no identity falls back on the name, the detail and the identifiers, and the roster keeps what it learned", "[roster][identity]")
+{
+    DeviceRoster roster;
+    auto known = device("Stick");
+    known.identity = "usb:1-2:AAA";
+    (void)roster.merge(std::vector<TunerDevice>{known});
+    CHECK(roster.merge(std::vector<TunerDevice>{device("Stick")}).empty());
+    CHECK(roster.entries().size() == 1);
+    CHECK(roster.entries()[0].device.identity == "usb:1-2:AAA");
+}
