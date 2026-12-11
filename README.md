@@ -30,6 +30,7 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 | HDHomeRun devices | Suites only, against a scripted protocol peer |
 | SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
 | Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
+| Plans, scans of chosen carriers, search by identity, the guide window with its CRIDs and running status, and the logos of channels | Suites only; none of them has been tried on a tuner |
 | Recorded transport stream (`--emulate`) | Replays a file; this is what the suites and the examples use without a tuner |
 
 The trials claim nothing about other hardware. On Windows the BDA driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone; on macOS the hosted driver reports both, but no quality.
@@ -133,7 +134,12 @@ On Windows and macOS the default backend loads the TSDuck bridge from the folder
 | Example | What it does |
 |---|---|
 | `channels` | Lists the line-up with the type, provider and streams of each service |
+| `plans` | Lists the plans with their title, countries, systems and the longest a scan takes |
 | `scan` | Scans a plan and lists the channels found |
+| `chosen_carriers` | Scans the carriers named on the command line and lists the channels found |
+| `find_channel` | Finds a channel by the identity of its service and opens it for a few seconds |
+| `guide_window` | Lists the events of a channel in a window of up to fourteen days, with their CRIDs and running status |
+| `logo` | Keeps an image as the logo of a service, reads it back and removes it |
 | `signal` | Prints what each tuner measures, once a second |
 | `guide` | Writes the guide as XMLTV |
 | `now_and_next` | Prints the event on the air and the next one of each channel |
@@ -144,7 +150,22 @@ Each takes `--backend`, `--source` and `--data`.
 
 ### The C interface
 
-`include/qvntuner/qvntuner.h` declares opaque handles and structures that begin with their size, every function returns a status, and the shared library `qvntuner` implements it. A program calls `qvn_abi_version` first and compares its major number with `QVN_ABI_MAJOR`. [examples/c/list_channels.c](examples/c/list_channels.c) opens a session, scans when asked and prints each channel with its components; [docs/c-api.md](docs/c-api.md) states the contract and [docs/api-stability.md](docs/api-stability.md) the rules of change.
+`include/qvntuner/qvntuner.h` declares opaque handles and structures that begin with their size, every function returns a status, and the shared library `qvntuner` implements it. A program calls `qvn_abi_version` first and compares its major number with `QVN_ABI_MAJOR`. [examples/c/list_channels.c](examples/c/list_channels.c) opens a session, scans when asked and prints each channel with its components, and [examples/c/list_plans.c](examples/c/list_plans.c) lists the plans with the countries and systems of each; [docs/c-api.md](docs/c-api.md) states the contract and [docs/api-stability.md](docs/api-stability.md) the rules of change.
+
+## Limits
+
+The library leaves these out on purpose:
+
+| Function | Why it is left out |
+|---|---|
+| Conditional access and descrambling | A scrambled service is listed and marked as scrambled. It is never decoded, because decoding needs a module and a subscription that the library does not drive. |
+| Satellite dishes and DiSEqC | The library sends no DiSEqC commands and positions no dish, so a satellite carrier is received only where the tuner or the SAT>IP server does that itself. |
+| Subtitles carried as DVB bitmaps | The subtitle streams of a service are listed with their pages, but only teletext subtitles are read into text, so the bitmaps are neither decoded nor served. |
+| Pictures of programmes | The broadcast tables hold none and the library fetches nothing from the network, so a guide event has text and times only. |
+| TLS | The HTTP servers speak plain HTTP because they are meant for the local machine or a trusted network, and a proxy in front of them gives the encryption. |
+| Editing the channels | The line-up is what a scan found, with the numbers the library gave it. A program that renames, reorders or hides a channel does it on a list of its own. |
+| Changing the settings of a running session | The options are read when a session opens, so a change needs a new session or a restart of the daemon. |
+| Recording to a file | The library holds recording leases and delivers the transport packets, but it writes no file; the caller records, as `stream_to_file` does. |
 
 ## Documentation
 

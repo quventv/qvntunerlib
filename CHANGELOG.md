@@ -19,6 +19,14 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Let a viewer choose the components of a stream: `ComponentSelection` and `OpenOptions` for `open_channel` and `open_recording`, `ChannelStream::components`, `?components=` on `/auto/v<number>`, and `qvn_session_open_channel_ex` with `qvn_stream_components`. The filter runs for each viewer after the multiplex is shared, so viewers with different selections still use one tuner.
 - Refuse a surface that lacks a capability another has, with a check that compares the routes of the HTTP interface, the members of the C++ interface and the exports of the C interface with `tests/architecture/surface_parity.txt`.
 
+- Add the examples `plans`, `chosen_carriers`, `find_channel`, `guide_window` and `logo`, and the C example `list_plans`, one for each capability of this version that a program of its own may use.
+
+### Changed
+- Answer `channel.unknown`, in place of `teletext.absent`, on every teletext route and call for a channel the line-up does not hold; `teletext.absent` now says only that the channel exists and carries no teletext.
+- Give each entry of the line-up and each channel the member `logo`, `null` or `{version, contentType}`, each scan status the members `origin` and `plan`, and each guide event the members `seriesCrid`, `episodeCrid` and `runningStatus`, with the CRIDs also in the XMLTV guide as `episode-num` of the systems `crid-series` and `crid`.
+- Refuse a request that declares a transfer coding instead of a length with 411 `request.length_required`, and refuse a body longer than its route allows from its declared length before it is read: 64 KiB, and 256 KiB for the image of a logo.
+- Raise the minor version of the C interface and add the fields of the new capabilities at the end of `qvn_channel`, `qvn_scan_status` and `qvn_guide_event`, as the rules of stability allow.
+
 ### Fixed
 - Write the warning that no programme map was read for the services of a multiplex only when a whole read ends without one, and once when a scan of the packet input ends with services and none of their maps, instead of at every decoding of a capture that is still growing.
 - Count a service description table of another transport stream than the one of the programme association table as no table, so that its names are not given to the services of this stream and the carrier is skipped with the warning `tuner.no_service_table`.
