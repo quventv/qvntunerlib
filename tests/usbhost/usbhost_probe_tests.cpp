@@ -228,12 +228,10 @@ TEST_CASE("The inventory entry of a bridge carries the USB identifiers the bridg
     stating.join();
     silent.join();
 
-    REQUIRE(stated);
-    REQUIRE(*stated);
-    CHECK((**stated).vendor_id == std::optional<std::uint16_t>(0x0FE9));
-    CHECK((**stated).product_id == std::optional<std::uint16_t>(0x00A1));
-    REQUIRE(unstated);
-    REQUIRE(*unstated);
-    CHECK_FALSE((**unstated).vendor_id);
-    CHECK_FALSE((**unstated).product_id);
+    const auto& with_identifiers = qvn::testing::present(qvn::testing::present(stated));
+    CHECK(with_identifiers.vendor_id == std::optional<std::uint16_t>(0x0FE9));
+    CHECK(with_identifiers.product_id == std::optional<std::uint16_t>(0x00A1));
+    const auto& without_identifiers = qvn::testing::present(qvn::testing::present(unstated));
+    CHECK_FALSE(without_identifiers.vendor_id);
+    CHECK_FALSE(without_identifiers.product_id);
 }
