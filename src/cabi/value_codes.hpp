@@ -1,11 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
+#include "qvntuner/devices.hpp"
+#include "qvntuner/events.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/logo.hpp"
+#include "qvntuner/selection.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/session.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
 namespace qvn::cabi {
@@ -83,6 +88,36 @@ public:
     /// @param end The end.
     /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::StreamEnd end) const noexcept;
+
+    /// @brief Gets the `QVN_DEVICE_*` value of the state of a device.
+    [[nodiscard]] std::uint32_t of(qvntuner::DeviceState state) const noexcept;
+
+    /// @brief Gets the `QVN_CONNECTION_*` value of the connection of a device.
+    [[nodiscard]] std::uint32_t of(qvntuner::DeviceConnection connection) const noexcept;
+
+    /// @brief Gets the `QVN_TUNER_*` value of what holds a tuner.
+    [[nodiscard]] std::uint32_t of(qvntuner::TunerUse use) const noexcept;
+
+    /// @brief Gets the `QVN_DEVICE_CHANGE_*` value of what happened to a device.
+    [[nodiscard]] std::uint32_t of(qvntuner::DeviceChange change) const noexcept;
+
+    /// @brief Gets the `QVN_GUIDE_CHANGE_*` value of what happened to the guide.
+    [[nodiscard]] std::uint32_t of(qvntuner::GuideChange change) const noexcept;
+
+    /// @brief Gets the `QVN_LEASE_CHANGE_*` value of what happened to a lease.
+    [[nodiscard]] std::uint32_t of(qvntuner::LeaseChange change) const noexcept;
+
+    /// @brief Gets the `QVN_END_*` value of why a subscription ended.
+    [[nodiscard]] std::uint32_t of(qvntuner::EndReason reason) const noexcept;
+
+    /// @brief Gets the `QVN_COMPONENT_*` value of a kind of component that a selector picks.
+    [[nodiscard]] std::uint32_t of(qvntuner::ComponentKind kind) const noexcept;
+
+    /// @brief Gets the kind of component a `QVN_COMPONENT_*` value stands for.
+    /// @param code The value a caller wrote.
+    /// @return The kind, or nothing for a value the header does not name. It is derived from the table above, so a kind added to the
+    /// C++ interface is found here once that table names it.
+    [[nodiscard]] std::optional<qvntuner::ComponentKind> component_kind(std::uint32_t code) const noexcept;
 
     /// @brief Gets the `QVN_LOG_*` value of the level of a line.
     /// @param level The level.

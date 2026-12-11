@@ -186,4 +186,96 @@ std::uint32_t ValueCodes::of(qvntuner::LogSink::Level level) const noexcept
     std::unreachable();
 }
 
+std::uint32_t ValueCodes::of(qvntuner::DeviceState state) const noexcept
+{
+    switch (state) {
+    case qvntuner::DeviceState::ready: return QVN_DEVICE_READY;
+    case qvntuner::DeviceState::tuning: return QVN_DEVICE_TUNING;
+    case qvntuner::DeviceState::locked: return QVN_DEVICE_LOCKED;
+    case qvntuner::DeviceState::removed: return QVN_DEVICE_REMOVED;
+    case qvntuner::DeviceState::error: return QVN_DEVICE_ERROR;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::DeviceConnection connection) const noexcept
+{
+    switch (connection) {
+    case qvntuner::DeviceConnection::usb: return QVN_CONNECTION_USB;
+    case qvntuner::DeviceConnection::network: return QVN_CONNECTION_NETWORK;
+    case qvntuner::DeviceConnection::pcie: return QVN_CONNECTION_PCIE;
+    case qvntuner::DeviceConnection::unknown: return QVN_CONNECTION_UNKNOWN;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::TunerUse use) const noexcept
+{
+    switch (use) {
+    case qvntuner::TunerUse::free: return QVN_TUNER_FREE;
+    case qvntuner::TunerUse::viewing: return QVN_TUNER_VIEWING;
+    case qvntuner::TunerUse::recording: return QVN_TUNER_RECORDING;
+    case qvntuner::TunerUse::scanning: return QVN_TUNER_SCANNING;
+    case qvntuner::TunerUse::refreshing: return QVN_TUNER_REFRESHING;
+    case qvntuner::TunerUse::probing: return QVN_TUNER_PROBING;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::DeviceChange change) const noexcept
+{
+    switch (change) {
+    case qvntuner::DeviceChange::added: return QVN_DEVICE_CHANGE_ADDED;
+    case qvntuner::DeviceChange::state: return QVN_DEVICE_CHANGE_STATE;
+    case qvntuner::DeviceChange::removed: return QVN_DEVICE_CHANGE_REMOVED;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::GuideChange change) const noexcept
+{
+    switch (change) {
+    case qvntuner::GuideChange::updated: return QVN_GUIDE_CHANGE_UPDATED;
+    case qvntuner::GuideChange::refresh_finished: return QVN_GUIDE_CHANGE_REFRESH_FINISHED;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::LeaseChange change) const noexcept
+{
+    switch (change) {
+    case qvntuner::LeaseChange::taken: return QVN_LEASE_CHANGE_TAKEN;
+    case qvntuner::LeaseChange::released: return QVN_LEASE_CHANGE_RELEASED;
+    case qvntuner::LeaseChange::expired: return QVN_LEASE_CHANGE_EXPIRED;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::EndReason reason) const noexcept
+{
+    switch (reason) {
+    case qvntuner::EndReason::session_closed: return QVN_END_SESSION_CLOSED;
+    }
+    std::unreachable();
+}
+
+std::uint32_t ValueCodes::of(qvntuner::ComponentKind kind) const noexcept
+{
+    switch (kind) {
+    case qvntuner::ComponentKind::video: return QVN_COMPONENT_VIDEO;
+    case qvntuner::ComponentKind::audio: return QVN_COMPONENT_AUDIO;
+    case qvntuner::ComponentKind::subtitle: return QVN_COMPONENT_SUBTITLE;
+    case qvntuner::ComponentKind::teletext: return QVN_COMPONENT_TELETEXT;
+    case qvntuner::ComponentKind::data: return QVN_COMPONENT_DATA;
+    }
+    std::unreachable();
+}
+std::optional<qvntuner::ComponentKind> ValueCodes::component_kind(std::uint32_t code) const noexcept
+{
+    for (std::size_t index = 0; index < qvntuner::component_kind_count; ++index) {
+        const auto kind = static_cast<qvntuner::ComponentKind>(index);
+        if (of(kind) == code) { return kind; }
+    }
+    return std::nullopt;
+}
 } // namespace qvn::cabi

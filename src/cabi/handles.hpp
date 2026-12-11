@@ -5,9 +5,12 @@
 #include <string>
 #include <vector>
 
+#include "cabi/callback_sink.hpp"
 #include "cabi/catalog_source.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/scan_request.hpp"
+#include "qvntuner/server.hpp"
+#include "qvntuner/tuners.hpp"
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/session.hpp"
 #include "qvntuner/types.hpp"
@@ -91,4 +94,56 @@ struct qvn_guide_events {
 struct qvn_signal {
     /// @brief One entry for each tuner.
     std::vector<std::optional<qvntuner::SignalReading>> readings;
+};
+
+/// @brief The devices of the machine.
+struct qvn_devices {
+    /// @brief The devices; the texts of the records point into them, so the vector is never resized after it is built.
+    std::vector<qvntuner::Device> items;
+};
+
+/// @brief What holds each tuner.
+struct qvn_tuners {
+    /// @brief The tuners, in index order.
+    std::vector<qvntuner::TunerOccupancy> items;
+};
+
+/// @brief The recording leases that are held.
+struct qvn_leases {
+    /// @brief The leases; the identifiers the records point to live in them.
+    std::vector<qvntuner::RecordingLeaseInfo> items;
+};
+
+/// @brief A recording lease, with the sink of the session that made it.
+struct qvn_lease {
+    /// @brief The lease.
+    qvntuner::RecordingLease lease;
+    /// @brief The relay of the log, or null.
+    std::shared_ptr<qvntuner::LogSink> log;
+};
+
+/// @brief The components a stream delivers, made once and never changed.
+struct qvn_components {
+    /// @brief The streams; the texts of the records point into them, so the vector is never resized after it is built.
+    std::vector<qvntuner::Stream> streams;
+    /// @brief The record of each stream, in the same order.
+    std::vector<qvn_component> records;
+};
+
+/// @brief The connection of the callbacks of a caller to the events of a session.
+struct qvn_subscription {
+    /// @brief The functions of the caller; the subscription holds them too, and they outlive it by this handle.
+    std::shared_ptr<qvn::cabi::CallbackSink> sink;
+    /// @brief The connection; it is cancelled before the sink goes.
+    qvntuner::Subscription subscription;
+    /// @brief The relay of the log, or null.
+    std::shared_ptr<qvntuner::LogSink> log;
+};
+
+/// @brief The frontends of a session, with the sink of the session that they serve.
+struct qvn_server {
+    /// @brief The frontends.
+    qvntuner::Server server;
+    /// @brief The relay of the log, or null.
+    std::shared_ptr<qvntuner::LogSink> log;
 };

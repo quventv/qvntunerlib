@@ -20,7 +20,7 @@ SignalProbe::SignalProbe(MultiplexSharing& sharing, ReceptionFactory& reception,
 
 SignalProbe::~SignalProbe() { stop(); }
 
-std::expected<std::size_t, SignalProbe::Refusal> SignalProbe::start(std::shared_ptr<const domain::Multiplex> carrier)
+std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<const domain::Multiplex> carrier)
 {
     const std::scoped_lock control(control_);
     join_worker();

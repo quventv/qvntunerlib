@@ -46,6 +46,13 @@ enum class ComponentKind {
     return "unknown";
 }
 
+/// @brief The number of kinds of component this version names, derived from `code_of` so that a kind added to the enumeration is counted.
+inline constexpr std::size_t component_kind_count = [] {
+    std::size_t count = 0;
+    while (code_of(static_cast<ComponentKind>(count)) != "unknown") { ++count; }
+    return count;
+}();
+
 /// @brief Picks components of a service by their kind and, when given, their language and their packet identifier.
 /// @details A component matches when its kind is `kind`, its language is `language` if one is given, and its packet identifier is
 /// `pid` if one is given. The language is compared with the code the stream declares, so a stream that declares `deu` is not found

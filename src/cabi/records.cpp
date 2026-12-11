@@ -256,6 +256,7 @@ qvn_signal_reading Records::of(std::size_t tuner, const std::optional<qvntuner::
     record.tuner = count_of(tuner);
     if (!reading) { return record; }
     record.available = 1;
+    record.probe = flag(reading->probe);
     record.locked = flag(reading->locked);
     if (reading->strength) {
         record.has_strength = 1;
@@ -275,4 +276,66 @@ qvn_signal_reading Records::of(std::size_t tuner, const std::optional<qvntuner::
     return record;
 }
 
+qvn_device Records::of(const qvntuner::Device& device) const
+{
+    qvn_device record{};
+    record.struct_size = sizeof(qvn_device);
+    record.state = ValueCodes().of(device.state);
+    record.connection = ValueCodes().of(device.connection);
+    record.has_vendor_id = flag(device.vendor_id.has_value());
+    record.vendor_id = device.vendor_id.value_or(0);
+    record.has_product_id = flag(device.product_id.has_value());
+    record.product_id = device.product_id.value_or(0);
+    record.system_count = static_cast<std::uint32_t>(device.systems.size());
+    record.name = device.name.c_str();
+    record.detail = device.detail.c_str();
+    return record;
+}
+
+qvn_tuner Records::of(const qvntuner::TunerOccupancy& occupancy) const
+{
+    qvn_tuner record{};
+    record.struct_size = sizeof(qvn_tuner);
+    record.use = ValueCodes().of(occupancy.use);
+    record.has_device = flag(occupancy.device.has_value());
+    record.has_channel = flag(occupancy.channel.has_value());
+    record.channel = occupancy.channel.value_or(0);
+    record.index = count_of(occupancy.index);
+    record.device = occupancy.device ? count_of(*occupancy.device) : 0;
+    record.viewers = count_of(occupancy.viewers);
+    record.leases = count_of(occupancy.leases);
+    record.bytes = occupancy.bytes;
+    record.continuity_errors = occupancy.continuity_errors;
+    return record;
+}
+
+qvn_lease_info Records::of(const qvntuner::RecordingLeaseInfo& lease) const
+{
+    qvn_lease_info record{};
+    record.struct_size = sizeof(qvn_lease_info);
+    record.channel = lease.channel;
+    record.tuner = count_of(lease.tuner);
+    record.id = lease.id.c_str();
+    return record;
+}
+
+qvn_lease_info Records::of(const qvntuner::RecordingLease& lease) const
+{
+    qvn_lease_info record{};
+    record.struct_size = sizeof(qvn_lease_info);
+    record.channel = lease.channel();
+    record.tuner = count_of(lease.tuner());
+    record.id = lease.id().c_str();
+    return record;
+}
+qvn_health Records::of(const qvntuner::Health& health) const
+{
+    qvn_health record{};
+    record.struct_size = sizeof(qvn_health);
+    record.lineup = ValueCodes().of(health.lineup);
+    record.has_scan_refusal = flag(health.scan_refusal.has_value());
+    record.scan_refusal = health.scan_refusal ? Statuses().of(*health.scan_refusal) : QVN_STATUS_OK;
+    record.log_failures = health.log_failures;
+    return record;
+}
 } // namespace qvn::cabi

@@ -87,6 +87,16 @@ public:
         return kinds;
     }
 
+    /// @brief Makes the selection that holds this one and a kind more.
+    /// @param kind The kind to add.
+    /// @return The selection.
+    [[nodiscard]] constexpr EventKinds with(EventKind kind) const noexcept
+    {
+        EventKinds more = *this;
+        more.bits_ |= bit_of(kind);
+        return more;
+    }
+
     /// @brief Tells whether a kind is selected.
     /// @param kind The kind.
     /// @return True when it is.

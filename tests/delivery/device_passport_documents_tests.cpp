@@ -79,7 +79,7 @@ TEST_CASE("A passport document keeps its fields in the order the schema lists th
     const auto text = delivery::DevicePassportDocuments().describe(bare(), "1.2.3");
 
     CHECK(text.starts_with(R"({"schema":1,"library":"1.2.3","platform":"linux","device":{"ordinal":2,"vendorId":null,)"));
-    CHECK(text.find(R"("driver":{"name":null,"version":null},"tunerGroup":null},"systems":[],"measures":[],"probe":[],"notices":[],"trial":null})") != std::string::npos);
+    CHECK(text.find(R"("driver":{"name":null,"version":null},"tunerGroup":null,"state":"ready","connection":"unknown"},"systems":[],"measures":[],"probe":[],"notices":[],"trial":null})") != std::string::npos);
 }
 
 TEST_CASE("A passport document names no path, address or instance text", "[passport][document]")

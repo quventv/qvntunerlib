@@ -56,10 +56,11 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
       log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
-          .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
+          .recordings = streams, .multiplexes = streams, .signal = probed, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .teletext = teletext, .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
-          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait},
+          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
+          .device_views = directory, .usage = usage, .probes = probes, .event_bus = event_bus},
       watcher([this](bool with_devices) { return snapshot(with_devices); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
           [this] { return event_bus.subscriptions(); }, diagnostics)
 {

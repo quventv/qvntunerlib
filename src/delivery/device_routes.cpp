@@ -31,7 +31,14 @@ std::shared_ptr<application::Diagnostics> required(std::shared_ptr<application::
 
 DeviceRoutes::DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe,
     std::shared_ptr<application::Diagnostics> diagnostics, std::size_t max_probes)
-    : diagnostics_(required(std::move(diagnostics))), devices_(devices), probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
+    : diagnostics_(required(std::move(diagnostics))), owned_views_(std::make_unique<application::InventoryViews>(devices)), views_(*owned_views_),
+      probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
+{
+}
+
+DeviceRoutes::DeviceRoutes(const application::DeviceViews& views, const application::DeviceCapabilityProbe& probe,
+    std::shared_ptr<application::Diagnostics> diagnostics, std::size_t max_probes)
+    : diagnostics_(required(std::move(diagnostics))), views_(views), probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
 {
 }
 
@@ -68,32 +75,39 @@ void DeviceRoutes::serve(const httplib::Request& request, httplib::Response& res
     answer_passport(*ordinal, *device, response);
 }
 
-std::optional<application::TunerDevice> DeviceRoutes::find_device(std::size_t ordinal, httplib::Response& response) const
+std::optional<application::LocatedDevice> DeviceRoutes::find_device(std::size_t ordinal, httplib::Response& response) const
 {
-    std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
+    std::expected<application::LocatedDevice, application::LocateRefusal> located = std::unexpected(
+        application::LocateRefusal{application::LocateRefusal::Kind::inventory_failed, application::TunerError::failed});
     try {
-        devices = devices_.list();
+        located = views_.locate(ordinal);
     } catch (...) {
         diagnostics_->error("devices.inventory_fault", "Tuner enumeration for a passport could not complete: {}.", application::HandledException().text());
     }
-    if (!devices) {
-        diagnostics_->warning("devices.inventory_failed", "The passport of tuner {} was not read: inventory {}.", ordinal, application::code_of(devices.error()));
-        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(devices.error()));
-        return std::nullopt;
-    }
-    if (ordinal >= devices->size()) {
-        diagnostics_->debug("devices.unknown", "Tuner {} was asked for a passport but the inventory lists {}.", ordinal, devices->size());
+    if (located) { return std::move(*located); }
+    switch (located.error().kind) {
+    case application::LocateRefusal::Kind::unknown_device:
+        diagnostics_->debug("devices.unknown", "Tuner {} was asked for a passport but the list holds no such device.", ordinal);
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "device.unknown");
-        return std::nullopt;
+        break;
+    case application::LocateRefusal::Kind::gone:
+        diagnostics_->debug("devices.gone", "Tuner {} was asked for a passport but the machine no longer lists it.", ordinal);
+        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(application::TunerError::gone));
+        break;
+    case application::LocateRefusal::Kind::inventory_failed:
+        diagnostics_->warning("devices.inventory_failed", "The passport of tuner {} was not read: inventory {}.", ordinal,
+            application::code_of(located.error().cause));
+        JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, application::code_of(located.error().cause));
+        break;
     }
-    return (*devices)[ordinal];
+    return std::nullopt;
 }
 
-void DeviceRoutes::answer_passport(std::size_t ordinal, const application::TunerDevice& device, httplib::Response& response) const
+void DeviceRoutes::answer_passport(std::size_t ordinal, const application::LocatedDevice& device, httplib::Response& response) const
 {
     std::expected<application::DevicePassport, application::TunerError> passport = std::unexpected(application::TunerError::failed);
     try {
-        passport = probe_.probe(device, ordinal);
+        passport = probe_.probe(device.view.device, device.position);
     } catch (...) {
         diagnostics_->error("devices.probe_fault", "The passport of tuner {} could not complete: {}.", ordinal, application::HandledException().text());
     }
@@ -103,7 +117,6 @@ void DeviceRoutes::answer_passport(std::size_t ordinal, const application::Tuner
         return;
     }
     diagnostics_->debug("devices.served", "The passport of tuner {} was served.", ordinal);
-    JsonReply(response).document(DevicePassportDocuments().describe(*passport, QVN_VERSION));
+    JsonReply(response).document(DevicePassportDocuments().describe(*passport, QVN_VERSION, device.view.status, device.view.device.link));
 }
-
 } // namespace qvn::delivery

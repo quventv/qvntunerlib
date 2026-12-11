@@ -17,6 +17,40 @@
 
 namespace qvn::application {
 
+/// @brief Names why a probe did not start.
+enum class ProbeRefusal {
+    /// @brief Every tuner is held by someone a probe may not take it from.
+    tuner_busy,
+    /// @brief The thread of the probe could not be made.
+    thread_unavailable,
+};
+
+/// @brief Starts and stops the probe of a session.
+class ProbeControl {
+public:
+    /// @brief Destroys the control.
+    virtual ~ProbeControl() = default;
+
+    /// @brief Starts a probe on a carrier, after stopping the one that runs.
+    /// @param carrier The carrier to receive.
+    /// @return The index of the tuner the probe holds, or why it did not start.
+    [[nodiscard]] virtual std::expected<std::size_t, ProbeRefusal> start(std::shared_ptr<const domain::Multiplex> carrier) = 0;
+
+    /// @brief Gives the tuner up and waits for the probe to end; does nothing when none runs.
+    virtual void stop() noexcept = 0;
+
+protected:
+    /// @brief Only a derived class makes a control.
+    ProbeControl() = default;
+    /// @brief Makes a control as a copy of another, for a derived class.
+    /// @param other The control to copy.
+    ProbeControl(const ProbeControl& other) = default;
+    /// @brief Copies another control into this one, for a derived class.
+    /// @param other The control to copy.
+    /// @return This control.
+    ProbeControl& operator=(const ProbeControl& other) = default;
+};
+
 /// @brief The paces of a signal probe.
 struct SignalProbeTiming {
     /// @brief How often the probe looks at its tuner and at the clock.
@@ -32,18 +66,13 @@ struct SignalProbeTiming {
 /// publish the readings. A carrier that does not lock is tried again at a pace, and the readings say that the tuner does not lock.
 /// The probe gives the tuner up when anyone who asks for one revokes it, when it is stopped, and when nobody has read the signal
 /// for the idle time. One probe runs at a time; starting another replaces it.
-class SignalProbe final {
+class SignalProbe final : public ProbeControl {
 public:
     /// @brief The paces of a probe.
     using Timing = SignalProbeTiming;
 
     /// @brief Names why a probe did not start.
-    enum class Refusal {
-        /// @brief Every tuner is held by someone a probe may not take it from.
-        tuner_busy,
-        /// @brief The thread of the probe could not be made.
-        thread_unavailable,
-    };
+    using Refusal = ProbeRefusal;
 
     /// @brief Makes a probe over the parts of a session.
     /// @param sharing Who holds which tuner; it outlives the probe.
@@ -59,15 +88,13 @@ public:
     SignalProbe& operator=(const SignalProbe&) = delete;
 
     /// @brief Stops the probe and waits for it.
-    ~SignalProbe();
+    ~SignalProbe() override;
 
-    /// @brief Starts a probe on a carrier, after stopping the one that runs.
-    /// @param carrier The carrier to receive.
-    /// @return The index of the tuner the probe holds, or why it did not start.
-    [[nodiscard]] std::expected<std::size_t, Refusal> start(std::shared_ptr<const domain::Multiplex> carrier);
+    /// @inheritdoc
+    [[nodiscard]] std::expected<std::size_t, ProbeRefusal> start(std::shared_ptr<const domain::Multiplex> carrier) override;
 
-    /// @brief Gives the tuner up and waits for the probe to end; does nothing when none runs.
-    void stop() noexcept;
+    /// @inheritdoc
+    void stop() noexcept override;
 
     /// @brief Tells the probe that the signal was read, which keeps it for the idle time more.
     void touch() noexcept;

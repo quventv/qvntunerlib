@@ -27,6 +27,7 @@
 #include "application/scan_use_case.hpp"
 #include "application/sharing_guide_tuners.hpp"
 #include "application/signal_board.hpp"
+#include "application/probed_readings.hpp"
 #include "application/signal_probe.hpp"
 #include "application/teletext/lineup_teletext_pids.hpp"
 #include "application/teletext/teletext_report_log.hpp"
@@ -162,6 +163,7 @@ struct qvntuner::Session::State {
     qvn::application::teletext::TeletextSessions teletext;
     // Ended before the teletext sessions go: a subscription holds a use of one.
     qvn::session::TeletextSubscriptions teletext_subscriptions;
+    qvn::application::ProbedReadings probed{signal, probes};
     // Unmade before the reception, the sharing and the store.
     qvn::application::LineupCarriers carriers{lineup};
     qvn::application::SharingGuideTuners guide_tuners{sharing};

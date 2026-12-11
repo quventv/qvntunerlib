@@ -2,6 +2,7 @@
 
 #include "application/band_plan_error.hpp"
 #include "application/channel_streams.hpp"
+#include "application/device_views.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/logo_archive.hpp"
 #include "application/teletext/teletext_sessions.hpp"
@@ -57,6 +58,11 @@ public:
     /// @param error The refusal.
     /// @return The public error with the same code; `Error::tuner_failed` for a failure of the storage.
     [[nodiscard]] qvntuner::Error of(application::LogoError error) const noexcept;
+    /// @brief Maps the refusal to find a device by its position.
+    /// @param refusal The refusal.
+    /// @return `Error::unknown_device` for a position the list does not have, `Error::tuner_gone` for a device that is removed, or
+    /// the error of the enumeration that failed.
+    [[nodiscard]] qvntuner::Error of(const application::LocateRefusal& refusal) const noexcept;
 
     /// @brief Maps the refusal of a plan or a plan table.
     /// @param error The refusal.

@@ -27,7 +27,7 @@ constexpr std::size_t no_position = static_cast<std::size_t>(-1);
 
 } // namespace
 
-std::vector<DeviceView> DeviceDirectory::describe(const std::vector<DeviceRoster::Entry>& entries)
+std::vector<DeviceView> DeviceDirectory::describe(const std::vector<DeviceRoster::Entry>& entries) const
 {
     std::vector<DeviceStatus> status(entries.size(), DeviceStatus::ready);
     for (std::size_t at = 0; at < entries.size(); ++at) {
@@ -54,7 +54,7 @@ std::vector<DeviceView> DeviceDirectory::describe(const std::vector<DeviceRoster
     return views;
 }
 
-std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list()
+std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list() const
 {
     auto listed = inventory_.list();
     if (!listed) { return std::unexpected(listed.error()); }
@@ -64,7 +64,7 @@ std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list()
     return describe(roster_.entries());
 }
 
-std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t ordinal)
+std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t ordinal) const
 {
     auto listed = inventory_.list();
     if (!listed) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::inventory_failed, listed.error()}); }

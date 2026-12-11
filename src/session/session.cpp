@@ -315,17 +315,12 @@ std::vector<std::optional<SignalReading>> Session::signal() const
 {
     QVN_EXPECTS(state_ != nullptr);
     const FaultBoundary boundary(*state_->diagnostics);
-    // A read of the signal keeps a probe alive.
-    state_->probes.touch();
-    const auto probing = state_->probes.tuner();
     std::vector<std::optional<SignalReading>> readings;
     // Only bad_alloc can leave this reserve.
     readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
-        auto reading = boundary.falling_back("signal reading", std::optional<SignalReading>{},
-            [&] { return ValueMapping().of(tuner, state_->signal.read(tuner)); });
-        if (reading && probing == tuner) { reading->probe = true; }
-        readings.push_back(std::move(reading));
+        readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
+            [&] { return ValueMapping().of(tuner, state_->probed.read(tuner)); }));
     }
     return readings;
 }
@@ -340,14 +335,7 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
 {
     QVN_EXPECTS(state_ != nullptr);
     auto located = state_->directory.locate(ordinal);
-    if (!located) {
-        switch (located.error().kind) {
-        case qvn::application::LocateRefusal::Kind::unknown_device: return std::unexpected(Error::unknown_device);
-        case qvn::application::LocateRefusal::Kind::gone: return std::unexpected(Error::tuner_gone);
-        case qvn::application::LocateRefusal::Kind::inventory_failed: return std::unexpected(ErrorMapping().of(located.error().cause));
-        }
-        std::unreachable();
-    }
+    if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
     return FaultBoundary(*state_->diagnostics).refusing("passport read", Error::tuner_failed, [&]() -> std::expected<Passport, Error> {
