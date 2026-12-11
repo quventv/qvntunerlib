@@ -486,7 +486,7 @@ std::optional<bool> flag_of(const Json& owner, const char* key)
 /// @return The number; nothing when the value is no whole number from 0 to 255.
 std::optional<std::uint8_t> byte_of(const Json& value)
 {
-    if (!value.is_number_unsigned() || value.get<std::uint64_t>() > 255) { return std::nullopt; }
+    if (!value.is_number_unsigned() || !std::in_range<std::uint8_t>(value.get<std::uint64_t>())) { return std::nullopt; }
     return static_cast<std::uint8_t>(value.get<std::uint64_t>());
 }
 
