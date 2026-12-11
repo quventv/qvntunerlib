@@ -111,3 +111,13 @@ add_test(NAME qvn_host_prints_the_stated_version COMMAND qvntuner --version)
 set_tests_properties(qvn_host_prints_the_stated_version PROPERTIES PASS_REGULAR_EXPRESSION "^qvntuner ${_qvn_version_pattern}\n" TIMEOUT 30)
 add_test(NAME qvn_version_suffix_is_checked COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckVersionSuffix.cmake)
 set_tests_properties(qvn_version_suffix_is_checked PROPERTIES TIMEOUT 60)
+
+if(APPLE)
+    find_program(QVN_BASH bash)
+    if(QVN_BASH)
+        add_test(NAME qvn_macos_architecture_check_needs_a_binary COMMAND ${CMAKE_COMMAND} "-DBASH=${QVN_BASH}"
+            "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/ci/require-macos-architecture.sh" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/macos_architecture"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckMacosArchitecture.cmake)
+        set_tests_properties(qvn_macos_architecture_check_needs_a_binary PROPERTIES TIMEOUT 30)
+    endif()
+endif()
