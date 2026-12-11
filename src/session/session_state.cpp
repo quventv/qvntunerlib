@@ -37,7 +37,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
       lock_wait(options.lock_wait),
-      logos(logo_storage_of(dependencies)),
+      logos(logo_storage_of(dependencies), diagnostics),
       probe(std::move(dependencies.probe)),
       satip_frontends(std::move(dependencies.satip_frontends)),
       sharing(backend->tuners(), options.lock_wait),

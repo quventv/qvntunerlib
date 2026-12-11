@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "application/diagnostics.hpp"
 #include "domain/service_identity.hpp"
 
 namespace qvn::application {
@@ -224,7 +225,10 @@ class LogoArchive final : public LogoCatalogue {
 public:
     /// @brief Opens the archive over a storage and reads what it holds.
     /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo.
-    explicit LogoArchive(std::unique_ptr<LogoStorage> storage);
+    /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
+    /// needs a person and every fault of the storage at Warning; not null.
+    /// @pre Neither argument is null.
+    LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<Diagnostics> diagnostics);
 
     /// @inheritdoc
     [[nodiscard]] std::expected<StoredLogo, LogoError> get(const domain::ServiceIdentity& service) const override;
@@ -249,6 +253,7 @@ private:
     [[nodiscard]] std::expected<void, LogoError> know_version(const domain::ServiceIdentity& service, Held& held) const;
 
     std::unique_ptr<LogoStorage> storage_;
+    std::shared_ptr<Diagnostics> diagnostics_;
     mutable std::mutex mutex_;
     mutable std::map<domain::ServiceIdentity, Held> held_;
 };

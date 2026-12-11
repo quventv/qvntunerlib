@@ -11,6 +11,7 @@
 
 #include "application/guide_now.hpp"
 #include "application/logo_archive.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "application/multiplex_key.hpp"
 #include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
@@ -445,7 +446,7 @@ TEST_CASE("A refresh that was never refused has no refusal and every outcome map
 }
 TEST_CASE("A channel carries the logo its service has in the catalogue and none for another", "[session][values][logo]")
 {
-    application::LogoArchive logos(std::make_unique<application::MemoryLogoStorage>());
+    application::LogoArchive logos(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
     const std::vector<std::byte> image{std::byte{0xFF}, std::byte{0xD8}, std::byte{0xFF}, std::byte{0xE0}, std::byte{0x01}};
     const auto held = logos.set({0x20FA, 0x0102, domain::ServiceId(0x1F40)}, image);
     REQUIRE(held.has_value());

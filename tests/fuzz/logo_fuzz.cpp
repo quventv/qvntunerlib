@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "application/logo_archive.hpp"
+#include "application/silent_diagnostics.hpp"
 
 namespace {
 
@@ -44,7 +45,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (!signed_as || LogoKinds::from_extension(LogoKinds::extension_of(*kind)) != kind || LogoKinds::media_type_of(*kind).empty()) { std::abort(); }
     }
     // The archive keeps an image the format and the size allow, whole, and refuses any other with the refusal that names why.
-    qvn::application::LogoArchive archive(std::make_unique<qvn::application::MemoryLogoStorage>());
+    qvn::application::LogoArchive archive(std::make_unique<qvn::application::MemoryLogoStorage>(), std::make_shared<qvn::application::SilentDiagnostics>());
     const qvn::domain::ServiceIdentity service{1, 2, qvn::domain::ServiceId(3)};
     const auto stored = archive.set(service, bytes);
     if (size == 0 || size > LogoKinds::most_bytes) {

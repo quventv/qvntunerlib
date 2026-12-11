@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "application/sha256.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application {
 
@@ -107,20 +108,30 @@ std::expected<void, LogoError> MemoryLogoStorage::remove(const domain::ServiceId
     return held_.erase(service) == 0 ? std::unexpected(LogoError::absent) : std::expected<void, LogoError>{};
 }
 
-LogoArchive::LogoArchive(std::unique_ptr<LogoStorage> storage) : storage_(std::move(storage))
+LogoArchive::LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<Diagnostics> diagnostics)
+    : storage_(std::move(storage)), diagnostics_(std::move(diagnostics))
 {
-    if (const auto listed = storage_->list()) {
-        for (const auto& entry : *listed) { held_.insert_or_assign(entry.service, Held{entry.kind, entry.size, {}}); }
+    QVN_EXPECTS(storage_ != nullptr && diagnostics_ != nullptr);
+    const auto listed = storage_->list();
+    if (!listed) {
+        diagnostics_->warning("logo.list_failed", "The logos could not be listed; the archive starts empty.");
+        return;
     }
+    for (const auto& entry : *listed) { held_.insert_or_assign(entry.service, Held{entry.kind, entry.size, {}}); }
+    diagnostics_->info("logo.opened", "The archive holds {} logos.", held_.size());
 }
 
 std::expected<void, LogoError> LogoArchive::know_version(const domain::ServiceIdentity& service, Held& held) const
 {
     if (!held.version.empty()) { return {}; }
     const auto image = storage_->read(service, held.kind);
-    if (!image) { return std::unexpected(image.error()); }
+    if (!image) {
+        diagnostics_->warning("logo.read_failed", "The image of a logo could not be read to give its version: {}.", code_of(image.error()));
+        return std::unexpected(image.error());
+    }
     held.size = image->size();
     held.version = version_of(*image);
+    diagnostics_->trace("logo.versioned", "The version of a logo of {} bytes was computed.", held.size);
     return {};
 }
 
@@ -131,11 +142,20 @@ std::expected<StoredLogo, LogoError> LogoArchive::get(const domain::ServiceIdent
     if (found == held_.end()) { return std::unexpected(LogoError::absent); }
     auto image = storage_->read(service, found->second.kind);
     if (!image) {
-        if (image.error() == LogoError::absent) { held_.erase(found); }
+        if (image.error() == LogoError::absent) {
+            diagnostics_->warning("logo.file_missing", "A logo the archive held was gone from its storage and was dropped.");
+            held_.erase(found);
+        } else {
+            diagnostics_->warning("logo.read_failed", "A logo could not be read: {}.", code_of(image.error()));
+        }
         return std::unexpected(image.error());
     }
-    found->second.size = image->size();
-    found->second.version = version_of(*image);
+    // The version is kept while the image keeps its size: the archive is the only writer of its storage.
+    if (found->second.version.empty() || found->second.size != image->size()) {
+        found->second.size = image->size();
+        found->second.version = version_of(*image);
+    }
+    diagnostics_->trace("logo.read", "A logo of {} bytes was read.", image->size());
     return StoredLogo{LogoInfo{found->second.kind, found->second.size, found->second.version}, std::move(*image)};
 }
 
@@ -149,14 +169,27 @@ std::optional<LogoInfo> LogoArchive::info(const domain::ServiceIdentity& service
 
 std::expected<LogoInfo, LogoError> LogoArchive::set(const domain::ServiceIdentity& service, std::span<const std::byte> image)
 {
-    if (image.empty() || image.size() > LogoKinds::most_bytes) { return std::unexpected(LogoError::too_large); }
+    if (image.empty() || image.size() > LogoKinds::most_bytes) {
+        diagnostics_->debug("logo.refused", "A logo of {} bytes was refused: {}.", image.size(), code_of(LogoError::too_large));
+        return std::unexpected(LogoError::too_large);
+    }
     const auto kind = LogoKinds::of(image);
-    if (!kind) { return std::unexpected(LogoError::unsupported); }
+    if (!kind) {
+        diagnostics_->debug("logo.refused", "A logo of {} bytes was refused: {}.", image.size(), code_of(LogoError::unsupported));
+        return std::unexpected(LogoError::unsupported);
+    }
     const std::scoped_lock lock(mutex_);
-    if (!held_.contains(service) && held_.size() >= LogoCatalogue::most_logos) { return std::unexpected(LogoError::store_full); }
-    if (const auto written = storage_->write(service, *kind, image); !written) { return std::unexpected(written.error()); }
+    if (!held_.contains(service) && held_.size() >= LogoCatalogue::most_logos) {
+        diagnostics_->warning("logo.store_full", "The archive holds {} logos and refused another.", held_.size());
+        return std::unexpected(LogoError::store_full);
+    }
+    if (const auto written = storage_->write(service, *kind, image); !written) {
+        diagnostics_->warning("logo.write_failed", "A logo could not be written: {}.", code_of(written.error()));
+        return std::unexpected(written.error());
+    }
     auto version = version_of(image);
     held_.insert_or_assign(service, Held{*kind, image.size(), version});
+    diagnostics_->info("logo.stored", "A logo of {} bytes was kept; the archive holds {}.", image.size(), held_.size());
     return LogoInfo{*kind, image.size(), std::move(version)};
 }
 
@@ -168,8 +201,10 @@ std::expected<void, LogoError> LogoArchive::remove(const domain::ServiceIdentity
     const auto removed = storage_->remove(service);
     if (removed || removed.error() == LogoError::absent) {
         held_.erase(found);
+        diagnostics_->info("logo.removed", "A logo was removed; the archive holds {}.", held_.size());
         return {};
     }
+    diagnostics_->warning("logo.remove_failed", "A logo could not be removed: {}.", code_of(removed.error()));
     return std::unexpected(removed.error());
 }
 

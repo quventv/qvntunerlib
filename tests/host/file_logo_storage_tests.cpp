@@ -13,6 +13,7 @@
 #include <spdlog/sinks/ostream_sink.h>
 
 #include "application/logo_archive.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "host/file_logo_storage.hpp"
 #include "scratch_path.hpp"
 
@@ -179,12 +180,12 @@ TEST_CASE("The logos an archive set are there when the next session opens the sa
     const LogoFolder folder;
     std::string version;
     {
-        application::LogoArchive archive(folder.storage());
+        application::LogoArchive archive(folder.storage(), std::make_shared<application::SilentDiagnostics>());
         version = archive.set(service(1), png(300))->version;
         REQUIRE(archive.set(service(2), webp(80)).has_value());
         REQUIRE(archive.remove(service(2)).has_value());
     }
-    application::LogoArchive reopened(folder.storage());
+    application::LogoArchive reopened(folder.storage(), std::make_shared<application::SilentDiagnostics>());
 
     CHECK(reopened.info(service(1))->version == version);
     CHECK(reopened.get(service(1))->bytes == png(300));

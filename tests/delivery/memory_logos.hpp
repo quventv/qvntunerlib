@@ -3,6 +3,7 @@
 #include <memory>
 
 #include "application/logo_archive.hpp"
+#include "application/silent_diagnostics.hpp"
 
 namespace qvn::testing {
 
@@ -10,7 +11,7 @@ namespace qvn::testing {
 /// @return The archive, empty.
 [[nodiscard]] inline application::LogoArchive memory_logos()
 {
-    return application::LogoArchive(std::make_unique<application::MemoryLogoStorage>());
+    return application::LogoArchive(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
 }
 
 } // namespace qvn::testing

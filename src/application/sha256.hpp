@@ -32,12 +32,18 @@ public:
     {
         length_ += bytes.size();
         while (!bytes.empty()) {
+            // A whole block with nothing held is read in place, not copied.
+            if (held_ == 0 && bytes.size() >= block_size) {
+                compress(bytes.first<block_size>());
+                bytes = bytes.subspan(block_size);
+                continue;
+            }
             const auto taken = std::min(bytes.size(), block_size - held_);
             std::ranges::copy(bytes.first(taken), block_.begin() + static_cast<std::ptrdiff_t>(held_));
             held_ += taken;
             bytes = bytes.subspan(taken);
             if (held_ == block_size) {
-                compress();
+                compress(block_);
                 held_ = 0;
             }
         }
@@ -51,12 +57,12 @@ public:
         block_[held_++] = std::byte{0x80};
         if (held_ > block_size - length_field) {
             std::ranges::fill(std::span(block_).subspan(held_), std::byte{0});
-            compress();
+            compress(block_);
             held_ = 0;
         }
         std::ranges::fill(std::span(block_).subspan(held_, block_size - length_field - held_), std::byte{0});
         for (std::size_t at = 0; at < length_field; ++at) { block_[block_size - 1 - at] = static_cast<std::byte>(bits >> (8 * at)); }
-        compress();
+        compress(block_);
         Digest digest{};
         for (std::size_t word = 0; word < state_.size(); ++word) {
             for (std::size_t at = 0; at < 4; ++at) { digest[word * 4 + at] = static_cast<std::byte>(state_[word] >> (24 - 8 * at)); }
@@ -78,12 +84,14 @@ private:
     /// @brief The bytes of the length at the end of the last block.
     static constexpr std::size_t length_field = 8;
 
-    constexpr void compress() noexcept
+    /// @brief Folds one block into the state.
+    /// @param block The 64 bytes of the block.
+    constexpr void compress(std::span<const std::byte, block_size> block) noexcept
     {
         std::array<std::uint32_t, 64> words{};
         for (std::size_t at = 0; at < 16; ++at) {
-            words[at] = (std::uint32_t{std::to_integer<std::uint8_t>(block_[at * 4])} << 24) | (std::uint32_t{std::to_integer<std::uint8_t>(block_[at * 4 + 1])} << 16) |
-                (std::uint32_t{std::to_integer<std::uint8_t>(block_[at * 4 + 2])} << 8) | std::uint32_t{std::to_integer<std::uint8_t>(block_[at * 4 + 3])};
+            words[at] = (std::uint32_t{std::to_integer<std::uint8_t>(block[at * 4])} << 24) | (std::uint32_t{std::to_integer<std::uint8_t>(block[at * 4 + 1])} << 16) |
+                (std::uint32_t{std::to_integer<std::uint8_t>(block[at * 4 + 2])} << 8) | std::uint32_t{std::to_integer<std::uint8_t>(block[at * 4 + 3])};
         }
         for (std::size_t at = 16; at < words.size(); ++at) {
             const auto earlier = words[at - 15];
