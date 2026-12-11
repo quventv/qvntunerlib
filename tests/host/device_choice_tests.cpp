@@ -103,21 +103,120 @@ TEST_CASE("A host with only a cable tuner refuses a terrestrial plan and names t
     CHECK_THAT(chosen.error(), ContainsSubstring("--device"));
 }
 
-TEST_CASE("A tuner named by the person is honoured and the inventory is not read", "[host][device]")
+TEST_CASE("A tuner named by the person is honoured, and says nothing when it receives the plan", "[host][device]")
 {
-    Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"})});
+    Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"}), device("terrestrial", {"DVB-T"})});
     auto options = options_over_terrestrial_plan();
-    options.device = "the one I name";
+    options.device = "terrestrial";
     options.device_named = true;
 
     const auto chosen = DeviceChoice().of(options, inventory.maker());
 
     REQUIRE(chosen.has_value());
-    CHECK(chosen->source == "the one I name");
+    CHECK(chosen->source == "terrestrial");
     CHECK(chosen->notice.empty());
-    CHECK(inventory.asked == 0);
+    CHECK_FALSE(chosen->unfit);
 }
 
+TEST_CASE("A tuner named by the person that receives nothing of the plan is honoured and the notice names it with both lists", "[host][device]")
+{
+    Maker inventory(std::vector<TunerDevice>{device("Hauppauge WinTV-soloHD DVBC Tuner", {"DVB-C"}), device("Hauppauge WinTV-soloHD DVBT Tuner", {"DVB-T", "DVB-T2"})});
+    auto options = options_over_terrestrial_plan();
+    options.device = "hauppauge wintv-solohd dvbc tuner";
+    options.device_named = true;
+
+    const auto chosen = DeviceChoice().of(options, inventory.maker());
+
+    REQUIRE(chosen.has_value());
+    CHECK(chosen->source == "hauppauge wintv-solohd dvbc tuner");
+    CHECK(chosen->unfit);
+    CHECK_THAT(chosen->notice, ContainsSubstring("'Hauppauge WinTV-soloHD DVBC Tuner' receives DVB-C"));
+    CHECK_THAT(chosen->notice, ContainsSubstring("asks for DVB-T"));
+    CHECK_THAT(chosen->notice, ContainsSubstring("--device"));
+}
+
+TEST_CASE("A position named as :n is judged as the tuner at that position", "[host][device]")
+{
+    Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"}), device("terrestrial", {"DVB-T"})});
+    auto options = options_over_terrestrial_plan();
+    options.device = ":0";
+    options.device_named = true;
+    const auto second = [&] {
+        auto named = options;
+        named.device = ":1";
+        return named;
+    }();
+
+    const auto first_chosen = DeviceChoice().of(options, inventory.maker());
+    const auto second_chosen = DeviceChoice().of(second, inventory.maker());
+
+    REQUIRE(first_chosen.has_value());
+    CHECK(first_chosen->unfit);
+    CHECK(first_chosen->source == ":0");
+    REQUIRE(second_chosen.has_value());
+    CHECK_FALSE(second_chosen->unfit);
+    CHECK(second_chosen->notice.empty());
+}
+
+TEST_CASE("A named tuner the inventory does not hold or does not list systems for is kept without a word", "[host][device]")
+{
+    auto options = options_over_terrestrial_plan();
+    options.device_named = true;
+    Maker other(std::vector<TunerDevice>{device("cable", {"DVB-C"})});
+    Maker unlisted(std::vector<TunerDevice>{device("unlisted", {})});
+    Maker failing(application::TunerError::failed);
+
+    options.device = "somewhere else";
+    const auto not_held = DeviceChoice().of(options, other.maker());
+    options.device = ":7";
+    const auto beyond = DeviceChoice().of(options, other.maker());
+    options.device = "unlisted";
+    const auto no_systems = DeviceChoice().of(options, unlisted.maker());
+    options.device = "cable";
+    const auto unreadable = DeviceChoice().of(options, failing.maker());
+
+    for (const auto* each : {&not_held, &beyond, &no_systems, &unreadable}) {
+        REQUIRE(each->has_value());
+        CHECK((*each)->notice.empty());
+        CHECK_FALSE((*each)->unfit);
+    }
+    CHECK(not_held->source == "somewhere else");
+}
+
+TEST_CASE("The quirk of a named tuner counts when it is judged", "[host][device]")
+{
+    auto options = options_over_terrestrial_plan();
+    auto quirks = std::make_shared<application::DeviceQuirkTable>();
+    REQUIRE(quirks->add(application::DeviceQuirk{0x2040, 0x8268, {application::DeliverySystem::dvb_t}}));
+    options.quirks = quirks;
+    TunerDevice quirked = device("quirked", {"DVB-T"});
+    quirked.vendor_id = 0x2040;
+    quirked.product_id = 0x8268;
+    Maker inventory(std::vector<TunerDevice>{quirked});
+    options.device = "quirked";
+    options.device_named = true;
+
+    const auto chosen = DeviceChoice().of(options, inventory.maker());
+
+    REQUIRE(chosen.has_value());
+    CHECK(chosen->unfit);
+    CHECK_THAT(chosen->notice, ContainsSubstring("receives none"));
+}
+
+TEST_CASE("A recording named by --emulate leaves the inventory unread", "[host][device]")
+{
+    Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"})});
+    auto options = options_over_terrestrial_plan();
+    options.backend = "recording";
+    options.device = "recording.ts";
+    options.device_named = true;
+
+    const auto chosen = DeviceChoice().of(options, inventory.maker());
+
+    REQUIRE(chosen.has_value());
+    CHECK(chosen->source == "recording.ts");
+    CHECK(inventory.asked == 0);
+}
 TEST_CASE("A backend other than TSDuck takes its source as given and the inventory is not read", "[host][device]")
 {
     Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"})});

@@ -53,6 +53,12 @@ constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
 static_assert(std::atomic_bool::is_always_lock_free);
 std::atomic_bool stop_asked = false;
 
+/// @brief The session of the host and whether its tuner receives nothing of the plan.
+struct Opened {
+    qvntuner::Session session;
+    bool tuner_unfit;
+};
+
 /// @brief The logger of the host and the count of the lines it failed to write.
 struct Logging {
     std::shared_ptr<spdlog::logger> log;
@@ -112,8 +118,8 @@ std::string token_from_environment(spdlog::logger& log)
 /// @param catalogue The backends of the build.
 /// @param options The effective host configuration.
 /// @param logging The logger of the host.
-/// @return What the backend is opened with, or the exit status of the host when no tuner receives the plan.
-std::expected<std::string, int> source_of(const session::BackendCatalogue& catalogue, const host::HostOptions& options, const Logging& logging)
+/// @return The tuner the backend is opened with, or the exit status of the host when no tuner receives the plan.
+std::expected<host::DeviceChoice::Chosen, int> source_of(const session::BackendCatalogue& catalogue, const host::HostOptions& options, const Logging& logging)
 {
     const auto inventory = [&]() -> std::unique_ptr<application::DeviceInventory> {
         auto backend = catalogue.make(options.backend, application::BackendRequest(std::make_shared<application::SilentDiagnostics>(), options.device, options.lock_wait));
@@ -125,14 +131,14 @@ std::expected<std::string, int> source_of(const session::BackendCatalogue& catal
         return std::unexpected(2);
     }
     if (!chosen->notice.empty()) { SPDLOG_LOGGER_WARN(logging.log, "{}", chosen->notice); }
-    return chosen->source;
+    return *chosen;
 }
 
 /// @brief Opens the session over the backend the host was asked for.
 /// @param options The effective host configuration.
 /// @param logging The logger of the host.
-/// @return The session, or the exit status of the host when it could not be opened.
-std::expected<qvntuner::Session, int> open_session(const host::HostOptions& options, const Logging& logging)
+/// @return The session with whether its tuner receives nothing of the plan, or the exit status of the host when it could not be opened.
+std::expected<Opened, int> open_session(const host::HostOptions& options, const Logging& logging)
 {
     session::BackendCatalogue catalogue;
     const auto composed = host::BuiltInBackends(logging.log).add_to(catalogue, logging.failures);
@@ -149,7 +155,7 @@ std::expected<qvntuner::Session, int> open_session(const host::HostOptions& opti
     if (!source) { return std::unexpected(source.error()); }
     qvntuner::Options opening;
     opening.backend = options.backend;
-    opening.source = *source;
+    opening.source = source->source;
     opening.data_folder = options.data;
     opening.lock_wait = options.lock_wait;
     const host::HostParts parts{.log = logging.log, .failures = logging.failures, .plans = options.plans, .carrier_plan = options.carrier_plan,
@@ -161,7 +167,7 @@ std::expected<qvntuner::Session, int> open_session(const host::HostOptions& opti
         SPDLOG_LOGGER_ERROR(logging.log, "{}: {}", qvntuner::code_of(opened.error()), options.backend);
         return std::unexpected(2);
     }
-    return std::move(*opened);
+    return Opened{std::move(*opened), source->unfit};
 }
 
 /// @brief Scans before the host serves, since it has nothing to serve, and stops the scan when the host is asked to stop.
@@ -249,9 +255,10 @@ void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles
 /// @param session The session.
 /// @param logging The logger of the host.
 /// @param token The authorization token, or empty for none.
+/// @param tuner_unfit Whether the tuner receives none of the systems the plan asks for.
 /// @return The exit status.
 int serve_session(const host::HostOptions& options, application::HostLifecycle& lifecycle, host::HostMode mode, qvntuner::Session& session,
-    const Logging& logging, std::string token)
+    const Logging& logging, std::string token, bool tuner_unfit)
 {
     const auto held = qvntuner::SessionAccess().hold(session);
     if (!held) { return 1; }
@@ -261,7 +268,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     if (lifecycle.stop_requested()) { return 0; }
     const std::size_t channels = session.channels().size();
     if (channels == 0 && initial == host::InitialScan::before_serving) {
-        SPDLOG_LOGGER_ERROR(logging.log, "The scan found no channel: nothing to serve.");
+        SPDLOG_LOGGER_ERROR(logging.log, "The scan found no channel: {}", tuner_unfit ? "no carrier was tried: the tuner does not receive the systems the plan asks for." : "nothing to serve.");
         return 1;
     }
     SPDLOG_LOGGER_INFO(logging.log, "The line-up holds {} channels.", channels);
@@ -288,9 +295,9 @@ int serve(const host::HostOptions& options, application::HostLifecycle& lifecycl
         SPDLOG_LOGGER_ERROR(logging.log, "Child mode requires QVNTUNER_TOKEN.");
         return 2;
     }
-    auto session = open_session(options, logging);
-    if (!session) { return session.error(); }
-    return serve_session(options, lifecycle, mode, *session, logging, std::move(token));
+    auto opened = open_session(options, logging);
+    if (!opened) { return opened.error(); }
+    return serve_session(options, lifecycle, mode, opened->session, logging, std::move(token), opened->tuner_unfit);
 }
 
 } // namespace

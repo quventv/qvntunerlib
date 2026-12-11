@@ -43,6 +43,20 @@ public:
     [[nodiscard]] std::expected<std::size_t, DeviceRefusal> choose(std::span<const TunerDevice> devices, std::span<const DeliverySystem> needed,
         const DeviceQuirkTable* quirks) const;
 
+    /// @brief Tells whether a device receives a system the plan asks for.
+    /// @param device The device.
+    /// @param needed The systems the plan asks for.
+    /// @param quirks The quirks of the known devices, or null for none.
+    /// @return True when the device receives one of them, or lists no system and so cannot be judged.
+    [[nodiscard]] bool receives(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const;
+
+    /// @brief Writes a sentence that tells a person a device receives nothing the plan asks for.
+    /// @param device The device.
+    /// @param needed The systems the plan asks for.
+    /// @param quirks The quirks of the known devices, or null for none.
+    /// @return The sentence, which names the device, the systems it receives and the systems asked.
+    [[nodiscard]] std::string describe_mismatch(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const;
+
     /// @brief Writes a refusal as a sentence for a person.
     /// @param refusal The refusal.
     /// @return The sentence, which names each device with the systems it receives and the systems the plan asks for.

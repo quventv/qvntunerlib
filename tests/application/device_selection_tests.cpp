@@ -151,3 +151,24 @@ TEST_CASE("A refusal over no device says none were found", "[application][device
     REQUIRE_FALSE(chosen.has_value());
     CHECK_THAT(DeviceSelection().describe(chosen.error()), ContainsSubstring("tuners found are none"));
 }
+
+TEST_CASE("A device receives the plan when it lists one of its systems, or lists none", "[application][device]")
+{
+    const std::vector<DeliverySystem> needed{DeliverySystem::dvb_t, DeliverySystem::dvb_t2};
+
+    CHECK(DeviceSelection().receives(device("terrestrial", {"DVB-T2"}), needed, nullptr));
+    CHECK(DeviceSelection().receives(device("unlisted", {}), needed, nullptr));
+    CHECK_FALSE(DeviceSelection().receives(device("cable", {"DVB-C"}), needed, nullptr));
+    CHECK_FALSE(DeviceSelection().receives(device("odd", {"not-a-system"}), needed, nullptr));
+}
+
+TEST_CASE("The mismatch sentence names the device, what it receives and what the plan asks for", "[application][device]")
+{
+    const auto text = DeviceSelection().describe_mismatch(device("Cable Tuner", {"DVB-C", "DVB-C2"}),
+        std::vector<DeliverySystem>{DeliverySystem::dvb_t, DeliverySystem::dvb_t2}, nullptr);
+
+    CHECK_THAT(text, ContainsSubstring("The tuner 'Cable Tuner' receives DVB-C, DVB-C2"));
+    CHECK_THAT(text, ContainsSubstring("the plan asks for DVB-T, DVB-T2"));
+    CHECK_THAT(text, ContainsSubstring("no carrier can be tried"));
+    CHECK_THAT(text, ContainsSubstring("--device"));
+}

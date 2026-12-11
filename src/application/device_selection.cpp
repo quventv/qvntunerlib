@@ -76,11 +76,22 @@ std::expected<std::size_t, DeviceRefusal> DeviceSelection::choose(std::span<cons
     const DeviceQuirkTable* quirks) const
 {
     for (std::size_t at = 0; at < devices.size(); ++at) {
-        if (devices[at].systems.empty()) { return at; }
-        const auto received = received_by(devices[at], quirks);
-        if (std::ranges::any_of(needed, [&received](DeliverySystem each) { return std::ranges::contains(received, each); })) { return at; }
+        if (receives(devices[at], needed, quirks)) { return at; }
     }
     return std::unexpected(DeviceRefusal{std::vector<DeliverySystem>(needed.begin(), needed.end()), std::vector<TunerDevice>(devices.begin(), devices.end())});
+}
+
+bool DeviceSelection::receives(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const
+{
+    if (device.systems.empty()) { return true; }
+    const auto received = received_by(device, quirks);
+    return std::ranges::any_of(needed, [&received](DeliverySystem each) { return std::ranges::contains(received, each); });
+}
+
+std::string DeviceSelection::describe_mismatch(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const
+{
+    return "The tuner '" + device.name + "' receives " + named(received_by(device, quirks)) + ", and the plan asks for " + named(needed) +
+        "; no carrier can be tried on it. Leave out --device to let the host choose.";
 }
 
 std::string DeviceSelection::describe(const DeviceRefusal& refusal) const
