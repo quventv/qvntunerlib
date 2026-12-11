@@ -23,6 +23,7 @@
 #include "settable_lineup.hpp"
 
 using namespace qvn;
+using namespace std::chrono_literals;
 using application::NumberedService;
 using application::ScannedService;
 using domain::ServiceId;
@@ -41,6 +42,8 @@ struct Served {
               delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::ServiceRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>()),
                   std::make_shared<delivery::LogoRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>())})
     {
+        // A short read bound ends a body that never completes.
+        api.set_times(delivery::FrontendTimes{150ms, 10000ms, 2000ms});
         lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1},
             NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Rai 2"}, 2}};
         port = api.start("127.0.0.1", 0).value();
@@ -297,7 +300,7 @@ TEST_CASE("A read made while the logo is replaced gets one image or the other, n
     CHECK(torn == 0);
 }
 
-TEST_CASE("The routes are the ones the contract names and the upload check reads only a put of a logo path", "[delivery][logo]")
+TEST_CASE("The routes are the ones the contract names and the upload check reads only a put of a logo path", "[delivery][logo][isolated]")
 {
     Served served;
     const auto request_for = [](const char* method, const char* path) {
@@ -327,7 +330,7 @@ std::string raw_exchange(std::uint16_t port, const std::string& head, const std:
     qvn::testing::LoopbackHttpPeer peer(port);
     REQUIRE(peer.connected());
     REQUIRE(peer.send(head + "\r\nHost: localhost\r\nConnection: close\r\n\r\n" + body));
-    return peer.read(std::chrono::seconds(4));
+    return peer.read(std::chrono::seconds(2));
 }
 
 } // namespace

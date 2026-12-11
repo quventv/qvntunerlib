@@ -48,9 +48,9 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
     server.set_payload_max_length(largest_request);
     server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) { return admit_body(request, response); });
-    server.set_read_timeout(std::chrono::seconds(2));
-    server.set_write_timeout(write_deadline);
-    server.set_keep_alive_timeout(std::chrono::seconds(2));
+    server.set_read_timeout(times_.read);
+    server.set_write_timeout(times_.write);
+    server.set_keep_alive_timeout(times_.keep_alive);
     server.set_keep_alive_max_count(16);
     server.new_task_queue = [] { return new httplib::ThreadPool(8, 32, 64); };
     server.set_socket_options([](socket_t socket) {
