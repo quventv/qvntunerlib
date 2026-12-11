@@ -6,3 +6,8 @@
 # patched. The session stops the stream before it releases the device, so nothing reads the object after it is freed.
 race:hdhomerun_video_destroy
 race:hdhomerun_video_thread_execute
+#
+# TSDuck takes the lock of the table of its names in one order when it reads a name (AllInstances::get) and in the other
+# when it loads the file of a table (loadFileLocked, visit). ThreadSanitizer reports the inversion from inside libtscore,
+# which is not ours and is not instrumented; the code that starts both paths is the library's own.
+deadlock:ts::Names::AllInstances

@@ -61,12 +61,12 @@ cmake --preset "$preset_cmake" -B "$build" ${build_type[@]+"${build_type[@]}"} $
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
     -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" ${version_suffix:+-DQVN_VERSION_SUFFIX="$version_suffix"} \
     '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
+# The sanitizer options apply to the build too: a test is listed by running it.
+qvn_preset_environment "$preset"
 cmake --build "$build" --parallel "$jobs"
 for target in ${preset_targets[@]+"${preset_targets[@]}"}; do
     cmake --build "$build" --target "$target"
 done
-# The sanitizer options apply to the tests only.
-qvn_preset_environment "$preset"
 ctest --test-dir "$build" --output-on-failure --timeout "$preset_timeout" -j "$test_jobs" ${preset_ctest_filter[@]+"${preset_ctest_filter[@]}"}
 qvn_assert_clean_checkout /src "$revision"
 if [[ "$preset_coverage" == 1 ]]; then

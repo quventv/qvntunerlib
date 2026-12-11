@@ -69,9 +69,9 @@ if qvn_preset_plan msan >/dev/null 2>&1; then exit 1; fi
 if qvn_preset_plan '' >/dev/null 2>&1; then exit 1; fi
 [[ "$(qvn_preset_test_jobs 8 4)" == 2 && "$(qvn_preset_test_jobs 1 4)" == 1 && "$(qvn_preset_test_jobs 6 1)" == 6 ]]
 ( qvn_preset_environment gcc-tsan; [[ "$TSAN_OPTIONS" == *halt_on_error=1* && "$TSAN_OPTIONS" == *suppressions=/src/tests/tsan.supp* ]] )
-# The file the container reads is in the tree, and each line of it is a race of a named function.
+# The file the container reads is in the tree, and each line of it names a function: a race or a lock order.
 suppressions="$(dirname "$1")/../../tests/tsan.supp"
-[[ -f "$suppressions" && "$(grep -c -v -E '^(#|$)' "$suppressions")" == "$(grep -c -E '^race:[a-z_]+$' "$suppressions")" ]]
+[[ -f "$suppressions" && "$(grep -c -v -E '^(#|$)' "$suppressions")" == "$(grep -c -E '^(race:[a-z_]+|deadlock:[A-Za-z_:]+)$' "$suppressions")" ]]
 ( qvn_preset_environment gcc-asan; [[ "$ASAN_OPTIONS" == *halt_on_error=1* && "$UBSAN_OPTIONS" == *halt_on_error=1* ]] )
 if qvn_preset_environment msan >/dev/null 2>&1; then exit 1; fi
 [[ "$(qvn_prepare_preset_work "$fixture/work" "$revision")" == "$fixture/work/$revision" ]]
@@ -140,4 +140,9 @@ done
 for bad in -rc1 -rc001 rc01 -beta -RC01 '-rc01 ' +rc01; do
     if QVN_VERSION_SUFFIX=$bad qvn_version_suffix >/dev/null 2>&1; then exit 1; fi
 done
-echo 'Jammy builder contracts: 45 cases passed'
+# The sanitizer options are set before the build, which lists the tests by running them.
+build_script="$(dirname "$1")/build-linux-jammy.sh"
+environment_line=$(grep -n -F 'qvn_preset_environment "$preset"' "$build_script" | head -1 | cut -d: -f1)
+build_line=$(grep -n -F 'cmake --build "$build" --parallel' "$build_script" | head -1 | cut -d: -f1)
+[[ -n "$environment_line" && -n "$build_line" && "$environment_line" -lt "$build_line" ]]
+echo 'Jammy builder contracts: 46 cases passed'
