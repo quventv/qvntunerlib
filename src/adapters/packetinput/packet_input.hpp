@@ -138,24 +138,40 @@ private:
         }
     }
 
-    /// @brief Gathers batches and decodes them at the chosen interval until services are found or the window ends.
+    /// @brief Tells whether a decoding found services and the programme map of each.
+    /// @param state What the scan has gathered.
+    /// @return Whether the scan has nothing more to wait for.
+    [[nodiscard]] static bool mapped(const ScanState& state) noexcept
+    {
+        return !state.error && !state.services.empty() &&
+            std::ranges::all_of(state.services, [](const application::ScannedService& service) { return service.details.components.has_value(); });
+    }
+
+    /// @brief Gathers batches and decodes them at the chosen interval until every service found has its programme map or the window ends.
+    /// @details A service table can be read before the programme maps: the services last found stand when a later decoding fails.
     void collect(ScanState& state)
     {
         using Clock = std::chrono::steady_clock;
         const auto until = Clock::now() + timing_.scan_window;
         auto next_decode = Clock::now() + timing_.decode_interval;
+        std::optional<std::vector<application::ScannedService>> found;
         while (Clock::now() < until && state.bytes.size() < max_scan_bytes) {
             take(state);
             if (!state.bytes.empty() && (Clock::now() >= next_decode || state.bytes.size() == max_scan_bytes)) {
                 decode(state);
-                if (!state.error && !state.services.empty()) {
+                if (mapped(state)) {
                     return;
                 }
+                if (!state.error && !state.services.empty()) { found = state.services; }
                 next_decode = Clock::now() + timing_.decode_interval;
             }
         }
-        if (!state.bytes.empty() && (state.error || state.services.empty())) {
+        if (!state.bytes.empty() && !mapped(state)) {
             decode(state);
+        }
+        if (found && (state.error || state.services.empty())) {
+            state.services = std::move(*found);
+            state.error.reset();
         }
     }
 
