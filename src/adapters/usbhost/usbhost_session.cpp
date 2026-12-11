@@ -681,10 +681,8 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     if (state == "removed") {
         return std::unexpected(TunerError::gone);
     }
-    if (state == "no_signal") {
-        return std::unexpected(TunerError::no_signal);
-    }
-    if (state == "locked" || state == "tuning") {
+    // Before a lock the strength is all an antenna needs, so a reading is given there too.
+    if (state == "locked" || state == "tuning" || state == "no_signal") {
         return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb"),
             percentage(*status, "quality_percent")};
     }

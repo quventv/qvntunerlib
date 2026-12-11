@@ -62,6 +62,7 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
 }
 
 #include <array>
+#include <string_view>
 #include <atomic>
 #include <thread>
 #include "fake_bridge.hpp"
@@ -162,6 +163,69 @@ TEST_CASE("The USB bridge measures reach the reading in millidecibels and anythi
     CHECK_FALSE(unknown->locked);
     CHECK_FALSE(unknown->strength);
     CHECK_FALSE(unknown->noise_ratio);
+    bridge.stop();
+    peer.join();
+}
+
+TEST_CASE("The USB bridge gives the measures it states before a lock and loses none that it states again")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, std::string(greeting));
+        const std::array<std::string_view, 6> answers{
+            "{\"id\":3,\"ok\":true,\"state\":\"tuning\",\"strength_mdbm\":-80000}\n",
+            "{\"id\":4,\"ok\":true,\"state\":\"no_signal\",\"strength_mdbm\":-75000}\n",
+            "{\"id\":5,\"ok\":true,\"state\":\"no_signal\"}\n",
+            "{\"id\":6,\"ok\":true,\"state\":\"no_signal\",\"strength_mdbm\":\"-70000\",\"cnr_mdb\":1.5}\n",
+            "{\"id\":7,\"ok\":true,\"state\":\"locked\",\"strength_mdbm\":-62000,\"cnr_mdb\":31250,\"quality_percent\":93}\n",
+            "{\"id\":8,\"ok\":true,\"state\":\"no_signal\",\"strength_mdbm\":-66000}\n"};
+        for (const std::string_view answer : answers) {
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(answer));
+        }
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+
+    const auto tuning = bridge.signal();
+    const auto carrier_alone = bridge.signal();
+    const auto nothing = bridge.signal();
+    const auto wrong_types = bridge.signal();
+    const auto locked = bridge.signal();
+    const auto lost = bridge.signal();
+
+    REQUIRE((tuning && carrier_alone && nothing && wrong_types && locked && lost));
+    CHECK_FALSE(tuning->locked);
+    CHECK(qvn::testing::present(tuning->strength).value == -80'000);
+    CHECK_FALSE(carrier_alone->locked);
+    CHECK(qvn::testing::present(carrier_alone->strength).value == -75'000);
+    CHECK_FALSE(carrier_alone->noise_ratio);
+    CHECK_FALSE(nothing->locked);
+    CHECK_FALSE(nothing->strength);
+    CHECK_FALSE(wrong_types->locked);
+    CHECK_FALSE(wrong_types->strength);
+    CHECK_FALSE(wrong_types->noise_ratio);
+    CHECK(locked->locked);
+    CHECK(qvn::testing::present(locked->strength).value == -62'000);
+    CHECK(qvn::testing::present(locked->noise_ratio).value == 31'250);
+    CHECK(qvn::testing::present(locked->quality).value == 93);
+    CHECK_FALSE(lost->locked);
+    CHECK(qvn::testing::present(lost->strength).value == -66'000);
+    CHECK_FALSE(lost->quality);
     bridge.stop();
     peer.join();
 }

@@ -68,7 +68,7 @@ public:
     /// @return The bytes, valid until the next call to packets.
     [[nodiscard]] std::span<const std::uint8_t> packets();
     /// @brief Reads tuner status from the bridge.
-    /// @return Lock state or device failure; no invented measures.
+    /// @return The lock and the measures the bridge states, with or without a lock, or the failure of the device; a measure the bridge does not state is left out.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
 
     /// @brief Lists the device when the bridge is present.
