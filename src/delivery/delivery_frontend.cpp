@@ -11,6 +11,8 @@
 #include <thread>
 #include <utility>
 
+#include "delivery/json_reply.hpp"
+
 namespace qvn::delivery {
 
 HttpDeliveryFrontend::~HttpDeliveryFrontend() { shutdown(); }
@@ -23,6 +25,12 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
     server.set_payload_max_length(largest_request);
     server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) {
+        // A body of no declared length cannot be checked against the limit of its route before it is read.
+        if (request.has_header("Transfer-Encoding")) {
+            response.status = httplib::StatusCode::LengthRequired_411;
+            JsonReply(response).refuse(httplib::StatusCode::LengthRequired_411, "request.length_required");
+            return httplib::Server::HandlerResponse::Handled;
+        }
         const auto declared = request.get_header_value("Content-Length");
         if (declared.empty()) { return httplib::Server::HandlerResponse::Unhandled; }
         std::uint64_t length = 0;
