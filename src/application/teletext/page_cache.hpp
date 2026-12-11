@@ -115,7 +115,7 @@ public:
     [[nodiscard]] std::uint64_t sequence() const;
 
     /// @brief Wakes every reader that waits and makes later waits end at once.
-    /// @details `page` keeps no page that comes after it.
+    /// @details A page that arrives after the call is not kept.
     void close();
 
     /// @brief Closes the cache as `close` does and gives its pages back, for a session nobody uses.
