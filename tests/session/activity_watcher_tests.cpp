@@ -29,7 +29,7 @@ bool eventually(const auto& condition)
     return false;
 }
 
-// What the watcher reads, and what it publishes, under the control of a case.
+// What the watcher reads and publishes, under a case's control.
 struct Scene {
     ActivitySnapshot read(bool with_devices)
     {

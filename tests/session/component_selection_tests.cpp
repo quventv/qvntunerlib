@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 #include "qvntuner/selection.hpp"
+#include "session/value_mapping.hpp"
 
 using qvntuner::ComponentKind;
 using qvntuner::ComponentSelection;
@@ -89,5 +90,20 @@ TEST_CASE("Every kind of component has a code the text form reads back", "[selec
         INFO(qvntuner::code_of(kind));
         REQUIRE(parsed);
         CHECK(parsed->selectors().front().kind == kind);
+    }
+}
+
+TEST_CASE("Every kind of the public selection maps to the class of the same name and back to the same text", "[selection]")
+{
+    REQUIRE(qvntuner::component_kind_count == qvn::application::component_class_count);
+    for (std::size_t index = 0; index < qvntuner::component_kind_count; ++index) {
+        const auto kind = static_cast<ComponentKind>(index);
+        INFO(qvntuner::code_of(kind));
+        const auto selection = ComponentSelection::make({ComponentSelector{kind, std::nullopt, std::nullopt}});
+        REQUIRE(selection);
+        const auto picks = qvn::session::ValueMapping().of(*selection);
+        REQUIRE(picks.picks().size() == 1);
+        CHECK(qvn::application::code_of(picks.picks().front().kind) == qvntuner::code_of(kind));
+        CHECK(picks.text() == selection->text());
     }
 }

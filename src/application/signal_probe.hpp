@@ -115,7 +115,7 @@ private:
     Diagnostics& diagnostics_;
     const SteadyClock& clock_;
     Timing timing_;
-    // Serializes start and stop, which join the thread; never held by the thread itself.
+    // Serializes start and stop; the thread never holds it.
     std::mutex control_;
     mutable std::mutex mutex_;
     bool running_ = false;

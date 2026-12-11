@@ -16,7 +16,7 @@ using qvn::domain::Frequency;
 
 namespace {
 
-// A claim that a viewer may not take cannot be leased by name.
+// A claim a viewer may not take cannot be leased.
 template <class Claim>
 concept CanLease = requires(MultiplexSharing& sharing, const MultiplexKey& key) { sharing.template lease<Claim>(key); };
 static_assert(!CanLease<ProbeClaim>);
@@ -26,14 +26,14 @@ MultiplexKey mux(std::uint64_t hertz)
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, std::nullopt));
 }
 
-// Plays the holder of a probe: gives the tuner up once it is taken away, as the probe of a session does.
+// Plays a probe holder: gives the tuner up when taken.
 class ProbeHolder {
 public:
     explicit ProbeHolder(Lease<ProbeClaim> lease) : lease_(std::move(lease)), watcher_([this](const std::stop_token& stop) { watch(stop); }) {}
 
     ~ProbeHolder() { watcher_.request_stop(); }
 
-    // Waits for the holder to have given the tuner up; it does so on its own thread, a moment after the taker was served.
+    // Waits until the holder has given the tuner up.
     [[nodiscard]] bool wait_released() const
     {
         for (int attempt = 0; attempt < 5000 && !released_.load(); ++attempt) { std::this_thread::sleep_for(1ms); }

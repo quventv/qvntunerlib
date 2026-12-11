@@ -64,7 +64,7 @@ bool eventually(Condition&& condition)
     return false;
 }
 
-// Reads a stream of events in a thread of its own, keeping what came.
+// Reads an event stream on its own thread.
 class Reader {
 public:
     Reader(std::uint16_t port, std::string path, httplib::Headers headers)

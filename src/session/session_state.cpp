@@ -162,7 +162,7 @@ qvn::session::ActivitySnapshot Session::State::snapshot(bool with_devices)
 
 Session::State::~State()
 {
-    // The readers of the state stop first, then the subscriptions end, while everything they may ask of the session still stands.
+    // Readers stop first, then subscriptions end, while the session stands.
     watcher.stop();
     probes.stop();
     event_bus.close();

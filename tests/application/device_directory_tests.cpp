@@ -23,7 +23,7 @@ MultiplexKey mux(std::uint64_t hertz)
     return MultiplexKeyReader().read(qvn::domain::TerrestrialMultiplex(Frequency::from_hertz(hertz).value(), 8'000'000, std::nullopt));
 }
 
-// Lists what a case sets, and says which device each tuner is on by the name of the device.
+// Lists what a case sets, with each tuner's device name.
 class ScriptedInventory final : public DeviceInventory {
 public:
     [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override

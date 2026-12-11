@@ -20,7 +20,7 @@ using qvn::domain::TerrestrialMultiplex;
 
 namespace {
 
-// A clock that moves only when a case moves it; a pause ends when it reads later than the instant the caller saw.
+// A clock that moves only when a case moves it.
 class ManualClock final : public SteadyClock {
 public:
     [[nodiscard]] time_point now() const noexcept override { return time_point(std::chrono::nanoseconds(ticks_.load())); }
@@ -36,7 +36,7 @@ private:
     std::atomic<std::int64_t> ticks_{1'000'000};
 };
 
-// Receives a carrier as a reception would: it locks when the case says so, and then publishes a locked reading.
+// Receives a carrier like a reception: locks when told.
 struct Reception final : ReceptionFactory {
     explicit Reception(SignalBoard& board) : board_(board) {}
 
@@ -94,7 +94,7 @@ struct Rig {
         return false;
     }
 
-    // Moves the clock in steps so that a thread that waits on it sees each of them.
+    // Moves the clock in steps so waiting threads see each.
     void advance(std::chrono::milliseconds total)
     {
         for (std::chrono::milliseconds moved = 0ms; moved < total; moved += 500ms) {

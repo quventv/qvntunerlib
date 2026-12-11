@@ -110,7 +110,7 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_wh
         return !candidate.multiplex && !candidate.reservation && !candidate.handoff;
     });
     if (slot == slots_.end() && purpose != Requester::probe) {
-        // A probe gives way to a scan or a refresh, as it does to a viewer.
+        // A probe yields to scans and refreshes, as to viewers.
         slot = std::ranges::find_if(slots_, [](const Slot& candidate) { return candidate.reservation == Requester::probe && !candidate.handoff; });
         if (slot != slots_.end() && !wait_for_reservation(lock, *slot)) { return std::unexpected(LeaseError::tuner_busy); }
     }

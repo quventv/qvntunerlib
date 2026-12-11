@@ -158,7 +158,7 @@ struct qvntuner::Session::State {
     qvn::application::teletext::LineupTeletextPids teletext_pids{lineup};
     qvn::application::teletext::TeletextReportLog teletext_reports{*diagnostics};
     qvn::application::teletext::TeletextSessions teletext;
-    // Ended before the teletext sessions go: a subscription holds a use of one.
+    // Ended before teletext sessions go; subscriptions hold one.
     qvn::session::TeletextSubscriptions teletext_subscriptions;
     qvn::application::ProbedReadings probed{signal, probes};
     // Unmade before the reception, the sharing and the store.
@@ -168,6 +168,6 @@ struct qvntuner::Session::State {
     std::function<std::uint64_t()> log_failures;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
     qvn::session::Roles roles;
-    // Declared last: it reads the members above and is stopped before they are unmade.
+    // Declared last: stopped before the members it reads.
     qvn::session::ActivityWatcher watcher;
 };

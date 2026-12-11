@@ -75,7 +75,7 @@ struct Rendered {
     std::string data;
 };
 
-// Writes the name and the data of one alternative; an alternative with no branch does not compile.
+// Writes one alternative's name and data; each needs a branch.
 template <class Body>
 [[nodiscard]] Rendered render(const Body& body)
 {
@@ -102,7 +102,7 @@ template <class Body>
     }
 }
 
-// Reads the kinds a request asks for: the list of `kinds`, all of them when the parameter is absent.
+// Reads the requested kinds; all when the parameter is absent.
 [[nodiscard]] std::optional<std::vector<EventKind>> kinds_of(const httplib::Request& request)
 {
     std::vector<EventKind> kinds;

@@ -380,7 +380,7 @@ public:
     /// @exception std::bad_alloc The subscription could not be recorded.
     [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> subscribe(std::shared_ptr<Receiver> receiver, Filter filter)
     {
-        // Declared first so that a dispatcher this call was the last to hold is destroyed after the lock is released.
+        // Declared first: destroyed after the lock is released.
         std::vector<std::shared_ptr<Dispatcher>> seen;
         const std::scoped_lock lock(mutex_);
         if (closed_) { return std::unexpected(SubscribeRefusal::closed); }

@@ -72,7 +72,7 @@ public:
     MultiplexKey key;
     PacketFanOut packets;
     std::unique_ptr<MultiplexStream> stream;
-    // The channels of the viewers, oldest first; touched with the lock of the opener held.
+    // Viewer channels, oldest first; guarded by the opener lock.
     std::vector<std::uint32_t> viewers;
 };
 

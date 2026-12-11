@@ -67,7 +67,7 @@ TunerUseKind use_named(const std::string& code)
     throw std::invalid_argument("the cases name a use this build does not know: " + code);
 }
 
-// One served interface with the groups of the tuners and of the probe over what a case sets.
+// One interface with tuner and probe groups over a case.
 struct Served {
     explicit Served(std::string token = secret)
         : signal(1), api(guide, lineup, qvn::delivery::ScanDesk(scans), recordings, std::move(token), signal, devices,

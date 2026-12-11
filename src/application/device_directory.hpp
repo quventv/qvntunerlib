@@ -57,7 +57,7 @@ private:
     const DeviceInventory& inventory_;
     const MultiplexSharing& sharing_;
     const SignalReadings& signal_;
-    // What a listing learns is kept by the calls that read the directory, which stay const.
+    // Listings cache what they learn; const calls stay const.
     mutable DeviceRoster roster_;
     mutable std::mutex mutex_;
     mutable std::vector<TunerDevice> listed_;

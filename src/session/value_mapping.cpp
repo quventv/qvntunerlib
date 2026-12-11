@@ -293,7 +293,7 @@ qvntuner::ServiceDetails ValueMapping::of(const domain::ServiceDetails& details)
 
 application::ComponentPicks ValueMapping::of(const qvntuner::ComponentSelection& selection) const
 {
-    // Reading the text form back keeps the grammar in one place; a selection holds nothing that its own text cannot say.
+    // The text form keeps the grammar in one place.
     const auto picks = application::ComponentPicks::parse(selection.text());
     return picks ? *picks : application::ComponentPicks{};
 }

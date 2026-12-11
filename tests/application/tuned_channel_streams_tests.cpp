@@ -18,6 +18,7 @@
 #include "application/tuned_channel_streams.hpp"
 #include "domain/transport_packet.hpp"
 #include "refusal.hpp"
+#include "synthetic_service.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -36,6 +37,7 @@ struct Tuners {
     bool no_stream = false;
     bool no_filter = false;
     bool filter_throws = false;
+    std::optional<qvn::testing::synthetic::Source> tables;
 };
 
 class FakeStream final : public MultiplexStream {
@@ -70,7 +72,18 @@ private:
     std::optional<std::uint64_t> hertz_;
 };
 
-// Keeps the bytes equal to the low byte of its service.
+// Emits the tables and components of one service whatever it is given.
+class TableFilter final : public ServiceFilter {
+public:
+    explicit TableFilter(const qvn::testing::synthetic::Source& source) : stream_(qvn::testing::synthetic::stream_of(source)) {}
+
+    void filter(std::span<const std::uint8_t>, std::vector<std::uint8_t>& kept) override { kept.insert(kept.end(), stream_.begin(), stream_.end()); }
+
+private:
+    std::vector<std::uint8_t> stream_;
+};
+
+// Bytes equal the low byte of its service.
 class ByteFilter final : public ServiceFilter {
 public:
     explicit ByteFilter(ServiceId service) : mark_(static_cast<std::uint8_t>(service.value())) {}
@@ -98,6 +111,7 @@ public:
     {
         if (tuners_.filter_throws) { throw std::logic_error("Fixture decoder absent"); }
         if (tuners_.no_filter) { return {}; }
+        if (tuners_.tables) { return std::make_unique<TableFilter>(*tuners_.tables); }
         return std::make_unique<ByteFilter>(service);
     }
 
@@ -544,7 +558,7 @@ TEST_CASE("An absent or throwing service filter stops only the reception it star
     REQUIRE(recording);
     CHECK(rig.tuners.started.size() == 5);
 
-    // A failed opening on a shared multiplex leaves the running reception alone.
+    // A failed open on a shared multiplex spares the reception.
     rig.tuners.no_filter = true;
     CHECK(refusal_of(rig.streams.open(2)) == ChannelOpenError::failed);
     rig.tuners.no_filter = false;
@@ -752,4 +766,51 @@ TEST_CASE("A viewer that leaves takes its channel out of the activity", "[applic
     REQUIRE(second);
     first->reset();
     CHECK(rig.streams.activity()[0].channel == 1);
+}
+
+TEST_CASE("Two viewers of one multiplex with different selections share one tuner and each reads and lists its own components", "[application][components]")
+{
+    using namespace qvn::testing::synthetic;
+    Rig rig;
+    rig.tuners.tables = Source{256, {{256, "video", ""}, {257, "audio", "ita"}, {258, "audio", "eng"}}};
+    const auto italian = rig.streams.open_selected(1, ComponentPicks::parse("audio:ita").value());
+    const auto english = rig.streams.open_selected(2, ComponentPicks::parse("audio:eng").value());
+    const auto everything = rig.streams.open(1);
+    REQUIRE(italian.has_value());
+    REQUIRE(english.has_value());
+    REQUIRE(everything.has_value());
+
+    rig.publish({0});
+
+    const auto heard = (*italian)->read(0ms).value();
+    const auto spoken = (*english)->read(0ms).value();
+    const auto whole = (*everything)->read(0ms).value();
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(pids_of(heard).count(257) == 1);
+    CHECK(pids_of(heard).count(258) == 0);
+    CHECK(pids_of(spoken).count(258) == 1);
+    CHECK(pids_of(spoken).count(257) == 0);
+    CHECK(pids_of(whole).count(257) == 1);
+    CHECK(pids_of(whole).count(258) == 1);
+    CHECK(map_of(heard).pids == std::vector<std::uint16_t>{257});
+    CHECK(map_of(spoken).pids == std::vector<std::uint16_t>{258});
+    CHECK(map_of(whole).pids == std::vector<std::uint16_t>{256, 257, 258});
+    const auto listed = [](const std::unique_ptr<ChannelStream>& stream) {
+        std::vector<std::uint16_t> pids;
+        for (const auto& component : stream->components()) { pids.push_back(component.pid); }
+        return pids;
+    };
+    CHECK(listed(*italian) == std::vector<std::uint16_t>{257});
+    CHECK(listed(*english) == std::vector<std::uint16_t>{258});
+    CHECK(listed(*everything) == std::vector<std::uint16_t>{256, 257, 258});
+}
+
+TEST_CASE("A stream of a source that cannot filter refuses a selection and still opens with every component", "[application][components]")
+{
+    class Plain final : public ChannelStreams {
+    public:
+        std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t) override { return std::unexpected(ChannelOpenError::tuner_busy); }
+    } plain;
+    CHECK(plain.open_selected(1, ComponentPicks{}).error() == ChannelOpenError::tuner_busy);
+    CHECK(plain.open_selected(1, ComponentPicks::parse("video").value()).error() == ChannelOpenError::failed);
 }

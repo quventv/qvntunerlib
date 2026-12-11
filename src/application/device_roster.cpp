@@ -22,7 +22,7 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
     std::vector<Update> additions;
     std::vector<std::size_t> unplaced;
 
-    // A device the roster knows takes its own position, a present one before one that was gone, so twins keep their places.
+    // Known devices keep position; present ones precede gone ones.
     for (std::size_t position = 0; position < listed.size(); ++position) {
         std::optional<std::size_t> found;
         for (const bool wanted_present : {true, false}) {
@@ -43,7 +43,7 @@ std::vector<DeviceRoster::Update> DeviceRoster::merge(std::span<const TunerDevic
             entry.gone_at = 0;
             additions.push_back({Change::added, *found});
         }
-        // A listing that gives no identity does not make the roster forget the one it learned.
+        // A listing without identity keeps the identity already learned.
         std::string identity = std::move(entry.device.identity);
         entry.device = listed[position];
         if (entry.device.identity.empty()) { entry.device.identity = std::move(identity); }

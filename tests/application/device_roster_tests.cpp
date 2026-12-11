@@ -238,11 +238,11 @@ TEST_CASE("An identity tells two units that look alike apart wherever they are l
     auto second = device("Stick");
     second.identity = "usb:1-3:BBB";
     (void)roster.merge(std::vector<TunerDevice>{first, second});
-    // Listed in the other order, each unit keeps the position its identity had.
+    // Listed in the other order, identities keep positions.
     CHECK(roster.merge(std::vector<TunerDevice>{second, first}).empty());
     CHECK(roster.ordinal_of(0) == 1);
     CHECK(roster.ordinal_of(1) == 0);
-    // Only the second is listed: the first goes, whichever came first in the listing.
+    // Only the second is listed: the first goes.
     const auto changes = roster.merge(std::vector<TunerDevice>{second});
     REQUIRE(changes.size() == 1);
     CHECK(changes[0].ordinal == 0);
