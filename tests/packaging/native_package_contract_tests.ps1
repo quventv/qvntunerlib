@@ -241,6 +241,16 @@ try {
     Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'libqvn_tsduck_bridge.dylib'} 'macOS bridge never built' 'build output is missing'
     Set-Content -LiteralPath (Join-Path $producer 'src/adapters/tsduck/libqvn_tsduck_bridge.dylib') 'producer'
     Assert-NativeBridgeFile $stagedBridge $producer 'libqvn_tsduck_bridge.dylib'; $cases++
+    $formerSatip = Join-Path $producer 'src/delivery/qvn_satip_bridge.dll'
+    New-Item -ItemType Directory -Path (Split-Path $formerSatip -Parent) -Force | Out-Null
+    Set-Content -LiteralPath $formerSatip 'producer'
+    Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'qvn_satip_bridge.dll'} 'SAT>IP bridge only where the delivery layer once built it' 'build output is missing'
+    $producerSatip = Join-Path $producer 'src/adapters/satip/qvn_satip_bridge.dll'
+    New-Item -ItemType Directory -Path (Split-Path $producerSatip -Parent) -Force | Out-Null
+    Set-Content -LiteralPath $producerSatip 'stale'
+    Refuses {Assert-NativeBridgeFile $stagedBridge $producer 'qvn_satip_bridge.dll'} 'stale SAT>IP producer bytes' 'Conflicting dependency'
+    Set-Content -LiteralPath $producerSatip 'producer'
+    Assert-NativeBridgeFile $stagedBridge $producer 'qvn_satip_bridge.dll'; $cases++
 
     $sdkFork = Join-Path $fixture 'sdk-fork'
     $sdkStage = Join-Path $fixture 'sdk-stage'

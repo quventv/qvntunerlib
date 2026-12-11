@@ -1,10 +1,10 @@
-#include "delivery/satip_transport.hpp"
+#include "adapters/satip/satip_transport.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <string>
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 namespace {
 
 std::string_view trim(std::string_view value)
@@ -86,4 +86,4 @@ std::optional<SatIpTransport> SatIpTransport::read(std::string_view request)
     return parsed;
 }
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

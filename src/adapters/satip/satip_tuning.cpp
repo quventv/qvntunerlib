@@ -1,4 +1,4 @@
-#include "delivery/satip_tuning.hpp"
+#include "adapters/satip/satip_tuning.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 
 #include "domain/transport_packet.hpp"
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 namespace {
 
 [[nodiscard]] std::optional<std::uint64_t> decimal(std::string_view value, unsigned digits)
@@ -155,4 +155,4 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
     if (system == "dvbc") { return cable_tuning(*fields, *frequency, *pids); }
     return std::nullopt;
 }
-} // namespace qvn::delivery
+} // namespace qvn::adapters

@@ -1,10 +1,10 @@
-#include "delivery/satip_reception_report.hpp"
+#include "adapters/satip/satip_reception_report.hpp"
 
 #include <algorithm>
 #include <format>
 #include <stdexcept>
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 namespace {
 
 unsigned scaled(const std::optional<application::SignalMeasure>& measure, unsigned maximum, application::SignalScale expected)
@@ -41,4 +41,4 @@ std::vector<std::uint8_t> SatIpReceptionReport::packet(std::size_t tuner,
     return packet;
 }
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

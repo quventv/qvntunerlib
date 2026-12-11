@@ -29,6 +29,7 @@
 #endif
 #if defined(QVN_HAS_SATIP)
 #include "adapters/satip/satip_backend.hpp"
+#include "adapters/satip/satip_frontend.hpp"
 #if defined(_WIN32) && !defined(_MSC_VER)
 #include "adapters/satip/satip_bridge.hpp"
 #endif
@@ -168,6 +169,15 @@ std::expected<void, std::string> BuiltInBackends::verify_runtime([[maybe_unused]
     }
 #endif
     return {};
+}
+
+std::shared_ptr<const application::SatIpFrontendFactory> BuiltInBackends::satip_frontends() const
+{
+#if defined(QVN_HAS_SATIP)
+    return std::make_shared<const adapters::SatIpFrontends>();
+#else
+    return {};
+#endif
 }
 
 } // namespace qvn::host

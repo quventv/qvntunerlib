@@ -1,9 +1,9 @@
 #include <memory>
 #include <optional>
 
+#include "application/listener_lifecycle.hpp"
 #include "delivery/satip_announcement.hpp"
 #include "delivery/satip_description_frontend.hpp"
-#include "delivery/satip_frontend.hpp"
 #include "server/frontend_refusal.hpp"
 #include "server/satip_service.hpp"
 
@@ -17,7 +17,11 @@ public:
     std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) override
     {
         if (!options.satip.has_value()) { return {}; }
-        frontend_ = std::make_unique<qvn::delivery::SatIpFrontend>(roles.multiplexes, roles.signal, roles.diagnostics);
+        if (roles.satip_frontends == nullptr) {
+            roles.diagnostics->error("server.satip", "The session was opened without the SAT>IP frontend.");
+            return std::unexpected(Error::invalid_option);
+        }
+        frontend_ = roles.satip_frontends->make(roles.multiplexes, roles.signal, roles.diagnostics, {});
         const auto rtsp_port = frontend_->start(options.listen, options.satip->rtsp_port);
         if (!rtsp_port) { return FrontendRefusal().of(*roles.diagnostics, "SAT>IP", rtsp_port.error()); }
         description_ = qvn::delivery::SatIpDeviceDescription::make(options.device_id, options.name, *rtsp_port, roles.carrier_plan, roles.backend.tuners());
@@ -40,7 +44,7 @@ private:
         if (!announcement_->started()) { roles.diagnostics->warning("server.satip", "SAT>IP discovery is off: clients add the device by its address."); }
     }
 
-    std::unique_ptr<qvn::delivery::SatIpFrontend> frontend_;
+    std::unique_ptr<qvn::application::ListenerLifecycle> frontend_;
     std::optional<qvn::delivery::SatIpDeviceDescription> description_;
     std::unique_ptr<qvn::delivery::SatIpDescriptionFrontend> description_frontend_;
     std::optional<qvn::delivery::SatIpAnnouncement> announcement_;

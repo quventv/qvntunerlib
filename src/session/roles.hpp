@@ -17,6 +17,7 @@
 #include "application/multiplex_streams.hpp"
 #include "application/network_clock.hpp"
 #include "application/recording_leases.hpp"
+#include "application/satip_frontend_factory.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
 #include "application/steady_clock.hpp"
@@ -51,6 +52,8 @@ struct Roles {
     const application::DeviceInventory& inventory;
     /// @brief Reads what a tuner can do, or null where the platform has no probe.
     const application::DeviceCapabilityProbe* probe;
+    /// @brief Makes the SAT>IP frontends, or null where the session has none.
+    const application::SatIpFrontendFactory* satip_frontends;
     /// @brief The plans a scan may ask.
     const application::BandPlanRegistry& plans;
     /// @brief The plan a scan asks when none is named.

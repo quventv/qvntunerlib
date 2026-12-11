@@ -20,6 +20,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
       probe(std::move(dependencies.probe)),
+      satip_frontends(std::move(dependencies.satip_frontends)),
       sharing(backend->tuners(), options.lock_wait),
       events(most_guide_events, *telemetry),
       signal(backend->tuners()),
@@ -35,7 +36,8 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
       log_failures(std::move(dependencies.log_failures)),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
-          .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(), .plans = *plans,
+          .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
+          .satip_frontends = satip_frontends.get(), .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures}
 {

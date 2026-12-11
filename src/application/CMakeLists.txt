@@ -18,6 +18,7 @@ add_library(qvn_application STATIC
     lineup_assembler.cpp
     lineup_carriers.cpp
     lineup_guide.cpp
+    listener_lifecycle.cpp
     multiplex_sharing.cpp
     network_clock.cpp
     packet_fan_out.cpp

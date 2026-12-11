@@ -198,7 +198,7 @@ The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets
 src/domain        carriers, services and tuner types, contracts
 src/application   scanning, multiplex sharing, guide
 src/adapters      tsduck, bda, hdhomerun, satip, usbhost, packetinput
-src/delivery      HDHomeRun, HTTP interface and SAT>IP servers
+src/delivery      HDHomeRun, HTTP interface, SAT>IP description and discovery
 src/session       the session behind the C++ interface
 src/server        the server behind it
 src/cabi          the C interface

@@ -85,6 +85,7 @@ struct qvntuner::Session::State {
     std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
+    std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
     qvn::application::Lineup lineup;
     // Restores before the scan job reads its generation.
     qvn::session::LineupRestore restore{lineup, *persistence};

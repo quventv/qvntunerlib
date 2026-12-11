@@ -8,6 +8,7 @@
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
+#include "adapters/socket_runtime.hpp"
 #include "domain/transport_packet.hpp"
 
 namespace qvn::adapters {
@@ -15,31 +16,6 @@ namespace qvn::adapters {
 namespace {
 
 using application::TunerError;
-
-class SocketRuntime final {
-public:
-    SocketRuntime()
-    {
-#if defined(_WIN32)
-        WSADATA data{};
-        ready_ = WSAStartup(MAKEWORD(2, 2), &data) == 0;
-#endif
-    }
-
-    ~SocketRuntime()
-    {
-#if defined(_WIN32)
-        if (ready_) {
-            WSACleanup();
-        }
-#endif
-    }
-
-    [[nodiscard]] bool ready() const noexcept { return ready_; }
-
-private:
-    bool ready_ = true;
-};
 
 using DeviceHandle = std::unique_ptr<hdhomerun_device_t, decltype(&hdhomerun_device_destroy)>;
 using DiscoveryHandle = std::unique_ptr<hdhomerun_discover_t, decltype(&hdhomerun_discover_destroy)>;

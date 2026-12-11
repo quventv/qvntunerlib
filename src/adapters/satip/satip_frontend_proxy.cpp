@@ -1,4 +1,4 @@
-#include "delivery/satip_frontend.hpp"
+#include "adapters/satip/satip_frontend.hpp"
 
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_handle.hpp"
@@ -9,14 +9,7 @@
 #include "adapters/satip/satip_status.hpp"
 
 
-namespace qvn::delivery {
-using adapters::SatIpBridge;
-using adapters::NativeHandle;
-using adapters::SatIpPacketBatch;
-using adapters::SatIpStatus;
-using adapters::NativeDiagnosticText;
-using adapters::SignalWire;
-using adapters::carrier_from_wire;
+namespace qvn::adapters {
 using namespace std::chrono_literals;
 
 class SatIpFrontend::Runtime final {
@@ -138,28 +131,28 @@ private:
     NativeHandle<qvn_si_server, &SatIpBridge::server_destroy> server_;
 };
 
-SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, SatIpFrontendOptions options)
-    : DeliveryFrontend(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
+SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, application::SatIpFrontendOptions options)
+    : ListenerLifecycle(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
 
 SatIpFrontend::~SatIpFrontend() { stop(); }
 
-std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
+std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
 {
-    if (options_.reclamation != SatIpFrontendOptions::default_reclamation) {
-        return std::unexpected(FrontendError::bind_failed);
+    if (options_.reclamation != application::SatIpFrontendOptions::default_reclamation) {
+        return std::unexpected(application::FrontendError::bind_failed);
     }
     try {
         auto runtime = std::make_unique<Runtime>(streams_, signal_, diagnostics());
         const auto bound = runtime->start(host, port);
-        if (!bound) { return std::unexpected(FrontendError::bind_failed); }
+        if (!bound) { return std::unexpected(application::FrontendError::bind_failed); }
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
         diagnostics().warning("satip.bridge_not_opened", "SAT>IP bridge could not be opened.");
-        return std::unexpected(FrontendError::bind_failed);
+        return std::unexpected(application::FrontendError::bind_failed);
     }
 }
 
 void SatIpFrontend::shutdown() { runtime_.reset(); }
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

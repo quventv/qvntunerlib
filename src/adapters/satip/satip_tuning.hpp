@@ -10,7 +10,7 @@
 #include "domain/multiplex.hpp"
 #include "domain/transport_packet.hpp"
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 
 /// @brief The bounded set of transport-packet identifiers requested by a client.
 class SatIpPids final {
@@ -51,4 +51,4 @@ struct SatIpTuning {
     [[nodiscard]] static std::optional<SatIpTuning> read(std::string_view query);
 };
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

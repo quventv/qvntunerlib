@@ -18,8 +18,8 @@ public:
     /// @brief Starts the frontend when the options ask for it, with its description and its announcement.
     /// @param roles The roles of the session served.
     /// @param options The options of the server.
-    /// @return Nothing, also when the options do not ask for SAT>IP, or `Error::invalid_option` when they do and the build
-    /// cannot serve it or the carrier plan has no system SAT>IP offers, or `Error::listen_failed`.
+    /// @return Nothing, also when the options do not ask for SAT>IP, or `Error::invalid_option` when they do and the build or the
+    /// session cannot serve it or the carrier plan has no system SAT>IP offers, or `Error::listen_failed`.
     [[nodiscard]] virtual std::expected<void, Error> start(const qvn::session::Roles& roles, const ServerOptions& options) = 0;
 
 protected:

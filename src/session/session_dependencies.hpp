@@ -10,6 +10,7 @@
 #include "application/diagnostics.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/recording_lease_ids.hpp"
+#include "application/satip_frontend_factory.hpp"
 #include "application/steady_clock.hpp"
 #include "application/telemetry.hpp"
 #include "application/tuner_backend.hpp"
@@ -40,6 +41,8 @@ struct SessionDependencies {
     NotNull<std::shared_ptr<const application::WallClock>> wall;
     /// @brief Reads what a tuner can do; none where the platform has no probe.
     std::unique_ptr<application::DeviceCapabilityProbe> probe{};
+    /// @brief Makes the SAT>IP frontends a server may serve; none where the build holds no SAT>IP frontend.
+    std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends{};
     /// @brief How long a refresh of the guide reads each carrier.
     std::chrono::milliseconds guide_dwell{20000};
     /// @brief Counts the lines the log failed to write, for the health of the native interface; empty where they are not counted.

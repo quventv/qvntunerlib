@@ -577,7 +577,7 @@ function Assert-RelocatedElfClosure([object[]] $Dependencies, [string] $Stage) {
 function Assert-NativeBridgeFile([string] $Staged, [string] $ProducerBuild, [string] $Name) {
     $relative = switch ($Name) {
         'qvn_tsduck_bridge.dll' {'src/adapters/tsduck/qvn_tsduck_bridge.dll'}
-        'qvn_satip_bridge.dll' {'src/delivery/qvn_satip_bridge.dll'}
+        'qvn_satip_bridge.dll' {'src/adapters/satip/qvn_satip_bridge.dll'}
         'libqvn_tsduck_bridge.dylib' {'src/adapters/tsduck/libqvn_tsduck_bridge.dylib'}
         default {throw 'Unknown native bridge producer'}
     }

@@ -24,6 +24,7 @@ qvn_add_tests(qvn_application_tests
         guide_store_tests.cpp
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
+        listener_lifecycle_tests.cpp
         multiplex_identity_tests.cpp
         restarted_work_tests.cpp
         multiplex_sharing_tests.cpp

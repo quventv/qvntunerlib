@@ -8,7 +8,7 @@
 #include "application/log_failure_counter.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "adapters/satip/satip_status.hpp"
-#include "delivery/satip_frontend.hpp"
+#include "adapters/satip/satip_frontend.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -188,7 +188,7 @@ struct qvn_si_server {
     SatIpLastError error;
     CallbackStreams streams;
     CallbackReadings signal;
-    qvn::delivery::SatIpFrontend frontend;
+    qvn::adapters::SatIpFrontend frontend;
 };
 
 uint32_t QVN_SI_CALL qvn_si_version(void) { return QVN_SI_ABI_VERSION; }
@@ -293,7 +293,7 @@ int32_t QVN_SI_CALL qvn_si_server_start(qvn_si_server* server, qvn_native_text h
         const auto address = text(host, 64);
         if (!address || !bound) { return server->error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request"); }
         const auto result = server->frontend.start(*address, port);
-        if (!result) { return server->error.fail(QVN_SI_FAILED, qvn::delivery::code_of(result.error())); }
+        if (!result) { return server->error.fail(QVN_SI_FAILED, qvn::application::code_of(result.error())); }
         *bound = *result;
         return static_cast<std::int32_t>(QVN_SI_OK);
     });

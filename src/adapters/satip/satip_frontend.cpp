@@ -1,10 +1,19 @@
-#include "delivery/satip_frontend.hpp"
+#include "adapters/satip/satip_frontend.hpp"
 #include "adapters/satip/live555_environment.hpp"
-#include "delivery/satip_tuning.hpp"
-#include "delivery/satip_transport.hpp"
-#include "delivery/satip_reception_report.hpp"
-#include "delivery/udp_socket.hpp"
+#include "adapters/satip/satip_tuning.hpp"
+#include "adapters/satip/satip_transport.hpp"
+#include "adapters/satip/satip_reception_report.hpp"
+#include "adapters/socket_runtime.hpp"
 #include "domain/transport_packet.hpp"
+
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
 
 #include <BasicUsageEnvironment.hh>
 #include <GroupsockHelper.hh>
@@ -12,15 +21,18 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <format>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 namespace {
 
 using namespace std::chrono_literals;
@@ -360,9 +372,21 @@ private:
     std::shared_ptr<SessionState> state_;
 };
 
+// Delivery owns the UDP address helper; adapters cannot include it.
+[[nodiscard]] std::optional<sockaddr_in> ipv4_address(const std::string& host, std::uint16_t port) noexcept
+{
+    sockaddr_in made{};
+    made.sin_family = AF_INET;
+    made.sin_port = htons(port);
+    if (host.contains('\0') || inet_pton(AF_INET, host.c_str(), &made.sin_addr) != 1) {
+        return std::nullopt;
+    }
+    return made;
+}
+
 [[nodiscard]] int bind_socket(UsageEnvironment& environment, const std::string& host, Port& port)
 {
-    const auto address = UdpAddresses().address(host, ntohs(port.num()));
+    const auto address = ipv4_address(host, ntohs(port.num()));
     if (!address) {
         return -1;
     }
@@ -404,7 +428,7 @@ private:
 
 class SatIpFrontend::Runtime final {
 public:
-    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, application::Diagnostics& diagnostics, SatIpFrontendOptions options)
+    Runtime(application::MultiplexStreams& streams, const application::SignalReadings& signal, application::Diagnostics& diagnostics, application::SatIpFrontendOptions options)
         : streams_(streams), signal_(signal), diagnostics_(diagnostics), options_(options) {}
     ~Runtime()
     {
@@ -440,38 +464,38 @@ public:
     }
 
 private:
-    UdpSocket winsock_;
+    SocketRuntime sockets_;
     application::MultiplexStreams& streams_;
     const application::SignalReadings& signal_;
     application::Diagnostics& diagnostics_;
-    SatIpFrontendOptions options_;
+    application::SatIpFrontendOptions options_;
     adapters::Live555Environment runtime_;
     adapters::MediumOwner<SatIpServer> server_;
     std::jthread worker_;
 };
 
-SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, SatIpFrontendOptions options)
-    : DeliveryFrontend(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
+SatIpFrontend::SatIpFrontend(application::MultiplexStreams& streams, const application::SignalReadings& signal, std::shared_ptr<application::Diagnostics> diagnostics, application::SatIpFrontendOptions options)
+    : ListenerLifecycle(std::move(diagnostics)), streams_(streams), signal_(signal), options_(options) {}
 
 SatIpFrontend::~SatIpFrontend() { stop(); }
 
-std::expected<std::uint16_t, FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
+std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
 {
     if (options_.reclamation.count() <= 0 || static_cast<std::uint64_t>(options_.reclamation.count()) > (std::numeric_limits<unsigned>::max)()) {
-        return std::unexpected(FrontendError::bind_failed);
+        return std::unexpected(application::FrontendError::bind_failed);
     }
     try {
         auto runtime = std::make_unique<Runtime>(streams_, signal_, diagnostics(), options_);
         const auto bound = runtime->start(host, port);
-        if (!bound) { return std::unexpected(FrontendError::bind_failed); }
+        if (!bound) { return std::unexpected(application::FrontendError::bind_failed); }
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
         diagnostics().error("satip.runtime_not_started", "SAT>IP runtime could not start.");
-        return std::unexpected(FrontendError::bind_failed);
+        return std::unexpected(application::FrontendError::bind_failed);
     }
 }
 
 void SatIpFrontend::shutdown() { runtime_.reset(); }
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

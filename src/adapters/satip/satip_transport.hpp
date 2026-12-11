@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 
 /// @brief The validated RTP and RTCP unicast client ports.
 struct SatIpTransport {
@@ -19,4 +19,4 @@ struct SatIpTransport {
     [[nodiscard]] static std::optional<SatIpTransport> read(std::string_view request);
 };
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

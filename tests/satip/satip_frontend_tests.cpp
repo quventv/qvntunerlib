@@ -22,10 +22,11 @@
 #include "application/tuned_channel_streams.hpp"
 #include "delivery/satip_announcement.hpp"
 #include "delivery/satip_description_frontend.hpp"
-#include "delivery/satip_frontend.hpp"
-#include "delivery/satip_tuning.hpp"
-#include "delivery/satip_transport.hpp"
-#include "delivery/satip_reception_report.hpp"
+#include "adapters/satip/satip_frontend.hpp"
+#include "adapters/satip/satip_tuning.hpp"
+#include "adapters/satip/satip_transport.hpp"
+#include "adapters/satip/satip_reception_report.hpp"
+#include "adapters/socket_runtime.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
 #include "recording_diagnostics.hpp"
 
@@ -126,7 +127,7 @@ struct Rig {
     Factory factory;
     delivery::SystemRecordingLeaseIds ids;
     application::TunedChannelStreams streams;
-    delivery::SatIpFrontend frontend;
+    adapters::SatIpFrontend frontend;
 };
 
 /// @brief Exchanges bounded RTSP requests with the test listener.
@@ -238,7 +239,7 @@ bool wait_free(Rig& rig, std::chrono::milliseconds maximum)
 
 TEST_CASE("The SAT>IP server parses exact terrestrial and cable tuning and refuses ambiguous or unsupported requests", "[satip][server]")
 {
-    using delivery::SatIpTuning;
+    using adapters::SatIpTuning;
     CHECK(SatIpTuning::read("freq=546&bw=8&msys=dvbt2&plp=7&pids=0,8191"));
     CHECK(SatIpTuning::read("freq=682.5&sr=6900&msys=dvbc&pids=all"));
     CHECK_FALSE(SatIpTuning::read("freq=546&freq=682&bw=8&msys=dvbt&pids=all"));
@@ -252,7 +253,7 @@ TEST_CASE("The SAT>IP server parses exact terrestrial and cable tuning and refus
     packet[0] = 0x47;
     packet[1] = 0x1f;
     packet[2] = 0xff;
-    auto pids = delivery::SatIpPids::read("8191");
+    auto pids = adapters::SatIpPids::read("8191");
     REQUIRE(pids);
     CHECK(pids->keeps(packet));
     packet[2] = 0xfe;
@@ -266,7 +267,7 @@ TEST_CASE("A SAT>IP refusal keeps its meaning and the listener survives a failed
     REQUIRE(recording);
     auto recorded = rig.streams.open(1, recording->id);
     REQUIRE(recorded);
-    delivery::SatIpFrontend frontend(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
+    adapters::SatIpFrontend frontend(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     application::SilentDiagnostics silent_viewer;
@@ -306,7 +307,7 @@ TEST_CASE("The real SAT>IP client shares a reception with a native recording and
     const auto port = rig.frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     CHECK_FALSE(rig.frontend.start("127.0.0.1", 0));
-    delivery::SatIpFrontend occupied(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
+    adapters::SatIpFrontend occupied(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
     CHECK_FALSE(occupied.start("127.0.0.1", *port));
     application::SilentDiagnostics silent_viewer;
     adapters::SatIpSession viewer(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s, silent_viewer);
@@ -385,9 +386,9 @@ TEST_CASE("SAT>IP announcements name the enabled RTSP port and the matching UPnP
 
 TEST_CASE("An absent signal emits the exact terrestrial SES1 packet and cable uses its own field order", "[satip][server]")
 {
-    const auto terrestrial = delivery::SatIpTuning::read("freq=546.0&bw=8&msys=dvbt2&plp=7&pids=0,8191");
+    const auto terrestrial = adapters::SatIpTuning::read("freq=546.0&bw=8&msys=dvbt2&plp=7&pids=0,8191");
     REQUIRE(terrestrial);
-    const auto cable = delivery::SatIpTuning::read("freq=682.5&sr=6900&msys=dvbc&pids=all");
+    const auto cable = adapters::SatIpTuning::read("freq=682.5&sr=6900&msys=dvbc&pids=all");
     REQUIRE(cable);
     const auto expected = [](std::string_view text) {
         std::vector<std::uint8_t> bytes{0x80, 0xcc, 0, 0x11, 1, 2, 3, 4, 'S', 'E', 'S', '1', 0, 0, 0, 55};
@@ -395,7 +396,7 @@ TEST_CASE("An absent signal emits the exact terrestrial SES1 packet and cable us
         bytes.push_back(0);
         return bytes;
     };
-    const auto missing = delivery::SatIpReceptionReport().packet(0, std::nullopt, 0x01020304, terrestrial->report);
+    const auto missing = adapters::SatIpReceptionReport().packet(0, std::nullopt, 0x01020304, terrestrial->report);
     CHECK(missing == expected("ver=1.1;tuner=1,0,0,0,546.0,8,dvbt2,,,,,7,,;pids=0,8191"));
     const auto reading = adapters::SatIpSignal().read(0x53455331u, std::span(missing).subspan(12));
     REQUIRE(reading);
@@ -406,7 +407,7 @@ TEST_CASE("An absent signal emits the exact terrestrial SES1 packet and cable us
     CHECK(reading->quality->value == 0);
     const application::SignalReading locked{true, application::SignalMeasure{200, application::SignalUnit::counter, application::SignalScale::ses1_level},
         std::nullopt, application::SignalMeasure{80, application::SignalUnit::percent}};
-    CHECK(delivery::SatIpReceptionReport().packet(0, locked, 0x01020304, cable->report) ==
+    CHECK(adapters::SatIpReceptionReport().packet(0, locked, 0x01020304, cable->report) ==
         expected("ver=1.2;tuner=1,200,1,12,682.5,,dvbc,,6900,,,,;pids=all"));
 }
 
@@ -417,15 +418,15 @@ TEST_CASE("The PID boundary accepts 32 distinct entries, all and none, but not 3
         if (!list.empty()) { list += ','; }
         list += std::to_string(pid);
     }
-    CHECK(delivery::SatIpPids::read(list));
-    CHECK_FALSE(delivery::SatIpPids::read(list + ",32"));
-    CHECK(delivery::SatIpPids::read("8191,0,7"));
-    CHECK_FALSE(delivery::SatIpPids::read("7,0,7"));
-    CHECK_FALSE(delivery::SatIpPids::read("8192"));
+    CHECK(adapters::SatIpPids::read(list));
+    CHECK_FALSE(adapters::SatIpPids::read(list + ",32"));
+    CHECK(adapters::SatIpPids::read("8191,0,7"));
+    CHECK_FALSE(adapters::SatIpPids::read("7,0,7"));
+    CHECK_FALSE(adapters::SatIpPids::read("8192"));
     std::array<std::uint8_t, 188> packet{};
     packet[0] = 0x47; packet[1] = 0x1f; packet[2] = 0xff;
-    const auto all = delivery::SatIpPids::read("all");
-    const auto none = delivery::SatIpPids::read("none");
+    const auto all = adapters::SatIpPids::read("all");
+    const auto none = adapters::SatIpPids::read("none");
     REQUIRE(all);
     REQUIRE(none);
     CHECK(all->keeps(packet));
@@ -434,7 +435,7 @@ TEST_CASE("The PID boundary accepts 32 distinct entries, all and none, but not 3
 
 TEST_CASE("Malformed unicast Transport is refused before the tuner and a valid client follows", "[satip][server]")
 {
-    using delivery::SatIpTransport;
+    using adapters::SatIpTransport;
     CHECK(SatIpTransport::read("Transport: RTP/AVP;unicast;client_port=65534-65535\r\n\r\n"));
     for (const std::string_view bad : {
         "Transport: RTP/AVP;unicast;client_port=0-1\r\n\r\n",
@@ -506,7 +507,7 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
     Rig rig;
-    delivery::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
+    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
     const auto port = short_lived.start("127.0.0.1", 0);
     REQUIRE(port);
     RtpPorts receivers;
@@ -545,7 +546,7 @@ TEST_CASE("An internal viewer factory exception is forwarded once without its te
     } streams;
     application::SignalBoard signal(1);
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    delivery::SatIpFrontend frontend(streams, signal, diagnostics);
+    adapters::SatIpFrontend frontend(streams, signal, diagnostics);
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
@@ -586,10 +587,10 @@ TEST_CASE("SES1 reports only counters with an explicit scale and bounded percent
     using application::SignalMeasure;
     using application::SignalScale;
     using application::SignalUnit;
-    const auto tuning = delivery::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
+    const auto tuning = adapters::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
     REQUIRE(tuning);
     const auto decoded = [&](SignalMeasure strength, SignalMeasure quality) {
-        const auto packet = delivery::SatIpReceptionReport().packet(0, application::SignalReading{true, strength, std::nullopt, quality}, 7, tuning->report);
+        const auto packet = adapters::SatIpReceptionReport().packet(0, application::SignalReading{true, strength, std::nullopt, quality}, 7, tuning->report);
         return adapters::SatIpSignal().read(0x53455331u, std::span(packet).subspan(12));
     };
     const auto unknown = decoded({200, SignalUnit::counter}, {12, SignalUnit::counter});
@@ -649,7 +650,7 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
     } streams(rig.streams);
     rig.signal.publish(0, {true, std::nullopt, std::nullopt});
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    delivery::SatIpFrontend frontend(streams, rig.signal, diagnostics);
+    adapters::SatIpFrontend frontend(streams, rig.signal, diagnostics);
     const auto port = frontend.start("127.0.0.1", 0);
     REQUIRE(port);
     const auto origin = std::format("rtsp://127.0.0.1:{}", *port);
@@ -675,9 +676,9 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
 
 TEST_CASE("SES1 report refuses values outside its fixed wire representation", "[satip][server]")
 {
-    const auto tuning = delivery::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
+    const auto tuning = adapters::SatIpTuning::read("freq=546&bw=8&msys=dvbt&pids=all");
     REQUIRE(tuning);
-    const delivery::SatIpReceptionReport report;
+    const adapters::SatIpReceptionReport report;
     CHECK_THROWS_AS(report.packet(65535, std::nullopt, 0, tuning->report), std::invalid_argument);
     auto invalid = tuning->report;
     invalid.fields = std::string(1025, '0');
@@ -896,4 +897,102 @@ TEST_CASE("An announcement that cannot take its group address says so and does n
 
     CHECK_FALSE(refused.started());
     CHECK(warned->count(qvn::application::DiagnosticLevel::warning, "satip.announcement") == 1);
+}
+
+TEST_CASE("A SAT>IP frontend opens its own socket runtime and answers before anything else in the process opened a socket", "[satip][server][sockets]")
+{
+    Rig rig;
+    const auto port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(port);
+    RawControl control(*port);
+
+    const auto answer = control.exchange(std::format("OPTIONS rtsp://127.0.0.1:{}/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", *port));
+
+    CHECK(answer.starts_with("RTSP/1.0 200 "));
+    rig.frontend.stop();
+}
+
+TEST_CASE("Destroying one SAT>IP frontend leaves another serving and frees its own port", "[satip][server][sockets]")
+{
+    Rig rig;
+    auto first = std::make_unique<adapters::SatIpFrontend>(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
+    const auto first_port = first->start("127.0.0.1", 0);
+    REQUIRE(first_port);
+    const auto second_port = rig.frontend.start("127.0.0.1", 0);
+    REQUIRE(second_port);
+
+    first.reset();
+    RawControl control(*second_port);
+    const auto answer = control.exchange(std::format("OPTIONS rtsp://127.0.0.1:{}/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", *second_port));
+    adapters::SatIpFrontend third(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>());
+    const auto taken_again = third.start("127.0.0.1", *first_port);
+
+    CHECK(answer.starts_with("RTSP/1.0 200 "));
+    REQUIRE(taken_again);
+    CHECK(*taken_again == *first_port);
+    third.stop();
+    rig.frontend.stop();
+}
+
+TEST_CASE("A SAT>IP frontend refused an address starts on a valid one and stops once", "[satip][server]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::SatIpFrontend frontend(rig.streams, rig.signal, diagnostics);
+
+    const auto refused = frontend.start("not an address", 0);
+    const auto started = frontend.start("127.0.0.1", 0);
+    frontend.stop();
+    frontend.stop();
+
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == application::FrontendError::bind_failed);
+    CHECK(diagnostics->last_message("frontend.port_unavailable") == "The SAT>IP frontend could not bind its requested port 0.");
+    CHECK(diagnostics->count(DiagnosticLevel::error, "satip.runtime_not_started") == 0);
+    REQUIRE(started);
+    CHECK(diagnostics->last_message("frontend.serving") == std::format("The SAT>IP frontend serves on port {}.", *started));
+    CHECK(diagnostics->count(DiagnosticLevel::info, "frontend.stopped") == 1);
+}
+
+TEST_CASE("The SAT>IP frontends of the build open nothing until started and keep the lifecycle every frontend shares", "[satip][server]")
+{
+    using application::DiagnosticLevel;
+    Rig rig;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const adapters::SatIpFrontends frontends;
+
+    CHECK_THROWS_AS(frontends.make(rig.streams, rig.signal, nullptr, {}), std::invalid_argument);
+    const auto made = frontends.make(rig.streams, rig.signal, diagnostics, {});
+    REQUIRE(made);
+    made->stop();
+    CHECK(diagnostics->lines().empty());
+    const auto port = made->start("127.0.0.1", 0);
+    REQUIRE(port);
+    const auto again = made->start("127.0.0.1", 0);
+    made->stop();
+    const auto restarted = made->start("127.0.0.1", *port);
+
+    REQUIRE_FALSE(again);
+    CHECK(again.error() == application::FrontendError::already_started);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "frontend.start_refused") == 1);
+    REQUIRE(restarted);
+    CHECK(*restarted == *port);
+    made->stop();
+    CHECK(diagnostics->count(DiagnosticLevel::info, "frontend.stopped") == 2);
+}
+
+TEST_CASE("A socket runtime released inside another leaves sockets open to the outer one", "[satip][sockets]")
+{
+    const adapters::SocketRuntime outer;
+    REQUIRE(outer.ready());
+    {
+        const adapters::SocketRuntime inner;
+        CHECK(inner.ready());
+    }
+
+    const auto handle = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+    CHECK(handle != INVALID_SOCKET);
+    if (handle != INVALID_SOCKET) { httplib::detail::close_socket(handle); }
 }

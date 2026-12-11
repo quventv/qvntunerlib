@@ -1,12 +1,12 @@
 #pragma once
 
 #include "application/signal_board.hpp"
-#include "delivery/satip_tuning.hpp"
+#include "adapters/satip/satip_tuning.hpp"
 
 #include <cstdint>
 #include <vector>
 
-namespace qvn::delivery {
+namespace qvn::adapters {
 
 /// @brief Encodes the SES1 RTCP APP reception report without guessing a lock.
 class SatIpReceptionReport final {
@@ -21,4 +21,4 @@ public:
         const std::optional<application::SignalReading>& reading, std::uint32_t ssrc, const SatIpReceptionParameters& parameters) const;
 };
 
-} // namespace qvn::delivery
+} // namespace qvn::adapters

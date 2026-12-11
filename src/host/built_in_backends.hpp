@@ -9,6 +9,7 @@
 #include <spdlog/logger.h>
 
 #include "application/log_failure_reporter.hpp"
+#include "application/satip_frontend_factory.hpp"
 #include "session/backend_catalogue.hpp"
 
 namespace qvn::host {
@@ -40,6 +41,10 @@ public:
     /// @param revision The host's compiled source revision.
     /// @return Success, or a named runtime refusal.
     [[nodiscard]] std::expected<void, std::string> verify_runtime(std::string_view revision) const;
+
+    /// @brief Gets the maker of the SAT>IP frontends built into this program.
+    /// @return The maker, which opens nothing until a frontend starts, or null where the program holds no SAT>IP frontend.
+    [[nodiscard]] std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends() const;
 
 private:
     std::shared_ptr<spdlog::logger> log_;

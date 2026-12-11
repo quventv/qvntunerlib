@@ -141,7 +141,8 @@ std::expected<host::DeviceChoice::Chosen, int> source_of(const session::BackendC
 std::expected<Opened, int> open_session(const host::HostOptions& options, const Logging& logging)
 {
     session::BackendCatalogue catalogue;
-    const auto composed = host::BuiltInBackends(logging.log).add_to(catalogue, logging.failures);
+    const host::BuiltInBackends built_in(logging.log);
+    const auto composed = built_in.add_to(catalogue, logging.failures);
     if (!composed) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}", composed.error());
         return std::unexpected(1);
@@ -162,7 +163,7 @@ std::expected<Opened, int> open_session(const host::HostOptions& options, const 
         .quirks = options.quirks,
         .guide_dwell = options.guide_listen > std::chrono::seconds::zero() ? std::chrono::duration_cast<std::chrono::milliseconds>(options.guide_listen)
                                                                            : host::HostParts{}.guide_dwell};
-    auto opened = host::SessionOpener(std::move(catalogue)).open(opening, parts);
+    auto opened = host::SessionOpener(std::move(catalogue), built_in.satip_frontends()).open(opening, parts);
     if (!opened) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}: {}", qvntuner::code_of(opened.error()), options.backend);
         return std::unexpected(2);

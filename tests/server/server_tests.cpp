@@ -11,6 +11,9 @@
 #include "fake_backend.hpp"
 #include "precondition_trap.hpp"
 #include "qvntuner/server.hpp"
+#if defined(QVN_HAS_SATIP_FRONTEND)
+#include "adapters/satip/satip_frontend.hpp"
+#endif
 
 using namespace std::chrono_literals;
 using namespace qvn;
@@ -40,6 +43,15 @@ application::Channel channel(std::uint32_t number)
 httplib::Headers bearer()
 {
     return {{"Authorization", std::string("Bearer ") + token}};
+}
+
+/// @brief Lends a session the SAT>IP frontends of the build, as the host does.
+session::SessionDependencies with_satip_frontends(session::SessionDependencies dependencies)
+{
+#if defined(QVN_HAS_SATIP_FRONTEND)
+    dependencies.satip_frontends = std::make_shared<const adapters::SatIpFrontends>();
+#endif
+    return dependencies;
 }
 
 } // namespace
@@ -93,7 +105,7 @@ TEST_CASE("A server refuses what it cannot serve: a session that was moved from,
 TEST_CASE("A port that is taken refuses the second server and leaves the first one serving", "[server]")
 {
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto first = Server::start(session, loopback());
     REQUIRE(first);
     auto second_options = loopback();
@@ -173,7 +185,7 @@ TEST_CASE("Discovery listens on the address of its options and the server writes
 {
     using qvn::application::DiagnosticLevel;
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto options = loopback();
     options.discovery = qvntuner::DiscoveryOptions{"127.0.0.1"};
 
@@ -250,7 +262,7 @@ TEST_CASE("The SAT>IP frontend is served on the ports it was given and says when
 #endif
     using qvn::application::DiagnosticLevel;
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto options = loopback();
     options.satip = qvntuner::SatIpOptions{0, 0};
     options.discovery = qvntuner::DiscoveryOptions{"127.0.0.1"};
@@ -267,7 +279,7 @@ TEST_CASE("A SAT>IP port that is taken refuses the server, the RTSP port and the
     SKIP("This build has no SAT>IP frontend.");
 #endif
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto first = Server::start(session, loopback());
     REQUIRE(first);
     auto rtsp_taken = loopback();
@@ -291,7 +303,7 @@ TEST_CASE("A SAT>IP frontend over a plan with no terrestrial or cable carrier is
     SKIP("This build has no SAT>IP frontend.");
 #endif
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state, {}, 1, "usa atsc 57000000/6000000*3\n"));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state, {}, 1, "usa atsc 57000000/6000000*3\n")));
     auto options = loopback();
     options.satip = qvntuner::SatIpOptions{0, 0};
 
@@ -302,10 +314,28 @@ TEST_CASE("A SAT>IP frontend over a plan with no terrestrial or cable carrier is
     CHECK(state->diagnostics->count(qvn::application::DiagnosticLevel::error, "server.satip") == 1);
 }
 
+TEST_CASE("A session opened without the SAT>IP frontend refuses a server that asks for it and serves one that does not", "[server][satip]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto options = loopback();
+    options.satip = qvntuner::SatIpOptions{0, 0};
+
+    const auto refused = Server::start(session, options);
+    const auto served = Server::start(session, loopback());
+
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == Error::invalid_option);
+    CHECK(state->diagnostics->count(DiagnosticLevel::error, "server.satip") == 1);
+    REQUIRE(served);
+    CHECK(httplib::Client("127.0.0.1", served->api_port()).Get("/api/v1/health"));
+}
+
 TEST_CASE("A taken HDHomeRun port refuses the server after the native interface was started and leaves the native port free", "[server]")
 {
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto first = Server::start(session, loopback());
     REQUIRE(first);
     std::uint16_t spare = 0;
@@ -332,7 +362,7 @@ TEST_CASE("Discovery that cannot open is a warning and leaves the server serving
 {
     using qvn::application::DiagnosticLevel;
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto options = loopback();
     options.discovery = qvntuner::DiscoveryOptions{"not an address"};
 
@@ -364,7 +394,7 @@ TEST_CASE("The discovery document of the HDHomeRun frontend carries the name, th
 TEST_CASE("A server assigned over another stops the frontends of the one it replaces", "[server]")
 {
     const auto state = std::make_shared<testing::FakeBackendState>();
-    auto session = testing::session_from(testing::dependencies_for(state));
+    auto session = testing::session_from(with_satip_frontends(testing::dependencies_for(state)));
     auto first = Server::start(session, loopback());
     auto second = Server::start(session, loopback());
     REQUIRE(first);

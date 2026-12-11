@@ -1,15 +1,9 @@
 #include "delivery/delivery_frontend.hpp"
 
 #include <chrono>
-#include <stdexcept>
 #include <utility>
 
 namespace qvn::delivery {
-
-DeliveryFrontend::DeliveryFrontend(std::shared_ptr<application::Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics))
-{
-    if (!diagnostics_) { throw std::invalid_argument("frontend diagnostics"); }
-}
 
 HttpDeliveryFrontend::~HttpDeliveryFrontend() { shutdown(); }
 
@@ -50,32 +44,6 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
         }
     });
     mount(server);
-}
-
-std::expected<std::uint16_t, FrontendError> DeliveryFrontend::start(const std::string& host, std::uint16_t port)
-{
-    if (started_) {
-        diagnostics().warning("frontend.start_refused", "The {} frontend was asked to start while serving.", name());
-        return std::unexpected(FrontendError::already_started);
-    }
-    auto bound = bind(host, port);
-    if (!bound) {
-        diagnostics().error("frontend.port_unavailable", "The {} frontend could not bind its requested port {}.", name(), port);
-        return bound;
-    }
-    started_ = true;
-    diagnostics().info("frontend.serving", "The {} frontend serves on port {}.", name(), *bound);
-    return bound;
-}
-
-void DeliveryFrontend::stop()
-{
-    if (!started_) {
-        return;
-    }
-    shutdown();
-    started_ = false;
-    diagnostics().info("frontend.stopped", "The {} frontend stopped.", name());
 }
 
 std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std::string& host, std::uint16_t port)
