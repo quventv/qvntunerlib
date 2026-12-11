@@ -103,6 +103,7 @@ private:
     /// @brief What a scan has gathered so far.
     struct ScanState {
         std::vector<std::uint8_t> bytes;
+        std::size_t decoded = 0;
         std::size_t dropped = 0;
         std::vector<application::ScannedService> services;
         std::optional<application::TunerError> error = application::TunerError::no_signal;
@@ -113,6 +114,7 @@ private:
     /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.
     void decode(ScanState& state) const
     {
+        state.decoded = state.bytes.size();
         auto decoded = decoder_->services(state.bytes);
         if (decoded) {
             state.services = std::move(*decoded);
@@ -166,7 +168,7 @@ private:
                 next_decode = Clock::now() + timing_.decode_interval;
             }
         }
-        if (!state.bytes.empty() && !mapped(state)) {
+        if (!state.bytes.empty() && state.bytes.size() != state.decoded && !mapped(state)) {
             decode(state);
         }
         if (found && (state.error || state.services.empty())) {

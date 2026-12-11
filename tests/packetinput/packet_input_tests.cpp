@@ -239,6 +239,7 @@ public:
     {
         greatest = std::max(greatest, bytes.size());
         ++calls;
+        if (bytes.size() == 188 * 100'000) { ++at_cap; }
         if (mode_ == Mode::empty || (mode_ == Mode::empty_then_failed && calls == 1)) {
             return std::vector<application::ScannedService>{};
         }
@@ -256,6 +257,7 @@ public:
     }
     mutable std::size_t greatest = 0;
     mutable unsigned calls = 0;
+    mutable unsigned at_cap = 0;
 private:
     Mode mode_;
 };
@@ -375,6 +377,16 @@ TEST_CASE("A scan whose decodings fail between and after unmapped services keeps
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
     CHECK(decoder->calls > 2);
+}
+
+TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")
+{
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 5ms, 5ms, 1ms});
+    REQUIRE(tuner.tune(carrier, nullptr));
+    REQUIRE(tuner.read_services());
+    CHECK(decoder->greatest == 188 * 100'000);
+    CHECK(decoder->at_cap == 1);
 }
 
 TEST_CASE("A scan distinguishes empty decoded services from a later decoder failure")
