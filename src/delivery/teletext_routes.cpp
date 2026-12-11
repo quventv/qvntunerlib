@@ -198,10 +198,10 @@ std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& 
         return std::nullopt;
     }
     const std::uint32_t channel = number->value();
-    if (!sessions_.carries(channel)) {
-        const auto code = application::teletext::code_of(TeletextOpenError::absent);
-        write_refusal(*diagnostics_, level_of(TeletextOpenError::absent), channel, code);
-        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, code);
+    if (const auto available = sessions_.availability(channel); !available) {
+        const auto code = application::teletext::code_of(available.error());
+        write_refusal(*diagnostics_, level_of(available.error()), channel, code);
+        JsonReply(response).refuse(status_of(available.error()), code);
         return std::nullopt;
     }
     return channel;

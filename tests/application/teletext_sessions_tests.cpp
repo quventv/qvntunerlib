@@ -86,14 +86,17 @@ TEST_CASE("Two requests for one channel share one session and one opening", "[te
     CHECK(rig.sessions.size() == 1);
 }
 
-TEST_CASE("A channel with no known teletext PID is refused without opening it", "[teletext][sessions]")
+TEST_CASE("A channel with no teletext PID is refused as absent and one the line-up lacks as unknown, without opening either", "[teletext][sessions]")
 {
     Rig rig;
 
-    const auto lease = rig.sessions.acquire(99);
+    const auto without = rig.sessions.acquire(20);
+    const auto unlisted = rig.sessions.acquire(99);
 
-    REQUIRE_FALSE(lease.has_value());
-    CHECK(lease.error() == TeletextOpenError::absent);
+    REQUIRE_FALSE(without.has_value());
+    CHECK(without.error() == TeletextOpenError::absent);
+    REQUIRE_FALSE(unlisted.has_value());
+    CHECK(unlisted.error() == TeletextOpenError::unknown_channel);
     CHECK(rig.streams.opens == 0);
     CHECK(rig.sessions.size() == 0);
 }
@@ -515,12 +518,13 @@ TEST_CASE("A request that waits for an opening that ends in time shares its sess
     CHECK(rig.streams.opens == 1);
 }
 
-TEST_CASE("A channel is known to carry teletext without opening it", "[teletext][sessions]")
+TEST_CASE("A channel is told to carry teletext, to lack it or to be unknown without opening it", "[teletext][sessions]")
 {
     Rig rig;
 
-    CHECK(rig.sessions.carries(7));
-    CHECK_FALSE(rig.sessions.carries(99));
+    CHECK(rig.sessions.availability(7).has_value());
+    CHECK(rig.sessions.availability(20).error() == TeletextOpenError::absent);
+    CHECK(rig.sessions.availability(99).error() == TeletextOpenError::unknown_channel);
     CHECK(rig.streams.opens == 0);
 }
 

@@ -263,7 +263,7 @@ TEST_CASE("A path that is no teletext route is not served and opens nothing", "[
     CHECK(rig.streams.opens == 0);
 }
 
-TEST_CASE("A channel of nine digits that fits is asked for and one that does not exist is refused", "[delivery][teletext][routes]")
+TEST_CASE("A channel of nine digits that fits is asked for and one the line-up lacks is refused as unknown", "[delivery][teletext][routes]")
 {
     Rig rig;
     Served served(rig.routes);
@@ -272,7 +272,7 @@ TEST_CASE("A channel of nine digits that fits is asked for and one that does not
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
-    CHECK(answer->body == R"({"code":"teletext.absent"})");
+    CHECK(answer->body == R"({"code":"channel.unknown"})");
 }
 
 TEST_CASE("A refusal of the channel answers with the code and status the channel routes use", "[delivery][teletext][routes]")
@@ -297,7 +297,7 @@ TEST_CASE("A refusal of the channel answers with the code and status the channel
     CHECK(answer->body == std::string(R"({"code":")") + each.code + R"("})");
 }
 
-TEST_CASE("A channel with no teletext and a table at its limit are refused with their own codes", "[delivery][teletext][routes]")
+TEST_CASE("A channel with no teletext, one the line-up lacks and a table at its limit are refused with their own codes", "[delivery][teletext][routes]")
 {
     Rig rig;
     Served served(rig.routes);
@@ -305,8 +305,12 @@ TEST_CASE("A channel with no teletext and a table at its limit are refused with 
     REQUIRE(served.get("/api/v1/channels/8/teletext")->status == 200);
 
     const auto limited = served.get("/api/v1/channels/9/teletext");
-    const auto absent = served.get("/api/v1/channels/99/teletext");
+    const auto absent = served.get("/api/v1/channels/20/teletext");
+    const auto unknown = served.get("/api/v1/channels/99/teletext");
 
+    REQUIRE(unknown);
+    CHECK(unknown->status == 404);
+    CHECK(unknown->body == R"({"code":"channel.unknown"})");
     REQUIRE(limited);
     CHECK(limited->status == 503);
     CHECK(limited->body == R"({"code":"teletext.session_limit"})");
@@ -393,7 +397,7 @@ TEST_CASE("The event stream of a refused channel is the refusal", "[delivery][te
     Rig rig;
     Served served(rig.routes);
 
-    const auto answer = served.get("/api/v1/channels/99/teletext/events");
+    const auto answer = served.get("/api/v1/channels/20/teletext/events");
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
@@ -451,7 +455,7 @@ TEST_CASE("The subtitle stream of a refused channel is the refusal", "[delivery]
     Rig rig;
     Served served(rig.routes);
 
-    const auto answer = served.get("/api/v1/channels/99/teletext/subtitles/888");
+    const auto answer = served.get("/api/v1/channels/20/teletext/subtitles/888");
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
@@ -464,12 +468,14 @@ TEST_CASE("The routes log at Debug without the channel names or the paths and ne
     {
         Served served(rig.routes);
         REQUIRE(served.get("/api/v1/channels/7/teletext")->status == 200);
+        REQUIRE(served.get("/api/v1/channels/20/teletext")->status == 404);
         REQUIRE(served.get("/api/v1/channels/99/teletext")->status == 404);
     }
 
     const std::string logged = text_of(*rig.route_log);
     CHECK(logged.find("Teletext of channel 7 was asked for") != std::string::npos);
-    CHECK(logged.find("Teletext of channel 99 was refused: teletext.absent") != std::string::npos);
+    CHECK(logged.find("Teletext of channel 20 was refused: teletext.absent") != std::string::npos);
+    CHECK(logged.find("Teletext of channel 99 was refused: channel.unknown") != std::string::npos);
     CHECK(logged.find("/api/") == std::string::npos);
     const qvn::testing::PreconditionTrap trap;
     CHECK_THROWS_AS(delivery::TeletextRoutes(rig.sessions, nullptr), qvn::testing::PreconditionViolation);
@@ -554,9 +560,9 @@ TEST_CASE("A stream of a channel with no teletext is refused as absent even when
     Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms, 0, 0});
     Served served(rig.routes);
 
-    const auto events = served.get("/api/v1/channels/99/teletext/events");
-    const auto subtitles = served.get("/api/v1/channels/99/teletext/subtitles/888");
-    const auto page = served.get("/api/v1/channels/99/teletext/110?wait=100");
+    const auto events = served.get("/api/v1/channels/20/teletext/events");
+    const auto subtitles = served.get("/api/v1/channels/20/teletext/subtitles/888");
+    const auto page = served.get("/api/v1/channels/20/teletext/110?wait=100");
     const auto known = served.get("/api/v1/channels/7/teletext/events");
 
     REQUIRE(events);

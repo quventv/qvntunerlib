@@ -19,6 +19,9 @@ public:
     explicit LineupTeletextPids(const LineupSource& lineup) noexcept : lineup_(lineup) {}
 
     /// @inheritdoc
+    [[nodiscard]] bool lists(std::uint32_t channel) const override;
+
+    /// @inheritdoc
     [[nodiscard]] std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override;
 
 private:
