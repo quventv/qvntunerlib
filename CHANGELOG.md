@@ -26,6 +26,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Give each entry of the line-up and each channel the member `logo`, `null` or `{version, contentType}`, each scan status the members `origin` and `plan`, and each guide event the members `seriesCrid`, `episodeCrid` and `runningStatus`, with the CRIDs also in the XMLTV guide as `episode-num` of the systems `crid-series` and `crid`.
 - Refuse a request that declares a transfer coding instead of a length with 411 `request.length_required`, and refuse a body longer than its route allows from its declared length before it is read: 64 KiB, and 256 KiB for the image of a logo.
 - Raise the minor version of the C interface and add the fields of the new capabilities at the end of `qvn_channel`, `qvn_scan_status` and `qvn_guide_event`, as the rules of stability allow.
+- Package the macOS tuner driver `qvnusbdvb` 0.3.0 in place of 0.2.4: it serves the device a host names by bus and address, lists and watches devices as JSON, tells whether the demodulator sees a carrier, and tells in the information of its bridge the bus, the ports and the serial number of the device, from which the host makes the identity that keeps two units of one model apart.
 
 ### Fixed
 - Write the warning that no programme map was read for the services of a multiplex only when a whole read ends without one, and once when a scan of the packet input ends with services and none of their maps, instead of at every decoding of a capture that is still growing.

@@ -25,6 +25,14 @@ struct BridgeCapabilities {
     std::optional<std::uint16_t> vendor_id;
     /// @brief The USB product of the device.
     std::optional<std::uint16_t> product_id;
+    /// @brief The number of the USB bus the device is on.
+    std::optional<std::uint8_t> bus;
+    /// @brief The ports from the root hub to the device; empty when the bridge did not state them.
+    std::vector<std::uint8_t> port_path;
+    /// @brief The serial number of the device. It identifies hardware and is written in no log and no document.
+    std::optional<std::string> serial;
+    /// @brief Whether the bridge stated a bus, ports or a serial number that is not well formed, and so left out of this record.
+    bool placement_refused = false;
     /// @brief The name of the driver that serves the device.
     std::optional<std::string> driver;
     /// @brief The carrier frequencies the frontend covers, in hertz.
@@ -36,6 +44,12 @@ struct BridgeCapabilities {
     /// @brief Whether the frontend detects the error correction itself.
     std::optional<bool> fec_auto;
 };
+
+/// @brief Makes the text that tells one USB device from another of its model.
+/// @param capabilities What the bridge said of the device.
+/// @return `usb:<vendor>:<product>:<serial>` when the device has a serial number, the model left out where the bridge did not state it,
+/// otherwise `usb:<bus>-<ports>` with the ports joined by dots, and nothing when the bridge stated neither.
+[[nodiscard]] std::string usb_identity_of(const BridgeCapabilities& capabilities);
 
 /// @brief What the bridge says of the tuner it serves before any tuning.
 struct BridgeDescription {
@@ -68,7 +82,7 @@ public:
     /// @return The bytes, valid until the next call to packets.
     [[nodiscard]] std::span<const std::uint8_t> packets();
     /// @brief Reads tuner status from the bridge.
-    /// @return Lock state or device failure; no invented measures.
+    /// @return The lock and the measures the bridge states, with or without a lock, or the failure of the device; a measure the bridge does not state is left out.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
 
     /// @brief Lists the device when the bridge is present.
