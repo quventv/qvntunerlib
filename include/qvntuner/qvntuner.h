@@ -1298,9 +1298,10 @@ QVN_API void qvn_guide_events_destroy(qvn_guide_events* events);
 /// @param original_network The identifier of the original network, from 0 to 65535.
 /// @param transport_stream The identifier of the transport stream, from 0 to 65535.
 /// @param service The identifier of the service, from 0 to 65535.
+/// @param options What the stream is opened with, started with `qvn_open_options_init`, or null for all components.
 /// @param out Receives the stream, or null on failure.
-/// @return The statuses of `qvn_session_open_channel`, and `QVN_STATUS_INVALID_ARGUMENT` for an identifier above 65535.
-[[nodiscard]] QVN_API qvn_status qvn_session_open_channel_by_identity(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_stream** out);
+/// @return The statuses of `qvn_session_open_channel_ex`, and `QVN_STATUS_INVALID_ARGUMENT` for an identifier above 65535.
+[[nodiscard]] QVN_API qvn_status qvn_session_open_channel_by_identity(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, const qvn_open_options* options, qvn_stream** out);
 
 /// @brief Lists the teletext pages a channel has sent.
 /// @details The first request for a channel opens its teletext, which tunes a tuner when none is on its multiplex.

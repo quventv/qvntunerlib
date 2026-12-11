@@ -21,6 +21,7 @@
 #include "qvntuner/logo.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
+#include "qvntuner/selection.hpp"
 #include "qvntuner/teletext.hpp"
 #include "qvntuner/types.hpp"
 
@@ -240,8 +241,9 @@ public:
 
     /// @brief Opens the channel of a service for one viewer.
     /// @param identity The identity, as `find_channel` takes it.
-    /// @return The stream, `Error::unknown_channel` when the line-up holds no such service, or the errors of `open_channel(std::uint32_t)`.
-    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(const ChannelIdentity& identity);
+    /// @param options What the stream is opened with, as `open_channel(std::uint32_t, const OpenOptions&)` takes it.
+    /// @return The stream, `Error::unknown_channel` when the line-up holds no such service, or the errors of `open_channel(std::uint32_t, const OpenOptions&)`.
+    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(const ChannelIdentity& identity, const OpenOptions& options = {});
 
     /// @brief Lists the events the guide holds for one channel in a window of time.
     /// @param channel The number the line-up gives the channel.
