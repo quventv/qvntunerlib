@@ -1022,3 +1022,133 @@ TEST_CASE("A session whose archive holds the most logos refuses another service 
     REQUIRE(session.remove_channel_logo({0, 6, 1}).has_value());
     CHECK(session.set_channel_logo({9000, 9000, 9}, logo_png()).has_value());
 }
+TEST_CASE("The plans a session describes are the ones it names, each with its carriers and an estimate", "[session][facade][plans]")
+{
+    auto session = make_session(new_state());
+
+    const auto names = session.plans();
+    const auto infos = session.plan_infos();
+
+    REQUIRE(infos.size() == names.size());
+    for (std::size_t at = 0; at < infos.size(); ++at) {
+        INFO(names[at]);
+        CHECK(infos[at].name == names[at]);
+        CHECK_FALSE(infos[at].title.empty());
+        CHECK_FALSE(infos[at].systems.empty());
+        CHECK(infos[at].carriers > 0);
+        CHECK(infos[at].estimated >= 1s);
+    }
+}
+
+TEST_CASE("A scan says what it was asked to visit", "[session][facade][scan][request]")
+{
+    const auto state = new_state();
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->lockable = {546'000'000};
+        state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
+    }
+    auto session = make_session(state);
+    const auto finished = [&] { return session.scan_status().outcome != qvntuner::ScanOutcome::none; };
+
+    REQUIRE(session.start_scan(qvntuner::ScanRequest{qvntuner::NamedPlan("one")}));
+    REQUIRE(within_two_seconds(finished));
+    CHECK(session.scan_status().origin == qvntuner::ScanOrigin::named_plan);
+    CHECK(session.scan_status().plan == "one");
+
+    const auto chosen = qvntuner::ChosenCarriers::make({qvntuner::CarrierSpec::parse("546000000").value()});
+    REQUIRE(chosen.has_value());
+    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(session.start_scan(qvntuner::ScanRequest{*chosen}));
+    REQUIRE(within_two_seconds(finished));
+    CHECK(session.scan_status().origin == qvntuner::ScanOrigin::chosen_carriers);
+    CHECK(session.scan_status().plan.empty());
+    CHECK(session.channels().size() == 1);
+
+    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(session.start_scan(qvntuner::ScanRequest{qvntuner::ConfiguredPlan{}}));
+    REQUIRE(within_two_seconds(finished));
+    CHECK(session.scan_status().origin == qvntuner::ScanOrigin::configured_plan);
+}
+
+TEST_CASE("A scan of a plan the table lacks is refused and leaves the origin of the last scan", "[session][facade][scan][request]")
+{
+    auto session = make_session(new_state());
+
+    CHECK(session.start_scan(qvntuner::ScanRequest{qvntuner::NamedPlan("mars")}).error() == Error::unknown_plan);
+    CHECK(session.scan_status().origin == qvntuner::ScanOrigin::none);
+}
+
+TEST_CASE("A channel is found by its identity, and the lowest number wins when a service is numbered twice", "[session][facade][identity]")
+{
+    auto session = make_session(new_state(), {restored_channel(12, 2, 546'000'000), restored_channel(5, 2, 682'000'000), restored_channel(40, 3, 682'000'000)});
+
+    const auto twice = session.find_channel({1, 1, 2});
+    const auto once = session.find_channel({1, 1, 3});
+
+    REQUIRE(twice.has_value());
+    CHECK(twice->number == 5);
+    REQUIRE(once.has_value());
+    CHECK(once->number == 40);
+    CHECK(session.find_channel({1, 1, 9}).error() == Error::unknown_channel);
+    CHECK(session.find_channel({0, 0, 0}).error() == Error::unknown_channel);
+    CHECK(session.open_channel(qvntuner::ChannelIdentity{1, 1, 9}).error() == Error::unknown_channel);
+}
+
+TEST_CASE("A window of the guide is checked before the channel is looked for", "[session][facade][guide][window]")
+{
+    auto session = make_session(new_state(), three_channels());
+    const auto from = std::chrono::sys_seconds(std::chrono::seconds(1'800'000'000));
+
+    CHECK(session.guide_window(3, from, from).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, from, from - 1s).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(999, from, from).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, from, from + std::chrono::hours(24 * 14) + 1s).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(999, from, from + 1h).error() == Error::unknown_channel);
+    const auto longest = session.guide_window(3, from, from + std::chrono::hours(24 * 14));
+    REQUIRE(longest.has_value());
+    CHECK(longest->empty());
+    const auto shortest = session.guide_window(12, from, from + 1s);
+    REQUIRE(shortest.has_value());
+    CHECK(shortest->empty());
+}
+
+TEST_CASE("Readers of the line-up, the status and the plans never see a half-made scan while one runs and ends", "[session][facade][scan][concurrency]")
+{
+    const auto state = new_state();
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->lockable = {546'000'000};
+        state->services = {application::ScannedService{1, 1, domain::ServiceId(0x10), std::nullopt, "Prova"}};
+    }
+    auto session = make_session(state);
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0};
+
+    std::vector<std::jthread> readers;
+    for (int reader = 0; reader < 3; ++reader) {
+        readers.emplace_back([&] {
+            while (!stop) {
+                const auto status = session.scan_status();
+                if (status.origin == qvntuner::ScanOrigin::named_plan && status.plan != "one") { ++torn; }
+                if (status.origin == qvntuner::ScanOrigin::chosen_carriers && !status.plan.empty()) { ++torn; }
+                for (const auto& channel : session.channels()) {
+                    if (channel.name.empty() && channel.number == 0) { ++torn; }
+                }
+                if (session.plan_infos().size() != session.plans().size()) { ++torn; }
+                testing::discard(session.find_channel({1, 1, 0x10}));
+            }
+        });
+    }
+    readers.emplace_back([&] {
+        const auto chosen = qvntuner::ChosenCarriers::make({qvntuner::CarrierSpec::parse("546000000").value()});
+        for (int round = 0; round < 6; ++round) {
+            (void)session.start_scan(round % 2 == 0 ? qvntuner::ScanRequest{qvntuner::NamedPlan("one")} : qvntuner::ScanRequest{*chosen});
+            within_two_seconds([&] { return !session.scan_status().running; });
+        }
+        stop = true;
+    });
+    readers.clear();
+
+    CHECK(torn == 0);
+}
