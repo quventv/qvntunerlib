@@ -50,6 +50,14 @@ add_test(NAME package_consumer
         -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/RunConsumer.cmake)
 set_tests_properties(package_consumer PROPERTIES TIMEOUT 60 LABELS package)
+if(WIN32)
+    # The safe runner keeps only system folders on PATH.
+    get_filename_component(_qvn_compiler_folder "${CMAKE_C_COMPILER}" DIRECTORY)
+    set_tests_properties(package_consumer PROPERTIES ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qvn_compiler_folder}")
+    add_test(NAME package_consumer_keeps_its_compiler COMMAND ${CMAKE_COMMAND} "-DCTEST=${CMAKE_CTEST_COMMAND}"
+        "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}" "-DFOLDER=${_qvn_compiler_folder}" -P ${CMAKE_CURRENT_SOURCE_DIR}/ConsumerKeepsCompiler.cmake)
+    set_tests_properties(package_consumer_keeps_its_compiler PROPERTIES TIMEOUT 60)
+endif()
 
 # Targets made for the purpose test the package names.
 add_test(NAME package_dependencies

@@ -11,6 +11,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Give a service the network announces only as hidden no channel number on a tuner, as a recording already gave it none.
 - Wait, in a scan through the USB bridge, an HDHomeRun or a SAT>IP server, until every service found has its programme map, so that the line-up lists the audio, the subtitles and the teletext of each channel; a scan often ended with its services and none of their programme maps.
 - Keep the paths of the machine that builds a package out of the binaries and the files of the macOS and Windows packages, and refuse a package that names one; a Linux package is refused when it names the folder of a person, and keeps the paths of its build container, which name no one.
+- Give the package consumer test the folder of its compiler on Windows, where the test runner of the builder keeps only the system folders on the path and the consumer could not be configured.
 - State the version the source names when a builder of Linux, macOS or Windows reuses a kept build tree and the run gives no suffix; the tree kept the suffix of its previous run, so a candidate could state the version without its suffix and a release could state the suffix of a candidate.
 - Limit the lines of one kind, from one site and at one level, that the log of the library writes in a minute, as the log of the host does.
 - Refuse at the start, with `invalid_option`, a port named twice among the four the server listens on; zero, which asks for a free port, may repeat.

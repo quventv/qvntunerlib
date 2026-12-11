@@ -243,7 +243,7 @@ public:
     {
         greatest = std::max(greatest, bytes.size());
         ++calls;
-        if (bytes.size() == 188 * 100'000) { ++at_cap; }
+        if (bytes.size() == std::size_t{188} * 100'000) { ++at_cap; }
         if (mode_ == Mode::empty || (mode_ == Mode::empty_then_failed && calls == 1)) {
             return std::vector<application::ScannedService>{};
         }

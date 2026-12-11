@@ -9,7 +9,7 @@
 /// 3 when the file cannot be written.
 int main(int argc, char** argv)
 {
-    const char* path = std::getenv("QVN_ARGUMENT_RECORD");
+    const char* path = std::getenv("QVN_ARGUMENT_RECORD"); // NOLINT(concurrency-mt-unsafe) Justification: read before any thread starts.
     if (path == nullptr) { return 2; }
     std::ofstream record(path, std::ios::binary | std::ios::trunc);
     for (int at = 1; at < argc; ++at) { record << argv[at] << '\n'; }

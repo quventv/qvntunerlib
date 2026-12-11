@@ -90,7 +90,7 @@ TEST_CASE("A bind that throws leaves the listener stopped, so stop closes nothin
         return std::uint16_t{7000};
     });
 
-    CHECK_THROWS_AS(listener.start("127.0.0.1", 0), std::runtime_error);
+    CHECK_THROWS_AS(static_cast<void>(listener.start("127.0.0.1", 0)), std::runtime_error);
     listener.stop();
     fail = false;
     const auto started = listener.start("127.0.0.1", 0);
