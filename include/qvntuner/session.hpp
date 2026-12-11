@@ -225,7 +225,9 @@ public:
     [[nodiscard]] std::vector<PlanInfo> plan_infos() const;
 
     /// @brief Starts a scan of a plan or of carriers the caller chose, which runs on a thread of its own.
-    /// @param request What to visit; `ConfiguredPlan` is the call `start_scan()` makes, and only it resumes an interrupted scan.
+    /// @param request What to visit; `ConfiguredPlan` is the call `start_scan()` makes, and only it resumes an interrupted scan. The calls
+    /// `start_scan()`, `start_scan(std::nullopt)`, `start_scan("uk")` and `start_scan(NamedPlan{"uk"})` each resolve to one overload; `start_scan({})`
+    /// may not, and a caller writes `start_scan()` or names the request.
     /// @return Nothing once the scan is under way, or the refusals of `start_scan(std::optional<std::string_view>)`. A scan of chosen
     /// carriers also ends the line-up it replaces only if it completes, as every scan does.
     [[nodiscard]] std::expected<void, Error> start_scan(const ScanRequest& request);

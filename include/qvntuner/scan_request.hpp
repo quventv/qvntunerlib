@@ -9,6 +9,7 @@
 #include <expected>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -72,9 +73,20 @@ private:
 struct ConfiguredPlan {};
 
 /// @brief Asks the scan of one plan of the plan table by its name; it never resumes an interrupted scan.
-struct NamedPlan {
-    /// @brief The name of the plan, as `PlanInfo::name` gives it.
-    std::string name;
+/// @details The constructor is explicit so that a text converts to no `ScanRequest`: `Session::start_scan("uk")` names the plan through the
+/// overload that takes a name, and only `NamedPlan{"uk"}` asks through a request.
+class NamedPlan {
+public:
+    /// @brief Names the plan.
+    /// @param name The name, as `PlanInfo::name` gives it.
+    explicit NamedPlan(std::string name) noexcept : name_(std::move(name)) {}
+
+    /// @brief Gets the name.
+    /// @return The name, valid as long as this value lives.
+    [[nodiscard]] const std::string& name() const noexcept { return name_; }
+
+private:
+    std::string name_;
 };
 
 /// @brief Asks the scan of carriers the caller chose, each as its own group, in the order given.

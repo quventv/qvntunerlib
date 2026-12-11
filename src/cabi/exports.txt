@@ -11,13 +11,13 @@ qvn_channels_component
 qvn_channels_count
 qvn_channels_destroy
 qvn_channels_get
-qvn_events_count
-qvn_events_destroy
-qvn_events_genre
-qvn_events_get
-qvn_events_rating
 qvn_guide_count
 qvn_guide_destroy
+qvn_guide_events_count
+qvn_guide_events_destroy
+qvn_guide_events_genre
+qvn_guide_events_get
+qvn_guide_events_rating
 qvn_guide_get
 qvn_guide_get_event
 qvn_guide_get_genre
@@ -70,6 +70,7 @@ qvn_teletext_index_get
 qvn_teletext_index_sequence
 qvn_teletext_index_subcode
 qvn_teletext_page_cell
+qvn_teletext_page_cells
 qvn_teletext_page_destroy
 qvn_teletext_page_info
 qvn_teletext_subscription_destroy

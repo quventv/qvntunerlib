@@ -420,6 +420,11 @@ enum {
 #define QVN_TELETEXT_ROWS 25
 /// @brief The columns of a teletext page.
 #define QVN_TELETEXT_COLUMNS 40
+/// @brief The cells of a teletext page, row by row.
+#define QVN_TELETEXT_CELLS (QVN_TELETEXT_ROWS * QVN_TELETEXT_COLUMNS)
+/// @brief Makes the address of a teletext page from its magazine, from 1 to 8, and its page number, from 0x00 to 0xFF.
+/// @details `QVN_TELETEXT_ADDRESS(1, 0x00)` is page 100 and `QVN_TELETEXT_ADDRESS(8, 0xA5)` is page 8a5. The expression has the type `uint32_t`.
+#define QVN_TELETEXT_ADDRESS(magazine, page) ((((uint32_t)(magazine)) << 8) | ((uint32_t)(page)))
 /// @brief The most carriers one call of `qvn_session_start_scan_carriers` takes.
 #define QVN_SCAN_MOST_CARRIERS 64
 /// @brief The longest a wait of a teletext call lasts, in milliseconds; a longer one is cut to it.
@@ -447,7 +452,7 @@ typedef struct qvn_signal qvn_signal;
 /// @brief The plans a scan may ask with what is known of each, a snapshot that owns their texts.
 typedef struct qvn_plans qvn_plans;
 /// @brief The events of the guide in a window of time, a snapshot that owns their texts.
-typedef struct qvn_events qvn_events;
+typedef struct qvn_guide_events qvn_guide_events;
 /// @brief The teletext pages a channel has sent, a snapshot.
 typedef struct qvn_teletext_index qvn_teletext_index;
 /// @brief One decoded teletext page, a snapshot.
@@ -1188,12 +1193,12 @@ QVN_API void qvn_plans_destroy(qvn_plans* plans);
 /// @param out Receives the snapshot, or null on failure.
 /// @return `QVN_STATUS_OK` also for a channel the guide holds nothing for, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_INVALID_GUIDE_WINDOW`,
 /// `QVN_STATUS_TUNER_FAILED` when an internal fault stopped the reading, or a failure of this boundary.
-[[nodiscard]] QVN_API qvn_status qvn_session_guide_window(const qvn_session* session, uint32_t channel, int64_t from, int64_t to, qvn_events** out);
+[[nodiscard]] QVN_API qvn_status qvn_session_guide_window(const qvn_session* session, uint32_t channel, int64_t from, int64_t to, qvn_guide_events** out);
 
 /// @brief Counts the events of a snapshot, ordered by start time.
 /// @param events The snapshot, or null.
 /// @return The count; zero for null.
-QVN_API uint64_t qvn_events_count(const qvn_events* events);
+QVN_API uint64_t qvn_guide_events_count(const qvn_guide_events* events);
 
 /// @brief Gets one event of a snapshot.
 /// @param events The snapshot.
@@ -1201,14 +1206,14 @@ QVN_API uint64_t qvn_events_count(const qvn_events* events);
 /// @param out The structure to fill; its `struct_size` is set by the caller.
 /// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a structure
 /// smaller than the first version.
-[[nodiscard]] QVN_API qvn_status qvn_events_get(const qvn_events* events, uint64_t index, qvn_guide_event* out);
+[[nodiscard]] QVN_API qvn_status qvn_guide_events_get(const qvn_guide_events* events, uint64_t index, qvn_guide_event* out);
 
 /// @brief Gets one genre of an event of a snapshot.
 /// @param events The snapshot.
 /// @param index The position of the event, from zero.
 /// @param genre The position of the genre, from zero, below `qvn_guide_event::genre_count`.
 /// @return The genre as the XMLTV guide writes it, borrowed from the snapshot, or null for a position the snapshot does not have.
-QVN_API const char* qvn_events_genre(const qvn_events* events, uint64_t index, uint32_t genre);
+QVN_API const char* qvn_guide_events_genre(const qvn_guide_events* events, uint64_t index, uint32_t genre);
 
 /// @brief Gets one rating of an event of a snapshot.
 /// @param events The snapshot.
@@ -1216,11 +1221,11 @@ QVN_API const char* qvn_events_genre(const qvn_events* events, uint64_t index, u
 /// @param rating The position of the rating, from zero, below `qvn_guide_event::rating_count`.
 /// @param out The structure to fill; its `struct_size` is set by the caller.
 /// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
-[[nodiscard]] QVN_API qvn_status qvn_events_rating(const qvn_events* events, uint64_t index, uint32_t rating, qvn_guide_rating* out);
+[[nodiscard]] QVN_API qvn_status qvn_guide_events_rating(const qvn_guide_events* events, uint64_t index, uint32_t rating, qvn_guide_rating* out);
 
 /// @brief Destroys a snapshot of events; the texts it gave are no longer valid.
 /// @param events The snapshot, or null.
-QVN_API void qvn_events_destroy(qvn_events* events);
+QVN_API void qvn_guide_events_destroy(qvn_guide_events* events);
 
 /// @brief Reads the identity of a service from its text, `<onid>.<tsid>.<sid>`, each number in decimal from 0 to 65535.
 /// @param text The text.
@@ -1314,6 +1319,15 @@ QVN_API void qvn_teletext_index_destroy(qvn_teletext_index* index);
 /// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a cell the page does not have or a structure smaller
 /// than the first version.
 [[nodiscard]] QVN_API qvn_status qvn_teletext_page_cell(const qvn_teletext_page* page, uint32_t row, uint32_t column, qvn_teletext_cell* out);
+
+/// @brief Gets every cell of a page in one call, row by row.
+/// @details The cells are `QVN_TELETEXT_CELLS`, `QVN_TELETEXT_COLUMNS` to a row. The elements of the array are `out[0].struct_size` bytes apart,
+/// a size the caller sets, as for any structure; the library fills no more of an element than that size holds.
+/// @param page The snapshot.
+/// @param out The array to fill.
+/// @param capacity The number of elements `out` holds, at least `QVN_TELETEXT_CELLS`.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a capacity below `QVN_TELETEXT_CELLS` or a `struct_size` smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_teletext_page_cells(const qvn_teletext_page* page, qvn_teletext_cell* out, uint64_t capacity);
 
 /// @brief Destroys a snapshot of a page.
 /// @param page The snapshot, or null.
