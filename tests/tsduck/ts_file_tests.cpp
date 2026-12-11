@@ -1,6 +1,7 @@
 #include "../support/scratch_path.hpp"
 #include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include <algorithm>
 #include <chrono>
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <future>
 #include <map>
+#include <memory>
 #include <random>
 #include <string>
 #include <stdexcept>
@@ -16,6 +18,7 @@
 
 #include "adapters/tsduck/ts_file_reception.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "tsDuckContext.h"
 #include "tsNIT.h"
 #include "tsOneShotPacketizer.h"
@@ -38,6 +41,12 @@ namespace {
 using Bytes = std::vector<std::uint8_t>;
 
 const TerrestrialMultiplex any_carrier(Frequency::from_hertz(474'000'000).value(), 8'000'000u, std::nullopt);
+
+/// @brief Makes the port of a case that reads no diagnostics.
+std::shared_ptr<qvn::application::Diagnostics> silent_port()
+{
+    return std::make_shared<qvn::application::SilentDiagnostics>();
+}
 
 /// @brief Owns a temporary recording for one case.
 class Recording final {
@@ -166,7 +175,7 @@ TEST_CASE("A recording lists the services it describes, numbered as its network 
 {
     const Bytes numbers = under(eacem, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
     const Recording recording(described_multiplex(numbers), "numbered");
-    TsFileTuner tuner(recording.path());
+    TsFileTuner tuner(recording.path(), silent_port());
 
     REQUIRE(tuner.tune(any_carrier, nullptr).has_value());
     const auto services = tuner.read_services();
@@ -186,7 +195,7 @@ TEST_CASE("Channel numbers belong to the original network as well as the transpo
     const Bytes own = under(eacem, {0x83, 0x04, 0x06, 0x0F, 0xFC, 0x01});
     const Bytes other = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0xFC, 0x07, 0x06, 0x10, 0xFC, 0x08});
     const Recording recording(described_multiplex(own, other), "other-network-lcn");
-    const auto services = TsFileTuner(recording.path()).read_services();
+    const auto services = TsFileTuner(recording.path(), silent_port()).read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 2);
     REQUIRE((*services)[0].lcn);
@@ -201,8 +210,8 @@ TEST_CASE("A descriptor 0x83 under another private data specifier or with no spe
     const Recording other(described_multiplex(foreign), "foreign-specifier");
     const Recording none(described_multiplex(bare), "no-specifier");
 
-    const auto foreign_services = TsFileTuner(other.path()).read_services();
-    const auto bare_services = TsFileTuner(none.path()).read_services();
+    const auto foreign_services = TsFileTuner(other.path(), silent_port()).read_services();
+    const auto bare_services = TsFileTuner(none.path(), silent_port()).read_services();
 
     REQUIRE(foreign_services);
     REQUIRE(bare_services);
@@ -217,7 +226,7 @@ TEST_CASE("A service the network marks as not visible gets no number from its en
     const Bytes hidden = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0x7C, 0x01, 0x06, 0x10, 0xFC, 0x02});
     const Recording recording(described_multiplex(hidden), "hidden-lcn");
 
-    const auto services = TsFileTuner(recording.path()).read_services();
+    const auto services = TsFileTuner(recording.path(), silent_port()).read_services();
 
     REQUIRE(services);
     REQUIRE(services->size() == 2);
@@ -230,7 +239,7 @@ TEST_CASE("A recording with no network table still lists its services, unnumbere
 {
     const Recording recording(described_multiplex({}), "unnumbered");
 
-    const auto services = TsFileTuner(recording.path()).read_services();
+    const auto services = TsFileTuner(recording.path(), silent_port()).read_services();
 
     REQUIRE(services.has_value());
     REQUIRE(services->size() == 2);
@@ -245,12 +254,39 @@ TEST_CASE("A file that is missing, too short, no transport stream or without tab
     fill(bare, 3);
     const Recording silent(bare, "silent");
 
-    CHECK(TsFileTuner("qvn-no-such.ts").tune(any_carrier, nullptr).error() == TunerError::gone);
-    CHECK(TsFileTuner("qvn-no-such.ts").read_services().error() == TunerError::gone);
-    CHECK(TsFileTuner(words.path()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
-    CHECK(TsFileTuner(brief.path()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
-    CHECK(TsFileTuner(silent.path()).tune(any_carrier, nullptr).has_value());
-    CHECK(TsFileTuner(silent.path()).read_services().error() == TunerError::no_signal);
+    CHECK(TsFileTuner("qvn-no-such.ts", silent_port()).tune(any_carrier, nullptr).error() == TunerError::gone);
+    CHECK(TsFileTuner("qvn-no-such.ts", silent_port()).read_services().error() == TunerError::gone);
+    CHECK(TsFileTuner(words.path(), silent_port()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
+    CHECK(TsFileTuner(brief.path(), silent_port()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
+    CHECK(TsFileTuner(silent.path(), silent_port()).tune(any_carrier, nullptr).has_value());
+    CHECK(TsFileTuner(silent.path(), silent_port()).read_services().error() == TunerError::no_signal);
+}
+
+TEST_CASE("A recording whose packets carry no service table says so once, and a described or empty one says nothing", "[tsduck][file]")
+{
+    Bytes bare;
+    fill(bare, 3);
+    const Recording silent(bare, "untabled");
+    const Recording described(described_multiplex({}), "tabled");
+    const Recording empty(Bytes(100, 0x47), "packetless");
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+
+    TsFileTuner untabled(silent.path(), diagnostics);
+    const auto refused = untabled.read_services();
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == TunerError::no_signal);
+    CHECK(untabled.last_failure() == "tuner.no_service_table");
+    CHECK(diagnostics->count(qvn::application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
+    CHECK(diagnostics->count(qvn::application::DiagnosticLevel::warning) == 1);
+
+    TsFileTuner tabled(described.path(), diagnostics);
+    CHECK(tabled.read_services());
+    CHECK(tabled.last_failure().empty());
+    TsFileTuner packetless(empty.path(), diagnostics);
+    CHECK(packetless.read_services().error() == TunerError::no_signal);
+    CHECK(packetless.last_failure().empty());
+    CHECK(diagnostics->count(qvn::application::DiagnosticLevel::warning) == 1);
+    CHECK_THROWS_AS(TsFileTuner(silent.path(), nullptr), std::invalid_argument);
 }
 
 TEST_CASE("The pace comes from two clock references of one stream, else the fallback", "[tsduck][file]")
@@ -379,7 +415,7 @@ TEST_CASE("Duplicate broadcast channel numbers resolve identically for both serv
 {
     const Bytes duplicate = under(eacem, {0x83, 0x08, 0x06, 0x0F, 0xFC, 0x01, 0x06, 0x10, 0xFC, 0x01});
     const Recording recording(described_multiplex(duplicate), "duplicate-lcn");
-    TsFileTuner tuner(recording.path());
+    TsFileTuner tuner(recording.path(), silent_port());
     REQUIRE(tuner.tune(any_carrier, nullptr));
     auto services = tuner.read_services();
     REQUIRE(services);

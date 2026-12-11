@@ -39,7 +39,7 @@ TsFileBackend::TsFileBackend(application::BackendRequest request) : request_(std
 std::unique_ptr<application::Tuner> TsFileBackend::tuner(std::size_t index) const
 {
     if (index != 0) { throw std::out_of_range("TSDuck tuner index"); }
-    return std::make_unique<TsFileTuner>(request_.source);
+    return std::make_unique<TsFileTuner>(request_.source, request_.diagnostics);
 }
 
 std::unique_ptr<application::ReceptionFactory> TsFileBackend::reception(const application::ReceptionParts& parts) const

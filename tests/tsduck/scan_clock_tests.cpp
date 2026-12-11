@@ -2,6 +2,7 @@
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "application/scan_job.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "tsDuckContext.h"
 #include "tsOneShotPacketizer.h"
 #include "tsSDT.h"
@@ -56,7 +57,8 @@ struct Script {
 /// @brief Replays TS data and changes the injected clock on the first interruption.
 class ClockTuner final : public application::Tuner {
 public:
-    ClockTuner(const std::filesystem::path& path, Script& script) : file_(path), script_(script) {}
+    ClockTuner(const std::filesystem::path& path, Script& script)
+        : file_(path, std::make_shared<application::SilentDiagnostics>()), script_(script) {}
     std::expected<void, application::TunerError> tune(const domain::Multiplex& carrier, application::ScanSignalObserver* observer) override
     {
         if (carrier.frequency().hertz() == 498000000) { ++script_.first; }

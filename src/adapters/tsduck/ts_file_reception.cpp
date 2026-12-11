@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <stdexcept>
@@ -12,6 +13,7 @@
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_service_filter.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "tsTSPacket.h"
 
 namespace qvn::adapters {
@@ -80,7 +82,8 @@ std::uint64_t TsFileMultiplexStream::pace_of(std::span<const std::uint8_t> packe
 std::expected<void, application::TunerError> TsFileMultiplexStream::start(const domain::Multiplex& multiplex)
 {
     stop();
-    if (const auto locked = TsFileTuner(recording_).tune(multiplex, nullptr); !locked) {
+    // Only the lock is asked: no service read can warn.
+    if (const auto locked = TsFileTuner(recording_, std::make_shared<application::SilentDiagnostics>()).tune(multiplex, nullptr); !locked) {
         return locked;
     }
 
