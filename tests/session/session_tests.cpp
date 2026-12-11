@@ -1162,7 +1162,7 @@ TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and not
     CHECK(state->diagnostics->last_message("session.chosen_carriers").find("2 chosen carriers") != std::string::npos);
     CHECK(state->diagnostics->count(DiagnosticLevel::warning, "session.chosen_carriers_refused") == 0);
     CHECK(state->diagnostics->count(DiagnosticLevel::error) == 0);
-    // A carrier is a frequency and no personal datum, yet no line names one.
+    // No line names a carrier, which is no personal datum.
     CHECK(state->diagnostics->last_message("session.chosen_carriers").find("546000000") == std::string::npos);
     REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
 }

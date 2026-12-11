@@ -61,7 +61,8 @@ TEST_CASE("Packets that hold no service read as no signal, and an impossible req
 
 namespace {
 
-std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity);
+/// @brief Makes the packet of an event that carries a title and the running status the broadcaster states, which is `running` unless told.
+std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity, uint8_t running_status = 4);
 
 } // namespace
 
@@ -250,12 +251,12 @@ std::array<uint8_t, 188> described_service(std::vector<uint8_t> name)
     return raw_section(0x11, std::move(section));
 }
 
-std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity)
+std::array<uint8_t, 188> announced_event(uint16_t service, std::vector<uint8_t> title, uint8_t continuity, uint8_t running_status)
 {
     const auto size = static_cast<uint8_t>(title.size());
     std::vector<uint8_t> section{0x4E, 0, 0, static_cast<uint8_t>(service >> 8), static_cast<uint8_t>(service),
         0xC1, 0, 0, 0, 0xCB, 0x21, 0x7C, 0, 0x4E, 0x12, 0x34, 0x9E, 0x8B,
-        0x01, 0x02, 0x03, 0x01, 0, 0, 0x80, static_cast<uint8_t>(7 + size),
+        0x01, 0x02, 0x03, 0x01, 0, 0, static_cast<uint8_t>(running_status << 5), static_cast<uint8_t>(7 + size),
         0x4D, static_cast<uint8_t>(5 + size), 'i', 't', 'a', size};
     section.insert(section.end(), title.begin(), title.end());
     section.push_back(0);
@@ -820,12 +821,31 @@ TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][a
     auto* reader = qvn_td_event_reader_create(&counts, [](void* raw, const qvn_td_event*) noexcept { ++*static_cast<Counts*>(raw)->events; });
     REQUIRE(reader);
     REQUIRE(qvn_td_event_reader_set_details_cb(reader, &counts, [](void* raw, const qvn_td_event_details*) noexcept { ++*static_cast<Counts*>(raw)->details; }) == QVN_TD_OK);
-    const auto packet = announced_event(1551, {'T', 'V'}, 0);
+    // A running status of zero is "undefined": the broadcaster states nothing beyond the title.
+    const auto packet = announced_event(1551, {'T', 'V'}, 0, 0);
 
     CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
 
     CHECK(events == 1);
     CHECK(details == 0);
+    qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("An event whose broadcaster states a running status sends it as a detail even with nothing else", "[tsduck][abi]")
+{
+    std::vector<unsigned> states;
+    auto* reader = qvn_td_event_reader_create(&states, [](void*, const qvn_td_event*) noexcept {});
+    REQUIRE(reader);
+    REQUIRE(qvn_td_event_reader_set_details_cb(reader, &states, [](void* raw, const qvn_td_event_details* sent) noexcept {
+        static_cast<std::vector<unsigned>*>(raw)->push_back(sent->running_status);
+    }) == QVN_TD_OK);
+
+    for (const uint8_t status : {uint8_t{1}, uint8_t{4}, uint8_t{5}}) {
+        const auto packet = announced_event(static_cast<uint16_t>(1551 + status), {'T', 'V'}, status, status);
+        CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
+    }
+
+    CHECK(states == std::vector<unsigned>{1, 4, 5});
     qvn_td_event_reader_destroy(reader);
 }
 

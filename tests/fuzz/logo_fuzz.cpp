@@ -31,7 +31,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     using qvn::application::LogoKinds;
     const auto bytes = std::as_bytes(std::span(data, size));
     const auto kind = LogoKinds::of(bytes);
-    // A signature cut short never names a format the whole image does not name.
+    // A cut signature never names another format than the whole.
     for (std::size_t length = 0; length <= std::min<std::size_t>(size, 16); ++length) {
         if (const auto prefix = LogoKinds::of(bytes.first(length)); prefix && prefix != kind) { std::abort(); }
     }
@@ -44,7 +44,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             (*kind == LogoKind::webp && begins(bytes, riff) && begins(bytes.subspan(8), webp));
         if (!signed_as || LogoKinds::from_extension(LogoKinds::extension_of(*kind)) != kind || LogoKinds::media_type_of(*kind).empty()) { std::abort(); }
     }
-    // The archive keeps an image the format and the size allow, whole, and refuses any other with the refusal that names why.
+    // The archive keeps a valid image whole or refuses it.
     qvn::application::LogoArchive archive(std::make_unique<qvn::application::MemoryLogoStorage>(), std::make_shared<qvn::application::SilentDiagnostics>());
     const qvn::domain::ServiceIdentity service{1, 2, qvn::domain::ServiceId(3)};
     const auto stored = archive.set(service, bytes);

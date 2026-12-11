@@ -157,12 +157,14 @@ std::expected<PlanDescription, BandPlanError> description_of(std::string_view na
         if (description.title.size() > PlanDescription::longest_title || !std::ranges::all_of(description.title, plain)) { return std::unexpected(BandPlanError::syntax); }
     }
     if (auto countries = options.take("countries")) {
-        while (!countries->empty()) {
+        // A trailing comma leaves an empty code, which is refused.
+        for (bool more = true; more;) {
             const auto end = std::min(countries->find(','), countries->size());
             const auto code = countries->substr(0, end);
             const bool valid = code.size() == 2 && std::ranges::all_of(code, [](char each) { return each >= 'A' && each <= 'Z'; });
             if (!valid || description.countries.size() == PlanDescription::most_countries) { return std::unexpected(BandPlanError::syntax); }
             description.countries.emplace_back(code);
+            more = end < countries->size();
             countries->remove_prefix(std::min(end + 1, countries->size()));
         }
         std::ranges::sort(description.countries);

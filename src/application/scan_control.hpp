@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/carrier_plan.hpp"
@@ -107,7 +108,7 @@ enum class ScanOrigin {
 
 /// @brief Gets the code of an origin in the documents of the native interface.
 /// @param origin The origin.
-/// @return The code, with static storage; `unknown` for a value this version does not name.
+/// @return The code, with static storage.
 [[nodiscard]] constexpr std::string_view code_of(ScanOrigin origin) noexcept
 {
     switch (origin) {
@@ -116,7 +117,7 @@ enum class ScanOrigin {
     case ScanOrigin::named_plan: return "plan";
     case ScanOrigin::chosen_carriers: return "carriers";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Says what a scan was asked to visit.

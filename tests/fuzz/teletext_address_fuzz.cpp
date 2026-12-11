@@ -14,7 +14,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (const auto address = TeletextAddress::from_label(text)) {
         const auto label = address->label();
         const std::string_view written(label.data(), label.size());
-        // A label is three characters, the magazine from 1 to 8 and the page in lowercase hexadecimal, and it reads back.
+        // A label has three characters and reads back.
         if (written.size() != 3 || address->magazine() < 1 || address->magazine() > 8 || text.size() != 3) { std::abort(); }
         for (const char each : written.substr(1)) {
             if (!((each >= '0' && each <= '9') || (each >= 'a' && each <= 'f'))) { std::abort(); }

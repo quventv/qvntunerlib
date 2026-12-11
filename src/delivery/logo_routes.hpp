@@ -42,8 +42,16 @@ public:
     static void refuse_oversized(httplib::Response& response);
 
 private:
+    [[nodiscard]] std::optional<domain::ServiceIdentity> service_of(const httplib::Request& request, httplib::Response& response) const;
+    [[nodiscard]] bool permits(const httplib::Request& request, httplib::Response& response) const;
+    void fail(httplib::Response& response, application::LogoError error) const;
+    void serve(const httplib::Request& request, httplib::Response& response) const;
+    void keep(const httplib::Request& request, httplib::Response& response) const;
+    void drop(const httplib::Request& request, httplib::Response& response) const;
+
     const application::LineupSource& lineup_;
     application::LogoCatalogue& logos_;
+    std::optional<TokenGate> gate_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 

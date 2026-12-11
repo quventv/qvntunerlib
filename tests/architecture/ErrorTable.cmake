@@ -1,4 +1,4 @@
-# Refuses a table of error codes that is not the list of values of Error, the constants of the C header and the codes of code_of.
+# Refuses a code table that is not the Error list.
 # Arguments: ERROR_HEADER, C_HEADER, TABLE (the document that holds the table).
 cmake_minimum_required(VERSION 3.31)
 
@@ -11,10 +11,11 @@ foreach(entry IN LISTS listed)
     string(REGEX REPLACE "^[\r\n \t]+|,[ \t\r\n]*$" "" name "${entry}")
     list(APPEND names "${name}")
 endforeach()
-string(REGEX MATCHALL "case Error::[a-z0-9_]+: return \"[^\"]+\";" coded "${error_text}")
+# The match stops before the semicolon, which splits a list.
+string(REGEX MATCHALL "case Error::[a-z0-9_]+: return \"[^\"]+\"" coded "${error_text}")
 set(codes)
 foreach(entry IN LISTS coded)
-    string(REGEX REPLACE "^case Error::([a-z0-9_]+): return \"([^\"]+)\";$" "\\1=\\2" pair "${entry}")
+    string(REGEX REPLACE "^case Error::([a-z0-9_]+): return \"([^\"]+)\"$" "\\1=\\2" pair "${entry}")
     list(APPEND codes "${pair}")
 endforeach()
 file(STRINGS "${C_HEADER}" constants REGEX "QVN_STATUS_[A-Z0-9_]+ = -?[0-9]+")

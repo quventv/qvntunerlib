@@ -85,7 +85,7 @@ TEST_CASE("Inventory distinguishes an empty device list from enumeration and met
     const auto broken = thrown.list();
     REQUIRE_FALSE(broken);
     CHECK(broken.error() == application::TunerError::failed);
-    CHECK_THROWS_AS(adapters::TsduckDeviceInventory(platform, {}), std::invalid_argument);
+    CHECK_THROWS_AS(adapters::TsduckDeviceInventory(platform, adapters::TsduckDeviceInventory::Reader{}), std::invalid_argument);
 }
 
 TEST_CASE("Identical driver names select their own platform paths and ambiguous paths are refused", "[tsduck][inventory]")

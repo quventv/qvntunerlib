@@ -150,7 +150,7 @@ std::expected<StoredLogo, LogoError> LogoArchive::get(const domain::ServiceIdent
         }
         return std::unexpected(image.error());
     }
-    // The version is kept while the image keeps its size: the archive is the only writer of its storage.
+    // The version stays while the size does.
     if (found->second.version.empty() || found->second.size != image->size()) {
         found->second.size = image->size();
         found->second.version = version_of(*image);
