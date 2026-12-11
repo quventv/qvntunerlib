@@ -700,7 +700,12 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
     for (const auto system : (**description).systems) {
         received.emplace_back(application::code_of(system));
     }
-    return std::optional<application::TunerDevice>(application::TunerDevice{(**description).name, "", std::move(received)});
+    application::TunerDevice device{(**description).name, "", std::move(received)};
+    if (const auto& capabilities = (**description).capabilities) {
+        device.vendor_id = capabilities->vendor_id;
+        device.product_id = capabilities->product_id;
+    }
+    return std::optional<application::TunerDevice>(std::move(device));
 }
 
 std::expected<std::optional<BridgeDescription>, TunerError> UsbHostSession::describe()

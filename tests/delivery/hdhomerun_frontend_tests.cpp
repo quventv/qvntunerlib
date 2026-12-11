@@ -203,7 +203,7 @@ TEST_CASE("An unknown path and a write to a document are refused", "[delivery][f
     REQUIRE(unknown);
     CHECK(unknown->status == 404);
     REQUIRE(written);
-    CHECK(written->status >= 400);
+    CHECK(written->status == 413);
 }
 
 TEST_CASE("A second start is refused, a busy port is named, and stop is safe twice", "[delivery][frontend]")

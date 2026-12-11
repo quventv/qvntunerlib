@@ -32,11 +32,9 @@ private:
 
 UsbHostBackend::UsbHostBackend(application::BackendRequest request) : request_(std::move(request))
 {
-#if defined(_WIN32)
     if (request_.source.empty()) {
-        request_.diagnostics->info(site, "The USB bridge has no Windows device without a configured socket.");
+        request_.diagnostics->info(site, "The USB bridge has no device without a configured socket.");
     }
-#endif
     if (!request_.decoding) {
         request_.diagnostics->warning(site, "The build has no multiplex decoder for USB bridge reception.");
     }

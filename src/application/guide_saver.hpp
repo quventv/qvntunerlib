@@ -35,7 +35,11 @@ public:
     GuideSaver& operator=(const GuideSaver&) = delete;
 
 private:
+    /// @brief Saves once, then at every interval, and once more when stopped.
+    /// @param stop Ends the loop.
     void run(const std::stop_token& stop);
+
+    /// @brief Saves the checkpoint; a fault is written to the diagnostics and not thrown.
     void save() noexcept;
 
     GuideCheckpoint& checkpoint_;

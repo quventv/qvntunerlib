@@ -299,3 +299,20 @@ TEST_CASE("A SAT>IP backend built with no multiplex decoder says so once and sti
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "satip.backend") == 1);
     CHECK(backend.tuner(0) != nullptr);
 }
+
+TEST_CASE("A server that states no session timeout is kept alive at the pace RFC 2326 gives it, not every second", "[satip][wire]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    server.omit_session_timeout(true);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
+    REQUIRE(session.start(carrier));
+
+    std::this_thread::sleep_for(1500ms);
+    REQUIRE(session.signal());
+
+    const auto requests = server.requests();
+    CHECK(std::ranges::count_if(requests, [](const auto& line) { return line.starts_with("OPTIONS "); }) == 0);
+}

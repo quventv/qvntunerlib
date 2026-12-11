@@ -153,7 +153,7 @@ std::vector<NumberedService> channels_of(const nlohmann::json& stated)
 
 } // namespace
 
-TEST_CASE("The shared cases state this build's version this build's version of the interface and its health", "[delivery][api][contract]")
+TEST_CASE("The shared cases state this build's version of the interface and its health", "[delivery][api][contract]")
 {
     const auto shared = cases();
     std::atomic<std::uint64_t> log_failures{0};
