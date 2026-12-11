@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Changed
+- Package the macOS tuner driver qvnusbdvb 0.2.3, which names its socket and its firmware files without their folders in its log and refuses a firmware folder it cannot search with its usage and status 2.
+
 ## [1.0.0] - 2026-12-11
 
 First stable release; the code is that of 0.9.9-rc04 with the fix for carriers that give no service table.
