@@ -9,6 +9,7 @@
 #include "session/fault_boundary.hpp"
 #include "session/recording_lease_state.hpp"
 #include "session/session_state.hpp"
+#include "session/value_mapping.hpp"
 
 namespace qvntuner {
 
