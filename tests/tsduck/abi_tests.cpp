@@ -821,7 +821,7 @@ TEST_CASE("An event with nothing beyond its title sends no details", "[tsduck][a
     auto* reader = qvn_td_event_reader_create(&counts, [](void* raw, const qvn_td_event*) noexcept { ++*static_cast<Counts*>(raw)->events; });
     REQUIRE(reader);
     REQUIRE(qvn_td_event_reader_set_details_cb(reader, &counts, [](void* raw, const qvn_td_event_details*) noexcept { ++*static_cast<Counts*>(raw)->details; }) == QVN_TD_OK);
-    // A running status of zero is "undefined": the broadcaster states nothing beyond the title.
+    // Status zero is undefined: nothing beyond the title.
     const auto packet = announced_event(1551, {'T', 'V'}, 0, 0);
 
     CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
