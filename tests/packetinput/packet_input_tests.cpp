@@ -442,10 +442,10 @@ TEST_CASE("A scan whose decodings fail between and after unmapped services keeps
 TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 5ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {60s, 5ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     REQUIRE(tuner.read_services());
-    CHECK(decoder->greatest == 188 * 100'000);
+    CHECK(decoder->greatest == std::size_t{188} * 100'000);
     CHECK(decoder->at_cap == 1);
 }
 

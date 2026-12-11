@@ -1,5 +1,6 @@
 # Every ctest of the macOS build leaves multicast out.
-file(STRINGS "${SCRIPT}" lines REGEX "(^|[ \t])ctest[ \t]")
+# A comment that names ctest is no call.
+file(STRINGS "${SCRIPT}" lines REGEX "^[^#]*(^|[ \t])ctest[ \t]")
 if(NOT lines)
     message(FATAL_ERROR "No ctest call in ${SCRIPT}.")
 endif()
