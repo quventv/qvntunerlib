@@ -152,7 +152,7 @@ void qvn_teletext_page_destroy(qvn_teletext_page* page)
 qvn_status qvn_session_teletext_subscribe(qvn_session* session, uint32_t channel, uint32_t feed, uint32_t cue_address,
     qvn_teletext_function callback, void* user, qvn_teletext_subscription** out)
 {
-    if (!Arguments().all(session, callback, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    if (!Arguments().all(session, out) || callback == nullptr) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
     qvntuner::TeletextFeed asked = qvntuner::TeletextPageChanges{};
     if (feed == QVN_TELETEXT_FEED_CUES) {

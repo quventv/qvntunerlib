@@ -12,6 +12,7 @@ add_library(qvn_session STATIC
     scan_pause.cpp
     scan_request.cpp
     session.cpp
+    teletext_address.cpp
     teletext_events.cpp
     session_access.cpp
     session_state.cpp

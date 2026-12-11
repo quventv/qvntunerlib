@@ -9,6 +9,7 @@ qvn_add_tests(qvn_cabi_tests
         snapshot_tests.cpp
         status_tests.cpp
         stream_entries_tests.cpp
+        teletext_entries_tests.cpp
         $<TARGET_OBJECTS:qvn_cabi_objects>
     LIBS qvn::host_library qvn::host_backends qvn::host_persistence qvn::simulated)
 target_include_directories(qvn_cabi_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
