@@ -248,7 +248,7 @@ std::expected<std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::
 {
     std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>> carriers;
     carriers.reserve(entries.size());
-    const MultiplexKeyReader reader;
+    MultiplexKeyReader reader;
     for (const auto& entry : entries) {
         const auto parsed = CarrierGrammar::parse(entry);
         if (!parsed) { return std::unexpected(parsed.error()); }
