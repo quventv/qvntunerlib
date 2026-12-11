@@ -8,6 +8,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -479,6 +480,37 @@ std::optional<bool> flag_of(const Json& owner, const char* key)
     return found->get<bool>();
 }
 
+/// @brief Reads a number that fits a byte.
+/// @param value The JSON value.
+/// @return The number; nothing when the value is no whole number from 0 to 255.
+std::optional<std::uint8_t> byte_of(const Json& value)
+{
+    if (!value.is_number_unsigned() || value.get<std::uint64_t>() > 255) { return std::nullopt; }
+    return static_cast<std::uint8_t>(value.get<std::uint64_t>());
+}
+
+/// @brief Reads where the device is plugged in and the serial number it states.
+/// @param usb The `usb` member of the capabilities.
+/// @param capabilities Receives what is read; a member that is not well formed is left out.
+void placement_of(const Json& usb, BridgeCapabilities& capabilities)
+{
+    constexpr std::size_t deepest = 7;
+    if (const auto bus = usb.find("bus"); bus != usb.end()) { capabilities.bus = byte_of(*bus); }
+    if (const auto ports = usb.find("port_path"); ports != usb.end() && ports->is_array() && ports->size() <= deepest) {
+        for (const Json& port : *ports) {
+            const auto number = byte_of(port);
+            if (!number) {
+                capabilities.port_path.clear();
+                break;
+            }
+            capabilities.port_path.push_back(*number);
+        }
+    }
+    if (const auto serial = usb.find("serial"); serial != usb.end() && serial->is_string() && !serial->get_ref<const std::string&>().empty()) {
+        capabilities.serial = serial->get<std::string>();
+    }
+}
+
 /// @brief Reads what the frontend says of itself.
 /// @param message Message from the bridge.
 /// @return The capabilities; nothing when not told.
@@ -490,6 +522,7 @@ std::optional<BridgeCapabilities> capabilities_of(const Json& message)
     if (const auto usb = found->find("usb"); usb != found->end() && usb->is_object()) {
         capabilities.vendor_id = identifier_of(*usb, "vendor");
         capabilities.product_id = identifier_of(*usb, "product");
+        placement_of(*usb, capabilities);
     }
     if (const auto driver = found->find("driver"); driver != found->end() && driver->is_string()) {
         capabilities.driver = driver->get<std::string>();
@@ -689,6 +722,18 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     return std::unexpected(TunerError::failed);
 }
 
+std::string usb_identity_of(const BridgeCapabilities& capabilities)
+{
+    if (capabilities.serial) { return "usb:" + *capabilities.serial; }
+    if (!capabilities.bus || capabilities.port_path.empty()) { return {}; }
+    std::string identity = "usb:" + std::to_string(*capabilities.bus) + "-";
+    for (const std::uint8_t port : capabilities.port_path) {
+        identity += std::to_string(port) + ".";
+    }
+    identity.pop_back();
+    return identity;
+}
+
 std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
     const auto description = describe();
@@ -704,6 +749,7 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
     if (const auto& capabilities = (**description).capabilities) {
         device.vendor_id = capabilities->vendor_id;
         device.product_id = capabilities->product_id;
+        device.identity = usb_identity_of(*capabilities);
     }
     return std::optional<application::TunerDevice>(std::move(device));
 }

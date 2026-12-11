@@ -494,7 +494,7 @@ TEST_CASE("The USB inventory says a device is on USB with its identifiers, and t
         fake.send(control, std::string(greeting));
         static_cast<void>(fake.line(control));
         fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\",\"DVBC\"],\"state\":\"idle\","
-                           "\"capabilities\":{\"usb\":{\"vendor\":\"2040\",\"product\":\"8268\"},\"driver\":\"si2168\","
+                           "\"capabilities\":{\"usb\":{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,3],\"serial\":\"0014248576\"},\"driver\":\"si2168\","
                            "\"frequency_hz\":{\"min\":48000000,\"max\":870000000},\"symbol_rate\":null,\"multiple_plp\":true,\"fec_auto\":true}}\n");
         fake.close(control);
     });
@@ -508,9 +508,44 @@ TEST_CASE("The USB inventory says a device is on USB with its identifiers, and t
     CHECK(listed->front().link == application::DeviceLink::usb);
     CHECK(listed->front().vendor_id == std::uint16_t{0x2040});
     CHECK(listed->front().product_id == std::uint16_t{0x8268});
+    CHECK(listed->front().identity == "usb:0014248576");
     CHECK(inventory->device_of_tuner(0, *listed) == std::optional<std::size_t>{0});
     CHECK_FALSE(inventory->device_of_tuner(1, *listed));
     CHECK_FALSE(inventory->device_of_tuner(0, std::span<const application::TunerDevice>{}));
+}
+
+TEST_CASE("The USB identity is the serial number, else the bus and the ports, else nothing, and a member that is not well formed is left out")
+{
+    const std::array<std::string_view, 6> usb_members{
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,3],\"serial\":null}",
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,3],\"serial\":\"A1B2\"}",
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":1,\"port_path\":null,\"serial\":null}",
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":2,\"port_path\":[1,300],\"serial\":\"\"}",
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":\"2\",\"port_path\":[1,3],\"serial\":7}",
+        "{\"vendor\":\"2040\",\"product\":\"8268\",\"bus\":3,\"port_path\":[1,2,3,4,5,6,7,8],\"serial\":null}"};
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        for (const std::string_view usb : usb_members) {
+            const auto control = fake.accept();
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(greeting));
+            static_cast<void>(fake.line(control));
+            fake.send(control, "{\"id\":1,\"ok\":true,\"name\":\"Demodulator\",\"delivery_systems\":[\"DVBT\"],\"state\":\"idle\",\"capabilities\":{\"usb\":" + std::string(usb) + "}}\n");
+            fake.close(control);
+        }
+    });
+    const adapters::UsbHostBackend backend(application::BackendRequest{std::make_shared<application::SilentDiagnostics>(), peer.path(), 500ms});
+    std::vector<std::string> identities;
+    for (std::size_t each = 0; each < usb_members.size(); ++each) {
+        const auto listed = backend.inventory()->list();
+        REQUIRE(listed);
+        REQUIRE(listed->size() == 1);
+        identities.push_back(listed->front().identity);
+    }
+    peer.join();
+
+    CHECK(identities == std::vector<std::string>{"usb:2-1.3", "usb:A1B2", "", "", "", ""});
 }
 
 TEST_CASE("USB inventory distinguishes an absent device from a bridge protocol refusal")
