@@ -72,7 +72,7 @@ void TeletextCallbackSink::deliver(const qvntuner::TeletextEvent& event) noexcep
     std::visit(Filling(record), event.body);
     std::unique_ptr<const char*[]> lines;
     if (const auto* cue = std::get_if<qvntuner::TeletextCueShown>(&event.body)) {
-        // A list of lines that cannot be made is not given in pieces: the event is not delivered.
+        // Lines that cannot be made drop the event.
         lines.reset(new (std::nothrow) const char*[cue->lines.size() + 1]);
         if (!lines) { return; }
         for (std::size_t at = 0; at < cue->lines.size(); ++at) { lines[at] = cue->lines[at].c_str(); }
