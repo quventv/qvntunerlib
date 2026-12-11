@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "application/carrier_grammar.hpp"
 #include "application/carrier_plan.hpp"
 #include "application/diagnostics.hpp"
 #include "application/channel_numbering.hpp"
@@ -63,10 +64,23 @@ struct qvntuner::Session::State {
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_named_scan(std::string_view name);
 
-    /// @brief Starts a scan and maps the reason it did not start; the one step both starts end with.
+    /// @brief Starts the scan of carriers a caller chose, each its own group in the order given, which never resumes one.
+    /// @param carriers The checked carriers.
+    /// @return Nothing once under way, or the reason it did not start.
+    [[nodiscard]] std::expected<void, Error> start_chosen_carriers(const ChosenCarriers& carriers);
+
+    /// @brief A plan a scan is started over and what the request that chose it named.
+    struct ChosenPlan {
+        /// @brief The plan, already made.
+        std::shared_ptr<const qvn::application::CarrierPlan> plan;
+        /// @brief What the request named.
+        qvn::application::ScanSource source;
+    };
+
+    /// @brief Starts a scan and maps the reason it did not start; the one step every start ends with.
     /// @param chosen The plan to scan, already made, or nothing for the configured one.
     /// @return Nothing once under way, or the reason it did not start.
-    [[nodiscard]] std::expected<void, Error> start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen);
+    [[nodiscard]] std::expected<void, Error> start_scan(std::optional<ChosenPlan> chosen);
 
     /// @brief Starts a refresh of the guide and maps the reason it did not start.
     /// @return Nothing once under way, or the reason it did not start.
@@ -84,6 +98,7 @@ struct qvntuner::Session::State {
     std::unique_ptr<qvn::application::RecordingLeaseIds> ids;
     std::shared_ptr<const qvn::application::BandPlanRegistry> plans;
     std::shared_ptr<const qvn::application::CarrierPlan> default_plan;
+    std::chrono::milliseconds lock_wait;
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
     std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
     qvn::application::Lineup lineup;

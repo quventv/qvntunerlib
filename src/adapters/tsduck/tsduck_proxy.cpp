@@ -388,20 +388,29 @@ void report_attached(std::size_t services, const Attached& attached, const Descr
         SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.", attached.described, services, attached.mapped);
         if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
         if (output.last_refusal) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused description failed on its {}.", code_of(*output.last_refusal)); }
-        if (attached.described != 0 && attached.mapped == 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); }
     });
+}
+
+/// @brief Warns that the whole read of a multiplex gave services and the programme map of none.
+/// @param attached What was attached to the services of the read.
+void report_unmapped(const Attached& attached)
+{
+    if (attached.described == 0 || attached.mapped != 0) { return; }
+    bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); });
 }
 
 // A refused description leaves the plain service list.
 template <DescriptionCall Call>
-void attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
+Attached attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
 {
     auto output = read_descriptions(call);
     if (!output) {
         bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service descriptions could not be read: {}.", diagnostic()); });
-        return;
+        return {};
     }
-    report_attached(services.size(), attach(services, output->read), *output);
+    const auto attached = attach(services, output->read);
+    report_attached(services.size(), attached, *output);
+    return attached;
 }
 /// @brief Puts an event of the bridge into the guide store, with the details that came just before it.
 /// @param parts The store and the clock.
@@ -506,9 +515,9 @@ public:
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
         if (!services) { report_refusal("service read", services.error()); return services; }
-        attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        report_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
             return bridge().describe_services(handle_.get(), context, callback);
-        }, [&] { return bridge().diagnostic(handle_.get()); });
+        }, [&] { return bridge().diagnostic(handle_.get()); }));
         return services;
     }
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override

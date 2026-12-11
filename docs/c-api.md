@@ -12,7 +12,7 @@ The build makes the shared library when `QVN_C_ABI` is on, which is the default:
 
 ## Statuses
 
-Every function that can fail returns a `qvn_status`. Zero is success. A positive value is a refusal of the library and equals one plus the value of the matching `Error` of the C++ interface, so the two share one table; `qvn_status_code` gives the text the HTTP interface writes for it, such as `tuner.busy`. Three negative values belong to the boundary: `QVN_STATUS_INVALID_ARGUMENT` for a null pointer, a small structure or a small buffer, `QVN_STATUS_OUT_OF_MEMORY`, and `QVN_STATUS_INTERNAL_FAULT` for an exception the library does not name, which it writes to the log of the session. No exception crosses the boundary.
+Every function that can fail returns a `qvn_status`. Zero is success. A positive value is a refusal of the library and equals one plus the value of the matching `Error` of the C++ interface, so the two share one table; `qvn_status_code` gives the text the HTTP interface writes for it, such as `tuner.busy`. Three negative values belong to the boundary: `QVN_STATUS_INVALID_ARGUMENT` for a null pointer, a small structure or a small buffer, `QVN_STATUS_OUT_OF_MEMORY`, and `QVN_STATUS_INTERNAL_FAULT` for an exception the library does not name, which it writes to the log of the session. No exception crosses the boundary. `QVN_STATUS_TUNER_FAILED` also says an internal fault of the session or of the archive of logos, not only a tuner that failed: the name is older than its later uses and is never renamed within a major.
 
 ## Handles and texts
 
@@ -33,3 +33,19 @@ The function a caller gives in `qvn_options::log_function` is called from thread
 ## Reading a stream
 
 `qvn_stream_read` takes a buffer of at least `QVN_TRANSPORT_PACKET_SIZE` bytes and a wait in milliseconds. It writes whole transport packets whenever the buffer holds that many, and keeps what does not fit for the next read. The `end` it returns is `QVN_STREAM_OPEN` while the stream may give more, `QVN_STREAM_IDLE` when nothing arrived within the wait, and a final end otherwise.
+
+## Plans, chosen carriers and the identity of a channel
+
+`qvn_session_plans_info` gives a snapshot of the plans, read with `qvn_plans_count`, `qvn_plans_get`, `qvn_plans_country` and `qvn_plans_system`. `qvn_carrier_parse` checks a carrier in the grammar of `--carrier` and gives its full spelling, `qvn_session_start_scan_carriers` starts a scan of one to `QVN_SCAN_MOST_CARRIERS` carriers, and `qvn_scan_status` carries the `origin` and the `plan` of the last scan. `qvn_channel_identity_parse`, `qvn_session_find_channel` and `qvn_session_open_channel_by_identity` find and open a channel by its original network, transport stream and service; `qvn_session_find_channel` gives a snapshot of one channel, read as any other.
+
+## Logos
+
+`qvn_session_logo_get` gives a snapshot of the logo of a service, described by `qvn_logo_get_info` with its format, its size, its media type, its version and the bytes, which stay valid until `qvn_logo_destroy`. `qvn_session_logo_set` reads the format from the first bytes of the image and refuses a format other than PNG, JPEG and WebP with `QVN_STATUS_LOGO_UNSUPPORTED` and a full archive with `QVN_STATUS_LOGO_STORE_FULL`; `qvn_session_logo_remove` removes the logo. `qvn_channel` carries `has_logo`, `logo_format`, `logo_size` and `logo_version` at its end.
+
+## The guide of a window
+
+`qvn_session_guide_window` gives a snapshot of the events of one channel in a window of at most fourteen days, read with `qvn_guide_events_count`, `qvn_guide_events_get`, `qvn_guide_events_genre` and `qvn_guide_events_rating`. `qvn_guide_event` gains `running_status`, `series_crid` and `episode_crid` at its end, and so does `qvn_scan_status` its `origin` and `plan`; a program built with the first header keeps working, as the section on structures says.
+
+## Teletext
+
+`qvn_session_teletext_index` and `qvn_session_teletext_page` give the snapshots of what a channel has sent and of one page, read with `qvn_teletext_index_*`, `qvn_teletext_page_info`, `qvn_teletext_page_cell` and, for the 1,000 cells in one call, `qvn_teletext_page_cells`; an address is the magazine times 256 plus the page number, so `0x100` is page 100, and `QVN_TELETEXT_ADDRESS(magazine, page)` makes it. `qvn_session_teletext_subscribe` follows a channel with a function: it is called from a thread of the library, one event at a time and in order, with no lock of the session held, so it may call the library and may destroy its own subscription, which takes effect when it returns. A subscription that falls behind by more than 64 events loses the oldest and is told with `QVN_TELETEXT_EVENT_MISSED`; `QVN_TELETEXT_EVENT_ENDED` is the last event. `qvn_teletext_subscription_destroy` from another thread waits for the delivery in progress, and the function is not called again once it returns.

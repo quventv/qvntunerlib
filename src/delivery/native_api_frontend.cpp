@@ -8,6 +8,7 @@
 #include <thread>
 #include <utility>
 
+#include "application/carrier_grammar.hpp"
 #include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
 #include "delivery/json_text.hpp"
@@ -49,8 +50,10 @@ std::string described(const application::ScanStatus& status)
     }
     preview += ']';
     const auto resumed = status.resumed_from ? std::to_string(*status.resumed_from) : "null";
-    return std::format(R"({{"running":{},"asked":{},"total":{},"services":{},"outcome":"{}","resumedFrom":{},"issues":{},"band":{},"preview":{},"generation":{}}})",
-        status.running, status.asked, status.total, status.services, application::code_of(status.outcome), resumed, issues, band, preview, status.generation);
+    const auto plan = status.source.plan.empty() ? std::string(JsonText::null) : JsonText().quoted(status.source.plan);
+    return std::format(R"({{"running":{},"asked":{},"total":{},"services":{},"outcome":"{}","resumedFrom":{},"issues":{},"band":{},"preview":{},"generation":{},"origin":"{}","plan":{}}})",
+        status.running, status.asked, status.total, status.services, application::code_of(status.outcome), resumed, issues, band, preview, status.generation,
+        application::code_of(status.source.origin), plan);
 }
 
 std::string usb_id(std::optional<std::uint16_t> id)
@@ -71,6 +74,36 @@ int status_of(application::ScanStartError error) noexcept
         return httplib::StatusCode::ServiceUnavailable_503;
     }
     return httplib::StatusCode::ServiceUnavailable_503;
+}
+
+/// @brief The plan a request chose and what it named, or the refusal that answers it.
+struct ChosenPlan {
+    std::shared_ptr<const application::CarrierPlan> plan;
+    application::ScanSource source;
+};
+
+/// @brief Why a request named no plan.
+struct PlanRefusal {
+    int status;
+    std::string_view code;
+};
+
+int status_of(application::BandPlanError error) noexcept;
+
+/// @brief Makes the plan a request named, or the plan of the carriers it listed.
+/// @param asked The body, which is not the configured plan.
+/// @param registry The plan table.
+/// @return The plan with its source, or the refusal.
+std::expected<ChosenPlan, PlanRefusal> chosen_plan(const ScanBody& asked, const application::BandPlanRegistry& registry)
+{
+    if (const auto* named = std::get_if<NamedScanBody>(&asked)) {
+        auto made = registry.make(named->plan);
+        if (!made) { return std::unexpected(PlanRefusal{status_of(made.error()), application::code_of(made.error())}); }
+        return ChosenPlan{std::move(*made), application::ScanSource{application::ScanOrigin::named_plan, named->plan}};
+    }
+    auto carriers = application::ExplicitCarrierPlan::choose(std::get<CarrierScanBody>(asked).carriers);
+    if (!carriers) { return std::unexpected(PlanRefusal{httplib::StatusCode::BadRequest_400, "scan.invalid_carrier"}); }
+    return ChosenPlan{std::make_shared<const application::ExplicitCarrierPlan>(std::move(*carriers)), application::ScanSource{application::ScanOrigin::chosen_carriers, {}}};
 }
 
 int status_of(application::BandPlanError error) noexcept
@@ -290,7 +323,7 @@ void NativeApiFrontend::serve_scan_started(const httplib::Request& request, http
     if (!permits_scan(request, response)) {
         return;
     }
-    const auto asked = ScanRequestDocuments().plan(request.body);
+    const auto asked = ScanRequestDocuments().request(request.body);
     if (!asked) {
         diagnostics().debug("native.scan_refused", "A scan request was refused: {}.", code_of(asked.error()));
         JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, code_of(asked.error()));
@@ -310,26 +343,25 @@ void NativeApiFrontend::serve_scan_stopped(const httplib::Request& request, http
     scans_.control().request_stop();
     response.status = httplib::StatusCode::NoContent_204;
 }
-bool NativeApiFrontend::start_scan(const std::optional<std::string>& plan, httplib::Response& response) const
+bool NativeApiFrontend::start_scan(const ScanBody& asked, httplib::Response& response) const
 {
     std::expected<void, application::ScanStartError> started;
-    if (!plan) {
+    if (std::holds_alternative<ConfiguredScanBody>(asked)) {
         started = scans_.control().start();
     } else {
         const auto& choice = scans_.choice();
         if (!choice) {
-            diagnostics().debug("native.scan_plan_unavailable", "A scan of a named plan was asked of a device that cannot choose one.");
+            diagnostics().debug("native.scan_plan_unavailable", "A scan of a named plan or of carriers was asked of a device that cannot choose one.");
             JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "scan.plan_unavailable");
             return false;
         }
-        const auto made = choice->registry.make(*plan);
-        if (!made) {
-            diagnostics().debug("native.scan_plan_refused", "A scan plan was refused: {}.", application::code_of(made.error()));
-            JsonReply(response).refuse(status_of(made.error()), application::code_of(made.error()));
+        const auto chosen = chosen_plan(asked, choice->registry);
+        if (!chosen) {
+            diagnostics().debug("native.scan_plan_refused", "A scan request was refused: {}.", chosen.error().code);
+            JsonReply(response).refuse(chosen.error().status, chosen.error().code);
             return false;
         }
-
-        started = choice->control.start(*made);
+        started = choice->control.start(chosen->plan, chosen->source);
     }
     if (started) { return true; }
     diagnostics().info("native.scan_not_started", "A scan was not started: {}.", application::code_of(started.error()));

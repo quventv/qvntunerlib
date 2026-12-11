@@ -18,6 +18,7 @@
 #include "delivery/delivery_frontend.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/scan_desk.hpp"
+#include "delivery/scan_request_documents.hpp"
 
 namespace qvn::delivery {
 
@@ -82,10 +83,10 @@ private:
     void serve_scan_stopped(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] bool permits_scan(const httplib::Request& request, httplib::Response& response) const;
     /// @brief Starts the scan a request asks for, or writes why it was not started.
-    /// @param plan The plan the request names, or nothing for the configured one.
+    /// @param asked What the body of the request asks the scan to visit.
     /// @param response The answer; written only on a refusal.
     /// @return `true` if a scan is under way.
-    [[nodiscard]] bool start_scan(const std::optional<std::string>& plan, httplib::Response& response) const;
+    [[nodiscard]] bool start_scan(const ScanBody& asked, httplib::Response& response) const;
     [[nodiscard]] std::string signal_document() const;
 
     const application::GuideSource& guide_;

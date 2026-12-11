@@ -39,6 +39,22 @@ enum class MultiplexDelivery {
     return "unknown";
 }
 
+/// @brief Gets the name of a delivery system as a person writes it.
+/// @param delivery The delivery system.
+/// @return `DVB-T`, `DVB-T2`, `DVB-C`, `DVB-S`, `DVB-S2` or `ATSC`, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view display_name_of(MultiplexDelivery delivery) noexcept
+{
+    switch (delivery) {
+    case MultiplexDelivery::dvb_t: return "DVB-T";
+    case MultiplexDelivery::dvb_t2: return "DVB-T2";
+    case MultiplexDelivery::dvb_c: return "DVB-C";
+    case MultiplexDelivery::dvb_s: return "DVB-S";
+    case MultiplexDelivery::dvb_s2: return "DVB-S2";
+    case MultiplexDelivery::atsc: return "ATSC";
+    }
+    return "unknown";
+}
+
 /// @brief Identifies the exact carrier a tuner locks to for sharing.
 struct MultiplexKey {
     /// @brief Carrier frequency.

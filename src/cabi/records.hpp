@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "qvntuner/guide.hpp"
+#include "qvntuner/scan_request.hpp"
 #include "qvntuner/qvntuner.h"
 #include "qvntuner/service.hpp"
 #include "qvntuner/types.hpp"
@@ -30,6 +31,11 @@ public:
     /// @param status The status.
     /// @return The record.
     [[nodiscard]] qvn_scan_status of(const qvntuner::ScanStatus& status) const;
+
+    /// @brief Maps a plan of the plan table.
+    /// @param plan The plan.
+    /// @return The record.
+    [[nodiscard]] qvn_plan_info of(const qvntuner::PlanInfo& plan) const;
 
     /// @brief Maps a carrier group of a scan.
     /// @param band The group.

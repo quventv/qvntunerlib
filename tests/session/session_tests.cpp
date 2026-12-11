@@ -6,10 +6,12 @@
 #include <span>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include "qvntuner/session.hpp"
 
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
@@ -934,3 +936,13 @@ TEST_CASE("The generation of the snapshot is the one the session reports as soon
     CHECK(session.channels().size() == 1);
     CHECK_FALSE(session.scan_status().running);
 }
+
+// Each form of start_scan resolves to exactly one overload; an ambiguous call is no valid expression.
+static_assert(requires(Session& session) { session.start_scan(); });
+static_assert(requires(Session& session) { session.start_scan(std::nullopt); });
+static_assert(requires(Session& session) { session.start_scan("uk"); });
+static_assert(requires(Session& session) { session.start_scan(std::string_view("uk")); });
+static_assert(requires(Session& session) { session.start_scan(qvntuner::ConfiguredPlan{}); });
+static_assert(requires(Session& session) { session.start_scan(qvntuner::NamedPlan{"uk"}); });
+static_assert(requires(Session& session, const qvntuner::ScanRequest& request) { session.start_scan(request); });
+static_assert(!std::is_convertible_v<const char*, qvntuner::ScanRequest>, "A text names a plan only through the overload that takes a name.");

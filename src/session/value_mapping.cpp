@@ -62,6 +62,13 @@ private:
 
 } // namespace
 
+qvntuner::PlanInfo ValueMapping::of(const application::PlanSummary& summary, std::chrono::milliseconds lock_wait) const
+{
+    qvntuner::PlanInfo info{summary.name, summary.description.title, summary.description.countries, {}, summary.groups, summary.worst_case(lock_wait)};
+    for (const auto delivery : summary.deliveries) { info.systems.emplace_back(application::display_name_of(delivery)); }
+    return info;
+}
+
 qvntuner::Channel ValueMapping::of(const application::Channel& channel) const
 {
     const auto& service = channel.numbered.service;
@@ -245,7 +252,21 @@ qvntuner::ScanStatus ValueMapping::of(const application::ScanStatus& status) con
     for (const auto& entry : status.band) { mapped.band.push_back({entry.frequency.hertz(), entry.channels}); }
     mapped.preview = status.preview;
     mapped.generation = status.generation;
+    mapped.origin = of(status.source.origin);
+    mapped.plan = status.source.plan;
     return mapped;
+}
+
+qvntuner::ScanOrigin ValueMapping::of(application::ScanOrigin origin) const noexcept
+{
+    using application::ScanOrigin;
+    switch (origin) {
+    case ScanOrigin::none: return qvntuner::ScanOrigin::none;
+    case ScanOrigin::configured_plan: return qvntuner::ScanOrigin::configured_plan;
+    case ScanOrigin::named_plan: return qvntuner::ScanOrigin::named_plan;
+    case ScanOrigin::chosen_carriers: return qvntuner::ScanOrigin::chosen_carriers;
+    }
+    std::unreachable();
 }
 
 qvntuner::SignalMeasure::Unit ValueMapping::of(application::SignalUnit unit) const noexcept

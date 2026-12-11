@@ -136,6 +136,21 @@ qvn_scan_status Records::of(const qvntuner::ScanStatus& status) const
     record.services = status.services;
     record.resumed_from = status.resumed_from.value_or(0);
     record.generation = status.generation;
+    record.origin = ValueCodes().of(status.origin);
+    record.plan = status.plan.c_str();
+    return record;
+}
+
+qvn_plan_info Records::of(const qvntuner::PlanInfo& plan) const
+{
+    qvn_plan_info record{};
+    record.struct_size = sizeof(qvn_plan_info);
+    record.carriers = static_cast<uint32_t>(plan.carriers);
+    record.country_count = static_cast<uint32_t>(plan.countries.size());
+    record.system_count = static_cast<uint32_t>(plan.systems.size());
+    record.estimated_seconds = static_cast<uint64_t>(plan.estimated.count());
+    record.name = plan.name.c_str();
+    record.title = plan.title.c_str();
     return record;
 }
 

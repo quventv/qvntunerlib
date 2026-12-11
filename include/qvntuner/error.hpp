@@ -29,7 +29,7 @@ enum class Error {
     no_signal,
     /// @brief The tuner left, or the device was unplugged.
     tuner_gone,
-    /// @brief The tuner failed for a reason this version does not name.
+    /// @brief The tuner failed for a reason this version does not name, or the session or an archive it keeps met a fault: the name is older than the later uses.
     tuner_failed,
     /// @brief The carrier needs a physical layer pipe that the request did not name.
     plp_required,
@@ -63,6 +63,30 @@ enum class Error {
     guide_refresh_empty_lineup,
     /// @brief The thread of the guide refresh could not be created.
     guide_refresh_worker_unavailable,
+    /// @brief The channel exists and carries no teletext; a number the line-up does not hold is `unknown_channel`.
+    teletext_absent,
+    /// @brief As many channels are open for teletext as the session allows.
+    teletext_session_limit,
+    /// @brief Another request has been opening the teletext of the channel for longer than the open wait.
+    teletext_opening,
+    /// @brief As many teletext streams or waits are open as the server allows; only a server gives it.
+    teletext_busy,
+    /// @brief The channel has not sent the page, or the sub-code, that was asked for.
+    teletext_page_unknown,
+    /// @brief A carrier of a scan is not in the grammar of a carrier, repeats another or exceeds the limit of carriers.
+    invalid_carrier,
+    /// @brief The text that names a service is not three decimal numbers from 0 to 65535 separated by dots.
+    invalid_channel_identity,
+    /// @brief The window of the guide is empty, reversed or longer than fourteen days.
+    invalid_guide_window,
+    /// @brief The archive holds no logo for the service.
+    logo_absent,
+    /// @brief The image is empty or larger than `max_logo_bytes`.
+    logo_too_large,
+    /// @brief The image is not a PNG, a JPEG or a WebP, as its first bytes tell, or is damaged beyond its signature.
+    logo_unsupported,
+    /// @brief The archive holds `max_logos` logos for other services; a logo is removed to make room, and none is dropped in its place.
+    logo_store_full,
 };
 
 /// @brief Gets the stable code of an error.
@@ -98,6 +122,18 @@ enum class Error {
     case Error::guide_refresh_running: return "guide.refresh_running";
     case Error::guide_refresh_empty_lineup: return "guide.refresh_empty_lineup";
     case Error::guide_refresh_worker_unavailable: return "guide.refresh_worker_unavailable";
+    case Error::teletext_absent: return "teletext.absent";
+    case Error::teletext_session_limit: return "teletext.session_limit";
+    case Error::teletext_opening: return "teletext.opening";
+    case Error::teletext_busy: return "teletext.busy";
+    case Error::teletext_page_unknown: return "teletext.page_unknown";
+    case Error::invalid_carrier: return "scan.invalid_carrier";
+    case Error::invalid_channel_identity: return "channel.invalid_identity";
+    case Error::invalid_guide_window: return "guide.invalid_window";
+    case Error::logo_absent: return "logo.absent";
+    case Error::logo_too_large: return "logo.too_large";
+    case Error::logo_unsupported: return "logo.unsupported";
+    case Error::logo_store_full: return "logo.store_full";
     }
     return "error.unknown";
 }

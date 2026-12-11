@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "mostBytes": 262144,
+  "mostLogos": 2048,
+  "formats": [
+    {"name": "png", "signature": "89504e470d0a1a0a", "contentType": "image/png"},
+    {"name": "jpeg", "signature": "ffd8ff", "contentType": "image/jpeg"},
+    {"name": "webp", "signature": "52494646????????57454250", "contentType": "image/webp"}
+  ],
+  "refused": [
+    {"name": "svg named as a png", "bytes": "3c737667", "status": 415, "code": "logo.unsupported"},
+    {"name": "gif", "bytes": "474946383961", "status": 415, "code": "logo.unsupported"},
+    {"name": "riff that is not webp", "bytes": "52494646000000004156492000", "status": 415, "code": "logo.unsupported"},
+    {"name": "a png signature cut short", "bytes": "89504e47", "status": 415, "code": "logo.unsupported"},
+    {"name": "empty", "bytes": "", "status": 413, "code": "logo.too_large"},
+    {"name": "one byte over the limit", "pngWithSize": 262145, "status": 413, "code": "logo.too_large"},
+    {"name": "a declared length over the limit, refused before the body is read", "contentLength": 262145, "status": 413, "code": "logo.too_large"},
+    {"name": "the archive holds 2048 logos for other services", "storeSize": 2048, "status": 409, "code": "logo.store_full"}
+  ],
+  "channelDocument": {
+    "name": "a line-up entry with and without a logo",
+    "with": "\"logo\":{\"version\":\"0123456789abcdef0123456789abcdef\",\"contentType\":\"image/png\"}",
+    "without": "\"logo\":null"
+  },
+  "put": {"name": "an accepted image", "body": "{\"version\":\"0123456789abcdef0123456789abcdef\",\"contentType\":\"image/png\",\"size\":67}"},
+  "headers": {"contentType": "image/png", "etag": "\"0123456789abcdef0123456789abcdef\"", "cacheControl": "max-age=86400", "nosniff": "X-Content-Type-Options: nosniff", "ifNoneMatch": 304},
+  "routes": {
+    "refused": [
+      {"name": "no token configured", "method": "PUT", "status": 403, "code": "logo.disabled"},
+      {"name": "wrong token", "method": "PUT", "status": 401, "code": "token.invalid"},
+      {"name": "a channel that is no number", "method": "GET", "path": "/api/v1/channels/one/logo", "status": 400, "code": "channel.invalid"},
+      {"name": "a channel the line-up does not hold", "method": "GET", "path": "/api/v1/channels/999/logo", "status": 404, "code": "channel.unknown"},
+      {"name": "no logo for the channel", "method": "GET", "status": 404, "code": "logo.absent"}
+    ]
+  },
+  "archive": {"keyedBy": "onid.tsid.sid", "survivesScan": true, "replaceKeepsOneFilePerService": true}
+}

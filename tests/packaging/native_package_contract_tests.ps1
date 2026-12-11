@@ -442,6 +442,7 @@ try {
         Refuses {& $linuxGate} 'a Linux package built in the folder of the superuser' 'building machine'
         $root = '/home/builder/qvn'; $build = '/home/builder/qvn/build'
         [IO.File]::WriteAllBytes($containerFile, [Text.Encoding]::UTF8.GetBytes('/home/builder/qvn/src/host/main.cpp'))
+        # Only the needle /home/ names this path now that the tree and the build folder are no needle on Linux.
         Refuses {& $linuxGate} 'a Linux package built outside the container, under the folder of a person' 'building machine'
     }
     if ($IsWindows) {

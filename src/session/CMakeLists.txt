@@ -7,6 +7,7 @@ add_library(qvn_session STATIC
     recording_lease.cpp
     fault_boundary.cpp
     scan_pause.cpp
+    scan_request.cpp
     session.cpp
     session_access.cpp
     session_state.cpp

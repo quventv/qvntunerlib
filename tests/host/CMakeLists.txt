@@ -147,6 +147,12 @@ foreach(_builder IN ITEMS build-macos.sh build-linux-jammy.sh build-windows.ps1)
     set_tests_properties(qvn_${_name}_clears_a_kept_suffix PROPERTIES TIMEOUT 30)
 endforeach()
 
+if(QVN_HOST_BASH AND NOT WIN32)
+    add_test(NAME qvn_macos_build_passes_the_suffix COMMAND ${QVN_HOST_BASH} ${CMAKE_CURRENT_SOURCE_DIR}/macos_suffix_contract_tests.sh
+        ${PROJECT_SOURCE_DIR}/cmake/ci/build-macos.sh)
+    set_tests_properties(qvn_macos_build_passes_the_suffix PROPERTIES TIMEOUT 60)
+endif()
+
 if(APPLE)
     find_program(QVN_BASH bash)
     if(QVN_BASH)

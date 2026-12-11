@@ -2,8 +2,11 @@
 
 #include <functional>
 #include <optional>
+#include <string>
+#include <vector>
 #include <utility>
 
+#include "application/carrier_grammar.hpp"
 #include "session/backend_tuners.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
@@ -19,6 +22,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       ids(std::move(dependencies.ids).take()),
       plans(std::move(dependencies.plans).take()),
       default_plan(std::move(plan)),
+      lock_wait(options.lock_wait),
       probe(std::move(dependencies.probe)),
       satip_frontends(std::move(dependencies.satip_frontends)),
       sharing(backend->tuners(), options.lock_wait),
@@ -39,7 +43,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           .recordings = streams, .multiplexes = streams, .signal = signal, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
-          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures}
+          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait}
 {
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
@@ -56,14 +60,27 @@ std::expected<void, Error> Session::State::start_named_scan(std::string_view nam
         diagnostics->debug("session.scan", "A scan of a named plan was asked.");
         auto chosen = plans->make(name);
         if (!chosen) { return std::unexpected(qvn::session::ErrorMapping().of(chosen.error())); }
-        return start_scan(std::move(*chosen));
+        return start_scan(ChosenPlan{std::move(*chosen), qvn::application::ScanSource{qvn::application::ScanOrigin::named_plan, std::string(name)}});
     });
 }
 
-std::expected<void, Error> Session::State::start_scan(std::optional<std::shared_ptr<const qvn::application::CarrierPlan>> chosen)
+std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCarriers& carriers)
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
-        const auto started = chosen ? scans.start(std::move(*chosen)) : scans.start();
+        diagnostics->debug("session.scan", "A scan of {} chosen carriers was asked.", carriers.carriers().size());
+        std::vector<std::string> texts;
+        for (const auto& carrier : carriers.carriers()) { texts.push_back(carrier.text()); }
+        auto plan = qvn::application::ExplicitCarrierPlan::choose(texts);
+        if (!plan) { return std::unexpected(Error::invalid_carrier); }
+        return start_scan(ChosenPlan{std::make_shared<const qvn::application::ExplicitCarrierPlan>(std::move(*plan)),
+            qvn::application::ScanSource{qvn::application::ScanOrigin::chosen_carriers, {}}});
+    });
+}
+
+std::expected<void, Error> Session::State::start_scan(std::optional<ChosenPlan> chosen)
+{
+    return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
+        const auto started = chosen ? scans.start(std::move(chosen->plan), std::move(chosen->source)) : scans.start();
         if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
         return {};
     });

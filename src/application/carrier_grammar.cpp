@@ -4,6 +4,7 @@
 #include <array>
 #include <concepts>
 #include <cstdint>
+#include <format>
 #include <utility>
 
 #include "application/decimal_text.hpp"
@@ -151,7 +152,52 @@ public:
     }
 };
 
+/// @brief Writes each multiplex leaf in the full spelling of the grammar.
+class CarrierText final : public domain::MultiplexVisitor<std::string> {
+public:
+    /// @inheritdoc
+    std::string visit(const domain::TerrestrialMultiplex& mux) override
+    {
+        const bool second = mux.generation() == domain::TerrestrialGeneration::second;
+        auto text = std::format("{}:{}:{}", second ? "t2" : "t", mux.frequency().hertz(), mux.bandwidth_hertz());
+        if (mux.plp()) { text += std::format(":{}", static_cast<unsigned>(mux.plp()->value())); }
+        return text;
+    }
+
+    /// @inheritdoc
+    std::string visit(const domain::CableMultiplex& mux) override { return std::format("c:{}:{}", mux.frequency().hertz(), mux.symbol_rate()); }
+
+    /// @inheritdoc
+    std::string visit(const domain::SatelliteMultiplex& mux) override
+    {
+        return std::format("s:{}:{}:{}{}", mux.frequency().hertz(), letter_of(mux.polarisation()), mux.symbol_rate(),
+            mux.generation() == domain::SatelliteGeneration::second ? ":2" : "");
+    }
+
+    /// @inheritdoc
+    std::string visit(const domain::AtscMultiplex& mux) override { return std::format("a:{}", mux.frequency().hertz()); }
+
+private:
+    /// @brief Gets the letter the grammar writes for a polarisation.
+    [[nodiscard]] static char letter_of(domain::Polarisation polarisation) noexcept
+    {
+        switch (polarisation) {
+        case domain::Polarisation::horizontal: return 'h';
+        case domain::Polarisation::vertical: return 'v';
+        case domain::Polarisation::left: return 'l';
+        case domain::Polarisation::right: return 'r';
+        }
+        std::unreachable();
+    }
+};
+
 } // namespace
+
+std::string CarrierGrammar::text() const
+{
+    CarrierText writer;
+    return multiplex_->accept(writer);
+}
 
 std::expected<CarrierGrammar, CarrierError> CarrierGrammar::parse(std::string_view text)
 {
@@ -207,6 +253,24 @@ std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::parse(std:
             identities.push_back(identity);
             carriers.push_back(std::move(carrier));
         }
+    }
+    return ExplicitCarrierPlan(std::move(carriers));
+}
+
+std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::choose(std::span<const std::string> entries)
+{
+    if (entries.empty() || entries.size() > most) { return std::unexpected(CarrierError::count); }
+    std::vector<std::shared_ptr<const domain::Multiplex>> carriers;
+    std::vector<MultiplexKey> identities;
+    MultiplexKeyReader reader;
+    for (const auto& entry : entries) {
+        const auto parsed = CarrierGrammar::parse(entry);
+        if (!parsed) { return std::unexpected(parsed.error()); }
+        auto carrier = parsed->multiplex();
+        const auto identity = reader.read(*carrier);
+        if (std::ranges::find(identities, identity) != identities.end()) { return std::unexpected(CarrierError::duplicate); }
+        identities.push_back(identity);
+        carriers.push_back(std::move(carrier));
     }
     return ExplicitCarrierPlan(std::move(carriers));
 }

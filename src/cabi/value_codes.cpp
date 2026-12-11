@@ -10,12 +10,24 @@ using qvntuner::AudioCodec;
 using qvntuner::AudioPurpose;
 using qvntuner::GuideRefreshOutcome;
 using qvntuner::LineupOrigin;
+using qvntuner::ScanOrigin;
 using qvntuner::ScanOutcome;
 using qvntuner::ServiceKind;
 using qvntuner::StreamEnd;
 using qvntuner::SubtitleStyle;
 using qvntuner::TeletextPurpose;
 using qvntuner::VideoCodec;
+
+std::uint32_t ValueCodes::of(ScanOrigin origin) const noexcept
+{
+    switch (origin) {
+    case ScanOrigin::none: return QVN_SCAN_ORIGIN_NONE;
+    case ScanOrigin::configured_plan: return QVN_SCAN_ORIGIN_CONFIGURED_PLAN;
+    case ScanOrigin::named_plan: return QVN_SCAN_ORIGIN_NAMED_PLAN;
+    case ScanOrigin::chosen_carriers: return QVN_SCAN_ORIGIN_CHOSEN_CARRIERS;
+    }
+    std::unreachable();
+}
 
 std::uint32_t ValueCodes::of(ServiceKind kind) const noexcept
 {

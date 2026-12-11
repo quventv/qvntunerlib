@@ -83,7 +83,9 @@ public:
     [[nodiscard]] std::expected<void, ScanStartError> start() override;
 
     /// @inheritdoc
-    [[nodiscard]] std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan) override;
+    [[nodiscard]] std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan, ScanSource source) override;
+
+    using ScanPlanControl::start;
 
     /// @inheritdoc
     void request_stop() noexcept override;
@@ -97,7 +99,7 @@ private:
     /// @brief Starts a scan, or resumes an interrupted one when no plan is chosen.
     /// @param chosen The groups of a chosen plan, or none for the configured ones.
     /// @return Nothing once the scan is under way, or why it was not started.
-    [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen);
+    [[nodiscard]] std::expected<void, ScanStartError> begin(std::optional<std::vector<CarrierAlternatives>> chosen, ScanSource source);
 
     /// @brief Names whether a start begins a scan or resumes the interrupted one.
     enum class StartKind {
@@ -147,7 +149,7 @@ private:
     /// @brief Makes the status of the scan about to run.
     /// @param kind Whether the scan resumes the interrupted one.
     /// @param generation The generation reserved for it.
-    [[nodiscard]] ScanStatus status_of_start(StartKind kind, std::uint64_t generation) const;
+    [[nodiscard]] ScanStatus status_of_start(StartKind kind, std::uint64_t generation, ScanSource source) const;
 
     /// @brief Publishes the new status and starts the thread that scans.
     /// @param lease The tuner reserved for the scan.

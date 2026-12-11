@@ -66,15 +66,15 @@ std::vector<ScanBandEntry> ScanJob::make_band(std::span<const CarrierAlternative
 
 std::expected<void, ScanStartError> ScanJob::start()
 {
-    return begin(std::nullopt);
+    return begin(std::nullopt, ScanSource{ScanOrigin::configured_plan, {}});
 }
 
-std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const CarrierPlan> plan)
+std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const CarrierPlan> plan, ScanSource source)
 {
     if (!plan) { throw std::invalid_argument("Scan plan is null"); }
     auto groups = plan->groups();
     if (groups.empty()) { throw std::invalid_argument("Scan plan has no carrier group"); }
-    return begin(std::move(groups));
+    return begin(std::move(groups), std::move(source));
 }
 
 std::unexpected<ScanStartError> ScanJob::refuse(ScanStartError error)
@@ -112,7 +112,7 @@ ScanJob::StartKind ScanJob::select_plan(std::optional<std::vector<CarrierAlterna
     return StartKind::fresh;
 }
 
-ScanStatus ScanJob::status_of_start(StartKind kind, std::uint64_t generation) const
+ScanStatus ScanJob::status_of_start(StartKind kind, std::uint64_t generation, ScanSource source) const
 {
     const bool continuing = kind == StartKind::continued;
     return ScanStatus{
@@ -127,6 +127,7 @@ ScanStatus ScanJob::status_of_start(StartKind kind, std::uint64_t generation) co
         .preview = continuing ? status_.preview : std::vector<std::string>{},
         .generation = generation,
         .start_refusal = std::nullopt,
+        .source = continuing ? status_.source : std::move(source),
     };
 }
 
@@ -158,7 +159,7 @@ std::expected<void, ScanStartError> ScanJob::abandon_start(std::unique_lock<std:
     return failure;
 }
 
-std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<CarrierAlternatives>> chosen)
+std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<CarrierAlternatives>> chosen, ScanSource source)
 {
     std::unique_lock lock(mutex_);
     if (status_.running) { return refuse(ScanStartError::already_running); }
@@ -169,7 +170,7 @@ std::expected<void, ScanStartError> ScanJob::begin(std::optional<std::vector<Car
     std::optional<Previous> previous;
     try {
         const auto kind = select_plan(std::move(chosen), previous);
-        auto next = status_of_start(kind, *generation);
+        auto next = status_of_start(kind, *generation, std::move(source));
         launch(std::move(*lease), *generation, std::move(next));
     } catch (...) {
         return abandon_start(lock, previous, *generation);

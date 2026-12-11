@@ -26,6 +26,7 @@ add_library(qvn_delivery STATIC
     recording_lease_documents.cpp
     scan_request_documents.cpp
     service_documents.cpp
+    plan_routes.cpp
     service_routes.cpp
     server_sent_events.cpp
     teletext_documents.cpp
