@@ -1,6 +1,7 @@
 qvn_add_tests(qvn_cabi_tests
     SOURCES
         boundary_tests.cpp
+        callback_sink_tests.cpp
         catalog_entries_tests.cpp
         end_to_end_tests.cpp
         options_tests.cpp
