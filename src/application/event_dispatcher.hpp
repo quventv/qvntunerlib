@@ -361,6 +361,7 @@ public:
     /// than a template parameter, which would fix one filter type for every subscription. It is a copyable `std::function` and not a
     /// `std::move_only_function` because the library of Apple clang does not have the latter; a filter is a small value that a copy
     /// does not cost.
+    using Filter = std::function<bool(const TEvent&)>;
 
     /// @brief Makes a bus with no subscription.
     /// @param diagnostics Takes the lines about the bus; not null.
