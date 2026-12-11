@@ -5,6 +5,7 @@ add_library(qvn_application STATIC
     channel_grid.cpp
     channel_numbering.cpp
     device_passport.cpp
+    device_directory.cpp
     device_quirks.cpp
     device_roster.cpp
     device_selection.cpp
@@ -27,6 +28,7 @@ add_library(qvn_application STATIC
     scan_job.cpp
     scan_use_case.cpp
     sharing_guide_tuners.cpp
+    signal_probe.cpp
     teletext/data_unit_reader.cpp
     teletext/page_assembler.cpp
     teletext/lineup_teletext_pids.cpp
@@ -37,7 +39,8 @@ add_library(qvn_application STATIC
     teletext/teletext_decoder.cpp
     teletext/teletext_sessions.cpp
     topology_passport_probe.cpp
-    tuned_channel_streams.cpp)
+    tuned_channel_streams.cpp
+    tuner_usage.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(qvn_application PUBLIC qvn::domain)

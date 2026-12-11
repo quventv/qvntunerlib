@@ -10,6 +10,7 @@
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
 #include "application/device_inventory.hpp"
+#include "application/device_views.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/guide_source.hpp"
 #include "application/guide_store.hpp"
@@ -20,9 +21,12 @@
 #include "application/satip_frontend_factory.hpp"
 #include "application/scan_control.hpp"
 #include "application/signal_board.hpp"
+#include "application/signal_probe.hpp"
 #include "application/steady_clock.hpp"
 #include "application/tuner_backend.hpp"
+#include "application/tuner_usage.hpp"
 #include "application/wall_clock.hpp"
+#include "session/event_policy.hpp"
 
 namespace qvn::session {
 
@@ -74,6 +78,14 @@ struct Roles {
     application::GuideRefreshControl& guide_refresh;
     /// @brief Counts the lines the log failed to write; empty where they are not counted.
     const std::function<std::uint64_t()>& log_failures;
+    /// @brief The devices at positions that do not change, each with what it is doing.
+    const application::DeviceViews& device_views;
+    /// @brief What holds each tuner.
+    const application::TunerUsageSource& usage;
+    /// @brief Starts and stops the signal probe.
+    application::ProbeControl& probes;
+    /// @brief The bus the events of the session go through.
+    SessionEventBus& event_bus;
 };
 
 } // namespace qvn::session

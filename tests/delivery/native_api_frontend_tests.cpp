@@ -330,7 +330,7 @@ TEST_CASE("The devices are listed with what they receive, as the machine has the
     REQUIRE(none);
     CHECK(none->body == "[]");
     REQUIRE(two);
-    CHECK(two->body == R"([{"name":"Tuner \"A\"","detail":"usb\\1","systems":["DVB-T","DVB-T2"],"vendorId":null,"productId":null},{"name":"B","detail":"","systems":[],"vendorId":null,"productId":null}])");
+    CHECK(two->body == R"([{"name":"Tuner \"A\"","detail":"usb\\1","systems":["DVB-T","DVB-T2"],"vendorId":null,"productId":null,"state":"ready","connection":"unknown"},{"name":"B","detail":"","systems":[],"vendorId":null,"productId":null,"state":"ready","connection":"unknown"}])");
 }
 
 TEST_CASE("The HTTP frontend reports an internal provider failure without exposing its diagnostic text", "[delivery][api]")

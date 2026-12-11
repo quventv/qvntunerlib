@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "application/carrier_grammar.hpp"
 #include "application/guide_now.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
@@ -70,9 +71,10 @@ std::vector<std::string> Session::plans() const
     });
 }
 
-std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number)
+std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number, const OpenOptions& options)
 {
     QVN_EXPECTS(state_ != nullptr);
+    if (!options.selection.is_all()) { return std::unexpected(Error::invalid_component_selection); }
     return FaultBoundary(*state_->diagnostics).refusing("channel opening", Error::tuner_failed,
         [&] { return SessionAccess().stream_of(*this, state_->streams.open(number)); });
 }
@@ -87,9 +89,10 @@ std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t chann
     });
 }
 
-std::expected<ChannelStream, Error> Session::open_recording(const RecordingLease& lease)
+std::expected<ChannelStream, Error> Session::open_recording(const RecordingLease& lease, const OpenOptions& options)
 {
     QVN_EXPECTS(state_ != nullptr);
+    if (!options.selection.is_all()) { return std::unexpected(Error::invalid_component_selection); }
     return FaultBoundary(*state_->diagnostics).refusing("recording opening", Error::tuner_failed,
         [&] { return SessionAccess().stream_of(*this, state_->streams.open(lease.channel(), lease.id())); });
 }
@@ -154,7 +157,7 @@ std::vector<std::optional<SignalReading>> Session::signal() const
     readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
         readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
-            [&] { return ValueMapping().of(tuner, state_->signal.read(tuner)); }));
+            [&] { return ValueMapping().of(tuner, state_->probed.read(tuner)); }));
     }
     return readings;
 }
@@ -162,29 +165,100 @@ std::vector<std::optional<SignalReading>> Session::signal() const
 std::expected<std::vector<Device>, Error> Session::devices() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    const auto entries = state_->inventory_entries();
-    if (!entries) { return std::unexpected(entries.error()); }
-    return FaultBoundary(*state_->diagnostics).refusing("device listing", Error::tuner_failed, [&]() -> std::expected<std::vector<Device>, Error> {
-        std::vector<Device> devices;
-        devices.reserve(entries->size());
-        for (const auto& entry : *entries) { devices.push_back(ValueMapping().of(entry)); }
-        return devices;
-    });
+    return state_->device_list();
 }
 
 std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
 {
     QVN_EXPECTS(state_ != nullptr);
-    const auto entries = state_->inventory_entries();
-    if (!entries) { return std::unexpected(entries.error()); }
-    if (ordinal >= entries->size()) { return std::unexpected(Error::unknown_device); }
+    auto located = state_->directory.locate(ordinal);
+    if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
     return FaultBoundary(*state_->diagnostics).refusing("passport read", Error::tuner_failed, [&]() -> std::expected<Passport, Error> {
-        const auto read = probe->probe((*entries)[ordinal], ordinal);
+        const auto read = probe->probe(located->view.device, located->position);
         if (!read) { return std::unexpected(ErrorMapping().of(read.error())); }
-        return ValueMapping().of(*read);
+        const ValueMapping mapping;
+        auto shown = mapping.of(*read);
+        shown.ordinal = ordinal;
+        shown.state = mapping.of(located->view.status);
+        shown.connection = mapping.of(located->view.device.link);
+        return shown;
     });
 }
 
+std::expected<std::vector<RecordingLeaseInfo>, Error> Session::recording_leases() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    if (!state_->streams.available()) { return std::unexpected(Error::recording_disabled); }
+    return FaultBoundary(*state_->diagnostics).refusing("recording listing", Error::tuner_failed, [this]() -> std::expected<std::vector<RecordingLeaseInfo>, Error> {
+        std::vector<RecordingLeaseInfo> leases;
+        for (const auto& lease : state_->streams.list()) { leases.push_back(RecordingLeaseInfo{lease.id, lease.channel, lease.tuner}); }
+        return leases;
+    });
+}
+
+Health Session::health() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).falling_back("health read", Health{}, [this] {
+        Health health;
+        health.lineup = ValueMapping().of(state_->lineup.origin());
+        if (const auto refusal = state_->scans.status().start_refusal) { health.scan_refusal = ErrorMapping().of(*refusal); }
+        if (state_->log_failures) { health.log_failures = state_->log_failures(); }
+        return health;
+    });
+}
+
+std::vector<TunerOccupancy> Session::tuners() const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return state_->tuner_list();
+}
+
+std::expected<std::size_t, Error> Session::start_probe(const CarrierSpec& carrier)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("signal probe start", Error::tuner_failed, [&]() -> std::expected<std::size_t, Error> {
+        const auto grammar = qvn::application::CarrierGrammar::parse(carrier.text());
+        if (!grammar) { return std::unexpected(Error::invalid_carrier); }
+        const auto started = state_->probes.start(grammar->multiplex());
+        if (started) { return *started; }
+        switch (started.error()) {
+        case qvn::application::SignalProbe::Refusal::tuner_busy: return std::unexpected(Error::tuner_busy);
+        case qvn::application::SignalProbe::Refusal::thread_unavailable: return std::unexpected(Error::tuner_failed);
+        }
+        std::unreachable();
+    });
+}
+
+void Session::stop_probe()
+{
+    QVN_EXPECTS(state_ != nullptr);
+    // The call is noexcept.
+    state_->probes.stop();
+}
+
+std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    if (!sink || kinds.empty()) { return std::unexpected(Error::invalid_option); }
+    return FaultBoundary(*state_->diagnostics).refusing("events subscription", Error::tuner_failed, [&]() -> std::expected<Subscription, Error> {
+        auto filter = [kinds](const Event& event) {
+            const auto kind = kind_of(event.body);
+            return !kind || kinds.contains(*kind);
+        };
+        auto made = state_->event_bus.subscribe(std::make_shared<qvn::session::SinkReceiver>(std::move(sink)), std::move(filter));
+        if (!made) {
+            switch (made.error()) {
+            case qvn::application::SubscribeRefusal::full:
+            case qvn::application::SubscribeRefusal::closed:
+            case qvn::application::SubscribeRefusal::unavailable: return std::unexpected(Error::events_busy);
+            }
+            std::unreachable();
+        }
+        state_->watcher.wake();
+        return SessionAccess().subscription_of(std::move(*made));
+    });
+}
 } // namespace qvntuner

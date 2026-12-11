@@ -11,11 +11,14 @@
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/native_api_frontend.hpp"
+#include "delivery/probe_routes.hpp"
 #include "delivery/scan_desk.hpp"
 #include "delivery/service_routes.hpp"
+#include "delivery/tuner_routes.hpp"
 #include "domain/contract.hpp"
 #include "qvntuner/server.hpp"
 #include "server/announced_tuners.hpp"
+#include "server/event_routes.hpp"
 #include "server/frontend_refusal.hpp"
 #include "server/satip_service.hpp"
 #include "server/start_requirements.hpp"
@@ -27,17 +30,22 @@ namespace qvntuner {
 
 namespace {
 
-/// @brief Makes the groups of routes the native interface serves beside its own: the line-up, the guide and its refresh, the
-/// passports of the devices where the platform reads them, and the teletext. It is the one place the groups are composed.
+/// @brief Makes the groups of routes the native interface serves beside its own: the line-up, the guide and its refresh, the tuners,
+/// the signal probe, the events, the passports of the devices where the platform reads them, and the teletext. It is the one place
+/// the groups are composed.
 /// @param roles The roles of the session.
 /// @param teletext The teletext services, whose group is made once.
-qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles, qvn::server::TeletextServices& teletext)
+qvn::delivery::NativeApiFrontend::RouteGroups groups_of(const qvn::session::Roles& roles, qvn::server::TeletextServices& teletext,
+    const std::shared_ptr<qvn::server::EventRoutes>& events)
 {
     qvn::delivery::NativeApiFrontend::RouteGroups groups{
         std::make_shared<qvn::delivery::ServiceRoutes>(roles.lineup, roles.diagnostics),
         std::make_shared<qvn::delivery::GuideRoutes>(roles.lineup, roles.events, roles.network, roles.wall, roles.diagnostics),
-        std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics)};
-    if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.inventory, *roles.probe, roles.diagnostics)); }
+        std::make_shared<qvn::delivery::GuideRefreshRoutes>(roles.guide_refresh, roles.diagnostics),
+        std::make_shared<qvn::delivery::TunerRoutes>(roles.usage, roles.diagnostics),
+        std::make_shared<qvn::delivery::ProbeRoutes>(roles.probes, roles.diagnostics),
+        events};
+    if (roles.probe != nullptr) { groups.push_back(std::make_shared<qvn::delivery::DeviceRoutes>(roles.device_views, *roles.probe, roles.diagnostics)); }
     auto teletext_groups = teletext.routes();
     groups.insert(groups.end(), std::make_move_iterator(teletext_groups.begin()), std::make_move_iterator(teletext_groups.end()));
     return groups;
@@ -56,13 +64,20 @@ struct Server::State {
           roles(*held.roles),
           tuners(announced),
           teletext({roles.channels, roles.lineup, roles.clock, roles.diagnostics}),
+          events(std::make_shared<qvn::server::EventRoutes>(roles.event_bus, roles.diagnostics)),
           api(roles.guide, roles.lineup, qvn::delivery::ScanDesk(roles.scan_control, roles.scan_plans, roles.plans), roles.recordings, options.token,
-              roles.signal, roles.inventory, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, roles.log_failures,
-              groups_of(roles, teletext)),
+              roles.signal, roles.device_views, roles.diagnostics, qvn::delivery::NativeApiFrontend::default_signal_pace, roles.log_failures,
+              groups_of(roles, teletext, events)),
           hdhomerun(identity_of(roles, options), roles.lineup, roles.channels, roles.recordings, roles.scan_status, roles.diagnostics),
           satip(SatIpServiceMaker().make())
     {
     }
+
+    /// @brief Ends the streams of events first, so that stopping the frontend waits for no request.
+    ~State() { events->close(); }
+
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 
     /// @brief Starts every frontend the options ask for, each in a step of its own, and stops at the first that fails.
     std::expected<void, Error> bring_up(const ServerOptions& options)
@@ -106,6 +121,7 @@ struct Server::State {
     AnnouncedTuners tuners;
     // Before the frontend, so it is destroyed after it.
     qvn::server::TeletextServices teletext;
+    std::shared_ptr<qvn::server::EventRoutes> events;
     qvn::delivery::NativeApiFrontend api;
     qvn::delivery::HdHomeRunFrontend hdhomerun;
     std::unique_ptr<SatIpService> satip;

@@ -97,7 +97,18 @@ NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, cons
     std::shared_ptr<application::Diagnostics> diagnostics,
     std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
     : HttpDeliveryFrontend(std::move(diagnostics)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
-      devices_(devices), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
+      owned_views_(std::make_unique<application::InventoryViews>(devices)), views_(*owned_views_), signal_pace_(signal_pace),
+      log_failures_(std::move(log_failures)), groups_(std::move(groups))
+{
+    if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
+}
+
+NativeApiFrontend::NativeApiFrontend(const application::GuideSource& guide, const application::LineupSource& lineup,
+    ScanDesk scans, application::RecordingLeases& recordings, std::string token, const application::SignalReadings& signal, const application::DeviceViews& views,
+    std::shared_ptr<application::Diagnostics> diagnostics,
+    std::chrono::milliseconds signal_pace, LogFailures log_failures, RouteGroups groups)
+    : HttpDeliveryFrontend(std::move(diagnostics)), guide_(guide), lineup_(lineup), scans_(std::move(scans)), recordings_(recordings), token_(std::move(token)), signal_(signal),
+      views_(views), signal_pace_(signal_pace), log_failures_(std::move(log_failures)), groups_(std::move(groups))
 {
     if (std::ranges::any_of(groups_, [](const auto& group) { return !group; })) { throw std::invalid_argument("route group"); }
 }
@@ -182,8 +193,8 @@ void NativeApiFrontend::serve_lineup(httplib::Response& response) const
 
 void NativeApiFrontend::serve_devices(httplib::Response& response) const
 {
-    std::expected<std::vector<application::TunerDevice>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
-    try { devices = devices_.list(); }
+    std::expected<std::vector<application::DeviceView>, application::TunerError> devices = std::unexpected(application::TunerError::failed);
+    try { devices = views_.list(); }
     catch (...) { diagnostics().error("native.enumeration_failed", "Tuner enumeration could not complete: {}.", application::HandledException().text()); }
     if (!devices) {
         diagnostics().warning("native.inventory_failed", "Tuner inventory failed: {}.", application::code_of(devices.error()));
@@ -192,16 +203,18 @@ void NativeApiFrontend::serve_devices(httplib::Response& response) const
     }
     diagnostics().debug("native.tuners_listed", "{} tuners were listed.", devices->size());
     std::string document = "[";
-    for (const application::TunerDevice& device : *devices) {
+    for (const application::DeviceView& view : *devices) {
         if (document.size() > 1) {
             document += ',';
         }
+        const application::TunerDevice& device = view.device;
         std::string systems;
         for (const std::string& system : device.systems) {
             systems += (systems.empty() ? "" : ",") + JsonText().quoted(system);
         }
-        document += std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{}}})", JsonText().quoted(device.name),
-            JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id));
+        document += std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{},"state":"{}","connection":"{}"}})", JsonText().quoted(device.name),
+            JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id), application::code_of(view.status),
+            application::code_of(device.link));
     }
     document += ']';
     JsonReply(response).document(document);
@@ -365,8 +378,9 @@ std::string NativeApiFrontend::signal_document() const
             document += ',';
         }
         const auto reading = signal_.read(tuner);
-        document += reading ? std::format(R"({{"tuner":{},"open":true,"locked":{},"strength":{},"noiseRatio":{},"quality":{}}})", tuner,
-                                  reading->locked, measure(reading->strength), measure(reading->noise_ratio), measure(reading->quality, true))
+        document += reading ? std::format(R"({{"tuner":{},"open":true,"locked":{},"strength":{},"noiseRatio":{},"quality":{}{}}})", tuner,
+                                  reading->locked, measure(reading->strength), measure(reading->noise_ratio), measure(reading->quality, true),
+                                  reading->probe ? R"(,"probe":true)" : "")
                             : std::format(R"({{"tuner":{},"open":false}})", tuner);
     }
     document += ']';

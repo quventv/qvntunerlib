@@ -41,6 +41,10 @@ public:
     /// @return A consistent copy of the current line-up.
     [[nodiscard]] std::vector<Channel> snapshot() const;
 
+    /// @brief Counts the channels without copying them.
+    /// @return The number of channels the line-up holds.
+    [[nodiscard]] std::size_t size() const;
+
     /// @brief Finds a channel by its number.
     /// @param number The number the line-up gives the channel.
     /// @return The channel, or nothing when no channel has that number.

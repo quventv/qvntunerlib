@@ -97,4 +97,13 @@ Error ErrorMapping::of(application::BandPlanError error) const noexcept
     std::unreachable();
 }
 
+qvntuner::Error ErrorMapping::of(const application::LocateRefusal& refusal) const noexcept
+{
+    switch (refusal.kind) {
+    case application::LocateRefusal::Kind::unknown_device: return qvntuner::Error::unknown_device;
+    case application::LocateRefusal::Kind::gone: return qvntuner::Error::tuner_gone;
+    case application::LocateRefusal::Kind::inventory_failed: return of(refusal.cause);
+    }
+    std::unreachable();
+}
 } // namespace qvn::session

@@ -1,3 +1,5 @@
+find_package(nlohmann_json CONFIG REQUIRED)
+
 qvn_add_tests(qvn_application_tests
     SOURCES
         band_plan_registry_tests.cpp
@@ -9,6 +11,7 @@ qvn_add_tests(qvn_application_tests
         decimal_text_tests.cpp
         hex_text_tests.cpp
         device_passport_tests.cpp
+        device_directory_tests.cpp
         device_quirks_tests.cpp
         device_roster_tests.cpp
         device_selection_tests.cpp
@@ -57,6 +60,7 @@ qvn_add_tests(qvn_application_tests
         scan_control_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
+        signal_probe_tests.cpp
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
