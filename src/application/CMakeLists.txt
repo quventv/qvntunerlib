@@ -33,7 +33,9 @@ add_library(qvn_application STATIC
     teletext/page_cache.cpp
     teletext/page_renderer.cpp
     teletext/pes_reader.cpp
+    teletext/page_lookup.cpp
     teletext/subtitle_extractor.cpp
+    teletext/subtitle_follower.cpp
     teletext/teletext_decoder.cpp
     teletext/teletext_sessions.cpp
     topology_passport_probe.cpp

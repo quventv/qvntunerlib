@@ -4,11 +4,13 @@
 
 #include "application/guide_now.hpp"
 #include "application/guide_window.hpp"
+#include "application/teletext/page_lookup.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
 #include "domain/contract.hpp"
 #include "session/session_access.hpp"
 #include "session/session_state.hpp"
+#include "session/teletext_events.hpp"
 #include "session/value_mapping.hpp"
 
 namespace qvntuner {
@@ -119,6 +121,58 @@ std::expected<Channel, Error> Session::find_channel(const ChannelIdentity& ident
         }
         if (!found) { return std::unexpected(Error::unknown_channel); }
         return std::move(*found);
+    });
+}
+
+std::expected<TeletextIndex, Error> Session::teletext_pages(std::uint32_t channel, std::chrono::milliseconds wait)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("teletext index", Error::tuner_failed, [&]() -> std::expected<TeletextIndex, Error> {
+        auto lease = state_->open_teletext(channel);
+        if (!lease) { return std::unexpected(lease.error()); }
+        const auto& cache = (*lease)->cache();
+        const auto asked = std::clamp(wait, std::chrono::milliseconds::zero(), qvn::application::teletext::TeletextPageLookup::longest_wait);
+        if (asked > std::chrono::milliseconds::zero() && cache.empty()) { static_cast<void>(cache.wait_for_change(0, asked)); }
+        const auto sequence = cache.sequence();
+        return ValueMapping().of(cache.keys(), sequence);
+    });
+}
+
+std::expected<TeletextPage, Error> Session::teletext_page(std::uint32_t channel, TeletextAddress address, std::optional<std::uint16_t> subcode, std::chrono::milliseconds wait)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("teletext page", Error::tuner_failed, [&]() -> std::expected<TeletextPage, Error> {
+        // Page FF is the filler that ends a page, and no channel holds it.
+        if (address.page() == TeletextAddress::last_page) { return std::unexpected(Error::teletext_page_unknown); }
+        auto lease = state_->open_teletext(channel);
+        if (!lease) { return std::unexpected(lease.error()); }
+        using qvn::application::teletext::TeletextPageLookup;
+        using qvn::application::teletext::TeletextPageMatch;
+        const qvn::application::teletext::TeletextPageKey wanted{address.magazine(), address.page(), subcode.value_or(0)};
+        const auto asked = std::clamp(wait, std::chrono::milliseconds::zero(), TeletextPageLookup::longest_wait);
+        const auto found = TeletextPageLookup().find((*lease)->cache(), wanted, subcode ? TeletextPageMatch::exact : TeletextPageMatch::latest, asked,
+            qvn::application::teletext::TeletextSessionLimits{}.read_wait);
+        if (!found) { return std::unexpected(Error::teletext_page_unknown); }
+        return ValueMapping().of(*found);
+    });
+}
+
+std::expected<Subscription, Error> Session::teletext_subscribe(std::uint32_t channel, const TeletextFeed& feed, std::shared_ptr<TeletextSink> sink)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    return FaultBoundary(*state_->diagnostics).refusing("teletext subscription", Error::tuner_failed, [&]() -> std::expected<Subscription, Error> {
+        if (!sink) { return std::unexpected(Error::invalid_option); }
+        if (const auto* cues = std::get_if<TeletextSubtitleCues>(&feed); cues != nullptr && cues->address.page() == TeletextAddress::last_page) {
+            return std::unexpected(Error::teletext_page_unknown);
+        }
+        if (!state_->teletext_subscriptions.has_room()) { return std::unexpected(Error::teletext_busy); }
+        auto lease = state_->open_teletext(channel);
+        if (!lease) { return std::unexpected(lease.error()); }
+        auto started = qvn::session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), *state_->clock, state_->diagnostics);
+        if (!started) { return std::unexpected(Error::tuner_failed); }
+        if (!state_->teletext_subscriptions.add(*started)) { return std::unexpected(Error::teletext_busy); }
+        state_->diagnostics->debug("session.teletext_subscribed", "A subscription to the teletext of channel {} was made.", channel);
+        return SessionAccess().subscription_of(std::move(*started));
     });
 }
 

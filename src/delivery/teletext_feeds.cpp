@@ -74,7 +74,7 @@ std::string TeletextEventFeed::events_of(const application::teletext::TeletextCh
 
 TeletextSubtitleFeed::TeletextSubtitleFeed(const application::teletext::TeletextPageCache& cache, std::uint8_t magazine, std::uint8_t page,
     const application::SteadyClock& clock, std::chrono::milliseconds keep_alive, std::chrono::milliseconds cue_limit)
-    : TeletextFeed(cache, keep_alive), magazine_(magazine), clock_(clock), cue_limit_(cue_limit), page_(page), extractor_(magazine, page, cues_, stats_)
+    : TeletextFeed(cache, keep_alive), magazine_(magazine), page_(page), follower_(cache, magazine, page, clock, cue_limit)
 {
 }
 
@@ -85,47 +85,27 @@ std::string TeletextSubtitleFeed::open_data(std::uint64_t) const
 
 std::string TeletextSubtitleFeed::events_of(const application::teletext::TeletextChanges& changes)
 {
-    for (const auto& change : changes.changes) {
-        if (change.key.magazine != magazine_ || change.key.page != page_) { continue; }
-        if (change.page) {
-            extractor_.page(*change.page);
-        } else if (const auto stored = cache().find(change.key)) {
-            extractor_.page(*stored);
-        }
-    }
-    follow_cue();
+    follower_.apply(changes);
     return take_cues();
 }
 
 std::string TeletextSubtitleFeed::closing_events()
 {
-    extractor_.flush();
+    follower_.close();
     return take_cues();
 }
 
 std::string TeletextSubtitleFeed::idle_events()
 {
-    if (armed_start_.has_value() && clock_.now() - armed_at_ >= cue_limit_) {
-        extractor_.flush();
-        follow_cue();
-    }
+    follower_.idle();
     return take_cues();
-}
-
-void TeletextSubtitleFeed::follow_cue()
-{
-    const auto showing = extractor_.showing();
-    if (showing == armed_start_) { return; }
-    armed_start_ = showing;
-    armed_at_ = clock_.now();
 }
 
 std::string TeletextSubtitleFeed::take_cues()
 {
     const TeletextDocuments documents;
     std::string text;
-    for (const auto& cue : cues_.waiting) { text += event_of("cue", documents.cue(cue)); }
-    cues_.waiting.clear();
+    for (const auto& cue : follower_.take()) { text += event_of("cue", documents.cue(cue)); }
     return text;
 }
 

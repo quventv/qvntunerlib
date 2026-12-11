@@ -91,6 +91,91 @@ qvntuner::Channel ValueMapping::of(const application::Channel& channel, const ap
 static_assert(application::LogoKinds::most_bytes == qvntuner::max_logo_bytes);
 static_assert(application::LogoCatalogue::most_logos == qvntuner::max_logos);
 
+namespace {
+
+/// @brief Maps the colour of a cell.
+/// @param colour The colour.
+/// @return The public colour.
+qvntuner::TeletextColour colour_of(application::teletext::TeletextColour colour) noexcept
+{
+    using Internal = application::teletext::TeletextColour;
+    switch (colour) {
+    case Internal::black: return qvntuner::TeletextColour::black;
+    case Internal::red: return qvntuner::TeletextColour::red;
+    case Internal::green: return qvntuner::TeletextColour::green;
+    case Internal::yellow: return qvntuner::TeletextColour::yellow;
+    case Internal::blue: return qvntuner::TeletextColour::blue;
+    case Internal::magenta: return qvntuner::TeletextColour::magenta;
+    case Internal::cyan: return qvntuner::TeletextColour::cyan;
+    case Internal::white: return qvntuner::TeletextColour::white;
+    }
+    std::unreachable();
+}
+
+/// @brief Maps how a cell is drawn.
+/// @param cell The cell.
+/// @return The flags, which are those of the `flags` member of the HTTP interface.
+qvntuner::TeletextCellFlags flags_of(const application::teletext::TeletextCell& cell) noexcept
+{
+    using Flags = qvntuner::TeletextCellFlags;
+    Flags flags = Flags::none;
+    if (cell.flash) { flags = flags | Flags::flashing; }
+    if (cell.boxed) { flags = flags | Flags::boxed; }
+    if (cell.concealed) { flags = flags | Flags::concealed; }
+    if (cell.mosaic) { flags = flags | Flags::mosaic; }
+    if (cell.separated) { flags = flags | Flags::separated_mosaic; }
+    switch (cell.size) {
+    case application::teletext::CellSize::normal: break;
+    case application::teletext::CellSize::double_height: flags = flags | Flags::double_height_upper; break;
+    case application::teletext::CellSize::double_height_lower: flags = flags | Flags::double_height_lower; break;
+    }
+    return flags;
+}
+
+/// @brief Makes the address of a page that a cache holds.
+/// @param magazine The magazine.
+/// @param page The page number.
+/// @return The address.
+/// @exception std::bad_optional_access The magazine is not from 1 to 8, which no page of a cache has.
+qvntuner::TeletextAddress address_of(std::uint8_t magazine, std::uint8_t page)
+{
+    return qvntuner::TeletextAddress::from_parts(magazine, page).value();
+}
+
+} // namespace
+
+qvntuner::TeletextIndex ValueMapping::of(const std::vector<application::teletext::TeletextPageKey>& keys, std::uint64_t sequence) const
+{
+    qvntuner::TeletextIndex index{sequence, {}};
+    for (const auto& key : keys) {
+        const auto address = address_of(key.magazine, key.page);
+        if (index.pages.empty() || !(index.pages.back().address == address)) { index.pages.push_back({address, {}}); }
+        index.pages.back().subcodes.push_back(key.subcode);
+    }
+    return index;
+}
+
+qvntuner::TeletextPage ValueMapping::of(const application::teletext::TeletextPage& page) const
+{
+    const auto& header = page.header();
+    qvntuner::TeletextPage mapped{address_of(header.magazine, header.page), header.subcode, page.pts(),
+        {header.erase, header.newsflash, header.subtitle, header.suppress_header, header.update, header.interrupted, header.inhibit_display, header.serial},
+        header.national_option, {}};
+    for (std::size_t row = 0; row < application::teletext::TeletextPage::rows; ++row) {
+        const auto cells = page.row(row);
+        for (std::size_t column = 0; column < application::teletext::TeletextPage::columns; ++column) {
+            const auto& cell = cells[column];
+            mapped.cells[row][column] = {cell.character, cell.combining, colour_of(cell.foreground), colour_of(cell.background), flags_of(cell)};
+        }
+    }
+    return mapped;
+}
+
+qvntuner::TeletextCueShown ValueMapping::of(const application::teletext::TeletextCue& cue) const
+{
+    return {cue.start_pts, cue.duration_ticks, cue.lines};
+}
+
 qvntuner::LogoFormat ValueMapping::of(application::LogoKind kind) const noexcept
 {
     switch (kind) {

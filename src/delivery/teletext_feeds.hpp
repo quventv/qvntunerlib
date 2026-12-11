@@ -10,7 +10,7 @@
 
 #include "application/steady_clock.hpp"
 #include "application/teletext/page_cache.hpp"
-#include "application/teletext/subtitle_extractor.hpp"
+#include "application/teletext/subtitle_follower.hpp"
 #include "delivery/teletext_documents.hpp"
 
 namespace qvn::delivery {
@@ -124,29 +124,15 @@ public:
         std::chrono::milliseconds cue_limit = application::teletext::TeletextSubtitleExtractor::max_cue_time);
 
 private:
-    class Cues final : public application::teletext::TeletextCueSink {
-    public:
-        void cue(const application::teletext::TeletextCue& found) override { waiting.push_back(found); }
-
-        std::vector<application::teletext::TeletextCue> waiting;
-    };
-
     [[nodiscard]] std::string open_data(std::uint64_t sequence) const override;
     [[nodiscard]] std::string events_of(const application::teletext::TeletextChanges& changes) override;
     [[nodiscard]] std::string closing_events() override;
     [[nodiscard]] std::string idle_events() override;
     [[nodiscard]] std::string take_cues();
-    void follow_cue();
 
     std::uint8_t magazine_;
-    const application::SteadyClock& clock_;
-    std::chrono::milliseconds cue_limit_;
-    std::optional<std::uint64_t> armed_start_;
-    application::SteadyClock::time_point armed_at_;
     std::uint8_t page_;
-    Cues cues_;
-    application::teletext::TeletextCueStats stats_;
-    application::teletext::TeletextSubtitleExtractor extractor_;
+    application::teletext::TeletextSubtitleFollower follower_;
 };
 
 } // namespace qvn::delivery

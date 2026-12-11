@@ -26,6 +26,9 @@
 #include "application/scan_use_case.hpp"
 #include "application/sharing_guide_tuners.hpp"
 #include "application/signal_board.hpp"
+#include "application/teletext/lineup_teletext_pids.hpp"
+#include "application/teletext/teletext_report_log.hpp"
+#include "application/teletext/teletext_sessions.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "application/wall_clock.hpp"
 #include "qvntuner/session.hpp"
@@ -34,6 +37,7 @@
 #include "session/scan_pause.hpp"
 #include "session/session_dependencies.hpp"
 #include "session/stream_registry.hpp"
+#include "session/teletext_events.hpp"
 
 /// @brief Holds everything a session is made of, in the order it is made and the reverse of the order it is unmade.
 struct qvntuner::Session::State {
@@ -83,6 +87,14 @@ struct qvntuner::Session::State {
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_scan(std::optional<ChosenPlan> chosen);
 
+    /// @brief Takes a use of the teletext session of a channel and maps the reason it was not opened.
+    /// @param channel The number the line-up gives the channel.
+    /// @return The use of the session, or the error that says why none was opened.
+    [[nodiscard]] std::expected<qvn::application::teletext::TeletextLease, Error> open_teletext(std::uint32_t channel);
+
+    /// @brief Ends the subscriptions to teletext, which hold uses of the teletext sessions, before the members they rely on are destroyed.
+    ~State();
+
     /// @brief Starts a refresh of the guide and maps the reason it did not start.
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_guide_refresh();
@@ -119,6 +131,12 @@ struct qvntuner::Session::State {
     qvn::application::ScanUseCase rescan;
     qvn::application::ScanJob scans;
     qvn::application::TunedChannelStreams streams;
+    // Unmade before the streams its sessions hold.
+    qvn::application::teletext::LineupTeletextPids teletext_pids{lineup};
+    qvn::application::teletext::TeletextReportLog teletext_reports{*diagnostics};
+    qvn::application::teletext::TeletextSessions teletext;
+    // Ended before the teletext sessions go: a subscription holds a use of one.
+    qvn::session::TeletextSubscriptions teletext_subscriptions;
     // Unmade before the reception, the sharing and the store.
     qvn::application::LineupCarriers carriers{lineup};
     qvn::application::SharingGuideTuners guide_tuners{sharing};

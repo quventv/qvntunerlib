@@ -81,6 +81,24 @@ Error ErrorMapping::of(application::LeaseError error) const noexcept
     std::unreachable();
 }
 
+Error ErrorMapping::of(application::teletext::TeletextOpenError error) const noexcept
+{
+    using application::teletext::TeletextOpenError;
+    switch (error) {
+    case TeletextOpenError::absent: return Error::teletext_absent;
+    case TeletextOpenError::session_limit: return Error::teletext_session_limit;
+    case TeletextOpenError::unknown_channel: return Error::unknown_channel;
+    case TeletextOpenError::tuner_busy: return Error::tuner_busy;
+    case TeletextOpenError::no_signal: return Error::no_signal;
+    case TeletextOpenError::plp_required: return Error::plp_required;
+    case TeletextOpenError::plp_unsupported: return Error::plp_unsupported;
+    case TeletextOpenError::cancelled: return Error::cancelled;
+    case TeletextOpenError::failed: return Error::tuner_failed;
+    case TeletextOpenError::opening: return Error::teletext_opening;
+    }
+    std::unreachable();
+}
+
 Error ErrorMapping::of(application::LogoError error) const noexcept
 {
     using application::LogoError;

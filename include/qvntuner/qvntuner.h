@@ -839,7 +839,7 @@ typedef struct qvn_teletext_event {
     uint32_t end_reason;
     /// @brief The number of lines of a `QVN_TELETEXT_EVENT_CUE`.
     uint32_t line_count;
-    /// @brief The sequence of a `QVN_TELETEXT_EVENT_PAGE_STORED`.
+    /// @brief The number the change of a `QVN_TELETEXT_EVENT_PAGE_STORED` got, as `qvn_teletext_index_sequence` counts the changes of the channel.
     uint64_t sequence;
     /// @brief The start of a cue, in 90 kHz ticks of the time stamps of the stream.
     uint64_t start_ticks;
@@ -847,6 +847,10 @@ typedef struct qvn_teletext_event {
     uint64_t duration_ticks;
     /// @brief The lines of a cue, `line_count` texts in UTF-8; null for any other kind.
     const char* const* lines;
+    /// @brief The number of the event within its subscription; a gap between two numbers delivered counts the events replaced while they waited.
+    uint64_t event_sequence;
+    /// @brief The events dropped, for a `QVN_TELETEXT_EVENT_MISSED`; it adds up when more are dropped while the event waits.
+    uint64_t missed;
 } qvn_teletext_event;
 
 /// @brief Receives the events of a subscription to the teletext of a channel.
@@ -893,7 +897,7 @@ static_assert(sizeof(qvn_teletext_info) == 32);
 // The layout of qvn_teletext_cell is fixed.
 static_assert(sizeof(qvn_teletext_cell) == 24);
 // The layout of qvn_teletext_event is fixed.
-static_assert(sizeof(qvn_teletext_event) == 56);
+static_assert(sizeof(qvn_teletext_event) == 72);
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.
 QVN_API const char* qvn_version(void);
