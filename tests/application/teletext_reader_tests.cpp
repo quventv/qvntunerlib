@@ -696,3 +696,74 @@ TEST_CASE("A damaged transport packet of a reserved control or with an adaptatio
     CHECK(stats.malformed_transport_packets == 1);
     CHECK(sink.packets.empty());
 }
+
+namespace {
+
+/// @brief Writes the PES packet of a teletext stream with an exact size, the units after the first one being stuffing.
+/// @param build Writes the units.
+/// @param size The size of the PES packet, prefix included; at least 58.
+/// @param stated_length Whether the packet states its length.
+/// @return The packet.
+std::vector<std::uint8_t> pes_of_size(const testing::TeletextStreamBuilder& build, std::size_t size, bool stated_length)
+{
+    constexpr std::size_t fixed = 6 + 3 + 1;
+    std::vector<std::vector<std::uint8_t>> units{build.unit(1, 1, build.block(1))};
+    std::size_t left = size - fixed - units.front().size();
+    while (left > 0) {
+        std::size_t chunk = std::min<std::size_t>(left, 257);
+        if (left - chunk == 1) { --chunk; }
+        std::vector<std::uint8_t> stuffing(chunk, 0x00);
+        stuffing[0] = 0xFF;
+        stuffing[1] = static_cast<std::uint8_t>(chunk - 2);
+        units.push_back(std::move(stuffing));
+        left -= chunk;
+    }
+    return build.pes(units, stated_length);
+}
+
+} // namespace
+
+TEST_CASE("A PES packet of the largest size its length can state is read whole", "[teletext][reader]")
+{
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    const auto pes = pes_of_size(build, TeletextPesReader::max_pes_size, true);
+    REQUIRE(pes.size() == TeletextPesReader::max_pes_size);
+    REQUIRE(pes[4] == 0xFF);
+    REQUIRE(pes[5] == 0xFF);
+
+    feed_all(reader, build.transport(pid, pes));
+
+    REQUIRE(sink.packets.size() == 1);
+    CHECK(sink.packets[0].data == build.block(1));
+    CHECK(stats.pes_packets == 1);
+    CHECK(stats.rejected_pes_packets == 0);
+    CHECK(stats.truncated_pes_packets == 0);
+    CHECK(stats.malformed_data_units == 0);
+}
+
+TEST_CASE("A PES packet with no stated length is read at the limit and dropped one byte past it", "[teletext][reader]")
+{
+    const testing::TeletextStreamBuilder build;
+    testing::CollectingSink sink;
+    TeletextReadStats stats;
+    TeletextPesReader reader(pid, sink, stats);
+    const auto at_limit = build.transport(pid, pes_of_size(build, TeletextPesReader::max_pes_size, false), 0);
+    const auto past_limit = build.transport(pid, pes_of_size(build, TeletextPesReader::max_pes_size + 1, false),
+        static_cast<std::uint8_t>(at_limit.size() & 0x0F));
+
+    feed_all(reader, at_limit);
+    reader.flush();
+    CHECK(sink.packets.size() == 1);
+    CHECK(stats.pes_packets == 1);
+    CHECK(stats.rejected_pes_packets == 0);
+
+    feed_all(reader, past_limit);
+    reader.flush();
+
+    CHECK(sink.packets.size() == 1);
+    CHECK(stats.pes_packets == 1);
+    CHECK(stats.rejected_pes_packets == 1);
+}
