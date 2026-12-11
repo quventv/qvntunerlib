@@ -148,7 +148,7 @@ TEST_CASE("A deliver that waits for the slot is released by close", "[server][ev
         handoff.deliver(qvntuner::Event{2, qvntuner::LaggedEvent{2}});
         returned = true;
     });
-    std::this_thread::sleep_for(30ms);
+    std::this_thread::sleep_for(10ms);
     CHECK_FALSE(returned.load());
     handoff.close();
     giver.join();

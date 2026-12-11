@@ -463,7 +463,7 @@ TEST_CASE("A discontinuity the source announces on a clock that is not kept is s
     CHECK(seen);
 }
 
-TEST_CASE("Ten thousand packets of components that are dropped or kept make no allocation once the map is known", "[component][performance]")
+TEST_CASE("Ten thousand packets of components that are dropped or kept make no allocation once the map is known", "[component][performance][isolated]")
 {
     const auto source = source_of(cases().at("source"));
     ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
