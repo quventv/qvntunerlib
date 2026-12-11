@@ -1,6 +1,8 @@
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -9,6 +11,7 @@
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_probe.hpp"
+#include "adapters/usbhost/usbhost_session.hpp"
 #include "fake_bridge.hpp"
 
 using namespace qvn;
@@ -211,7 +214,6 @@ TEST_CASE("A bridge of another protocol version, an absent one and a removed dev
         CHECK(removed.error() == application::TunerError::gone);
     }
 }
-#include "adapters/usbhost/usbhost_session.hpp"
 
 TEST_CASE("The inventory entry of a bridge carries the USB identifiers the bridge states, and none it does not", "[usbhost][inventory]")
 {
