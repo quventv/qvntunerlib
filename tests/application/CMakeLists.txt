@@ -44,6 +44,7 @@ qvn_add_tests(qvn_application_tests
         packet_fan_out_tests.cpp
         plan_options_tests.cpp
         probe_sharing_tests.cpp
+        psi_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
         recording_leases_tests.cpp

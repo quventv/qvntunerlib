@@ -24,6 +24,15 @@ inline std::uint32_t crc_of(const std::vector<std::uint8_t>& bytes)
     return crc;
 }
 
+/// How one repetition of the tables is made: the version the map carries, the continuity counter its first packets start at, whether the
+/// map is the current one, and the identifier it travels on.
+struct Build {
+    std::uint8_t version = 0;
+    std::uint8_t first_counter = 0;
+    bool current_next = true;
+    std::uint16_t map = map_pid;
+};
+
 struct Source {
     std::uint16_t clock = 0;
     struct Entry {
@@ -73,13 +82,13 @@ inline std::vector<std::uint8_t> section_with_crc(std::vector<std::uint8_t> sect
 }
 
 /// Builds the tables of a service and one packet with payload of each component, plus one with the clock on the clock pid.
-inline std::vector<std::uint8_t> stream_of(const Source& source, std::uint8_t version = 0)
+inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {})
 {
     std::vector<std::uint8_t> out;
-    std::uint8_t pat_counter = 0;
-    std::uint8_t map_counter = 0;
-    packetise(out, 0, section_with_crc({0x00, 0, 0, 0, 1, 0xC1, 0, 0, 0, 1, static_cast<std::uint8_t>(0xE0 | (map_pid >> 8)), static_cast<std::uint8_t>(map_pid)}), pat_counter);
-    std::vector<std::uint8_t> section{0x02, 0, 0, 0, 1, static_cast<std::uint8_t>(0xC1 | (version << 1)), 0, 0, static_cast<std::uint8_t>(0xE0 | (source.clock >> 8)),
+    std::uint8_t pat_counter = build.first_counter;
+    std::uint8_t map_counter = build.first_counter;
+    packetise(out, 0, section_with_crc({0x00, 0, 0, 0, 1, 0xC1, 0, 0, 0, 1, static_cast<std::uint8_t>(0xE0 | (build.map >> 8)), static_cast<std::uint8_t>(build.map)}), pat_counter);
+    std::vector<std::uint8_t> section{0x02, 0, 0, 0, 1, static_cast<std::uint8_t>(0xC0 | (build.version << 1) | (build.current_next ? 1 : 0)), 0, 0, static_cast<std::uint8_t>(0xE0 | (source.clock >> 8)),
         static_cast<std::uint8_t>(source.clock), 0xF0, 0};
     for (const auto& entry : source.components) {
         const auto descriptors = descriptors_of(entry);
@@ -87,7 +96,7 @@ inline std::vector<std::uint8_t> stream_of(const Source& source, std::uint8_t ve
             static_cast<std::uint8_t>(0xF0 | (descriptors.size() >> 8)), static_cast<std::uint8_t>(descriptors.size())});
         section.insert(section.end(), descriptors.begin(), descriptors.end());
     }
-    packetise(out, map_pid, section_with_crc(std::move(section)), map_counter);
+    packetise(out, build.map, section_with_crc(std::move(section)), map_counter);
     for (const auto& entry : source.components) {
         std::array<std::uint8_t, packet_size> packet;
         packet.fill(0xAA);

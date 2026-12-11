@@ -65,8 +65,8 @@ std::size_t PsiSectionReader::feed(Packet packet)
         if (!pending_.empty() && pointer > 0) {
             pending_.insert(pending_.end(), payload.begin() + 1, payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer));
             extract();
-            if (!pending_.empty()) { diagnostics_->warning("psi.cut_short", "A section of the {} was cut short by the start of the next one.", name_); }
         }
+        if (!pending_.empty()) { diagnostics_->warning("psi.cut_short", "A section of the {} was cut short by the start of the next one.", name_); }
         pending_.assign(payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer), payload.end());
     } else if (!pending_.empty()) {
         pending_.insert(pending_.end(), payload.begin(), payload.end());

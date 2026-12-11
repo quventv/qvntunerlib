@@ -1,27 +1,31 @@
 #pragma once
 
+#include <bitset>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "application/component_pick.hpp"
 #include "application/diagnostics.hpp"
+#include "application/programme_map.hpp"
+#include "application/psi_section_reader.hpp"
 #include "application/reception.hpp"
 
 namespace qvn::application {
 
-/// @brief Keeps the components of the service that a selection picks, and rewrites the programme map to name only them.
+/// @brief Keeps the components of the service that a list of picks keeps, and rewrites the programme map to name only them.
 /// @details It decorates the filter that cuts one service out of a multiplex, so it reads that filter's packets: the table of
-/// programmes that names the service alone, its programme map and its components. Every packet of a component that is not kept is
-/// dropped. The packets of the clock are kept: when the component that carries the clock is not kept, they are reduced to the
-/// adaptation field with the clock and no payload. A map whose checksum does not hold, or whose lengths contradict one another, is
-/// dropped and written at warning level, so that a damaged table is never given a good checksum. The rewritten map lists the kept components in the order of the source map, its
-/// version changes when what it names changes, and its checksum is recomputed. Until the map has been read, packets of other
-/// identifiers than the table of programmes and the map are dropped. An empty list of picks keeps everything and rewrites nothing.
+/// programmes that names the service alone, its programme map and its components. The tables are put back by a section reader that
+/// refuses a damaged one, the map is read and written by a reader and a writer of its own, and the packets of the clock by a third,
+/// so this class only decides what passes. A packet of a component that is not kept is dropped, and so is a packet of an identifier the
+/// map does not name; the packets of the clock are kept, and when the component that carries the clock is not kept they are reduced to
+/// the adaptation field with the clock. Until the map has been read nothing but the tables passes. A list that picks everything passes
+/// everything and only lists the components.
+/// @details Substitutable for the filter it wraps because it takes and gives the same packets and keeps the same promise: whole
+/// packets of one service, in order. It adds behaviour to one object, which is what a decorator is for, and no backend has to know it.
 class ComponentFilter final : public ServiceFilter {
 public:
     /// @brief Makes the filter.
@@ -41,32 +45,32 @@ public:
     [[nodiscard]] std::vector<ListedComponent> listed() const;
 
 private:
-    struct Map;
-    void take(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept);
+    using Packet = PsiSectionReader::Packet;
+
+    void take(Packet packet, std::vector<std::uint8_t>& kept);
     void watch(std::span<const std::uint8_t> packets);
-    void take_table_of_programmes(std::span<const std::uint8_t> packet);
-    [[nodiscard]] std::vector<Map> read_maps(std::span<const std::uint8_t> packet);
-    [[nodiscard]] std::optional<Map> parse_section();
-    void apply(Map map, std::vector<std::uint8_t>* kept);
-    void write_map(const Map& map, std::vector<std::uint8_t>& kept);
-    void write_clock(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept) const;
+    void read_programmes(Packet packet);
+    void apply(std::span<const std::uint8_t> section, std::vector<std::uint8_t>* kept);
+    void forget_map();
 
     std::unique_ptr<ServiceFilter> inner_;
     ComponentPicks picks_;
     std::shared_ptr<Diagnostics> diagnostics_;
+    PsiSectionReader programmes_;
+    PsiSectionReader maps_;
+    ProgrammeMapReader map_reader_;
+    ProgrammeMapWriter map_writer_;
+    ClockPacketWriter clock_writer_;
     std::vector<std::uint8_t> staged_;
+    ProgrammeMap map_;
+    std::vector<ComponentEntry> selected_;
+    std::bitset<8192> passing_;
     std::optional<std::uint16_t> map_pid_;
-    std::vector<std::uint8_t> section_;
-    std::uint8_t map_counter_ = 0;
-    std::uint8_t clock_counter_ = 0;
-    std::uint8_t version_ = 0;
     std::optional<std::uint16_t> clock_pid_;
-    std::vector<ListedComponent> all_;
-    std::vector<std::uint16_t> dropped_;
+    bool map_known_ = false;
     bool clock_only_ = false;
     mutable std::mutex mutex_;
     std::vector<ListedComponent> listed_;
-    std::vector<std::uint8_t> last_body_;
 };
 
 } // namespace qvn::application

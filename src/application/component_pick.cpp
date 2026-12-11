@@ -100,7 +100,7 @@ std::optional<ComponentPicks> ComponentPicks::parse(std::string_view text)
     return make(std::move(picks));
 }
 
-bool ComponentPicks::matches(const ListedComponent& component) const
+bool ComponentPicks::matches(const ComponentFacts& component) const noexcept
 {
     if (picks_.empty()) { return true; }
     return std::ranges::any_of(picks_, [&](const ComponentPick& pick) {

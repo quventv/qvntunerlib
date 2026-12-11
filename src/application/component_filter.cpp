@@ -1,94 +1,33 @@
 #include "application/component_filter.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <utility>
 
-#include "application/stream_classifier.hpp"
+#include "application/silent_diagnostics.hpp"
 
 namespace qvn::application {
 
 namespace {
 
-constexpr std::size_t packet_size = 188;
-constexpr std::size_t payload_start = 4;
-constexpr std::uint8_t sync_byte = 0x47;
 constexpr std::uint16_t table_of_programmes_pid = 0;
-constexpr std::uint8_t map_table_id = 0x02;
-constexpr std::uint8_t stuffing_byte = 0xFF;
+constexpr std::uint8_t table_of_programmes_id = 0x00;
+constexpr std::uint8_t map_id = 0x02;
+constexpr std::size_t programme_entries_offset = 8;
+constexpr std::size_t programme_entry_size = 4;
+constexpr std::size_t checksum_size = 4;
 
-constexpr std::array<std::uint32_t, 256> make_crc_table() noexcept
+std::shared_ptr<Diagnostics> required(std::shared_ptr<Diagnostics> diagnostics)
 {
-    std::array<std::uint32_t, 256> table{};
-    for (std::uint32_t index = 0; index < 256; ++index) {
-        std::uint32_t value = index << 24;
-        for (int bit = 0; bit < 8; ++bit) { value = (value << 1) ^ ((value & 0x80000000U) != 0 ? 0x04C11DB7U : 0U); }
-        table[index] = value;
-    }
-    return table;
-}
-
-constexpr auto crc_table = make_crc_table();
-
-std::uint32_t crc_of(std::span<const std::uint8_t> bytes) noexcept
-{
-    std::uint32_t crc = 0xFFFFFFFFU;
-    for (const auto byte : bytes) { crc = (crc << 8) ^ crc_table[((crc >> 24) ^ byte) & 0xFF]; }
-    return crc;
-}
-
-std::uint16_t pid_of(std::span<const std::uint8_t> packet) noexcept
-{
-    return static_cast<std::uint16_t>(((packet[1] & 0x1F) << 8) | packet[2]);
-}
-
-bool starts_unit(std::span<const std::uint8_t> packet) noexcept
-{
-    return (packet[1] & 0x40) != 0;
-}
-
-/// @brief Gets where the payload of a packet starts, or the packet size when it has none.
-std::size_t payload_of(std::span<const std::uint8_t> packet) noexcept
-{
-    const auto control = (packet[3] >> 4) & 0x3;
-    if ((control & 0x1) == 0) { return packet_size; }
-    if ((control & 0x2) == 0) { return payload_start; }
-    return (std::min)(packet_size, payload_start + 1 + static_cast<std::size_t>(packet[4]));
-}
-
-std::string language_of(ComponentClass kind, std::span<const std::uint8_t> descriptors)
-{
-    std::uint8_t wanted = 0;
-    switch (kind) {
-    case ComponentClass::audio: wanted = 0x0A; break;
-    case ComponentClass::subtitle: wanted = 0x59; break;
-    case ComponentClass::teletext: wanted = 0x56; break;
-    case ComponentClass::video:
-    case ComponentClass::data: return {};
-    }
-    for (std::size_t at = 0; at + 2 <= descriptors.size(); at += 2 + descriptors[at + 1]) {
-        if (descriptors[at] == wanted && descriptors[at + 1] >= 3 && at + 5 <= descriptors.size()) {
-            std::string language(reinterpret_cast<const char*>(&descriptors[at + 2]), 3);
-            std::ranges::transform(language, language.begin(), [](char letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter + 32) : letter; });
-            return language;
-        }
-    }
-    return {};
+    return diagnostics ? std::move(diagnostics) : std::make_shared<SilentDiagnostics>();
 }
 
 } // namespace
 
-/// @brief What a programme map says, read from one whole section.
-struct ComponentFilter::Map {
-    std::uint16_t program = 0;
-    std::uint16_t clock = 0;
-    std::vector<std::uint8_t> program_descriptors;
-    std::vector<ListedComponent> components;
-};
-
 ComponentFilter::ComponentFilter(std::unique_ptr<ServiceFilter> inner, ComponentPicks picks, std::shared_ptr<Diagnostics> diagnostics)
-    : inner_(std::move(inner)), picks_(std::move(picks)), diagnostics_(std::move(diagnostics))
+    : inner_(std::move(inner)), picks_(std::move(picks)), diagnostics_(required(std::move(diagnostics))),
+      programmes_(table_of_programmes_id, "table of programmes", diagnostics_), maps_(map_id, "programme map", diagnostics_), map_reader_(diagnostics_),
+      map_writer_(diagnostics_)
 {
 }
 
@@ -108,227 +47,113 @@ void ComponentFilter::filter(std::span<const std::uint8_t> packets, std::vector<
     }
     staged_.clear();
     inner_->filter(packets, staged_);
-    for (std::size_t at = 0; at + packet_size <= staged_.size(); at += packet_size) {
-        take(std::span<const std::uint8_t>(staged_).subspan(at, packet_size), kept);
-    }
-}
-
-void ComponentFilter::take(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept)
-{
-    if (packet[0] != sync_byte) { return; }
-    const auto pid = pid_of(packet);
-    if (pid == table_of_programmes_pid) {
-        take_table_of_programmes(packet);
-        kept.insert(kept.end(), packet.begin(), packet.end());
-        return;
-    }
-    if (map_pid_ && pid == *map_pid_) {
-        for (auto& map : read_maps(packet)) { apply(std::move(map), &kept); }
-        return;
-    }
-    if (all_.empty()) { return; }
-    if (std::ranges::find(dropped_, pid) != dropped_.end()) {
-        if (clock_only_ && clock_pid_ && pid == *clock_pid_) { write_clock(packet, kept); }
-        return;
-    }
-    kept.insert(kept.end(), packet.begin(), packet.end());
-}
-
-void ComponentFilter::take_table_of_programmes(std::span<const std::uint8_t> packet)
-{
-    if (!starts_unit(packet)) { return; }
-    const auto start = payload_of(packet);
-    if (start >= packet_size) { return; }
-    if (start + 1 + static_cast<std::size_t>(packet[start]) >= packet_size) { return; }
-    const auto section = packet.subspan(start + 1 + packet[start]);
-    if (section.size() < 12 || section[0] != 0x00) { return; }
-    const auto length = static_cast<std::size_t>(((section[1] & 0x0F) << 8) | section[2]);
-    if (length < 9 || 3 + length > section.size()) { return; }
-    for (std::size_t at = 8; at + 4 <= 3 + length - 4; at += 4) {
-        const auto program = static_cast<std::uint16_t>((section[at] << 8) | section[at + 1]);
-        if (program != 0) {
-            map_pid_ = static_cast<std::uint16_t>(((section[at + 2] & 0x1F) << 8) | section[at + 3]);
-            return;
-        }
+    for (std::size_t at = 0; at + domain::transport_packet_size <= staged_.size(); at += domain::transport_packet_size) {
+        take(Packet(staged_.data() + at, domain::transport_packet_size), kept);
     }
 }
 
 void ComponentFilter::watch(std::span<const std::uint8_t> packets)
 {
-    for (std::size_t at = 0; at + packet_size <= packets.size(); at += packet_size) {
-        const auto packet = packets.subspan(at, packet_size);
-        if (packet[0] != sync_byte) { continue; }
-        const auto pid = pid_of(packet);
-        if (pid == table_of_programmes_pid) {
-            take_table_of_programmes(packet);
-        } else if (map_pid_ && pid == *map_pid_) {
-            for (auto& map : read_maps(packet)) { apply(std::move(map), nullptr); }
+    for (std::size_t at = 0; at + domain::transport_packet_size <= packets.size(); at += domain::transport_packet_size) {
+        const Packet packet(packets.data() + at, domain::transport_packet_size);
+        const auto header = domain::TransportPacketHeader::parse(packet);
+        if (!header) { continue; }
+        if (header->pid() == table_of_programmes_pid) {
+            read_programmes(packet);
+        } else if (map_pid_ && header->pid() == *map_pid_) {
+            const auto count = maps_.feed(packet);
+            for (std::size_t index = 0; index < count; ++index) { apply(maps_.section(index), nullptr); }
         }
     }
 }
 
-std::vector<ComponentFilter::Map> ComponentFilter::read_maps(std::span<const std::uint8_t> packet)
+void ComponentFilter::take(Packet packet, std::vector<std::uint8_t>& kept)
 {
-    std::vector<Map> maps;
-    const auto start = payload_of(packet);
-    if (start >= packet_size) { return maps; }
-    const auto payload = packet.subspan(start);
-    if (starts_unit(packet)) {
-        const auto pointer = static_cast<std::size_t>(payload[0]);
-        if (1 + pointer > payload.size()) {
-            section_.clear();
-            return maps;
-        }
-        if (!section_.empty() && pointer > 0) {
-            section_.insert(section_.end(), payload.begin() + 1, payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer));
-            if (auto finished = parse_section()) { maps.push_back(std::move(*finished)); }
-        }
-        section_.assign(payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer), payload.end());
-    } else if (!section_.empty()) {
-        section_.insert(section_.end(), payload.begin(), payload.end());
-    } else {
-        return maps;
-    }
-    if (auto finished = parse_section()) { maps.push_back(std::move(*finished)); }
-    return maps;
-}
-
-std::optional<ComponentFilter::Map> ComponentFilter::parse_section()
-{
-    if (section_.empty()) { return std::nullopt; }
-    if (section_[0] == stuffing_byte) {
-        section_.clear();
-        return std::nullopt;
-    }
-    if (section_.size() < 3) { return std::nullopt; }
-    const auto length = static_cast<std::size_t>(((section_[1] & 0x0F) << 8) | section_[2]);
-    if (section_[0] != map_table_id || length < 13 || length > 1021) {
-        if (diagnostics_) { diagnostics_->warning("component_filter.map_malformed", "A programme map with table {} and length {} was dropped.", section_[0], length); }
-        section_.clear();
-        return std::nullopt;
-    }
-    if (section_.size() < 3 + length) { return std::nullopt; }
-    const std::span<const std::uint8_t> whole(section_.data(), 3 + length);
-    if (crc_of(whole) != 0) {
-        if (diagnostics_) { diagnostics_->warning("component_filter.map_checksum", "A programme map of {} bytes failed its checksum and was dropped.", whole.size()); }
-        section_.clear();
-        return std::nullopt;
-    }
-    Map map;
-    map.program = static_cast<std::uint16_t>((whole[3] << 8) | whole[4]);
-    map.clock = static_cast<std::uint16_t>(((whole[8] & 0x1F) << 8) | whole[9]);
-    const auto program_info = static_cast<std::size_t>(((whole[10] & 0x0F) << 8) | whole[11]);
-    const auto end = whole.size() - 4;
-    if (12 + program_info > end) {
-        if (diagnostics_) { diagnostics_->warning("component_filter.map_malformed", "A programme map whose program descriptors overrun it was dropped."); }
-        section_.clear();
-        return std::nullopt;
-    }
-    map.program_descriptors.assign(whole.begin() + 12, whole.begin() + 12 + static_cast<std::ptrdiff_t>(program_info));
-    for (std::size_t at = 12 + program_info; at + 5 <= end;) {
-        const auto info = static_cast<std::size_t>(((whole[at + 3] & 0x0F) << 8) | whole[at + 4]);
-        if (at + 5 + info > end) {
-            if (diagnostics_) { diagnostics_->warning("component_filter.map_malformed", "A programme map whose last entry overruns it was cut there."); }
-            break;
-        }
-        ListedComponent component;
-        component.stream_type = whole[at];
-        component.pid = static_cast<std::uint16_t>(((whole[at + 1] & 0x1F) << 8) | whole[at + 2]);
-        component.descriptors.assign(whole.begin() + static_cast<std::ptrdiff_t>(at + 5), whole.begin() + static_cast<std::ptrdiff_t>(at + 5 + info));
-        component.kind = StreamClassifier().of(component.stream_type, component.descriptors);
-        component.language = language_of(component.kind, component.descriptors);
-        map.components.push_back(std::move(component));
-        at += 5 + info;
-    }
-    section_.clear();
-    return map;
-}
-void ComponentFilter::apply(Map map, std::vector<std::uint8_t>* kept)
-{
-    all_ = map.components;
-    clock_pid_ = map.clock;
-    if (picks_.all()) {
-        const std::scoped_lock lock(mutex_);
-        listed_ = all_;
+    const auto header = domain::TransportPacketHeader::parse(packet);
+    if (!header) { return; }
+    const auto pid = header->pid();
+    if (pid == table_of_programmes_pid) {
+        read_programmes(packet);
+        kept.insert(kept.end(), packet.begin(), packet.end());
         return;
     }
-    std::vector<ListedComponent> selected;
-    dropped_.clear();
-    for (const auto& component : all_) {
-        if (picks_.matches(component)) { selected.push_back(component); } else { dropped_.push_back(component.pid); }
+    if (map_pid_ && pid == *map_pid_) {
+        const auto count = maps_.feed(packet);
+        for (std::size_t index = 0; index < count; ++index) { apply(maps_.section(index), &kept); }
+        return;
     }
-    clock_only_ = std::ranges::none_of(selected, [&](const ListedComponent& component) { return component.pid == map.clock; });
-    map.components = selected;
-    if (diagnostics_) {
-        for (const auto pid : dropped_) { diagnostics_->trace("component_filter.dropped", "The packets of identifier {} are dropped.", pid); }
-    }
-    if (diagnostics_) { diagnostics_->debug("component_filter.map_read", "The programme map names {} components and {} are kept.", all_.size(), selected.size()); }
-    if (kept != nullptr) { write_map(map, *kept); }
-    const std::scoped_lock lock(mutex_);
-    listed_ = std::move(selected);
-}
-void ComponentFilter::write_map(const Map& map, std::vector<std::uint8_t>& kept)
-{
-    std::vector<std::uint8_t> body;
-    body.push_back(static_cast<std::uint8_t>(map.clock >> 8 | 0xE0));
-    body.push_back(static_cast<std::uint8_t>(map.clock));
-    body.push_back(static_cast<std::uint8_t>(0xF0 | ((map.program_descriptors.size() >> 8) & 0x0F)));
-    body.push_back(static_cast<std::uint8_t>(map.program_descriptors.size()));
-    body.insert(body.end(), map.program_descriptors.begin(), map.program_descriptors.end());
-    for (const auto& component : map.components) {
-        body.push_back(component.stream_type);
-        body.push_back(static_cast<std::uint8_t>(0xE0 | (component.pid >> 8)));
-        body.push_back(static_cast<std::uint8_t>(component.pid));
-        body.push_back(static_cast<std::uint8_t>(0xF0 | ((component.descriptors.size() >> 8) & 0x0F)));
-        body.push_back(static_cast<std::uint8_t>(component.descriptors.size()));
-        body.insert(body.end(), component.descriptors.begin(), component.descriptors.end());
-    }
-    if (body != last_body_) {
-        if (!last_body_.empty()) {
-            version_ = static_cast<std::uint8_t>((version_ + 1) & 0x1F);
-            if (diagnostics_) { diagnostics_->info("component_filter.map_changed", "The kept components changed and the map is now at version {}.", version_); }
-        }
-        last_body_ = body;
-    }
-    std::vector<std::uint8_t> section{map_table_id, 0, 0, static_cast<std::uint8_t>(map.program >> 8), static_cast<std::uint8_t>(map.program),
-        static_cast<std::uint8_t>(0xC1 | (version_ << 1)), 0, 0};
-    section.insert(section.end(), body.begin(), body.end());
-    const auto length = section.size() - 3 + 4;
-    section[1] = static_cast<std::uint8_t>(0xB0 | ((length >> 8) & 0x0F));
-    section[2] = static_cast<std::uint8_t>(length);
-    const auto crc = crc_of(section);
-    for (int shift = 24; shift >= 0; shift -= 8) { section.push_back(static_cast<std::uint8_t>(crc >> shift)); }
-    std::vector<std::uint8_t> payload{0};
-    payload.insert(payload.end(), section.begin(), section.end());
-    bool first = true;
-    for (std::size_t at = 0; at < payload.size(); at += packet_size - payload_start) {
-        std::array<std::uint8_t, packet_size> packet;
-        packet.fill(0xFF);
-        packet[0] = sync_byte;
-        packet[1] = static_cast<std::uint8_t>((first ? 0x40 : 0x00) | (*map_pid_ >> 8));
-        packet[2] = static_cast<std::uint8_t>(*map_pid_);
-        packet[3] = static_cast<std::uint8_t>(0x10 | (map_counter_++ & 0x0F));
-        const auto count = (std::min)(payload.size() - at, packet_size - payload_start);
-        std::copy_n(payload.begin() + static_cast<std::ptrdiff_t>(at), count, packet.begin() + payload_start);
+    if (!map_known_) { return; }
+    if (passing_.test(pid)) {
         kept.insert(kept.end(), packet.begin(), packet.end());
-        first = false;
+    } else if (clock_only_ && clock_pid_ && pid == *clock_pid_) {
+        clock_writer_.write(packet, kept);
     }
 }
 
-void ComponentFilter::write_clock(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept) const
+void ComponentFilter::read_programmes(Packet packet)
 {
-    const auto control = (packet[3] >> 4) & 0x3;
-    if ((control & 0x2) == 0 || packet[4] < 7 || (packet[5] & 0x10) == 0) { return; }
-    std::array<std::uint8_t, packet_size> clock;
-    clock.fill(0xFF);
-    clock[0] = sync_byte;
-    clock[1] = static_cast<std::uint8_t>(packet[1] & 0x1F);
-    clock[2] = packet[2];
-    clock[3] = static_cast<std::uint8_t>(0x20 | (clock_counter_ & 0x0F));
-    clock[4] = packet_size - payload_start - 1;
-    clock[5] = static_cast<std::uint8_t>(packet[5] & 0x10);
-    std::copy_n(packet.begin() + 6, 6, clock.begin() + 6);
-    kept.insert(kept.end(), clock.begin(), clock.end());
+    const auto count = programmes_.feed(packet);
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto section = programmes_.section(index);
+        for (std::size_t at = programme_entries_offset; at + programme_entry_size <= section.size() - checksum_size; at += programme_entry_size) {
+            const auto program = static_cast<std::uint16_t>((section[at] << 8) | section[at + 1]);
+            if (program == 0) { continue; }
+            const auto pid = static_cast<std::uint16_t>(((section[at + 2] & 0x1F) << 8) | section[at + 3]);
+            if (map_pid_ != pid) {
+                if (map_pid_) { diagnostics_->info("component_filter.map_moved", "The programme map moved to identifier {}.", pid); }
+                forget_map();
+                map_pid_ = pid;
+            }
+            return;
+        }
+    }
+}
+
+void ComponentFilter::forget_map()
+{
+    maps_.reset();
+    passing_.reset();
+    map_known_ = false;
+    clock_only_ = false;
+    clock_pid_.reset();
+    const std::scoped_lock lock(mutex_);
+    listed_.clear();
+}
+
+void ComponentFilter::apply(std::span<const std::uint8_t> section, std::vector<std::uint8_t>* kept)
+{
+    if (!map_reader_.read(section, map_)) { return; }
+    selected_.clear();
+    for (const auto& entry : map_.components) {
+        if (picks_.matches(entry.facts())) { selected_.push_back(entry); }
+    }
+    const bool first = !map_known_;
+    map_known_ = true;
+    clock_pid_ = map_.clock;
+    const bool changed = map_writer_.compose(map_, selected_);
+    diagnostics_->trace("component_filter.map_read", "A programme map of {} components was read and {} are kept.", map_.components.size(), selected_.size());
+    if (!picks_.all()) {
+        passing_.reset();
+        for (const auto& entry : selected_) { passing_.set(entry.pid); }
+        const auto on_clock = [this](const ComponentEntry& entry) { return entry.pid == map_.clock; };
+        const bool clock_listed = std::ranges::any_of(map_.components, on_clock);
+        clock_only_ = clock_listed && !std::ranges::any_of(selected_, on_clock);
+        // A clock on an identifier the map does not list is the stream's own, and passes whole.
+        if (!clock_listed) { passing_.set(map_.clock); }
+        if (kept != nullptr && map_pid_) { map_writer_.write(*map_pid_, map_.program, *kept); }
+    }
+    if (first) {
+        diagnostics_->info("component_filter.first_map", "The first programme map names {} components and {} are kept.", map_.components.size(), selected_.size());
+    } else if (changed) {
+        diagnostics_->debug("component_filter.map_changed", "The programme map changed: it names {} components and {} are kept.", map_.components.size(), selected_.size());
+    }
+    if (first || changed) {
+        std::vector<ListedComponent> now;
+        now.reserve(selected_.size());
+        for (const auto& entry : selected_) { now.push_back(entry.listed()); }
+        const std::scoped_lock lock(mutex_);
+        listed_ = std::move(now);
+    }
 }
 
 } // namespace qvn::application

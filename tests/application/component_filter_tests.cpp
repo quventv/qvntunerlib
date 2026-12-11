@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "application/component_filter.hpp"
+#include "../support/allocation_counter.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "synthetic_service.hpp"
 
@@ -115,16 +116,16 @@ TEST_CASE("The version of the map changes when the components it names change an
     const auto before = source_of(change.at("before"));
     const auto after = source_of(change.at("after"));
     ComponentFilter filter(std::make_unique<PassThrough>(), picks_of(change.at("selection").get<std::string>()));
-    const auto first = map_of(run(filter, stream_of(before, 0)));
+    const auto first = map_of(run(filter, stream_of(before, Build{.version = 0, .first_counter = 0})));
     REQUIRE(first.found);
     std::vector<std::uint16_t> listed;
     for (const auto& component : filter.listed()) { listed.push_back(component.pid); }
     CHECK(listed == change.at("listedBefore").get<std::vector<std::uint16_t>>());
 
-    const auto same = map_of(run(filter, stream_of(before, 3)));
+    const auto same = map_of(run(filter, stream_of(before, Build{.version = 3, .first_counter = 1})));
     CHECK(same.version == first.version);
 
-    const auto moved = map_of(run(filter, stream_of(after, 4)));
+    const auto moved = map_of(run(filter, stream_of(after, Build{.version = 4, .first_counter = 2})));
     REQUIRE(moved.found);
     CHECK(moved.version == ((first.version + 1) & 0x1F));
     CHECK(moved.crc_ok);
@@ -244,7 +245,7 @@ TEST_CASE("A map cut short by the start of a new one is replaced by the new one"
     const auto whole = stream_of(big);
     const auto first = map_packet(whole);
     std::vector<std::uint8_t> torn(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(first + packet_size));
-    const auto good = stream_of(source_of(cases().at("source")));
+    const auto good = stream_of(source_of(cases().at("source")), Build{.first_counter = 1});
     torn.insert(torn.end(), good.begin(), good.end());
     ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("video"));
     const auto map = map_of(run(filter, torn));
@@ -275,15 +276,15 @@ TEST_CASE("A good map is written at debug level and its change of kept component
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     ComponentFilter filter(std::make_unique<PassThrough>(), picks_of(change.at("selection").get<std::string>()), diagnostics);
     run(filter, stream_of(source_of(change.at("before"))));
-    run(filter, stream_of(source_of(change.at("after"))));
+    run(filter, stream_of(source_of(change.at("after")), Build{.first_counter = 1}));
     std::size_t debug = 0;
     std::size_t info = 0;
     for (const auto& line : diagnostics->lines()) {
         debug += line.level == DiagnosticLevel::debug ? 1 : 0;
         info += line.level == DiagnosticLevel::info ? 1 : 0;
     }
-    CHECK(debug == 2);
     CHECK(info == 1);
+    CHECK(debug == 1);
     CHECK(warnings_of(*diagnostics) == 0);
 }
 
@@ -310,7 +311,7 @@ TEST_CASE("Feeding the packets one at a time gives what feeding them together gi
 TEST_CASE("Whatever bytes are damaged, the filter emits whole packets, never a map with a bad checksum and never a component the map does not name", "[component][hostile][property]")
 {
     const auto source = source_of(cases().at("source"));
-    const auto good = stream_of(source);
+    const auto good = stream_of(source, Build{.first_counter = 1});
     std::mt19937_64 random(0xF1A7);
     std::set<std::uint16_t> known;
     for (const auto& component : source.components) { known.insert(component.pid); }
@@ -339,8 +340,8 @@ TEST_CASE("A map that ends in the packet where the next one begins is read, and 
     Source big;
     big.clock = 0x100;
     for (std::uint16_t pid = 0x100; pid < 0x100 + 20; ++pid) { big.components.push_back({pid, pid == 0x100 ? "video" : "audio", "ita"}); }
-    const auto first = stream_of(big, 0);
-    const auto small = stream_of(source_of(cases().at("source")), 1);
+    const auto first = stream_of(big);
+    const auto small = stream_of(source_of(cases().at("source")), Build{.version = 1});
     const auto at = map_packet(first);
     const auto total = 3 + static_cast<std::size_t>(((first[at + 6] & 0x0F) << 8) | first[at + 7]);
     constexpr std::size_t first_payload = packet_size - 5;
@@ -351,7 +352,7 @@ TEST_CASE("A map that ends in the packet where the next one begins is read, and 
     REQUIRE(1 + tail + second_total <= packet_size - 4);
 
     // The tail of the first map and the whole of the second share one packet, as a multiplexer that packs its sections does.
-    std::vector<std::uint8_t> shared(first.begin() + static_cast<std::ptrdiff_t>(at), first.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
+    std::vector<std::uint8_t> shared(first.begin(), first.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
     std::array<std::uint8_t, packet_size> packet;
     packet.fill(0xFF);
     packet[0] = 0x47;
@@ -372,4 +373,121 @@ TEST_CASE("A map that ends in the packet where the next one begins is read, and 
     CHECK(listed == std::vector<std::uint16_t>{257});
     CHECK(map_of(out).crc_ok);
     CHECK(map_of(out).pids.size() == 19);
+}
+
+TEST_CASE("A pointer field that leaves the packet, in the table of programmes or in the map, is refused whatever its value", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    const auto good = stream_of(source);
+    for (unsigned pointer = 0; pointer < 256; ++pointer) {
+        for (const std::size_t packet : {std::size_t{0}, map_packet(good)}) {
+            auto damaged = good;
+            damaged[packet + 4] = static_cast<std::uint8_t>(pointer);
+            ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+            std::vector<std::uint8_t> out;
+            filter.filter(damaged, out);
+            REQUIRE(out.size() % packet_size == 0);
+        }
+    }
+}
+
+TEST_CASE("A packet flagged as an error and a packet lost inside a map drop the map in progress, and a map that is not yet current is not applied", "[component][hostile]")
+{
+    Source big;
+    big.clock = 0x100;
+    for (std::uint16_t pid = 0x100; pid < 0x100 + 40; ++pid) { big.components.push_back({pid, pid == 0x100 ? "video" : "audio", "ita"}); }
+    const auto whole = stream_of(big);
+    const auto first = map_packet(whole);
+
+    auto flagged = whole;
+    flagged[first + packet_size + 1] |= 0x80;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter errored(std::make_unique<PassThrough>(), picks_of("video"), diagnostics);
+    CHECK_FALSE(map_of(run(errored, flagged)).found);
+    CHECK(warnings_of(*diagnostics) == 1);
+
+    auto lost = whole;
+    lost[first + packet_size + 3] = static_cast<std::uint8_t>((lost[first + packet_size + 3] & 0xF0) | 0x05);
+    const auto other = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter jumped(std::make_unique<PassThrough>(), picks_of("video"), other);
+    CHECK_FALSE(map_of(run(jumped, lost)).found);
+    CHECK(warnings_of(*other) == 1);
+
+    const auto next = stream_of(source_of(cases().at("source")), Build{.current_next = false});
+    ComponentFilter waiting(std::make_unique<PassThrough>(), picks_of("video"));
+    CHECK_FALSE(map_of(run(waiting, next)).found);
+    CHECK(waiting.listed().empty());
+}
+
+TEST_CASE("A component the map does not name is dropped, and a map that moves to another identifier starts again", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+    auto stream = stream_of(source);
+    std::array<std::uint8_t, packet_size> stray;
+    stray.fill(0xAA);
+    stray[0] = 0x47;
+    stray[1] = 0x03;
+    stray[2] = 0x00;
+    stray[3] = 0x10;
+    stream.insert(stream.end(), stray.begin(), stray.end());
+    const auto out = run(filter, stream);
+    CHECK(pids_of(out).count(0x300) == 0);
+    CHECK(pids_of(out).count(257) == 1);
+
+    constexpr std::uint16_t moved = 0x1100;
+    const auto after = run(filter, stream_of(source, Build{.first_counter = 1, .map = moved}));
+    CHECK(pids_of(after).count(moved) >= 1);
+    CHECK(pids_of(after).count(map_pid) == 0);
+    CHECK(filter.listed().size() == 1);
+}
+
+TEST_CASE("A discontinuity the source announces on a clock that is not kept is still announced", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    auto stream = stream_of(source);
+    for (std::size_t at = 0; at + packet_size <= stream.size(); at += packet_size) {
+        if (pid_of(&stream[at]) == source.clock) { stream[at + 5] |= 0x80; }
+    }
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+    const auto out = run(filter, stream);
+    bool seen = false;
+    for (std::size_t at = 0; at + packet_size <= out.size(); at += packet_size) {
+        if (pid_of(&out[at]) == source.clock) {
+            seen = true;
+            CHECK((out[at + 5] & 0x80) != 0);
+            CHECK((out[at + 5] & 0x10) != 0);
+        }
+    }
+    CHECK(seen);
+}
+
+TEST_CASE("Ten thousand packets of components that are dropped or kept make no allocation once the map is known", "[component][performance]")
+{
+    const auto source = source_of(cases().at("source"));
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+    std::vector<std::uint8_t> out;
+    run(filter, stream_of(source));
+    std::vector<std::uint8_t> payload;
+    for (const auto pid : {256, 257, 258, 259, 260, 261}) {
+        std::array<std::uint8_t, packet_size> packet;
+        packet.fill(0xAA);
+        packet[0] = 0x47;
+        packet[1] = static_cast<std::uint8_t>(pid >> 8);
+        packet[2] = static_cast<std::uint8_t>(pid);
+        packet[3] = 0x10;
+        payload.insert(payload.end(), packet.begin(), packet.end());
+    }
+    out.reserve(payload.size());
+    filter.filter(payload, out);
+    out.clear();
+    {
+        const AllocationCount counted;
+        for (int round = 0; round < 10000 / 6; ++round) {
+            out.clear();
+            filter.filter(payload, out);
+        }
+        CHECK(counted.made() == 0);
+    }
+    CHECK(out.size() == packet_size);
 }
