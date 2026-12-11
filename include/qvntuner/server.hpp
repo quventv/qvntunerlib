@@ -61,8 +61,9 @@ public:
     /// @param session The session the frontends serve.
     /// @param options What the frontends are made from.
     /// @return The server, or `Error::invalid_option` for a session that was moved from, a token of fewer than sixteen
-    /// characters, one port asked for two frontends, a backend with no tuner or with more than 255, or SAT>IP asked of a
-    /// build that does not hold it; `Error::listen_failed` for a frontend that cannot listen, or when a frontend threw.
+    /// characters, one port asked for two frontends, a backend with no tuner or with more than 255, SAT>IP asked of a
+    /// build that does not hold it, or SAT>IP asked over a carrier plan that holds no terrestrial or cable carrier, the only
+    /// systems the SAT>IP frontend serves; `Error::listen_failed` for a frontend that cannot listen, or when a frontend threw.
     [[nodiscard]] static std::expected<Server, Error> start(Session& session, const ServerOptions& options);
 
     /// @brief Takes over the frontends of another server, which is left empty and may only be destroyed or assigned to.
