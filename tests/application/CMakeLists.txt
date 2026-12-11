@@ -8,6 +8,7 @@ qvn_add_tests(qvn_application_tests
         channel_grid_tests.cpp
         channel_number_tests.cpp
         channel_numbering_tests.cpp
+        component_filter_tests.cpp
         decimal_text_tests.cpp
         hex_text_tests.cpp
         logo_archive_tests.cpp
