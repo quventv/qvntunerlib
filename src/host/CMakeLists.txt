@@ -66,7 +66,7 @@ target_include_directories(qvn_host_persistence PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(qvn_host_persistence PUBLIC qvn::application spdlog::spdlog PRIVATE nlohmann_json::nlohmann_json)
 qvn_target_warnings(qvn_host_persistence)
 
-add_library(qvn_host_logging STATIC repeat_log_sink.cpp)
+add_library(qvn_host_logging STATIC log_failure_notice.cpp repeat_log_sink.cpp)
 add_library(qvn::host_logging ALIAS qvn_host_logging)
 target_include_directories(qvn_host_logging PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_link_libraries(qvn_host_logging PUBLIC spdlog::spdlog)

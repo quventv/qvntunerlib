@@ -45,3 +45,14 @@ TEST_CASE("A text that may name a folder is withheld whole", "[application][exce
         std::make_error_code(std::errc::permission_denied))) == "withheld");
     CHECK(text_of(std::runtime_error("/")) == "withheld");
 }
+
+TEST_CASE("A message is kept to its limit and withheld when it may name a folder", "[application][exception]")
+{
+    using qvn::application::LoggableMessage;
+
+    CHECK(LoggableMessage().of("closed") == "closed");
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest, 'x')) == std::string(LoggableMessage::longest, 'x'));
+    CHECK(LoggableMessage().of(std::string(LoggableMessage::longest + 1, 'x')) == std::string(LoggableMessage::longest, 'x'));
+    CHECK(LoggableMessage().of(R"(cannot open C:\Users\someone)") == "withheld");
+    CHECK(LoggableMessage().of("cannot open /home/someone") == "withheld");
+}

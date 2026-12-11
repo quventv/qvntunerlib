@@ -1,5 +1,5 @@
 qvn_add_tests(qvn_host_tests
-    SOURCES built_in_backends_tests.cpp device_choice_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp initial_scan_tests.cpp file_guide_persistence_tests.cpp guide_snapshot_codec_tests.cpp file_lineup_persistence_tests.cpp logger_diagnostics_tests.cpp native_stream_diagnostic_tests.cpp repeat_log_sink_tests.cpp scratch_path_tests.cpp snapshot_log_tests.cpp stop_deadline_tests.cpp platform_device_probe_tests.cpp atomic_snapshot_file_tests.cpp owned_cached_probe_tests.cpp owned_quirked_probe_tests.cpp
+    SOURCES built_in_backends_tests.cpp device_choice_tests.cpp host_options_tests.cpp host_lifecycle_tests.cpp service_management_tests.cpp initial_scan_tests.cpp file_guide_persistence_tests.cpp guide_snapshot_codec_tests.cpp file_lineup_persistence_tests.cpp log_failure_notice_tests.cpp logger_diagnostics_tests.cpp native_stream_diagnostic_tests.cpp repeat_log_sink_tests.cpp scratch_path_tests.cpp snapshot_log_tests.cpp stop_deadline_tests.cpp platform_device_probe_tests.cpp atomic_snapshot_file_tests.cpp owned_cached_probe_tests.cpp owned_quirked_probe_tests.cpp
     LIBS qvn::host_options qvn::host_backends qvn::host_lifecycle qvn::host_persistence qvn::host_logging qvn::host_probe)
 qvn_add_tests(qvn_host_library_tests
     SERIAL

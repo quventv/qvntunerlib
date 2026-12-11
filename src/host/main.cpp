@@ -32,6 +32,7 @@
 #include "host/host_lifecycles.hpp"
 #include "host/host_options.hpp"
 #include "host/initial_scan.hpp"
+#include "host/log_failure_notice.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/service_management.hpp"
@@ -86,7 +87,8 @@ Logging open_logging(const host::HostOptions& options)
     log->set_level(options.verbose ? spdlog::level::trace : spdlog::level::info);
     log->flush_on(spdlog::level::info);
     const auto failures = std::make_shared<application::LogFailureCounter<>>();
-    log->set_error_handler([failures](const std::string&) noexcept { failures->record(); });
+    const auto notice = std::make_shared<host::LogFailureNotice>(failures, std::cerr);
+    log->set_error_handler([notice](const std::string& message) noexcept { (*notice)(message); });
     if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
     if (data_log_failed) { SPDLOG_LOGGER_WARN(log, "Data log unavailable; continuing on stderr."); }
     return {log, failures};

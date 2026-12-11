@@ -88,7 +88,10 @@ constexpr std::array notice_logs{
 void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept;
 class Bridge final {
 public:
-    explicit Bridge(std::shared_ptr<LogFailureReporter> failures) : failures_(std::move(failures))
+    /// @brief Loads the bridge and registers for its notices.
+    /// @param failures Counts the lines that could not be written.
+    /// @param log Receives the lines of the bridge from the first notice, which the bridge sends as the registration ends.
+    Bridge(std::shared_ptr<LogFailureReporter> failures, std::shared_ptr<spdlog::logger> log) : failures_(std::move(failures)), log_(std::move(log))
     {
         version = library_.load<decltype(version)>("qvn_td_version");
         library_.require_minor("qvn_td_minor_version", QVN_TD_ABI_MINOR);
@@ -173,10 +176,10 @@ private:
     mutable std::atomic_flag folder_reported_{};
 };
 
-Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {})
+Bridge& bridge(std::shared_ptr<LogFailureReporter> failures = {}, std::shared_ptr<spdlog::logger> log = {})
 {
     // Never destroyed: the bridge may be unloaded before process exit.
-    static Bridge& api = *new Bridge(std::move(failures));
+    static Bridge& api = *new Bridge(std::move(failures), std::move(log));
     return api;
 }
 
@@ -826,7 +829,7 @@ std::unique_ptr<DeviceInventory> TsFileBackend::inventory() const { return std::
 std::expected<std::shared_ptr<TsduckDecoding>, std::string> TsduckDecoding::open(std::shared_ptr<LogFailureReporter> failures, std::shared_ptr<spdlog::logger> log)
 {
     try {
-        auto& api = bridge(std::move(failures));
+        auto& api = bridge(std::move(failures), log);
         api.use_log(std::move(log));
         api.report_module_folder();
         return std::shared_ptr<TsduckDecoding>(new TsduckDecoding());
