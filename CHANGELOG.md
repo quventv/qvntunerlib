@@ -6,11 +6,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [1.0.0] - 2026-12-11
 
-First stable release; the code is that of 0.9.9-rc03.
+First stable release; the code is that of 0.9.9-rc03, with the vectors of two loops reserved before they are filled, which changes no behaviour.
 
 ### Changed
 - Release the version as stable: the default of `QVN_VERSION_SUFFIX` is empty again, so the program, the library and the package state 1.0.0.
 - State in `docs/api-stability.md` the rules of stability as the ones in force from this release, where they were the rules of the version to come.
+
 ## [0.9.9-rc03] - 2026-12-11
 
 ### Fixed
@@ -178,6 +179,7 @@ First stable release; the code is that of 0.9.9-rc03.
 - Serve at most eight signal event streams at once and refuse the next with `signal.busy`, so that readers who never leave cannot take every worker of the native interface from its other routes.
 - Remove at start the unfinished snapshot files that an interrupted run left beside the line-up, which stayed there for good.
 - Find `systemctl` in the folders a Linux distribution installs it in, not in one fixed place, and write the whole service unit when the system takes it in parts.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added
@@ -269,6 +271,7 @@ First stable release; the code is that of 0.9.9-rc03.
 - Go on with the requested carrier when a tuner cannot report the one it locked or those its network announces, instead of ending the whole scan.
 - Read a tuner as gone only when its device is not found; a service missing from its tables ended a scan as if the tuner had been unplugged.
 - Keep a reception through a brief loss of signal: it ends once it has been silent or without its lock for the lock wait, where one second without packets or one unlocked reading ended it for every viewer.
+
 ## [0.5.4] - 2026-12-09
 
 ### Added
