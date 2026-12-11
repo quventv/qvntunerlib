@@ -10,7 +10,6 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(qvn_delivery STATIC
     delivery_frontend.cpp
-    device_passport_documents.cpp
     device_routes.cpp
     guide_documents.cpp
     guide_refresh_routes.cpp

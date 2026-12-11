@@ -38,7 +38,7 @@ guide refresh | GET /guide/refresh, POST /guide/refresh, DELETE /guide/refresh |
 # newsonn1: devices, tuners, probe, leases, events, server
 signal | GET /signal | Session::signal | qvn_session_signal, qvn_signal_count, qvn_signal_get, qvn_signal_destroy
 devices | GET /devices | Session::devices | qvn_session_devices, qvn_devices_count, qvn_devices_get, qvn_devices_system, qvn_devices_destroy
-passport | GET /devices/<n>/capabilities | Session::passport | qvn_session_passport
+passport | GET /devices/<n>/capabilities | Session::passport, Session::passport_document | qvn_session_passport
 tuners | GET /tuners | Session::tuners | qvn_session_tuners, qvn_tuners_count, qvn_tuners_get, qvn_tuners_destroy
 signal probe | POST /signal/probe, DELETE /signal/probe | Session::start_probe, Session::stop_probe | qvn_session_start_probe, qvn_session_stop_probe
 recording leases | POST /recordings/leases, GET /recordings/leases, DELETE /recordings/leases/<id> | Session::take_recording, Session::recording_leases, RecordingLease::release | qvn_session_take_recording, qvn_session_recording_leases, qvn_lease_release, qvn_lease_destroy, qvn_leases_count, qvn_leases_get, qvn_leases_destroy

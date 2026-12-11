@@ -8,7 +8,7 @@
 
 #include "application/decimal_text.hpp"
 #include "application/handled_exception.hpp"
-#include "delivery/device_passport_documents.hpp"
+#include "application/device_passport_documents.hpp"
 #include "delivery/json_reply.hpp"
 #include "domain/contract.hpp"
 
@@ -117,6 +117,6 @@ void DeviceRoutes::answer_passport(std::size_t ordinal, const application::Locat
         return;
     }
     diagnostics_->debug("devices.served", "The passport of tuner {} was served.", ordinal);
-    JsonReply(response).document(DevicePassportDocuments().describe(*passport, QVN_VERSION, device.view.status, device.view.device.link));
+    JsonReply(response).document(application::DevicePassportDocuments().describe(*passport, QVN_VERSION, device.view.status, device.view.device.link));
 }
 } // namespace qvn::delivery

@@ -9,7 +9,6 @@
 #include "cabi/hand_over.hpp"
 #include "cabi/handles.hpp"
 #include "cabi/open_options_reader.hpp"
-#include "cabi/passport_text.hpp"
 #include "cabi/publication.hpp"
 #include "cabi/records.hpp"
 #include "cabi/statuses.hpp"
@@ -43,7 +42,7 @@ qvn_status qvn_session_passport(const qvn_session* session, uint64_t ordinal, qv
         if (ordinal > (std::numeric_limits<std::size_t>::max)()) { return QVN_STATUS_UNKNOWN_DEVICE; }
     }
     return Boundary(session->log.get()).run("passport read", [&]() -> qvn_status {
-        auto document = qvn::cabi::PassportText().of(session->session, static_cast<std::size_t>(ordinal));
+        auto document = session->session.passport_document(static_cast<std::size_t>(ordinal));
         if (!document) { return Statuses().of(document.error()); }
         HandOver().give(out, std::make_unique<qvn_text>(std::move(*document)));
         return QVN_STATUS_OK;

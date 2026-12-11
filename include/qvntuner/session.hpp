@@ -231,6 +231,12 @@ public:
     /// that is removed, `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
     [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
 
+    /// @brief Reads what a tuner can do and writes it as the document the HTTP interface serves.
+    /// @param ordinal The position of the device in the list `devices()` returns.
+    /// @return The compact JSON document of version 1 that `GET /api/v1/devices/<n>/capabilities` serves, or what `passport` returns when it
+    /// refuses.
+    [[nodiscard]] std::expected<std::string, Error> passport_document(std::size_t ordinal) const;
+
     /// @brief Lists the plans a scan may ask, with what is known of each.
     /// @return The plans, in the order of the plan table, as `plans()` names them. An internal fault is written at error level and reads as no plan.
     [[nodiscard]] std::vector<PlanInfo> plan_infos() const;

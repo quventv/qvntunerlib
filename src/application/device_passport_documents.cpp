@@ -1,10 +1,10 @@
-#include "delivery/device_passport_documents.hpp"
+#include "application/device_passport_documents.hpp"
 
 #include <nlohmann/json.hpp>
 
-#include "delivery/usb_identifier_text.hpp"
+#include "application/usb_identifier_text.hpp"
 
-namespace qvn::delivery {
+namespace qvn::application {
 
 namespace {
 
@@ -98,4 +98,4 @@ std::string DevicePassportDocuments::describe(const application::DevicePassport&
     return document.dump(-1, ' ', false, Json::error_handler_t::replace);
 }
 
-} // namespace qvn::delivery
+} // namespace qvn::application

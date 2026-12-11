@@ -6,6 +6,8 @@
 #include "application/guide_now.hpp"
 #include "application/guide_window.hpp"
 #include "application/teletext/page_lookup.hpp"
+#include "application/device_passport_documents.hpp"
+#include "qvntuner/version.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"
 #include "domain/contract.hpp"
@@ -346,6 +348,20 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
         shown.state = mapping.of(located->view.status);
         shown.connection = mapping.of(located->view.device.link);
         return shown;
+    });
+}
+
+std::expected<std::string, Error> Session::passport_document(std::size_t ordinal) const
+{
+    QVN_EXPECTS(state_ != nullptr);
+    const auto located = state_->directory.locate(ordinal);
+    if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
+    const auto* probe = state_->probe.get();
+    if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
+    return FaultBoundary(*state_->diagnostics).refusing("passport document", Error::tuner_failed, [&]() -> std::expected<std::string, Error> {
+        const auto read = probe->probe(located->view.device, located->position);
+        if (!read) { return std::unexpected(ErrorMapping().of(read.error())); }
+        return qvn::application::DevicePassportDocuments().describe(*read, version(), located->view.status, located->view.device.link);
     });
 }
 
