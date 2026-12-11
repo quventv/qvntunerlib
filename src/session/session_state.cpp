@@ -55,16 +55,16 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock,
           qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
       log_failures(std::move(dependencies.log_failures)),
+      observation(qvn::session::SessionObservation::Sources{*inventory, sharing, signal, *receptions, streams, *clock}, diagnostics,
+          [this](qvn::session::ActivityDepth depth) { return snapshot(depth); }),
       roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
-          .recordings = streams, .multiplexes = streams, .signal = probed, .inventory = *inventory, .probe = probe.get(),
+          .recordings = streams, .multiplexes = streams, .signal = observation.probed, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .teletext = teletext, .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
-          .device_views = directory, .usage = usage, .probes = probes, .event_bus = event_bus},
-      watcher([this](qvn::session::ActivityDepth depth) { return snapshot(depth); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
-          [this] { return event_bus.subscriptions(); }, diagnostics)
+          .device_views = observation.directory, .usage = observation.usage, .probes = observation.probes, .event_bus = observation.event_bus}
 {
-    streams.observe(relay);
+    streams.observe(observation.relay);
     streams.log_to(diagnostics);
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
@@ -128,27 +128,6 @@ std::expected<void, Error> Session::State::start_guide_refresh()
 }
 
 
-std::expected<std::vector<qvntuner::Device>, Error> Session::State::device_list()
-{
-    return qvn::session::FaultBoundary(*diagnostics).refusing("device listing", Error::tuner_failed, [this]() -> std::expected<std::vector<qvntuner::Device>, Error> {
-        const auto views = directory.list();
-        if (!views) { return std::unexpected(qvn::session::ErrorMapping().of(views.error())); }
-        std::vector<qvntuner::Device> devices;
-        devices.reserve(views->size());
-        for (const auto& view : *views) { devices.push_back(qvn::session::ValueMapping().of(view)); }
-        return devices;
-    });
-}
-
-std::vector<qvntuner::TunerOccupancy> Session::State::tuner_list() const
-{
-    return qvn::session::FaultBoundary(*diagnostics).falling_back("tuner usage read", std::vector<qvntuner::TunerOccupancy>{}, [this] {
-        std::vector<qvntuner::TunerOccupancy> occupancy;
-        for (const auto& entry : usage.read()) { occupancy.push_back(qvn::session::ValueMapping().of(entry)); }
-        return occupancy;
-    });
-}
-
 qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDepth depth)
 {
     const qvn::session::ValueMapping mapping;
@@ -157,9 +136,9 @@ qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDe
     reading.origin = mapping.of(lineup.origin());
     reading.channels = lineup.size();
     reading.refresh = mapping.of(guide_refresh.status());
-    reading.tuners = tuner_list();
+    reading.tuners = observation.tuners();
     if (depth == qvn::session::ActivityDepth::with_devices) {
-        if (auto devices = device_list()) { reading.devices = std::move(*devices); }
+        if (auto devices = observation.devices()) { reading.devices = std::move(*devices); }
     }
     return reading;
 }
@@ -167,9 +146,7 @@ qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDe
 Session::State::~State()
 {
     // Readers stop first, then subscriptions end, while the session stands.
-    watcher.stop();
-    probes.stop();
-    event_bus.close();
+    observation.stop();
     teletext_subscriptions.close();
     diagnostics->info("session.closing", "A session is closing.");
     scans.request_stop();
