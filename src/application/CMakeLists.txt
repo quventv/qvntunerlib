@@ -28,6 +28,7 @@ add_library(qvn_application STATIC
     scan_job.cpp
     scan_use_case.cpp
     sharing_guide_tuners.cpp
+    signal_probe.cpp
     teletext/data_unit_reader.cpp
     teletext/page_assembler.cpp
     teletext/lineup_teletext_pids.cpp

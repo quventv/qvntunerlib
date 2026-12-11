@@ -60,6 +60,7 @@ qvn_add_tests(qvn_application_tests
         scan_control_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp
+        signal_probe_tests.cpp
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
