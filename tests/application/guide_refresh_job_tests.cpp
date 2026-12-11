@@ -555,8 +555,8 @@ TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[ap
         FakeReception reception(record);
         qvn::testing::RecordingTelemetry telemetry;
         qvn::testing::RecordingDiagnostics diagnostics;
-        qvn::testing::ManualSteadyClock clock;
-        GuideStore store(16, telemetry);
+        const qvn::testing::ManualSteadyClock clock;
+        const GuideStore store(16, telemetry);
         GuideRefreshJob job(carriers, tuners, reception, store, diagnostics, clock, {10s, 100ms, 5ms});
         REQUIRE(job.start());
         for (int at = 0; at < 400 && record.count() == 0; ++at) { std::this_thread::sleep_for(5ms); }
