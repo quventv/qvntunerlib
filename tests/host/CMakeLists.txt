@@ -63,6 +63,10 @@ if(QVN_HOST_POWERSHELL)
         -Module ${PROJECT_SOURCE_DIR}/cmake/NativePackageContracts.psm1 -Work ${CMAKE_CURRENT_BINARY_DIR} ${_qvn_git_argument})
     set_tests_properties(qvn_package_contract PROPERTIES TIMEOUT 90)
     add_executable(qvn_argument_recorder ${PROJECT_SOURCE_DIR}/tests/packaging/argument_recorder.cpp)
+    if(MSVC)
+        # getenv is read once, before the program writes anything.
+        target_compile_definitions(qvn_argument_recorder PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
     qvn_target_warnings(qvn_argument_recorder)
     qvn_stage_windows_runtime(qvn_argument_recorder)
     add_test(NAME qvn_safe_runner_leaves_out_multicast COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File
