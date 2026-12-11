@@ -52,7 +52,8 @@ TunerDevice device(std::string name, std::vector<std::string> systems)
 
 /// @brief Makes a maker of the inventory and counts how many times it is asked.
 struct Maker {
-    explicit Maker(std::expected<std::vector<TunerDevice>, application::TunerError> answer) : answer(std::move(answer)) {}
+    explicit Maker(std::vector<TunerDevice> devices) : answer(std::move(devices)) {}
+    explicit Maker(application::TunerError failure) : answer(std::unexpected(failure)) {}
 
     [[nodiscard]] DeviceChoice::InventoryMaker maker()
     {
@@ -133,7 +134,7 @@ TEST_CASE("A backend other than TSDuck takes its source as given and the invento
 
 TEST_CASE("When the tuners cannot be listed the default stands and the notice says why", "[host][device]")
 {
-    Maker failing(std::unexpected(application::TunerError::failed));
+    Maker failing(application::TunerError::failed);
     Maker empty(std::vector<TunerDevice>{});
     const auto options = options_over_terrestrial_plan();
 
