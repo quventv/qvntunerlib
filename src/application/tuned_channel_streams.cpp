@@ -82,19 +82,6 @@ public:
     std::vector<std::uint32_t> viewers;
 };
 
-/// @brief A claim preserves the channel's carrier even when the line-up changes.
-struct TunedChannelStreams::Recording {
-    Recording(RecordingLease descriptor, Channel recorded, Lease<RecordingClaim> held, Clock::time_point expiry)
-        : info(std::move(descriptor)), channel(std::move(recorded)), lease(std::move(held)), deadline(expiry) {}
-
-    RecordingLease info;
-    Channel channel;
-    std::optional<Lease<RecordingClaim>> lease;
-    Clock::time_point deadline;
-    std::size_t active_streams = 0;
-    std::atomic<bool> released = false;
-};
-
 /// @brief Collects what the observer is told while the lock of the opener is held, and tells it when the collector goes out of scope.
 /// @details A collector is declared before the lock of the function that uses it, so the observer is called after the lock is released
 /// and may call the library.
@@ -131,7 +118,8 @@ private:
     std::vector<std::function<void(StreamObserver&)>> pending_;
 };
 
-class TunedChannelStreams::Stream final : public ChannelStream {public:
+class TunedChannelStreams::Stream final : public ChannelStream {
+public:
     using Claim = std::variant<Lease<ViewerClaim>, std::shared_ptr<Recording>>;
 
     Stream(TunedChannelStreams& owner, Claim claim, std::shared_ptr<Reception> reception, std::unique_ptr<ServiceFilter> filter,
@@ -312,7 +300,7 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
         return std::unexpected(ChannelOpenError::failed);
     }
     auto id = encode_id(*bits);
-    if (find_recording(id) != recordings_.end()) {
+    if (recordings_.find(id) != recordings_.end()) {
         return std::unexpected(ChannelOpenError::failed);
     }
 
@@ -323,8 +311,7 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
     }
     stop_previous(lease->tuner(), key);
     RecordingLease info{std::move(id), number, lease->tuner()};
-    auto recording = std::make_shared<Recording>(info, *channel, std::move(*lease), expires_after(*now));
-    recordings_.emplace(info.id, std::move(recording));
+    recordings_.add(info, *channel, std::move(*lease), expires_after(*now));
     wake();
     notices.lease_taken(info);
     return info;
@@ -335,7 +322,7 @@ std::expected<void, ChannelOpenError> TunedChannelStreams::release(std::string_v
     Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
     expire(read_clock(), notices);
-    const auto found = find_recording(id);
+    const auto found = recordings_.find(id);
     if (found == recordings_.end()) {
         return std::unexpected(ChannelOpenError::lease_unknown);
     }
@@ -349,12 +336,7 @@ std::vector<RecordingLease> TunedChannelStreams::list()
     Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
     expire(read_clock(), notices);
-    std::vector<RecordingLease> result;
-    result.reserve(recordings_.size());
-    for (const auto& [id, recording] : recordings_) {
-        result.push_back(recording->info);
-    }
-    return result;
+    return recordings_.list();
 }
 
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open(std::uint32_t number, std::string_view id)
@@ -368,7 +350,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     Notices notices(observer_);
     std::unique_lock lock(mutex_);
     expire(read_clock(), notices);
-    const auto found = find_recording(id);
+    const auto found = recordings_.find(id);
     if (found == recordings_.end()) {
         return std::unexpected(ChannelOpenError::lease_unknown);
     }
@@ -482,32 +464,12 @@ std::vector<ReceptionActivity> TunedChannelStreams::activity() const
                 if (!reception->viewers.empty()) { activity[tuner].channel = reception->viewers.front(); }
             }
         }
-        for (const auto& [id, recording] : recordings_) {
-            if (recording->info.tuner == tuner) { activity[tuner].channel = recording->info.channel; }
-        }
+        if (const auto held = recordings_.channel_on(tuner)) { activity[tuner].channel = *held; }
     }
     return activity;
 }
 
-TunedChannelStreams::Recordings::iterator TunedChannelStreams::find_recording(std::string_view id)
-{
-    if (id.size() != 32) {
-        return recordings_.end();
-    }
-    auto found = recordings_.end();
-    for (auto at = recordings_.begin(); at != recordings_.end(); ++at) {
-        unsigned difference = 0;
-        for (std::size_t digit = 0; digit < 32; ++digit) {
-            difference |= static_cast<unsigned>(at->first[digit] ^ id[digit]);
-        }
-        if (difference == 0) {
-            found = at;
-        }
-    }
-    return found;
-}
-
-void TunedChannelStreams::release_recording(Recordings::iterator found, LeaseEnd end, Notices& notices)
+void TunedChannelStreams::release_recording(RecordingBook::Iterator found, LeaseEnd end, Notices& notices)
 {
     auto recording = found->second;
     recording->released.store(true);
@@ -531,12 +493,7 @@ std::optional<TunedChannelStreams::Clock::time_point> TunedChannelStreams::read_
 
 void TunedChannelStreams::expire(std::optional<Clock::time_point> now, Notices& notices)
 {
-    for (auto at = recordings_.begin(); at != recordings_.end();) {
-        const auto current = at++;
-        if (current->second->active_streams == 0 && (!now || current->second->deadline <= *now)) {
-            release_recording(current, LeaseEnd::expired, notices);
-        }
-    }
+    for (const auto at : recordings_.expired(now)) { release_recording(at, LeaseEnd::expired, notices); }
 }
 
 void TunedChannelStreams::wake()
@@ -552,12 +509,7 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
         Notices notices(observer_);
         const auto now = read_clock();
         expire(now, notices);
-        std::optional<Clock::time_point> earliest;
-        for (const auto& [id, recording] : recordings_) {
-            if (recording->active_streams == 0 && (!earliest || recording->deadline < *earliest)) {
-                earliest = recording->deadline;
-            }
-        }
+        const auto earliest = recordings_.earliest_deadline();
         lock.unlock();
         notices.flush();
         lock.lock();
