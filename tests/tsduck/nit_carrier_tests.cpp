@@ -586,6 +586,21 @@ TEST_CASE("A carrier that gives its programme table and no service table is skip
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 2);
 }
 
+TEST_CASE("A service table of another transport stream names nothing and the carrier is refused as without a service table", "[tsduck][nit]")
+{
+    const EmulatedTuner emulation(false, false, true, [](ts::DuckContext&, ts::PAT&, ts::SDT& sdt, ts::NIT&) { sdt.ts_id = 99; });
+    TestPlatform platform;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
+    REQUIRE(tuner.tune(requested, nullptr));
+
+    const auto services = tuner.read_services();
+
+    REQUIRE_FALSE(services);
+    CHECK(services.error() == application::TunerError::no_signal);
+    CHECK(tuner.last_failure() == "tuner.no_service_table");
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
+}
 TEST_CASE("A carrier with its service table and no network table keeps its named services without channel numbers", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::network);

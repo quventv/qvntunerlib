@@ -378,7 +378,7 @@ TEST_CASE("A scan waits out its window for a programme map that never comes and 
     CHECK(services->front().name == "Found");
     CHECK_FALSE(services->front().details.components.has_value());
     CHECK(decoder->calls > 2);
-    CHECK(decoder->greatest < 188 * 100'000);
+    CHECK(decoder->greatest < std::size_t{188} * 100'000);
 }
 
 TEST_CASE("A scan whose service table comes late waits for it and returns the named and mapped services, saying nothing of a missing table")
@@ -425,6 +425,20 @@ TEST_CASE("A carrier without signal or without packets says nothing of a missing
     }
 }
 
+TEST_CASE("A scan that ends with services and no programme map says so once, and one that maps them or finds none says nothing")
+{
+    struct Case { ScanDecoder::Mode mode; unsigned warnings; };
+    for (const auto& [mode, warnings] : {Case{ScanDecoder::Mode::found, 1}, Case{ScanDecoder::Mode::mapped, 0}, Case{ScanDecoder::Mode::mapped_later, 0},
+        Case{ScanDecoder::Mode::empty, 0}, Case{ScanDecoder::Mode::absent, 0}}) {
+        INFO(static_cast<int>(mode));
+        auto decoder = std::make_shared<ScanDecoder>(mode);
+        const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
+        REQUIRE(tuner.tune(carrier, nullptr));
+        static_cast<void>(tuner.read_services());
+        CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == warnings);
+    }
+}
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::failing_between);

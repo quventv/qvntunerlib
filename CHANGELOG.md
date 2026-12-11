@@ -12,6 +12,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Read the teletext of a channel from the C++ and the C interfaces as the HTTP interface serves it: the list of pages, one page or sub-code with a wait, and a subscription to the pages stored and to the subtitles of a page.
 
 ### Fixed
+- Write the warning that no programme map was read for the services of a multiplex only when a whole read ends without one, and once when a scan of the packet input ends with services and none of their maps, instead of at every decoding of a capture that is still growing.
+- Count a service description table of another transport stream than the one of the programme association table as no table, so that its names are not given to the services of this stream and the carrier is skipped with the warning `tuner.no_service_table`.
 - Order the library path of GCC 16 before the one of the system in the Linux builder image, so that the C interface and its examples link against the standard library of GCC 16 on arm64, where the file of the system sorted before the file of the compiler and the link failed on the symbols of GCC 16.
 
 ## [1.0.1] - 2026-12-11

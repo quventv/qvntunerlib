@@ -102,6 +102,7 @@ public:
             if (*state.error == application::TunerError::no_signal && !state.bytes.empty()) { application::NoServiceTable().warn(*diagnostics_); }
             return std::unexpected(*state.error);
         }
+        warn_unmapped(state.services);
         return std::move(state.services);
     }
 private:
@@ -115,6 +116,16 @@ private:
     };
 
     static constexpr std::size_t max_scan_bytes = PacketBatch::packet_size * 100'000;
+
+    /// @brief Warns once when the window ended with services and the programme map of none of them.
+    /// @param services What the scan found.
+    void warn_unmapped(const std::vector<application::ScannedService>& services) const
+    {
+        const auto mapped = std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); });
+        if (!services.empty() && mapped == 0) {
+            diagnostics_->warning(packet_input_site, "The scan read no programme map of {} services within its window.", services.size());
+        }
+    }
 
     /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.
     void decode(ScanState& state) const

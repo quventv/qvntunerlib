@@ -14,6 +14,7 @@
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "application/no_service_table.hpp"
 #include "tsNIT.h"
+#include "tsPAT.h"
 #include "tsSDT.h"
 #include "tsVCT.h"
 #include "tsService.h"
@@ -49,12 +50,17 @@ std::optional<domain::Lcn> lcn_of(const ts::Service& service, const ChannelNumbe
 }
 
 /// @brief Gets the table that names the services of a scan.
+/// @details The scanner names a service by its identifier alone, so an SDT whose transport stream is not the one the PAT belongs to would name
+/// the services of another stream; it counts as no table.
 /// @param scanner The scanner that holds the tables.
 /// @return The SDT, null on ATSC where the VCT names the services; nothing when no table names them.
 std::optional<std::shared_ptr<ts::SDT>> service_table_of(const ts::TSScanner& scanner)
 {
     std::shared_ptr<ts::SDT> sdt;
     scanner.getSDT(sdt);
+    std::shared_ptr<ts::PAT> pat;
+    scanner.getPAT(pat);
+    if (sdt && pat && sdt->ts_id != pat->ts_id) { sdt.reset(); }
     std::shared_ptr<ts::VCT> vct;
     scanner.getVCT(vct);
     if (!sdt && !vct) { return std::nullopt; }
