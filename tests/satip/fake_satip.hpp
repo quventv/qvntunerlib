@@ -71,6 +71,8 @@ public:
     void mute_setup(bool value) { mute_setup_ = value; }
     /// @brief Makes the server answer SETUP with a session identifier and no timeout parameter.
     void omit_session_timeout(bool value) { omit_session_timeout_ = value; }
+    /// @brief Makes the server end each report with a goodbye of the sender instead of the reception announcement.
+    void goodbye(bool value) { goodbye_ = value; }
     [[nodiscard]] std::vector<std::string> requests()
     {
         const std::scoped_lock guard(mutex_);
@@ -185,6 +187,17 @@ private:
         return rtcp;
     }
 
+    /// @brief Constructs the sender report and the description of the source, then a goodbye of the sender.
+    [[nodiscard]] std::vector<std::uint8_t> compound_goodbye() const
+    {
+        constexpr std::size_t report_and_description = 28 + 12;
+        auto rtcp = compound_rtcp();
+        rtcp.resize(report_and_description);
+        const std::array<std::uint8_t, 8> bye{0x81, 203, 0, 1, 0x11, 0x22, 0x33, 0x44};
+        rtcp.insert(rtcp.end(), bye.begin(), bye.end());
+        return rtcp;
+    }
+
     /// @brief Writes the sequence number and the time stamp of a frame.
     static void stamp(std::vector<std::uint8_t>& frame, std::uint16_t sequence)
     {
@@ -213,7 +226,7 @@ private:
                     rtp_->send(rtp, *video);
                 }
                 if (video && status) {
-                    const auto compound = compound_rtcp();
+                    const auto compound = goodbye_ ? compound_goodbye() : compound_rtcp();
                     rtcp_->send(compound, *status);
                 }
             }
@@ -230,6 +243,7 @@ private:
     std::atomic<unsigned> burst_{1};
     std::atomic<bool> mute_setup_{false};
     std::atomic<bool> omit_session_timeout_{false};
+    std::atomic<bool> goodbye_{false};
     std::atomic<bool> busy_{false};
     std::atomic<bool> locked_{true};
     std::atomic<bool> playing_{false};

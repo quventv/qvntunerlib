@@ -1,4 +1,5 @@
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -549,6 +550,60 @@ TEST_CASE("The USB inventory lists the tuner a bridge describes, nothing for an 
     CHECK(refused.error() == application::TunerError::failed);
     REQUIRE(missing);
     CHECK(missing->empty());
+}
+
+namespace {
+
+/// @brief Starts a tune against a bridge that answers the greeting with the bytes given and leaves.
+std::expected<void, application::TunerError> tune_against_greeting(std::string answer, testing::RecordingDiagnostics& diagnostics)
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([answer = std::move(answer)](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, answer);
+        fake.close(control);
+    });
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
+    peer.join();
+    return tuned;
+}
+
+} // namespace
+
+TEST_CASE("A bridge that greets with text that is no JSON is refused as a failure and the refusal is told", "[usbhost][wire]")
+{
+    testing::RecordingDiagnostics diagnostics;
+
+    const auto tuned = tune_against_greeting("this is not json\n", diagnostics);
+
+    REQUIRE_FALSE(tuned);
+    CHECK(tuned.error() == application::TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") >= 1);
+}
+
+TEST_CASE("A bridge that greets with a JSON value that is no object is refused as a failure", "[usbhost][wire]")
+{
+    testing::RecordingDiagnostics diagnostics;
+
+    const auto tuned = tune_against_greeting("[1,2,3]\n", diagnostics);
+
+    REQUIRE_FALSE(tuned);
+    CHECK(tuned.error() == application::TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") >= 1);
+}
+
+TEST_CASE("A bridge that greets with a line past 4096 bytes and no line end is refused as a failure", "[usbhost][wire]")
+{
+    testing::RecordingDiagnostics diagnostics;
+
+    const auto tuned = tune_against_greeting(std::string(5000, 'x'), diagnostics);
+
+    REQUIRE_FALSE(tuned);
+    CHECK(tuned.error() == application::TunerError::failed);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") >= 1);
 }
 
 TEST_CASE("A USB backend built with no multiplex decoder says so, and says that a bridge needs its socket")
