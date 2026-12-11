@@ -13,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/recording_diagnostics.hpp"
@@ -193,7 +194,7 @@ struct HeldSummary {
         for (int at = 0; at < 5000; ++at) {
             if (!job.status().running) { return true; }
             clock.advance(1s);
-            std::this_thread::sleep_for(1ms);
+            std::this_thread::yield();
         }
         return false;
     }
@@ -226,7 +227,7 @@ struct Fixture {
         for (int at = 0; at < 600; ++at) {
             if (!job.status().running) { return true; }
             clock.advance(1s);
-            std::this_thread::sleep_for(1ms);
+            std::this_thread::yield();
         }
         return false;
     }
@@ -237,7 +238,7 @@ struct Fixture {
     /// @brief Waits until a carrier has been started, for at most two seconds.
     void until_started()
     {
-        for (int at = 0; at < 400 && record.count() == 0; ++at) { std::this_thread::sleep_for(5ms); }
+        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 2s));
     }
 
     Record record;
@@ -477,9 +478,10 @@ TEST_CASE("The dwell is measured on the clock the job was given, not on the cloc
     Fixture fixture(1, {5s, 100ms, 5ms});
     REQUIRE(fixture.job.start());
     fixture.until_started();
-    std::this_thread::sleep_for(60ms);
+    fixture.until_paused(1);
 
-    CHECK(fixture.job.status().running);
+    // The dwell is five manual seconds, not system ones.
+    CHECK_FALSE(qvn::testing::eventually([&] { return !fixture.job.status().running; }, 30ms));
     fixture.clock.advance(5s);
 
     REQUIRE(fixture.finished());
@@ -507,7 +509,7 @@ TEST_CASE("A request to stop wakes a wait at once, however long the step between
     Fixture fixture(1, {60s, 100ms, 60s});
     REQUIRE(fixture.job.start());
     fixture.until_started();
-    std::this_thread::sleep_for(20ms);
+    fixture.until_paused(1);
     const auto asked = std::chrono::steady_clock::now();
 
     fixture.job.request_stop();
@@ -559,7 +561,7 @@ TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[ap
         const GuideStore store(16, telemetry);
         GuideRefreshJob job(carriers, tuners, reception, store, diagnostics, clock, {10s, 100ms, 5ms});
         REQUIRE(job.start());
-        for (int at = 0; at < 400 && record.count() == 0; ++at) { std::this_thread::sleep_for(5ms); }
+        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 2s));
         CHECK(record.live_leases == 1);
     }
     CHECK(record.stopped == 1);

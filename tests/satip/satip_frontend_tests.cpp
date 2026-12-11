@@ -21,6 +21,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <httplib.h>
 
+#include "../support/eventually.hpp"
 #include "../support/present.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "application/band_plan_registry.hpp"
@@ -242,11 +243,7 @@ std::string valid_transport(std::uint16_t port)
 
 bool wait_free(Rig& rig, std::chrono::milliseconds maximum)
 {
-    const auto until = std::chrono::steady_clock::now() + maximum;
-    while (rig.sharing.locked_to(0) && std::chrono::steady_clock::now() < until) {
-        std::this_thread::sleep_for(10ms);
-    }
-    return !rig.sharing.locked_to(0);
+    return qvn::testing::eventually([&] { return !rig.sharing.locked_to(0); }, maximum);
 }
 
 } // namespace
@@ -521,7 +518,7 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
     Rig rig;
-    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
+    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 500ms});
     const auto port = short_lived.start("127.0.0.1", 0);
     REQUIRE(port);
     RtpPorts receivers;
@@ -539,12 +536,12 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
         REQUIRE(setup.starts_with("RTSP/1.0 200"));
         session = header(setup, "Session");
     }
-    std::this_thread::sleep_until(started + 600ms);
+    std::this_thread::sleep_until(started + 300ms);
     {
         RawControl reconnect(*port);
         REQUIRE(reconnect.exchange(keepalive(*port, session, 2)).starts_with("RTSP/1.0 200"));
     }
-    std::this_thread::sleep_until(started + 1200ms);
+    std::this_thread::sleep_until(started + 600ms);
     CHECK(rig.sharing.locked_to(0));
     CHECK(wait_free(rig, 2s));
 }
@@ -671,8 +668,7 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
     application::SilentDiagnostics silent_failing;
     adapters::SatIpSession failing(origin, 0, 1s, silent_failing);
     static_cast<void>(failing.start(*rig.first));
-    const auto deadline = std::chrono::steady_clock::now() + 2s;
-    while (streams.closed == 0 && std::chrono::steady_clock::now() < deadline) { std::this_thread::sleep_for(5ms); }
+    CHECK(qvn::testing::eventually([&] { return streams.closed != 0; }, 2s));
     CHECK(streams.closed == 1);
     failing.stop();
     application::SilentDiagnostics silent_healthy;
