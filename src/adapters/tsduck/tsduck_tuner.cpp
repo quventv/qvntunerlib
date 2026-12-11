@@ -1,5 +1,6 @@
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
+#include <expected>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -45,6 +46,30 @@ std::optional<domain::Lcn> lcn_of(const ts::Service& service, const ChannelNumbe
     if (!service.hasLCN() || channels.hidden(service.getONId(), service.getTSId(), service.getId())) { return std::nullopt; }
     if (const auto lcn = domain::Lcn::from(service.getLCN())) { return *lcn; }
     return std::nullopt;
+}
+
+/// @brief Gets the table that names the services of a scan.
+/// @param scanner The scanner that holds the tables.
+/// @return The SDT, null on ATSC where the VCT names the services; nothing when no table names them.
+std::optional<std::shared_ptr<ts::SDT>> service_table_of(const ts::TSScanner& scanner)
+{
+    std::shared_ptr<ts::SDT> sdt;
+    scanner.getSDT(sdt);
+    std::shared_ptr<ts::VCT> vct;
+    scanner.getVCT(vct);
+    if (!sdt && !vct) { return std::nullopt; }
+    return sdt;
+}
+
+/// @brief Refuses a carrier whose services no table names, so they never take the numbers of named ones.
+/// @param session The session that records the code as its last failure.
+/// @param diagnostics The port that receives the warning.
+/// @return The refusal, as for a carrier without signal.
+std::unexpected<TunerError> refuse_unnamed(TsduckSession& session, application::Diagnostics& diagnostics)
+{
+    session.note_failure(application::NoServiceTable::code);
+    application::NoServiceTable().warn(diagnostics);
+    return std::unexpected(TunerError::no_signal);
 }
 
 } // namespace
@@ -100,18 +125,10 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
         return std::unexpected(session_->last_failure().empty() ? TunerError::no_signal : session_->failure_reason());
     }
 
-    std::shared_ptr<ts::SDT> sdt;
-    scanner.getSDT(sdt);
-    std::shared_ptr<ts::VCT> vct;
-    scanner.getVCT(vct);
-    // Unnamed services would take the numbers of named ones.
-    if (!sdt && !vct) {
-        session_->note_failure(application::NoServiceTable::code);
-        application::NoServiceTable().warn(*diagnostics_);
-        return std::unexpected(TunerError::no_signal);
-    }
+    const auto sdt = service_table_of(scanner);
+    if (!sdt) { return refuse_unnamed(*session_, *diagnostics_); }
     // Maps that had not arrived leave their streams unknown.
-    const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes_.get());
+    const auto described = ServiceDetailsReader().read(session_->duck(), sdt->get(), programmes_.get());
     const auto channels = channel_numbers_of(scanner);
 
     std::vector<application::ScannedService> services;
