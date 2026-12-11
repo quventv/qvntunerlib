@@ -12,7 +12,7 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc03 | 2026-12-11 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc03 | 2026-12-11 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc04 | 2026-12-11 |
-| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc04 | TBD |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc04 | 2026-12-11 |
 
 The trials of 0.9.9-rc03 on 2026-12-11 ran its code under the version number 1.0.0, which was withdrawn before its release.
 
@@ -101,7 +101,17 @@ The arm64 package built from `ae95a0a`, whose host and driver are those of 0.9.9
 
 ### Version 0.9.9-rc04, Windows
 
-TBD.
+The package published from `c4d263e`, the small antenna supplied with the stick, the stick plugged in directly, and the host listening on `127.0.0.1`. During the trial another process of the machine, a qvntuner host started by a development media server, held the same tuner open; the lock that came and went at 498 MHz may come from it as well as from the antenna.
+
+| Trial | Result |
+|---|---|
+| Scan with `--plan europe` | 37 carriers tried, 320 services on 14 carriers in 8 min 18 s |
+| Against the reference scan on the roof antenna | 13 carriers with the same counts; 666 MHz with 5 more services; 269 services comparable, with no difference of name or of channel number |
+| 498 MHz | Weak and intermittent on this antenna: 46 services without a name, as the carrier gave no service table within the wait. From 1.0.0 such a carrier is skipped with a warning |
+| `GET /api/v1/devices` | No serial number and no path |
+| Guide | 25 channels with the event on the air and 26 with the next one; accented letters correct; clock 3 s apart |
+| Teletext of Rai 1 | Page 100 and 17 pages; 20 accented Italian letters correct on pages 252 and 253 |
+| Rai 1, 300 s | 235.1 MB, 6.6 Mbit/s, no continuity error on 11 PIDs; locked in 5 readings of 5 |
 
 ## Repeating a trial
 

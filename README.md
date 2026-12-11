@@ -22,7 +22,7 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 
 | Subject | State |
 |---|---|
-| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4, 0.8.0 and 0.9.9, and on 2026-12-11 with 0.9.9-rc03: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)); 0.9.9-rc04: TBD |
+| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4, 0.8.0 and 0.9.9, and on 2026-12-11 with 0.9.9-rc03: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)); 0.9.9-rc04 on 2026-12-11: a band scan of 320 services, a stream, the guide and teletext pages |
 | DVB-C on a cable | Not tried |
 | Subtitles carried by teletext | Not tried; pages are served, cues are covered by the suites only |
 | Terrestrial reception on macOS through qvnusbdvb, with a Hauppauge WinTV-soloHD | Verified on 2026-12-11 with 0.9.9-rc03 and qvnusbdvb 0.2.2, the stick plugged in directly: scans of single carriers, a stream of 310 s, the guide and teletext pages ([trials](docs/hardware-trials.md)); behind two USB 2 hubs the reception failed. With 0.9.9-rc04 on the same day, a scan of five carriers found 87 services, all with their programme maps, and a stream of 311 s had no continuity error |
