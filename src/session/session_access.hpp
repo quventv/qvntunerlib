@@ -43,9 +43,10 @@ public:
 
     /// @brief Wraps a stream an internal role opened, and registers it with the session so that the session can end it.
     /// @param session The session that opened it.
+    /// @param channel The number of the channel, whose streams the line-up describes.
     /// @param opened The stream or the refusal to open it.
     /// @return The public stream, or the refusal as a public error.
-    [[nodiscard]] std::expected<ChannelStream, Error> stream_of(const Session& session,
+    [[nodiscard]] std::expected<ChannelStream, Error> stream_of(const Session& session, std::uint32_t channel,
         std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const;
 
     /// @brief Makes the public lease of a recording an internal role held, which gives the tuner back when it is released.

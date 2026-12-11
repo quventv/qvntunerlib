@@ -237,9 +237,8 @@ std::expected<ChannelStream, Error> Session::open_channel(const ChannelIdentity&
 std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number, const OpenOptions& options)
 {
     QVN_EXPECTS(state_ != nullptr);
-    if (!options.selection.is_all()) { return std::unexpected(Error::invalid_component_selection); }
     return FaultBoundary(*state_->diagnostics).refusing("channel opening", Error::tuner_failed,
-        [&] { return SessionAccess().stream_of(*this, state_->streams.open(number)); });
+        [&] { return SessionAccess().stream_of(*this, number, state_->streams.open_selected(number, ValueMapping().of(options.selection))); });
 }
 
 std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t channel)
@@ -255,9 +254,9 @@ std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t chann
 std::expected<ChannelStream, Error> Session::open_recording(const RecordingLease& lease, const OpenOptions& options)
 {
     QVN_EXPECTS(state_ != nullptr);
-    if (!options.selection.is_all()) { return std::unexpected(Error::invalid_component_selection); }
-    return FaultBoundary(*state_->diagnostics).refusing("recording opening", Error::tuner_failed,
-        [&] { return SessionAccess().stream_of(*this, state_->streams.open(lease.channel(), lease.id())); });
+    return FaultBoundary(*state_->diagnostics).refusing("recording opening", Error::tuner_failed, [&] {
+        return SessionAccess().stream_of(*this, lease.channel(), state_->streams.open_selected(lease.channel(), lease.id(), ValueMapping().of(options.selection)));
+    });
 }
 
 std::expected<std::string, Error> Session::guide_xmltv() const

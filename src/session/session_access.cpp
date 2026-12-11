@@ -63,13 +63,17 @@ std::expected<Session, Error> SessionAccess::compose(qvn::session::SessionDepend
     if (dependencies.backend->tuners() == 0) { return std::unexpected(Error::backend_unavailable); }
     return Session(std::make_shared<Session::State>(std::move(dependencies), options, std::move(plan)));
 }
-std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& session,
+std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& session, std::uint32_t channel,
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const
 {
     if (!opened) { return std::unexpected(qvn::session::ErrorMapping().of(opened.error())); }
+    std::vector<Stream> known;
+    if (const auto found = session.state_->lineup.channel(channel)) {
+        if (auto details = qvn::session::ValueMapping().of(found->numbered.service.details); details.streams) { known = std::move(*details.streams); }
+    }
     auto stream = std::make_shared<qvn::session::OpenStream>(std::move(*opened), session.state_->diagnostics);
     session.state_->registry->add(stream);
-    return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->registry));
+    return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->registry, std::move(known)));
 }
 
 SessionAccess::LeaseReturn::LeaseReturn(const Session& session, std::string id) : session_(session.state_), id_(std::move(id)) {}

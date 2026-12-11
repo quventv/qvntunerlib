@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "application/component_pick.hpp"
 #include "application/packet_fan_out.hpp"
 
 namespace qvn::application {
@@ -102,6 +103,11 @@ public:
     /// @details It may be called from another thread than the one that reads, and must not overlap the destruction of the stream.
     virtual void interrupt() noexcept {}
 
+    /// @brief Lists the components the stream delivers now.
+    /// @details The default, for a stream that does not read the programme map, lists none.
+    /// @return The components that the picks the stream was opened with keep, in the order of the programme map, or none until the map has been read.
+    [[nodiscard]] virtual std::vector<ListedComponent> components() const { return {}; }
+
 protected:
     ChannelStream() = default;
 };
@@ -115,6 +121,18 @@ public:
     /// @param number The number the line-up gives the channel.
     /// @return The stream, or why the channel was not opened.
     [[nodiscard]] virtual std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) = 0;
+
+    /// @brief Opens a channel for one viewer with only the components that picks keep.
+    /// @details The default serves a source that cannot filter: it opens the channel when the picks keep everything and refuses
+    /// `ChannelOpenError::failed` otherwise.
+    /// @param number The number the line-up gives the channel.
+    /// @param picks What to keep.
+    /// @return The stream, or why the channel was not opened.
+    [[nodiscard]] virtual std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks)
+    {
+        if (!picks.all()) { return std::unexpected(ChannelOpenError::failed); }
+        return open(number);
+    }
 
 protected:
     ChannelStreams() = default;

@@ -53,6 +53,19 @@ public:
     /// @return The stream or the refusal.
     [[nodiscard]] virtual std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number, std::string_view id) = 0;
 
+    /// @brief Opens a recording stream with only the components that picks keep.
+    /// @details The default serves a source that cannot filter: it opens the stream when the picks keep everything and refuses
+    /// `ChannelOpenError::failed` otherwise.
+    /// @param number The channel the lease holds.
+    /// @param id The identifier of the lease.
+    /// @param picks What to keep.
+    /// @return The stream, or why it was not opened.
+    [[nodiscard]] virtual std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, std::string_view id, const ComponentPicks& picks)
+    {
+        if (!picks.all()) { return std::unexpected(ChannelOpenError::failed); }
+        return open(number, id);
+    }
+
 protected:
     RecordingLeases() = default;
 };

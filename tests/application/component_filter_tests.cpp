@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -168,29 +169,12 @@ ReadMap map_of(const std::vector<std::uint8_t>& stream)
     return read;
 }
 
-std::vector<ComponentPick> picks_of(const std::string& text)
+ComponentPicks picks_of(const std::string& text)
 {
-    std::vector<ComponentPick> picks;
-    std::size_t at = 0;
-    while (!text.empty() && at <= text.size()) {
-        const auto comma = text.find(',', at);
-        auto entry = text.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
-        ComponentPick pick;
-        if (const auto pid = entry.find('@'); pid != std::string::npos) {
-            pick.pid = static_cast<std::uint16_t>(std::stoi(entry.substr(pid + 1)));
-            entry.resize(pid);
-        }
-        if (const auto colon = entry.find(':'); colon != std::string::npos) {
-            pick.language = entry.substr(colon + 1);
-            entry.resize(colon);
-        }
-        pick.kind = entry == "video" ? ComponentClass::video : entry == "audio" ? ComponentClass::audio : entry == "subtitle" ? ComponentClass::subtitle
-            : entry == "teletext" ? ComponentClass::teletext : ComponentClass::data;
-        picks.push_back(pick);
-        if (comma == std::string::npos) { break; }
-        at = comma + 1;
-    }
-    return picks;
+    if (text.empty()) { return {}; }
+    const auto picks = ComponentPicks::parse(text);
+    REQUIRE(picks);
+    return *picks;
 }
 
 nlohmann::json cases()
@@ -289,7 +273,7 @@ TEST_CASE("A map that spans several packets is read and written whole", "[compon
     REQUIRE(map.found);
     CHECK(map.crc_ok);
     CHECK(map.pids == std::vector<std::uint16_t>{0x100, 0x120});
-    ComponentFilter everything(std::make_unique<PassThrough>(), {});
+    ComponentFilter everything(std::make_unique<PassThrough>(), ComponentPicks{});
     run(everything, stream_of(big));
     CHECK(everything.listed().size() == 40);
 }

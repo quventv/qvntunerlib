@@ -6,6 +6,8 @@
 
 #include "application/band_plan_registry.hpp"
 #include "application/channel_streams.hpp"
+#include "application/component_pick.hpp"
+#include "qvntuner/selection.hpp"
 #include "application/device_directory.hpp"
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
@@ -264,6 +266,11 @@ public:
     /// @return The public details; a field the tables did not give is empty.
     /// @pre No stream of the service is null.
     [[nodiscard]] qvntuner::ServiceDetails of(const domain::ServiceDetails& details) const;
+
+    /// @brief Maps the selection of components a caller asked for.
+    /// @param selection The selection, which is valid by construction.
+    /// @return The picks with the same meaning.
+    [[nodiscard]] application::ComponentPicks of(const qvntuner::ComponentSelection& selection) const;
 
     /// @brief Maps how a refresh of the guide ended.
     /// @param outcome The outcome.

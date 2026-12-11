@@ -31,6 +31,12 @@ std::expected<std::vector<std::uint8_t>, application::StreamEnd> OpenStream::rea
     return bytes;
 }
 
+std::vector<application::ListedComponent> OpenStream::components() const
+{
+    const std::scoped_lock lock(inner_mutex_);
+    return inner_ ? inner_->components() : std::vector<application::ListedComponent>{};
+}
+
 std::uint64_t OpenStream::copied_bytes() const noexcept
 {
     return copied_.load();

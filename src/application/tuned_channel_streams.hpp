@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "application/channel_streams.hpp"
+#include "application/component_filter.hpp"
 #include "application/lineup.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/multiplex_streams.hpp"
@@ -60,6 +61,8 @@ public:
     /// @details Takes a tuner from a guide refresh when none is free, and then waits at most `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) override;
     /// @inheritdoc
+    [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks) override;
+    /// @inheritdoc
     /// @details Takes a tuner from a guide refresh when none is free, and then waits at most `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<MultiplexView, ChannelOpenError> open_multiplex(const domain::Multiplex& multiplex) override;
     /// @inheritdoc
@@ -72,6 +75,9 @@ public:
     [[nodiscard]] std::vector<RecordingLease> list() override;
     /// @inheritdoc
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number, std::string_view id) override;
+    /// @inheritdoc
+    [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, std::string_view id,
+        const ComponentPicks& picks) override;
 
 private:
     class Reception;

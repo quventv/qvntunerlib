@@ -54,6 +54,10 @@ public:
     /// @return The count, which equals the bytes given out while each is copied once.
     [[nodiscard]] std::uint64_t copied_bytes() const noexcept;
 
+    /// @brief Lists the components the stream delivers now.
+    /// @return The components, or none once the stream was closed.
+    [[nodiscard]] std::vector<application::ListedComponent> components() const;
+
     /// @brief Gives the tuner back and ends the stream; waits for the read under way only as long as the stream takes to
     /// return from an interrupt.
     void close() noexcept;
@@ -65,7 +69,7 @@ private:
 
     std::atomic<bool> closed_{false};
     std::mutex read_mutex_;
-    std::mutex inner_mutex_;
+    mutable std::mutex inner_mutex_;
     std::unique_ptr<application::ChannelStream> inner_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
     std::vector<std::uint8_t> carry_;
