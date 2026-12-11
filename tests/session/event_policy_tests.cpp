@@ -1,0 +1,195 @@
+#include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <initializer_list>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <variant>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
+
+#include "session/event_policy.hpp"
+
+using namespace qvntuner;
+using nlohmann::json;
+using qvn::session::SessionEventPolicy;
+
+namespace {
+
+using Queue = qvn::application::EventQueue<Event, SessionEventPolicy>;
+
+json cases()
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/tunerCases.json");
+    return json::parse(file);
+}
+
+template <class Enumeration>
+Enumeration named(const std::string& code, std::initializer_list<Enumeration> all)
+{
+    for (const Enumeration each : all) {
+        if (code_of(each) == code) { return each; }
+    }
+    throw std::invalid_argument("the cases name a value this build does not know: " + code);
+}
+
+DeviceChange change_of(const std::string& code)
+{
+    if (code == "added") { return DeviceChange::added; }
+    if (code == "state") { return DeviceChange::state; }
+    if (code == "removed") { return DeviceChange::removed; }
+    throw std::invalid_argument("the cases name a device change this build does not know: " + code);
+}
+
+LeaseChange lease_change_of(const std::string& code)
+{
+    if (code == "taken") { return LeaseChange::taken; }
+    if (code == "released") { return LeaseChange::released; }
+    if (code == "expired") { return LeaseChange::expired; }
+    throw std::invalid_argument("the cases name a lease change this build does not know: " + code);
+}
+
+DeviceState state_of(const std::string& code)
+{
+    return named<DeviceState>(code, {DeviceState::ready, DeviceState::tuning, DeviceState::locked, DeviceState::removed, DeviceState::error});
+}
+
+EventKind kind_named(const std::string& code)
+{
+    for (std::size_t index = 0; index < event_kind_count; ++index) {
+        if (code_of(static_cast<EventKind>(index)) == code) { return static_cast<EventKind>(index); }
+    }
+    throw std::invalid_argument("the cases name a kind this build does not know: " + code);
+}
+
+// Makes the event a case states, which carries no number yet.
+Event event_of(const json& stated)
+{
+    const std::string kind = stated.at("kind");
+    Event event;
+    if (kind == "scan") {
+        event.body = ScanEvent{stated.at("finished"), stated.value("asked", std::size_t{0}), 0, 0, ScanOutcome::none};
+    } else if (kind == "device") {
+        event.body = DeviceEvent{change_of(stated.at("change")), stated.at("ordinal"), state_of(stated.at("state"))};
+    } else if (kind == "lease") {
+        event.body = LeaseEvent{lease_change_of(stated.at("change")), stated.at("channel"), stated.at("tuner")};
+    } else {
+        throw std::invalid_argument("the cases offer a kind this test does not make: " + kind);
+    }
+    return event;
+}
+
+// Describes a queued event as the cases describe a delivered one.
+json described(const Event& event)
+{
+    json shown{{"sequence", event.sequence}};
+    std::visit(
+        [&](const auto& body) {
+            using Body = std::remove_cvref_t<decltype(body)>;
+            if constexpr (std::same_as<Body, ScanEvent>) {
+                shown["kind"] = "scan";
+                shown["finished"] = body.finished;
+                shown["asked"] = body.asked;
+            } else if constexpr (std::same_as<Body, DeviceEvent>) {
+                shown["kind"] = "device";
+                shown["ordinal"] = body.ordinal;
+                shown["state"] = std::string(code_of(body.state));
+                shown["change"] = body.change == DeviceChange::added ? "added" : body.change == DeviceChange::state ? "state" : "removed";
+            } else if constexpr (std::same_as<Body, LeaseEvent>) {
+                shown["kind"] = "lease";
+                shown["channel"] = body.channel;
+                shown["tuner"] = body.tuner;
+                shown["change"] = body.change == LeaseChange::taken ? "taken" : body.change == LeaseChange::released ? "released" : "expired";
+            } else if constexpr (std::same_as<Body, LaggedEvent>) {
+                shown["kind"] = "lagged";
+                shown["missed"] = body.missed;
+            } else if constexpr (std::same_as<Body, EndedEvent>) {
+                shown["kind"] = "ended";
+                shown["reason"] = "session_closed";
+            } else {
+                shown["kind"] = "other";
+            }
+        },
+        event.body);
+    return shown;
+}
+
+} // namespace
+
+TEST_CASE("Every scenario of the shared cases is replayed through the queue of a session", "[events][contract]")
+{
+    const auto shared = cases().at("eventQueue");
+    const std::size_t capacity = shared.at("capacity");
+    REQUIRE(shared.at("scenarios").size() >= 8);
+    for (const auto& scenario : shared.at("scenarios")) {
+        INFO(scenario.at("name").get<std::string>());
+        std::vector<EventKind> selected;
+        for (const std::string& code : scenario.at("kinds").get<std::vector<std::string>>()) { selected.push_back(kind_named(code)); }
+
+        Queue queue(capacity);
+        const auto offer = [&](const Event& event) {
+            const auto kind = kind_of(event.body);
+            if (kind.has_value() && std::ranges::find(selected, *kind) == selected.end()) { return; }
+            (void)queue.offer(event);
+        };
+        if (scenario.contains("offerRepeated")) {
+            const auto& repeated = scenario.at("offerRepeated");
+            for (std::size_t count = 0; count < repeated.at("count").get<std::size_t>(); ++count) { offer(event_of(repeated.at("event"))); }
+        }
+        for (const auto& stated : scenario.at("offer")) { offer(event_of(stated)); }
+        const bool cancelled = scenario.value("cancel", false);
+        if (cancelled) {
+            queue.clear();
+        } else if (scenario.value("endSession", false)) {
+            (void)queue.end();
+        }
+
+        std::vector<json> delivered;
+        while (auto event = queue.take()) { delivered.push_back(described(*event)); }
+        const auto& expected = scenario.at("delivered");
+        REQUIRE(delivered.size() == expected.size());
+        for (std::size_t index = 0; index < expected.size(); ++index) {
+            for (const auto& [key, value] : expected[index].items()) {
+                INFO("delivered " << index << " member " << key);
+                REQUIRE(delivered[index].contains(key));
+                CHECK(delivered[index].at(key) == value);
+            }
+        }
+    }
+}
+
+TEST_CASE("A scan event that ends is never replaced and progress after it is queued", "[events]")
+{
+    Queue queue(64);
+    (void)queue.offer(Event{0, ScanEvent{false, 1, 40, 0, ScanOutcome::none}});
+    (void)queue.offer(Event{0, ScanEvent{true, 40, 40, 315, ScanOutcome::completed}});
+    (void)queue.offer(Event{0, ScanEvent{false, 2, 40, 0, ScanOutcome::none}});
+    CHECK(queue.size() == 2);
+    const auto first = *queue.take();
+    CHECK(std::get<ScanEvent>(first.body).finished);
+    CHECK(first.sequence == 2);
+}
+
+TEST_CASE("Two device events about different devices never replace each other", "[events]")
+{
+    CHECK_FALSE(SessionEventPolicy::replaces(Event{1, DeviceEvent{DeviceChange::state, 0, DeviceState::tuning}},
+        Event{2, DeviceEvent{DeviceChange::state, 1, DeviceState::locked}}));
+    CHECK(SessionEventPolicy::replaces(Event{1, DeviceEvent{DeviceChange::state, 0, DeviceState::tuning}},
+        Event{2, DeviceEvent{DeviceChange::removed, 0, DeviceState::removed}}));
+    CHECK_FALSE(SessionEventPolicy::replaces(Event{1, DeviceEvent{DeviceChange::added, 0, DeviceState::ready}},
+        Event{2, DeviceEvent{DeviceChange::state, 0, DeviceState::tuning}}));
+}
+
+TEST_CASE("Events of different alternatives never replace each other", "[events]")
+{
+    CHECK_FALSE(SessionEventPolicy::replaces(Event{1, ScanEvent{}}, Event{2, LineupEvent{}}));
+    CHECK_FALSE(SessionEventPolicy::replaces(Event{1, TunerEvent{}}, Event{2, DeviceEvent{}}));
+    CHECK(SessionEventPolicy::replaces(Event{1, TunerEvent{0, TunerUse::viewing, 5}}, Event{2, TunerEvent{0, TunerUse::free, std::nullopt}}));
+    CHECK_FALSE(SessionEventPolicy::replaces(Event{1, TunerEvent{0, TunerUse::viewing, 5}}, Event{2, TunerEvent{1, TunerUse::free, std::nullopt}}));
+}

@@ -87,6 +87,10 @@ enum class Error {
     logo_unsupported,
     /// @brief The archive holds `max_logos` logos for other services; a logo is removed to make room, and none is dropped in its place.
     logo_store_full,
+    /// @brief The session already serves the most subscriptions to events it allows, which is eight.
+    events_busy,
+    /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one the grammar refuses.
+    invalid_component_selection,
 };
 
 /// @brief Gets the stable code of an error.
@@ -134,6 +138,8 @@ enum class Error {
     case Error::logo_too_large: return "logo.too_large";
     case Error::logo_unsupported: return "logo.unsupported";
     case Error::logo_store_full: return "logo.store_full";
+    case Error::events_busy: return "events.busy";
+    case Error::invalid_component_selection: return "stream.invalid_components";
     }
     return "error.unknown";
 }

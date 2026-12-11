@@ -51,6 +51,24 @@ Each structure of the header starts with `struct_size`, which is its only versio
 | `qvn_clock_comparison` | 32 | `observed` |
 | `qvn_guide_refresh_status` | 56 | `events` |
 | `qvn_signal_reading` | 64 | `quality` |
+| `qvn_device` | 48 | `detail` |
+| `qvn_tuner` | 72 | `continuity_errors` |
+| `qvn_lease_info` | 24 | `id` |
+| `qvn_health` | 24 | `log_failures` |
+| `qvn_scan_event` | 40 | `services` |
+| `qvn_lineup_event` | 16 | `channels` |
+| `qvn_device_event` | 24 | `ordinal` |
+| `qvn_guide_update_event` | 24 | `events` |
+| `qvn_lease_event` | 24 | `tuner` |
+| `qvn_tuner_event` | 24 | `index` |
+| `qvn_lagged_event` | 16 | `missed` |
+| `qvn_ended_event` | 8 | `reason` |
+| `qvn_event_callbacks` | 80 | `on_ended` |
+| `qvn_server_options` | 64 | `discovery_address` |
+| `qvn_component_selector` | 24 | `language` |
+| `qvn_open_options` | 24 | `selectors` |
+
+`qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. The structures below it in the table were released with 1.1 and carry their first size from it.
 
 The header asserts each size with `QVN_STATIC_ASSERT`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
 
@@ -86,6 +104,8 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::guide_refresh_running` | `QVN_STATUS_GUIDE_REFRESH_RUNNING` | 24 | `guide.refresh_running` |
 | `Error::guide_refresh_empty_lineup` | `QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP` | 25 | `guide.refresh_empty_lineup` |
 | `Error::guide_refresh_worker_unavailable` | `QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE` | 26 | `guide.refresh_worker_unavailable` |
+| `Error::events_busy` | `QVN_STATUS_EVENTS_BUSY` | 39 | `events.busy` |
+| `Error::invalid_component_selection` | `QVN_STATUS_INVALID_COMPONENT_SELECTION` | 40 | `stream.invalid_components` |
 
 Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
 
@@ -105,7 +125,7 @@ A function, constant or field is deprecated in a minor release: the header marks
 
 ## What the C interface leaves out
 
-Recordings, the list of devices, the passport of a device and the server are in the C++ interface and not yet in the C one. Their statuses exist in the table, so the table stays one list, and no function of the C interface returns them yet. They join in a minor release.
+Interface 1.1 brings into the C interface what only the C++ one had: the list of devices, the passport of a device, recording leases and the server. Of the statuses in the table, only `QVN_STATUS_LEASE_CHANNEL_MISMATCH` is returned by no function of the C interface, since it is the refusal of a stream route of the HTTP interface.
 
 ## Known limits
 

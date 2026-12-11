@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "qvntuner/logo.hpp"
+#include "qvntuner/devices.hpp"
 #include "qvntuner/service.hpp"
 
 namespace qvntuner {
@@ -149,9 +150,16 @@ struct SignalReading {
     std::optional<SignalMeasure> noise_ratio{};
     /// @brief The quality of the signal as a percentage, or nothing when the device does not report it.
     std::optional<SignalMeasure> quality{};
+    /// @brief Whether the tuner is held by a signal probe, so that the reading is the one a person pointing an antenna follows.
+    bool probe = false;
 };
 
 /// @brief Describes one tuner of the machine.
+/// @details The position of a device in the list `Session::devices` returns is stable for the life of the session: a device the
+/// system stops listing stays at its position with `DeviceState::removed`, and takes the position again when it is connected
+/// again. Two devices are the same when their name, detail and identifiers are, so two units of one model that report the same
+/// detail are told apart only by the order they appeared in. The list holds 64 devices at most; past that, a new device takes the
+/// position of the removed one that has been gone longest.
 struct Device {
     /// @brief The name the system gives the device.
     std::string name;
@@ -163,6 +171,10 @@ struct Device {
     std::optional<std::uint16_t> vendor_id{};
     /// @brief The USB product identifier, or nothing when the device is not a USB one or does not say.
     std::optional<std::uint16_t> product_id{};
+    /// @brief What the device is doing; `DeviceState::removed` for a device the system no longer lists.
+    DeviceState state = DeviceState::ready;
+    /// @brief How the device is connected to the machine.
+    DeviceConnection connection = DeviceConnection::unknown;
 };
 
 /// @brief Tells why a channel stream gave no bytes.
