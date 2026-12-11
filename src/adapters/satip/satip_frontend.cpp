@@ -441,6 +441,10 @@ public:
 
     std::optional<std::uint16_t> start(const std::string& host, std::uint16_t requested)
     {
+        if (!sockets_.ready()) {
+            diagnostics_.error("satip.socket_runtime_unavailable", "SAT>IP could not start the socket runtime of the system.");
+            return std::nullopt;
+        }
         Port port(requested);
         const int socket = bind_socket(runtime_.environment(), host, port);
         if (socket < 0) {

@@ -30,6 +30,12 @@
 #include "delivery/system_recording_lease_ids.hpp"
 #include "recording_diagnostics.hpp"
 
+#if !defined(_WIN32)
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 using namespace qvn;
 using namespace std::chrono_literals;
 
@@ -982,6 +988,42 @@ TEST_CASE("The SAT>IP frontends of the build open nothing until started and keep
     CHECK(diagnostics->count(DiagnosticLevel::info, "frontend.stopped") == 2);
 }
 
+namespace {
+
+/// @brief Owns one socket a case opened with the system call and closes it.
+class OpenedSocket final {
+public:
+#if defined(_WIN32)
+    using Handle = SOCKET;
+    static constexpr Handle none = INVALID_SOCKET;
+#else
+    using Handle = int;
+    static constexpr Handle none = -1;
+#endif
+
+    /// @brief Takes a handle, which may be the one the system gives for a refusal.
+    explicit OpenedSocket(Handle handle) noexcept : handle_(handle) {}
+    ~OpenedSocket()
+    {
+        if (!valid()) { return; }
+#if defined(_WIN32)
+        ::closesocket(handle_);
+#else
+        ::close(handle_);
+#endif
+    }
+    OpenedSocket(const OpenedSocket&) = delete;
+    OpenedSocket& operator=(const OpenedSocket&) = delete;
+
+    /// @brief Determines whether the system gave a socket.
+    [[nodiscard]] bool valid() const noexcept { return handle_ != none; }
+
+private:
+    Handle handle_;
+};
+
+} // namespace
+
 TEST_CASE("A socket runtime released inside another leaves sockets open to the outer one", "[satip][sockets]")
 {
     const adapters::SocketRuntime outer;
@@ -991,8 +1033,7 @@ TEST_CASE("A socket runtime released inside another leaves sockets open to the o
         CHECK(inner.ready());
     }
 
-    const auto handle = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    const OpenedSocket opened(::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP));
 
-    CHECK(handle != INVALID_SOCKET);
-    if (handle != INVALID_SOCKET) { httplib::detail::close_socket(handle); }
+    CHECK(opened.valid());
 }
