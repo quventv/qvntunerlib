@@ -14,6 +14,7 @@ revision=${1:?Expected full source revision}
 . /src/cmake/ci/build-jobs.sh
 . /src/cmake/ci/linux-presets.sh
 . /src/cmake/ci/version-suffix.sh
+version_suffix=$(qvn_version_suffix)
 preset=${QVN_PRESET:-gcc}
 qvn_preset_plan "$preset"
 jobs=$(qvn_build_jobs)
@@ -58,7 +59,7 @@ build_type=()
 [[ -z "$preset_build_type" ]] || build_type=(-DCMAKE_BUILD_TYPE="$preset_build_type")
 cmake --preset "$preset_cmake" -B "$build" ${build_type[@]+"${build_type[@]}"} ${preset_cmake_options[@]+"${preset_cmake_options[@]}"} \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
-    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" -DQVN_VERSION_SUFFIX="$(qvn_version_suffix)" \
+    -DCMAKE_C_COMPILER=gcc-16 -DCMAKE_CXX_COMPILER=g++-16 -DQVN_SOURCE_COMMIT="$revision" ${version_suffix:+-DQVN_VERSION_SUFFIX="$version_suffix"} \
     '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
 cmake --build "$build" --parallel "$jobs"
 for target in ${preset_targets[@]+"${preset_targets[@]}"}; do

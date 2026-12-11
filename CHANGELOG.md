@@ -4,6 +4,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.9-rc01] - 2026-12-11
+
+### Fixed
+- Open a receiver that lists a filter for each system, such as the Hauppauge WinTV-soloHD, on the filter that receives the plan when no tuner is named, instead of on the first filter; a terrestrial scan was refused on its cable filter.
+- Stop with a sentence that names the tuners found and the systems the plan asks for when no tuner receives the plan, instead of "nothing to serve".
+- Name `tuner.unsupported_system` in the log when a tuner is asked for a delivery system it does not list, instead of `bridge.foreign_diagnostic`.
+
 ## [0.9.9] - 2026-12-10
 
 ### Fixed

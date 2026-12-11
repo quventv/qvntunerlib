@@ -112,7 +112,7 @@ printf '%s\n' "$producer" > "$work/tsduck-revision"
 CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" -DQVN_VERSION_SUFFIX="$suffix" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" ${suffix:+-DQVN_VERSION_SUFFIX="$suffix"} -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
 cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
 # The load command of a linked file states the target asked for, not what its static parts need.
 if grep -q "was built for newer 'macOS' version" "$work/host.log"; then
