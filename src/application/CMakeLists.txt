@@ -52,5 +52,6 @@ add_library(qvn_application STATIC
     tuner_usage.cpp)
 add_library(qvn::application ALIAS qvn_application)
 target_include_directories(qvn_application PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+find_package(nlohmann_json CONFIG REQUIRED)
 target_link_libraries(qvn_application PUBLIC qvn::domain PRIVATE nlohmann_json::nlohmann_json)
 qvn_target_warnings(qvn_application)
