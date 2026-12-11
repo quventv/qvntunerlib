@@ -155,15 +155,17 @@ public:
                 const auto length = length_at(body, 1);
                 if (!length || 2 + *length > body.size()) {
                     cut_short(context, facts, "content identifier", body.size());
+                    context.diagnostics.warning("event.crid_truncated", "A content identifier descriptor ended inside an entry; the entries before it were kept.");
                     return;
                 }
-                keep(body.subspan(2, *length), type, facts);
+                keep(body.subspan(2, *length), type, facts, context);
                 body = body.subspan(2 + *length);
             } else if (location == crid_location_reference && body.size() >= crid_reference_entry) {
                 left_out(context, facts, "content identifier", crid_reference_entry);
                 body = body.subspan(crid_reference_entry);
             } else {
                 cut_short(context, facts, "content identifier", body.size());
+                context.diagnostics.warning("event.crid_truncated", "A content identifier descriptor ended inside an entry; the entries before it were kept.");
                 return;
             }
         }
@@ -174,12 +176,14 @@ private:
     /// @param text The bytes of the CRID, `authority/identifier`.
     /// @param type The type of the CRID.
     /// @param facts The facts that keep it.
-    static void keep(std::span<const std::uint8_t> text, std::uint8_t type, EventFacts& facts)
+    /// @param context What the reader writes through.
+    static void keep(std::span<const std::uint8_t> text, std::uint8_t type, EventFacts& facts, const EventContext& context)
     {
         std::string* target = type == crid_type_series ? &facts.series_crid : type == crid_type_programme ? &facts.episode_crid : nullptr;
         if (target == nullptr || !target->empty() || text.empty()) { return; }
         target->assign("crid://");
         target->append(text.begin(), text.end());
+        context.diagnostics.debug("event.crid", "A CRID of {} bytes was read for a {}.", text.size(), type == crid_type_series ? "series" : "programme");
     }
 };
 

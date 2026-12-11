@@ -324,3 +324,22 @@ TEST_CASE("The longest CRID a descriptor can hold is read whole", "[tsduck][even
 
     CHECK(reading.details.episode_crid == "crid://" + longest);
 }
+
+TEST_CASE("A CRID read is one debug line, and an entry cut short is one warning that leaves the entries before it", "[tsduck][event][crid][logging]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Spelling spelling;
+    const Bytes torn_entry{0x04, 0x20, 'x'};
+    const Bytes loop = descriptor(0x76, join({inline_crid(0x02, "example.org/series-7"), torn_entry}));
+    const auto split = adapters::split_descriptors(loop);
+
+    const auto reading = EventDescriptorReader(spelling.decoder(), diagnostics).read(split.descriptors);
+
+    CHECK(reading.details.series_crid == "crid://example.org/series-7");
+    CHECK(reading.details.episode_crid.empty());
+    CHECK(diagnostics.count(qvn::application::DiagnosticLevel::debug, "event.crid") == 1);
+    CHECK(diagnostics.count(qvn::application::DiagnosticLevel::warning, "event.crid_truncated") == 1);
+    CHECK(diagnostics.count(qvn::application::DiagnosticLevel::error) == 0);
+    // The text of a CRID never reaches the log.
+    for (const auto& line : diagnostics.lines()) { CHECK(line.message.find("example.org") == std::string::npos); }
+}

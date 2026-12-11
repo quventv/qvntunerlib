@@ -39,6 +39,21 @@ qvntuner::TeletextAddress address_of(const application::teletext::TeletextPageKe
     return qvntuner::TeletextAddress::from_parts(key.magazine, key.page).value();
 }
 
+/// @brief Names a reason for the log.
+/// @param reason The reason.
+/// @return The name, with static storage.
+std::string_view name_of(TeletextEndReason reason) noexcept
+{
+    switch (reason) {
+    case TeletextEndReason::source_ended: return "source ended";
+    case TeletextEndReason::too_slow: return "too slow";
+    case TeletextEndReason::silent: return "silent";
+    case TeletextEndReason::stopped: return "stopped";
+    case TeletextEndReason::failed: return "failed";
+    }
+    std::unreachable();
+}
+
 } // namespace
 
 bool TeletextEventPolicy::replaces(const TeletextEvent& older, const TeletextEvent& newer) noexcept
@@ -91,6 +106,7 @@ std::expected<std::shared_ptr<TeletextSubscription>, application::SubscribeRefus
         diagnostics->warning("teletext.subscription_thread", "The thread of a teletext subscription could not be made.");
         return std::unexpected(application::SubscribeRefusal::unavailable);
     }
+    diagnostics->debug("teletext.subscription_started", "A teletext subscription was made.");
     return subscription;
 }
 
@@ -115,6 +131,7 @@ TeletextSubscription::~TeletextSubscription()
 
 void TeletextSubscription::cancel() noexcept
 {
+    diagnostics_->trace("teletext.subscription_cancelled", "A teletext subscription was cancelled.");
     stopping_ = true;
     dispatcher_->cancel();
     // A sink that cancels itself leaves the reader to end.
@@ -125,6 +142,7 @@ void TeletextSubscription::cancel() noexcept
 
 void TeletextSubscription::close() noexcept
 {
+    diagnostics_->debug("teletext.subscription_closed", "A teletext subscription was ended with its session.");
     closing_ = true;
     if (!receiver_->delivering_here()) {
         const std::scoped_lock lock(join_mutex_);
@@ -150,7 +168,9 @@ void TeletextSubscription::run()
                 seen_ = changes.sequence;
                 if (changes.missed) {
                     const auto first = changes.changes.empty() ? changes.sequence + 1 : changes.changes.front().sequence;
-                    dispatcher_->offer(TeletextEventPolicy::missed(std::max<std::uint64_t>(first - previous - 1, 1), 0));
+                    const auto lost = std::max<std::uint64_t>(first - previous - 1, 1);
+                    diagnostics_->warning("teletext.subscription_lagged", "A teletext subscription fell behind the cache and lost {} changes.", lost);
+                    dispatcher_->offer(TeletextEventPolicy::missed(lost, 0));
                 }
                 publish(changes);
             } else if (cache.closed()) {
@@ -201,6 +221,7 @@ void TeletextSubscription::finish()
     if (session.wait_until_finished(settle)) {
         if (const auto end = session.end()) { reason_->store(reason_of(*end)); }
     }
+    diagnostics_->debug("teletext.subscription_ended", "A teletext subscription ended: {}.", name_of(reason_->load()));
     dispatcher_->end();
 }
 

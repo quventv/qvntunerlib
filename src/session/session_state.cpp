@@ -87,11 +87,14 @@ std::expected<void, Error> Session::State::start_named_scan(std::string_view nam
 std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCarriers& chosen)
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
-        diagnostics->debug("session.scan", "A scan of {} chosen carriers was asked.", chosen.carriers().size());
         std::vector<std::string> texts;
         for (const auto& carrier : chosen.carriers()) { texts.push_back(carrier.text()); }
         auto plan = qvn::application::ExplicitCarrierPlan::choose(texts);
-        if (!plan) { return std::unexpected(Error::invalid_carrier); }
+        if (!plan) {
+            diagnostics->warning("session.chosen_carriers_refused", "A request of {} chosen carriers was refused.", texts.size());
+            return std::unexpected(Error::invalid_carrier);
+        }
+        diagnostics->info("session.chosen_carriers", "A scan of {} chosen carriers was accepted.", texts.size());
         return start_scan(ChosenPlan{std::make_shared<const qvn::application::ExplicitCarrierPlan>(std::move(*plan)),
             qvn::application::ScanSource{qvn::application::ScanOrigin::chosen_carriers, {}}});
     });
