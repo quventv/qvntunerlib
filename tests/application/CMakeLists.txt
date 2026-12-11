@@ -35,6 +35,7 @@ qvn_add_tests(qvn_application_tests
         native_status_map_tests.cpp
         packet_fan_out_tests.cpp
         plan_options_tests.cpp
+        probe_sharing_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
         recording_leases_tests.cpp
@@ -58,10 +59,13 @@ qvn_add_tests(qvn_application_tests
         silent_diagnostics_tests.cpp
         slow_consumer_tests.cpp
         steady_clock_tests.cpp
+        stream_counters_tests.cpp
         lineup_teletext_pids_tests.cpp
         topology_passport_probe_tests.cpp
         unavailable_device_probe_tests.cpp
         tuned_channel_streams_tests.cpp
     LIBS qvn::application)
+target_link_libraries(qvn_application_tests PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(qvn_application_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
 # Counts the allocations of a case.
 target_sources(qvn_application_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests/support/allocation_counter.cpp)

@@ -56,6 +56,7 @@ void PacketFanOut::publish(std::span<const std::uint8_t> bytes)
     if (closed_) {
         return;
     }
+    counters_.feed(bytes);
     std::erase_if(readers_, [&](const std::weak_ptr<Reader>& held) {
         const auto reader = held.lock();
         if (!reader) {

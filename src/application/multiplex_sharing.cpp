@@ -24,6 +24,25 @@ bool MultiplexSharing::release_refresh(Lease<RefreshClaim>& lease) noexcept
     return release_observing_revocation(lease);
 }
 
+bool MultiplexSharing::release_probe(Lease<ProbeClaim>& lease) noexcept
+{
+    return release_observing_revocation(lease);
+}
+
+std::vector<MultiplexSharing::SlotView> MultiplexSharing::view() const
+{
+    const std::scoped_lock lock(mutex_);
+    std::vector<SlotView> views;
+    views.reserve(slots_.size());
+    for (const Slot& slot : slots_) {
+        const auto count = [&slot](Requester requester) {
+            return static_cast<std::size_t>(std::ranges::count_if(slot.holders, [requester](const Holder& holder) { return holder.requester == requester; }));
+        };
+        views.push_back(SlotView{slot.multiplex, count(Requester::viewer), count(Requester::recording), slot.reservation});
+    }
+    return views;
+}
+
 std::optional<MultiplexKey> MultiplexSharing::locked_to(std::size_t tuner) const
 {
     const std::scoped_lock lock(mutex_);
@@ -39,6 +58,8 @@ MultiplexSharing::Choice MultiplexSharing::choose_slot(const MultiplexKey& multi
     auto slot = std::ranges::find_if(slots_, [&](const Slot& candidate) { return candidate.multiplex == multiplex && !candidate.handoff; });
     if (slot == slots_.end()) { slot = std::ranges::find_if(slots_, free); }
     if (slot != slots_.end()) { return {slot, Preemption::none}; }
+    slot = reserved_for(Requester::probe);
+    if (slot != slots_.end()) { return {slot, Preemption::reservation}; }
     slot = reserved_for(Requester::refresh);
     if (slot != slots_.end()) { return {slot, Preemption::reservation}; }
     if (requester != Requester::recording) { return {slots_.end(), Preemption::none}; }
@@ -84,10 +105,15 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
 
 std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_whole(Requester purpose)
 {
-    const std::scoped_lock lock(mutex_);
-    const auto slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
+    std::unique_lock lock(mutex_);
+    auto slot = std::ranges::find_if(slots_, [](const Slot& candidate) {
         return !candidate.multiplex && !candidate.reservation && !candidate.handoff;
     });
+    if (slot == slots_.end() && purpose != Requester::probe) {
+        // A probe gives way to a scan or a refresh, as it does to a viewer.
+        slot = std::ranges::find_if(slots_, [](const Slot& candidate) { return candidate.reservation == Requester::probe && !candidate.handoff; });
+        if (slot != slots_.end() && !wait_for_reservation(lock, *slot)) { return std::unexpected(LeaseError::tuner_busy); }
+    }
     if (slot == slots_.end()) {
         return std::unexpected(LeaseError::tuner_busy);
     }
