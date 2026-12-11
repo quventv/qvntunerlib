@@ -854,8 +854,7 @@ TEST_CASE("An observer that calls the opener from its callback does not wait for
     CHECK(observer.released == 1);
 }
 
-// Expected to fail until the tuner starts outside the lock of the opener; the tag then turns the pass into a failure that says to remove it.
-TEST_CASE("A tuner that is slow to lock does not hold up the activity of the others", "[application][channels][!shouldfail]")
+TEST_CASE("A tuner that is slow to lock does not hold up the activity of the others", "[application][channels][slow]")
 {
     Rig rig(2);
     std::promise<void> release;
@@ -873,4 +872,41 @@ TEST_CASE("A tuner that is slow to lock does not hold up the activity of the oth
     release.set_value();
     opening.join();
     CHECK(in_time);
+}
+
+TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits for it and shares it", "[application][channels][slow]")
+{
+    Rig rig;
+    std::promise<void> release;
+    const auto released = release.get_future().share();
+    std::atomic<bool> entered{false};
+    rig.tuners.gate = [&] {
+        entered = true;
+        released.wait();
+    };
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> first = std::unexpected(ChannelOpenError::failed);
+    std::thread opening([&] { first = rig.streams.open(1); });
+    for (int wait = 0; wait < 1000 && !entered.load(); ++wait) { std::this_thread::sleep_for(2ms); }
+    REQUIRE(entered.load());
+    auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
+    CHECK(second.wait_for(100ms) == std::future_status::timeout);
+    release.set_value();
+    opening.join();
+    const auto joined = second.get();
+    REQUIRE(first.has_value());
+    REQUIRE(joined.has_value());
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+}
+
+TEST_CASE("A tuner that fails to start fails the viewer that asked and lets the next one try again", "[application][channels]")
+{
+    Rig rig;
+    rig.tuners.refusal = TunerError::no_signal;
+    const auto refused = rig.streams.open(1);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == ChannelOpenError::no_signal);
+    rig.tuners.refusal.reset();
+    const auto retried = rig.streams.open(1);
+    REQUIRE(retried.has_value());
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
 }
