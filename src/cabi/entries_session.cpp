@@ -130,10 +130,10 @@ qvn_status qvn_session_logo_set(qvn_session* session, uint32_t original_network,
     if (!Arguments().all(session)) { return QVN_STATUS_INVALID_ARGUMENT; }
     if (format != nullptr) { *format = 0; }
     const auto identity = identity_of(original_network, transport_stream, service);
-    // A null image is an empty one; the archive refuses it as too small, as it refuses any other length it cannot hold.
+    // A null image is empty; the archive refuses it.
     if (!identity || (image == nullptr && size != 0)) { return QVN_STATUS_INVALID_ARGUMENT; }
     return Boundary(session->log.get()).run("logo storing", [&]() -> qvn_status {
-        // A length no memory could hold is refused before it becomes a span.
+        // Refuse a length no memory could hold before spanning it.
         if (size > qvntuner::max_logo_bytes) { return Statuses().of(qvntuner::Error::logo_too_large); }
         const auto stored = session->session.set_channel_logo(*identity, std::span(image, static_cast<std::size_t>(size)));
         if (!stored) { return Statuses().of(stored.error()); }

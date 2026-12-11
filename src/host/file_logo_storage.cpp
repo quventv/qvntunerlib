@@ -29,7 +29,7 @@ std::optional<std::pair<domain::ServiceIdentity, LogoKind>> logo_of(const std::s
     if (dot == std::string::npos) { return std::nullopt; }
     const auto kind = application::LogoKinds::from_extension(std::string_view(name).substr(dot + 1));
     const auto service = application::ServiceIdentityText::from_text(std::string_view(name).substr(0, dot));
-    // A name with a leading zero would name the same service twice.
+    // A leading zero would name one service twice.
     if (!kind || !service || application::ServiceIdentityText::to_text(*service) != name.substr(0, dot)) { return std::nullopt; }
     return std::pair{*service, *kind};
 }
