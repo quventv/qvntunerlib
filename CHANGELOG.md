@@ -4,6 +4,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.9-rc03] - 2026-12-11
+
+### Fixed
+- Warn at the start when the tuner named with `--device` receives none of the systems the plan asks for, naming the tuner and both lists, and keep the choice.
+- End a startup scan that found no channel on such a tuner with "no carrier was tried: the tuner does not receive the systems the plan asks for", instead of "nothing to serve".
+
 ## [0.9.9-rc02] - 2026-12-11
 
 ### Fixed
