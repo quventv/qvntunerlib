@@ -67,13 +67,13 @@ endif()
 find_program(QVN_HOST_BASH NAMES bash)
 find_program(QVN_HOST_GIT NAMES git)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QVN_HOST_BASH AND QVN_HOST_GIT)
-    set(_qvn_builder_environment "QVN_PRESET=;QVN_INCREMENTAL=;QVN_PARALLEL_RUNS=;QVN_BUILD_CACHE=;QVN_TSDUCK_SOURCE=")
+    set(_qvn_builder_environment "QVN_PRESET=unset:;QVN_INCREMENTAL=unset:;QVN_PARALLEL_RUNS=unset:;QVN_BUILD_CACHE=unset:;QVN_TSDUCK_SOURCE=unset:")
     add_test(NAME qvn_jammy_builder_contract COMMAND ${QVN_HOST_BASH}
         ${PROJECT_SOURCE_DIR}/tests/packaging/jammy_builder_contract_tests.sh ${PROJECT_SOURCE_DIR}/cmake/ci/jammy-build-contract.sh)
-    set_tests_properties(qvn_jammy_builder_contract PROPERTIES TIMEOUT 90 ENVIRONMENT "${_qvn_builder_environment}")
+    set_tests_properties(qvn_jammy_builder_contract PROPERTIES TIMEOUT 90 ENVIRONMENT_MODIFICATION "${_qvn_builder_environment}")
     # Status 77 means a dirty checkout, which is skipped.
     add_test(NAME qvn_builder_exit_status COMMAND ${QVN_HOST_BASH} ${PROJECT_SOURCE_DIR}/cmake/ci/test-build-exit-status.sh)
-    set_tests_properties(qvn_builder_exit_status PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77 ENVIRONMENT "${_qvn_builder_environment}")
+    set_tests_properties(qvn_builder_exit_status PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77 ENVIRONMENT_MODIFICATION "${_qvn_builder_environment}")
 endif()
 if(WIN32 AND "$ENV{CI}" STREQUAL "true" AND TARGET qvn::tsduck)
     if(NOT QVN_HOST_TSP OR NOT EXISTS "${QVN_HOST_TSP}" OR NOT QVN_HOST_POWERSHELL)
@@ -131,6 +131,7 @@ if(APPLE)
     if(QVN_BASH)
         add_test(NAME qvn_macos_architecture_check_needs_a_binary COMMAND ${CMAKE_COMMAND} "-DBASH=${QVN_BASH}"
             "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/ci/require-macos-architecture.sh" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/macos_architecture"
+            "-DBINARY=$<TARGET_FILE:qvntuner>"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckMacosArchitecture.cmake)
         set_tests_properties(qvn_macos_architecture_check_needs_a_binary PROPERTIES TIMEOUT 30)
     endif()

@@ -109,6 +109,7 @@ TEST_CASE("A read with no wait returns at once, idle when nothing is there and w
     CHECK(status == QVN_STATUS_OK);
     CHECK(written == 3);
     CHECK(end == QVN_STREAM_OPEN);
+    CHECK(std::vector<std::uint8_t>(buffer.begin(), buffer.begin() + 3) == bytes);
 }
 
 TEST_CASE("A read that may wait as long as a read can returns when the source ends", "[cabi][stream]")
