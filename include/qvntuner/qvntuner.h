@@ -403,6 +403,8 @@ typedef struct qvn_subscription qvn_subscription;
 typedef struct qvn_server qvn_server;
 /// @brief The components a stream delivers, a snapshot that owns their texts.
 typedef struct qvn_components qvn_components;
+/// @brief The end of a subscription, named before the functions that receive it.
+typedef struct qvn_ended_event qvn_ended_event;
 
 /// @brief Receives one line of the log.
 /// @details The library calls it from any thread it owns, concurrently, with at most five lines a minute for one place of the
@@ -645,7 +647,7 @@ typedef struct qvn_signal_reading {
     int64_t noise_ratio;
     /// @brief The quality, in `quality_unit`.
     int64_t quality;
-    /// @brief Nonzero when a signal probe holds the tuner. Added in interface 1.1; a caller built before it reads no such field.
+    /// @brief Nonzero when a signal probe holds the tuner.
     uint32_t probe;
     /// @brief Reserved, zero.
     uint32_t reserved;
@@ -731,7 +733,7 @@ typedef struct qvn_health {
 
 /// @brief The progress of a scan, or its end.
 typedef struct qvn_scan_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief Nonzero when the scan ended.
     uint32_t finished;
@@ -749,7 +751,7 @@ typedef struct qvn_scan_event {
 
 /// @brief The line-up changed.
 typedef struct qvn_lineup_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_LINEUP_*` value.
     uint32_t origin;
@@ -759,7 +761,7 @@ typedef struct qvn_lineup_event {
 
 /// @brief A device was added, removed or changed state.
 typedef struct qvn_device_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_DEVICE_CHANGE_*` value.
     uint32_t change;
@@ -773,7 +775,7 @@ typedef struct qvn_device_event {
 
 /// @brief The guide changed.
 typedef struct qvn_guide_update_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_GUIDE_CHANGE_*` value.
     uint32_t change;
@@ -787,7 +789,7 @@ typedef struct qvn_guide_update_event {
 
 /// @brief A recording lease was taken, released or expired. It names no identifier.
 typedef struct qvn_lease_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_LEASE_CHANGE_*` value.
     uint32_t change;
@@ -801,7 +803,7 @@ typedef struct qvn_lease_event {
 
 /// @brief What holds a tuner changed.
 typedef struct qvn_tuner_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_TUNER_*` value: what holds the tuner now.
     uint32_t use;
@@ -815,7 +817,7 @@ typedef struct qvn_tuner_event {
 
 /// @brief Events were lost because the callbacks fell behind.
 typedef struct qvn_lagged_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief Reserved, zero.
     uint32_t reserved;
@@ -851,7 +853,7 @@ enum {
 
 /// @brief The subscription ended and no event follows. It is delivered last and once, and never after the subscription was destroyed.
 typedef struct qvn_ended_event {
-    /// @brief The `sizeof` this structure had when the caller compiled.
+    /// @brief The `sizeof` this structure had when the library compiled.
     uint32_t struct_size;
     /// @brief A `QVN_END_*` value.
     uint32_t reason;
@@ -862,7 +864,8 @@ typedef struct qvn_ended_event {
 /// overlap and arrive in the order of the queue. A function may be slow: the queue holds 64 events, and a subscription that falls
 /// behind receives `on_lagged` in their place, and the subscription ends with one call of `on_ended`. A function must not throw or jump out of the call; it may call any function of
 /// the interface on the session, with no lock of the library held, and may destroy its own subscription, which takes effect
-/// when it returns. `on_lagged` is called whatever the others are, when it is set. `user` and the functions must outlive the subscription.
+/// when it returns; it must not destroy the session, nor a server that serves it. `on_lagged` and `on_ended` are called whatever the
+/// others are, when they are set. `user` and the functions must outlive the subscription.
 typedef struct qvn_event_callbacks {
     /// @brief The `sizeof` this structure had when the caller compiled.
     uint32_t struct_size;
@@ -1057,7 +1060,8 @@ QVN_API uint64_t qvn_text_size(const qvn_text* text);
 QVN_API void qvn_text_destroy(qvn_text* text);
 
 /// @brief Stops a running scan, ends every stream the session opened and closes the device.
-/// @details A stream that is still held then gives `QVN_STREAM_SOURCE_ENDED`; it is destroyed on its own.
+/// @details A stream that is still held then gives `QVN_STREAM_SOURCE_ENDED`; it is destroyed on its own. A subscription then receives
+/// `on_ended`. No callback of a subscription may call this function.
 /// @param session The session, or null.
 QVN_API void qvn_session_destroy(qvn_session* session);
 
