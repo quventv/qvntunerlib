@@ -473,6 +473,11 @@ TEST_CASE("Every format of a logo reaches the public format of the same signatur
     }
 }
 
+// GCC 16 reads the moved version of a logo as uninitialized.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 TEST_CASE("A logo keeps its image byte for byte and its version as text", "[session][values][logo]")
 {
     const auto mapped = ValueMapping().of(application::StoredLogo{{application::LogoKind::webp, 4, "0123456789abcdef0123456789abcdef"},
@@ -483,3 +488,6 @@ TEST_CASE("A logo keeps its image byte for byte and its version as text", "[sess
     CHECK(mapped.info.size == 4);
     CHECK(mapped.info.version == "0123456789abcdef0123456789abcdef");
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
