@@ -1,4 +1,9 @@
 # Proves that the multicast case alone carries its label.
+# A tree that never builds the cases cannot list them.
+if(NOT EXISTS "${PROGRAM}")
+    message("skipped: the SAT>IP test program is not built in this tree")
+    return()
+endif()
 set(expected "An announcement answers a search sent to the port of its group, with the description and the device")
 execute_process(COMMAND "${CTEST}" --test-dir "${BUILD}" -N -L "^multicast$" OUTPUT_VARIABLE listed RESULT_VARIABLE status)
 if(NOT status EQUAL 0)
