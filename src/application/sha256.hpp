@@ -32,7 +32,7 @@ public:
     {
         length_ += bytes.size();
         while (!bytes.empty()) {
-            // A whole block with nothing held is read in place, not copied.
+            // A whole block with nothing held is read in place.
             if (held_ == 0 && bytes.size() >= block_size) {
                 compress(bytes.first<block_size>());
                 bytes = bytes.subspan(block_size);

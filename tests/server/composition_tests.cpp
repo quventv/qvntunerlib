@@ -42,7 +42,7 @@ std::vector<std::pair<std::string, std::string>> documented_routes()
     text << file.rdbuf();
     std::vector<std::pair<std::string, std::string>> routes;
     std::set<std::string> seen;
-    const std::regex row(R"(^\| `(GET|POST|DELETE) (/[^` ]*)`)");
+    const std::regex row(R"(^\| `(GET|POST|PUT|DELETE) (/[^` ]*)`)");
     std::string line;
     while (std::getline(text, line)) {
         std::smatch parts;
@@ -53,6 +53,9 @@ std::vector<std::pair<std::string, std::string>> documented_routes()
         path = std::regex_replace(path, std::regex("<id>"), "lease");
         path = std::regex_replace(path, std::regex(R"(\[/<subcode>\])"), "");
         path = std::regex_replace(path, std::regex("<page>"), "100");
+        path = std::regex_replace(path, std::regex("<onid>.<tsid>.<sid>"), "1.1.1");
+        path = std::regex_replace(path, std::regex("from=<unix>"), "from=1800000000");
+        path = std::regex_replace(path, std::regex("to=<unix>"), "to=1800003600");
         if (seen.insert(parts[1].str() + path).second) { routes.emplace_back(parts[1], "/api/v1" + path); }
     }
     return routes;
@@ -78,9 +81,11 @@ TEST_CASE("Every route the native interface document describes is mounted by a s
     for (const auto& [method, path] : routes) {
         INFO(method << ' ' << path);
         httplib::Client client("127.0.0.1", server->api_port());
-        const auto answer = method == "GET" ? client.Get(path) : method == "POST" ? client.Post(path, "", "application/json") : client.Delete(path);
+        const auto answer = method == "GET" ? client.Get(path) : method == "POST" ? client.Post(path, "", "application/json")
+            : method == "PUT" ? client.Put(path, "", "application/octet-stream") : client.Delete(path);
         REQUIRE(answer);
-        CHECK(answer->status != 404);
+        // A route the server does not mount answers 404 with no body; a refusal of its own always names a code.
+        CHECK((answer->status != 404 || !answer->body.empty()));
     }
 }
 

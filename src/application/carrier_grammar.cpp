@@ -241,19 +241,33 @@ std::expected<CarrierGrammar, CarrierError> CarrierGrammar::parse(std::string_vi
 
 namespace {
 
+/// @brief A carrier with the tuning it stands for.
+using Tuned = std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>;
+
+/// @brief Reads one entry of a list.
+/// @param entry The carrier as written.
+/// @param reader Reads the tuning of a carrier.
+/// @return The carrier with its tuning, or the refusal.
+std::expected<Tuned, CarrierError> read_one(const std::string& entry, MultiplexKeyReader& reader)
+{
+    const auto parsed = CarrierGrammar::parse(entry);
+    if (!parsed) { return std::unexpected(parsed.error()); }
+    auto carrier = parsed->multiplex();
+    return Tuned{reader.read(*carrier), std::move(carrier)};
+}
+
 /// @brief Reads every entry of a list, in order, and stops at the first one outside the grammar.
 /// @param entries The carriers as written.
 /// @return The carriers with their identities, repeats included, or the refusal.
-std::expected<std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>>, CarrierError> read_all(std::span<const std::string> entries)
+std::expected<std::vector<Tuned>, CarrierError> read_all(std::span<const std::string> entries)
 {
-    std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>> carriers;
+    std::vector<Tuned> carriers;
     carriers.reserve(entries.size());
     MultiplexKeyReader reader;
     for (const auto& entry : entries) {
-        const auto parsed = CarrierGrammar::parse(entry);
-        if (!parsed) { return std::unexpected(parsed.error()); }
-        auto carrier = parsed->multiplex();
-        carriers.emplace_back(reader.read(*carrier), std::move(carrier));
+        auto one = read_one(entry, reader);
+        if (!one) { return std::unexpected(one.error()); }
+        carriers.push_back(std::move(*one));
     }
     return carriers;
 }
@@ -261,7 +275,7 @@ std::expected<std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::
 /// @brief Keeps the first carrier of each tuning, without reordering.
 /// @param read The carriers with their identities.
 /// @return The carriers.
-std::vector<std::shared_ptr<const domain::Multiplex>> first_of_each(const std::vector<std::pair<MultiplexKey, std::shared_ptr<const domain::Multiplex>>>& read)
+std::vector<std::shared_ptr<const domain::Multiplex>> first_of_each(const std::vector<Tuned>& read)
 {
     std::vector<MultiplexKey> seen;
     std::vector<std::shared_ptr<const domain::Multiplex>> kept;
@@ -285,10 +299,19 @@ std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::parse(std:
 std::expected<ExplicitCarrierPlan, CarrierError> ExplicitCarrierPlan::choose(std::span<const std::string> entries)
 {
     if (entries.empty() || entries.size() > most) { return std::unexpected(CarrierError::count); }
-    auto read = read_all(entries);
-    if (!read) { return std::unexpected(read.error()); }
-    auto kept = first_of_each(*read);
-    if (kept.size() != read->size()) { return std::unexpected(CarrierError::duplicate); }
+    // The first defect in entry order is the one named.
+    MultiplexKeyReader reader;
+    std::vector<MultiplexKey> seen;
+    std::vector<std::shared_ptr<const domain::Multiplex>> kept;
+    seen.reserve(entries.size());
+    kept.reserve(entries.size());
+    for (const auto& entry : entries) {
+        auto one = read_one(entry, reader);
+        if (!one) { return std::unexpected(one.error()); }
+        if (std::ranges::contains(seen, one->first)) { return std::unexpected(CarrierError::duplicate); }
+        seen.push_back(one->first);
+        kept.push_back(std::move(one->second));
+    }
     return ExplicitCarrierPlan(std::move(kept));
 }
 

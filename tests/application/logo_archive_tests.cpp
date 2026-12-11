@@ -79,7 +79,7 @@ TEST_CASE("The format of an image is read from its first bytes whatever it is na
     CHECK(LogoKinds::of(png()) == LogoKind::png);
     CHECK(LogoKinds::of(jpeg()) == LogoKind::jpeg);
     CHECK(LogoKinds::of(webp()) == LogoKind::webp);
-    // The four size bytes of a RIFF file are not read.
+    // The four size bytes of a RIFF are not read.
     CHECK(LogoKinds::of(image({0x52, 0x49, 0x46, 0x46, 0xFF, 0xFF, 0xFF, 0xFF, 0x57, 0x45, 0x42, 0x50})) == LogoKind::webp);
 }
 

@@ -21,27 +21,33 @@ std::size_t HttpDeliveryFrontend::body_limit(const httplib::Request&) const noex
 
 void HttpDeliveryFrontend::refuse_oversized(const httplib::Request&, httplib::Response&) const {}
 
+httplib::Server::HandlerResponse HttpDeliveryFrontend::admit_body(const httplib::Request& request, httplib::Response& response) const
+{
+    using Answer = httplib::Server::HandlerResponse;
+    // A body without a length cannot meet its limit.
+    if (request.has_header("Transfer-Encoding")) {
+        response.status = httplib::StatusCode::LengthRequired_411;
+        JsonReply(response).refuse(httplib::StatusCode::LengthRequired_411, "request.length_required");
+        diagnostics().debug("frontend.length_required", "A {} request with no declared length was refused.", name());
+        return Answer::Handled;
+    }
+    const auto declared = request.get_header_value("Content-Length");
+    if (declared.empty()) { return Answer::Unhandled; }
+    std::uint64_t length = 0;
+    const auto parsed = std::from_chars(declared.data(), declared.data() + declared.size(), length);
+    // The library refuses a length that is no number.
+    if (parsed.ec == std::errc::invalid_argument) { return Answer::Unhandled; }
+    if (parsed.ec != std::errc::result_out_of_range && length <= body_limit(request)) { return Answer::Unhandled; }
+    response.status = httplib::StatusCode::PayloadTooLarge_413;
+    refuse_oversized(request, response);
+    diagnostics().debug("frontend.body_too_large", "A {} request whose body is over its limit was refused.", name());
+    return Answer::Handled;
+}
+
 void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
     server.set_payload_max_length(largest_request);
-    server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) {
-        // A body without a length cannot meet its limit.
-        if (request.has_header("Transfer-Encoding")) {
-            response.status = httplib::StatusCode::LengthRequired_411;
-            JsonReply(response).refuse(httplib::StatusCode::LengthRequired_411, "request.length_required");
-            return httplib::Server::HandlerResponse::Handled;
-        }
-        const auto declared = request.get_header_value("Content-Length");
-        if (declared.empty()) { return httplib::Server::HandlerResponse::Unhandled; }
-        std::uint64_t length = 0;
-        const auto parsed = std::from_chars(declared.data(), declared.data() + declared.size(), length);
-        // The library refuses a length that is no number.
-        if (parsed.ec == std::errc::invalid_argument) { return httplib::Server::HandlerResponse::Unhandled; }
-        if (parsed.ec != std::errc::result_out_of_range && length <= body_limit(request)) { return httplib::Server::HandlerResponse::Unhandled; }
-        response.status = httplib::StatusCode::PayloadTooLarge_413;
-        refuse_oversized(request, response);
-        return httplib::Server::HandlerResponse::Handled;
-    });
+    server.set_pre_request_handler([this](const httplib::Request& request, httplib::Response& response) { return admit_body(request, response); });
     server.set_read_timeout(std::chrono::seconds(2));
     server.set_write_timeout(write_deadline);
     server.set_keep_alive_timeout(std::chrono::seconds(2));

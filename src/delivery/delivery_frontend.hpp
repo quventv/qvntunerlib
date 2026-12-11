@@ -64,6 +64,7 @@ protected:
 private:
     friend class testing::FrontendProbe;
     void configure(httplib::Server& server);
+    [[nodiscard]] httplib::Server::HandlerResponse admit_body(const httplib::Request& request, httplib::Response& response) const;
     [[nodiscard]] std::expected<std::uint16_t, FrontendError> bind(const std::string& host, std::uint16_t port) override;
     void shutdown() override;
     std::unique_ptr<httplib::Server> server_;

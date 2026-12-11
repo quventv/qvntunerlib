@@ -14,7 +14,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const ScanRequestDocuments documents;
     const auto request = documents.request(body);
     const auto plan = documents.plan(body);
-    // The two readers of one body agree: a plan reads as the plan, the configured scan as none, and carriers are no plan.
+    // The two readers of one body must agree.
     if (!request) {
         if (plan) { std::abort(); }
         return 0;

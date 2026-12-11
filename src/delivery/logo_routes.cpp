@@ -82,83 +82,96 @@ void LogoRoutes::refuse_oversized(httplib::Response& response) { JsonReply(respo
 
 void LogoRoutes::mount(httplib::Server& server, const BearerToken& token)
 {
-    // The service the path names, or the refusal written.
-    const auto service_of = [this](const httplib::Request& request, httplib::Response& response) -> std::optional<domain::ServiceIdentity> {
-        const auto number = application::ChannelNumber::from_text(request.matches[1].str());
-        if (!number) {
-            diagnostics_->debug("logo.channel_invalid", "A logo request named no valid number.");
-            JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
-            return std::nullopt;
-        }
-        const auto listed = ChannelLookup(lineup_).by_number(number->value());
-        if (!listed) {
-            diagnostics_->debug("logo.channel_unknown", "A logo request named a number the line-up does not hold.");
-            JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "channel.unknown");
-            return std::nullopt;
-        }
-        return ChannelLookup::identity_of(*listed);
-    };
-    const auto permits = [this, gate = TokenGate(token)](const httplib::Request& request, httplib::Response& response) {
-        if (gate.admits(request, response, "logo.disabled")) { return true; }
-        diagnostics_->warning("logo.unauthorized", "A logo request without the token was refused.");
-        return false;
-    };
-    const auto fail = [this](httplib::Response& response, application::LogoError error) {
-        if (error == application::LogoError::storage) {
-            diagnostics_->warning("logo.storage_failed", "A logo could not be read or written.");
-            JsonReply(response).refuse(httplib::StatusCode::InternalServerError_500, "tuner.failed");
-            return;
-        }
-        JsonReply(response).refuse(status_of(error), application::code_of(error));
-    };
-
-    server.Get(std::string(logo_pattern), [this, service_of, fail](const httplib::Request& request, httplib::Response& response) {
-        const auto service = service_of(request, response);
-        if (!service) { return; }
-        const auto held = logos_.get(*service);
-        if (!held) {
-            fail(response, held.error());
-            return;
-        }
-        const auto etag = etag_of(held->info.version);
-        response.set_header("ETag", etag);
-        response.set_header("Cache-Control", "max-age=86400");
-        response.set_header("X-Content-Type-Options", "nosniff");
-        if (names(request.get_header_value("If-None-Match"), etag)) {
-            response.status = httplib::StatusCode::NotModified_304;
-            return;
-        }
-        response.set_content(reinterpret_cast<const char*>(held->bytes.data()), held->bytes.size(), std::string(application::LogoKinds::media_type_of(held->info.kind)));
-    });
-    server.Put(std::string(logo_pattern), [this, permits, service_of, fail](const httplib::Request& request, httplib::Response& response) {
-        if (!permits(request, response)) { return; }
-        const auto service = service_of(request, response);
-        if (!service) { return; }
-        const auto* data = reinterpret_cast<const std::byte*>(request.body.data());
-        const auto stored = logos_.set(*service, std::span(data, request.body.size()));
-        if (!stored) {
-            diagnostics_->info("logo.refused", "A logo was refused: {}.", application::code_of(stored.error()));
-            fail(response, stored.error());
-            return;
-        }
-        diagnostics_->debug("logo.stored", "A logo of {} bytes was stored.", stored->size);
-        JsonReply(response).uncached();
-        JsonReply(response).document(std::format(R"({{"version":"{}","contentType":"{}","size":{}}})", stored->version,
-            application::LogoKinds::media_type_of(stored->kind), stored->size));
-    });
-    server.Delete(std::string(logo_pattern), [this, permits, service_of, fail](const httplib::Request& request, httplib::Response& response) {
-        if (!permits(request, response)) { return; }
-        const auto service = service_of(request, response);
-        if (!service) { return; }
-        if (const auto removed = logos_.remove(*service); !removed) {
-            fail(response, removed.error());
-            return;
-        }
-        JsonReply(response).uncached();
-        response.status = httplib::StatusCode::NoContent_204;
-    });
+    gate_.emplace(token);
+    server.Get(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { serve(request, response); });
+    server.Put(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { keep(request, response); });
+    server.Delete(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { drop(request, response); });
 }
 
+std::optional<domain::ServiceIdentity> LogoRoutes::service_of(const httplib::Request& request, httplib::Response& response) const
+{
+    const auto number = application::ChannelNumber::from_text(request.matches[1].str());
+    if (!number) {
+        diagnostics_->debug("logo.channel_invalid", "A logo request named no valid number.");
+        JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
+        return std::nullopt;
+    }
+    const auto listed = ChannelLookup(lineup_).by_number(number->value());
+    if (!listed) {
+        diagnostics_->debug("logo.channel_unknown", "A logo request named a number the line-up does not hold.");
+        JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "channel.unknown");
+        return std::nullopt;
+    }
+    return ChannelLookup::identity_of(*listed);
+}
+
+bool LogoRoutes::permits(const httplib::Request& request, httplib::Response& response) const
+{
+    if (gate_->admits(request, response, "logo.disabled")) { return true; }
+    diagnostics_->warning("logo.unauthorized", "A logo request without the token was refused.");
+    return false;
+}
+
+void LogoRoutes::fail(httplib::Response& response, application::LogoError error) const
+{
+    if (error == application::LogoError::storage) {
+        diagnostics_->warning("logo.storage_failed", "A logo could not be read or written.");
+        JsonReply(response).refuse(httplib::StatusCode::InternalServerError_500, "tuner.failed");
+        return;
+    }
+    JsonReply(response).refuse(status_of(error), application::code_of(error));
+}
+
+void LogoRoutes::serve(const httplib::Request& request, httplib::Response& response) const
+{
+    const auto service = service_of(request, response);
+    if (!service) { return; }
+    const auto held = logos_.get(*service);
+    if (!held) {
+        fail(response, held.error());
+        return;
+    }
+    const auto etag = etag_of(held->info.version);
+    response.set_header("ETag", etag);
+    response.set_header("Cache-Control", "max-age=86400");
+    response.set_header("X-Content-Type-Options", "nosniff");
+    if (names(request.get_header_value("If-None-Match"), etag)) {
+        response.status = httplib::StatusCode::NotModified_304;
+        return;
+    }
+    response.set_content(reinterpret_cast<const char*>(held->bytes.data()), held->bytes.size(), std::string(application::LogoKinds::media_type_of(held->info.kind)));
+}
+
+void LogoRoutes::keep(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits(request, response)) { return; }
+    const auto service = service_of(request, response);
+    if (!service) { return; }
+    const auto* data = reinterpret_cast<const std::byte*>(request.body.data());
+    const auto stored = logos_.set(*service, std::span(data, request.body.size()));
+    if (!stored) {
+        diagnostics_->info("logo.refused", "A logo was refused: {}.", application::code_of(stored.error()));
+        fail(response, stored.error());
+        return;
+    }
+    diagnostics_->debug("logo.stored", "A logo of {} bytes was stored.", stored->size);
+    JsonReply(response).uncached();
+    JsonReply(response).document(std::format(R"({{"version":"{}","contentType":"{}","size":{}}})", stored->version,
+        application::LogoKinds::media_type_of(stored->kind), stored->size));
+}
+
+void LogoRoutes::drop(const httplib::Request& request, httplib::Response& response) const
+{
+    if (!permits(request, response)) { return; }
+    const auto service = service_of(request, response);
+    if (!service) { return; }
+    if (const auto removed = logos_.remove(*service); !removed) {
+        fail(response, removed.error());
+        return;
+    }
+    JsonReply(response).uncached();
+    response.status = httplib::StatusCode::NoContent_204;
+}
 std::optional<std::string_view> LogoRoutes::log_route(const httplib::Request& request) const
 {
     constexpr std::string_view prefix = "/api/v1/channels/";

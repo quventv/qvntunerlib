@@ -92,7 +92,7 @@ enum class LogoError {
 
 /// @brief Gets the stable code of a refusal of the archive.
 /// @param error The refusal.
-/// @return The code of the native interface, with static storage; `logo.unknown` for a value this version does not name.
+/// @return The code of the native interface, with static storage.
 [[nodiscard]] constexpr std::string_view code_of(LogoError error) noexcept
 {
     switch (error) {
@@ -102,7 +102,7 @@ enum class LogoError {
     case LogoError::store_full: return "logo.store_full";
     case LogoError::storage: return "tuner.failed";
     }
-    return "logo.unknown";
+    std::unreachable();
 }
 
 /// @brief One logo as the storage holds it, without its image.
