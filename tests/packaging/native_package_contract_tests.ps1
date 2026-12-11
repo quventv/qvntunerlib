@@ -419,6 +419,31 @@ try {
     Refuses {Assert-NoBuilderPaths $encoded @('C:/Users/private-builder')} 'a refusal that exposes the builder identity' '^A path of the building machine is in the package: \.hidden.bin$'
     [IO.File]::WriteAllBytes($hiddenFile, [Text.Encoding]::UTF8.GetBytes('D:/opt/UsersGuide.txt \\server\public\guide.txt'))
     Assert-NoBuilderPaths $encoded @(':\Users\', '\\server\builders\private'); $cases++
+    & {
+        $packageText = Get-Content -LiteralPath (Join-Path (Split-Path $Module -Parent) 'PackageNative.ps1') -Raw
+        $tokens = $null; $errors = $null
+        $packageAst = [Management.Automation.Language.Parser]::ParseInput($packageText, [ref]$tokens, [ref]$errors)
+        $start = @($packageAst.FindAll({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and
+            $node.Left -is [Management.Automation.Language.VariableExpressionAst] -and $node.Left.VariablePath.UserPath -ceq 'builderPaths'}, $true))[0].Extent.StartOffset
+        $finish = @($packageAst.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst] -and
+            $node.GetCommandName() -ceq 'Assert-NoBuilderPaths'}, $true))[0].Extent.EndOffset
+        Require ($errors.Count -eq 0 -and $finish -gt $start) 'Cannot resolve the production privacy gate'
+        # The gate of the package, run as on Linux whatever system runs it.
+        $linuxGate = [scriptblock]::Create($packageText.Substring($start, $finish - $start).Replace('$IsLinux', '$true').Replace('$IsMacOS', '$false').Replace('$IsWindows', '$false'))
+        $container = Join-Path $fixture 'linux-container-paths'
+        New-Item -ItemType Directory -Path $container | Out-Null
+        $containerFile = Join-Path $container 'qvntuner'
+        $root = '/src'; $build = '/work/a/build'; $folder = $container
+        [IO.File]::WriteAllBytes($containerFile, [Text.Encoding]::ASCII.GetBytes("./src/host/main.cpp`0../src/crypto/engine.c`0/work/a/build/src/adapters/hdhomerun`0/work/b/build/vcpkg_installed/x64-linux/lib/engines-3"))
+        & $linuxGate; $script:cases++
+        [IO.File]::WriteAllBytes($containerFile, [Text.Encoding]::ASCII.GetBytes("./src/host/main.cpp`0/home/someone/src/host/main.cpp"))
+        Refuses {& $linuxGate} 'a Linux package that names the home folder of a person' 'building machine'
+        [IO.File]::WriteAllBytes($containerFile, [Text.Encoding]::ASCII.GetBytes("/root/qvn/build/src/adapters"))
+        Refuses {& $linuxGate} 'a Linux package built in the folder of the superuser' 'building machine'
+        $root = '/home/builder/qvn'; $build = '/home/builder/qvn/build'
+        [IO.File]::WriteAllBytes($containerFile, [Text.Encoding]::UTF8.GetBytes('/home/builder/qvn/src/host/main.cpp'))
+        Refuses {& $linuxGate} 'a Linux package built outside the container, under the folder of a person' 'building machine'
+    }
     if ($IsWindows) {
         & {
             $packageText = Get-Content -LiteralPath (Join-Path (Split-Path $Module -Parent) 'PackageNative.ps1') -Raw

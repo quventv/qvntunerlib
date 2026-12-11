@@ -341,6 +341,8 @@ try {
     if (Get-ChildItem -LiteralPath $folder -Recurse -File | Where-Object Name -match '^crashpad_handler') { throw 'Crashpad must not be packaged' }
     # The tree and the build folder name the builder; on macOS so do the folders the runtime came from and the system's folders of a user and of a run.
     $builderPaths = @($root, $build)
+    # Linux builds in /src: only a person's folder names someone.
+    if ($IsLinux) { $builderPaths = @($builderPaths | Where-Object { $_ -cmatch '^/(home|root)/' }) + @('/home/', '/root/') }
     if ($IsMacOS) { $builderPaths += $runtimeRoots + @('/Users/', '/private/tmp/', '/var/folders/') }
     if ($IsWindows) { $builderPaths += @($env:USERPROFILE, ':\Users\') }
     Assert-NoBuilderPaths $folder $builderPaths
