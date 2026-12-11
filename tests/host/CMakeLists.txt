@@ -62,9 +62,13 @@ if(QVN_HOST_POWERSHELL)
         ${PROJECT_SOURCE_DIR}/tests/packaging/native_package_contract_tests.ps1
         -Module ${PROJECT_SOURCE_DIR}/cmake/NativePackageContracts.psm1 -Work ${CMAKE_CURRENT_BINARY_DIR} ${_qvn_git_argument})
     set_tests_properties(qvn_package_contract PROPERTIES TIMEOUT 90)
+    add_executable(qvn_argument_recorder ${PROJECT_SOURCE_DIR}/tests/packaging/argument_recorder.cpp)
+    qvn_target_warnings(qvn_argument_recorder)
+    qvn_stage_windows_runtime(qvn_argument_recorder)
     add_test(NAME qvn_safe_runner_leaves_out_multicast COMMAND ${QVN_HOST_POWERSHELL} -NoProfile -File
         ${PROJECT_SOURCE_DIR}/tests/packaging/safe_native_tests_contract.ps1
-        -Runner ${PROJECT_SOURCE_DIR}/cmake/Invoke-SafeNativeTests.ps1 -Work ${CMAKE_CURRENT_BINARY_DIR})
+        -Runner ${PROJECT_SOURCE_DIR}/cmake/Invoke-SafeNativeTests.ps1 -Recorder $<TARGET_FILE:qvn_argument_recorder>
+        -Work ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(qvn_safe_runner_leaves_out_multicast PROPERTIES TIMEOUT 90)
 endif()
 # Proves the contracts of the Linux builder scripts.

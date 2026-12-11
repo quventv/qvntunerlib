@@ -219,6 +219,10 @@ public:
             return {};
         }
         delivered_ = true;
+        if (script_ == "trickle") {
+            std::this_thread::sleep_for(1ms);
+            return std::span(bytes_).first(188);
+        }
         return bytes_;
     }
     inline static std::atomic<unsigned> reads{0};
@@ -337,7 +341,7 @@ TEST_CASE("A scan returns early when services appear, and caps the captured pack
 TEST_CASE("A scan whose service table comes before the programme maps returns once the maps are read")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::mapped_later);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     const auto services = tuner.read_services();
@@ -362,7 +366,7 @@ TEST_CASE("A scan returns at once when the first decoding maps every service")
 TEST_CASE("A scan waits out its window for a programme map that never comes and keeps the service without it")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     const auto services = tuner.read_services();
@@ -372,12 +376,13 @@ TEST_CASE("A scan waits out its window for a programme map that never comes and 
     CHECK(services->front().name == "Found");
     CHECK_FALSE(services->front().details.components.has_value());
     CHECK(decoder->calls > 2);
+    CHECK(decoder->greatest < 188 * 100'000);
 }
 
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::failing_between);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -401,7 +406,7 @@ TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")
 TEST_CASE("A scan distinguishes empty decoded services from a later decoder failure")
 {
     auto empty = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty);
-    adapters::PacketInputTuner<ScriptedSession> empty_tuner(application::BackendRequest{silent(), "fast", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> empty_tuner(application::BackendRequest{silent(), "trickle", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(empty_tuner.tune(carrier, nullptr));
     const auto result = empty_tuner.read_services();
     REQUIRE(result);
@@ -409,7 +414,7 @@ TEST_CASE("A scan distinguishes empty decoded services from a later decoder fail
     CHECK(empty->calls >= 2);
 
     auto failing = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty_then_failed);
-    adapters::PacketInputTuner<ScriptedSession> failing_tuner(application::BackendRequest{silent(), "fast", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> failing_tuner(application::BackendRequest{silent(), "trickle", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
     REQUIRE(failing_tuner.tune(carrier, nullptr));
     const auto failed = failing_tuner.read_services();
     REQUIRE_FALSE(failed);
