@@ -19,7 +19,7 @@ struct Pair {
     qvn_status status;
 };
 
-constexpr std::array<Pair, 26> table{{
+constexpr std::array<Pair, 38> table{{
     {Error::invalid_option, QVN_STATUS_INVALID_OPTION},
     {Error::unknown_backend, QVN_STATUS_UNKNOWN_BACKEND},
     {Error::backend_unavailable, QVN_STATUS_BACKEND_UNAVAILABLE},
@@ -46,6 +46,18 @@ constexpr std::array<Pair, 26> table{{
     {Error::guide_refresh_running, QVN_STATUS_GUIDE_REFRESH_RUNNING},
     {Error::guide_refresh_empty_lineup, QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP},
     {Error::guide_refresh_worker_unavailable, QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE},
+    {Error::teletext_absent, QVN_STATUS_TELETEXT_ABSENT},
+    {Error::teletext_session_limit, QVN_STATUS_TELETEXT_SESSION_LIMIT},
+    {Error::teletext_opening, QVN_STATUS_TELETEXT_OPENING},
+    {Error::teletext_busy, QVN_STATUS_TELETEXT_BUSY},
+    {Error::teletext_page_unknown, QVN_STATUS_TELETEXT_PAGE_UNKNOWN},
+    {Error::invalid_carrier, QVN_STATUS_INVALID_CARRIER},
+    {Error::invalid_channel_identity, QVN_STATUS_INVALID_CHANNEL_IDENTITY},
+    {Error::invalid_guide_window, QVN_STATUS_INVALID_GUIDE_WINDOW},
+    {Error::logo_absent, QVN_STATUS_LOGO_ABSENT},
+    {Error::logo_too_large, QVN_STATUS_LOGO_TOO_LARGE},
+    {Error::logo_unsupported, QVN_STATUS_LOGO_UNSUPPORTED},
+    {Error::logo_store_full, QVN_STATUS_LOGO_STORE_FULL},
 }};
 
 std::size_t errors_of_the_interface()

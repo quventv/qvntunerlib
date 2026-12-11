@@ -86,6 +86,18 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::guide_refresh_running` | `QVN_STATUS_GUIDE_REFRESH_RUNNING` | 24 | `guide.refresh_running` |
 | `Error::guide_refresh_empty_lineup` | `QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP` | 25 | `guide.refresh_empty_lineup` |
 | `Error::guide_refresh_worker_unavailable` | `QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE` | 26 | `guide.refresh_worker_unavailable` |
+| `Error::teletext_absent` | `QVN_STATUS_TELETEXT_ABSENT` | 27 | `teletext.absent` |
+| `Error::teletext_session_limit` | `QVN_STATUS_TELETEXT_SESSION_LIMIT` | 28 | `teletext.session_limit` |
+| `Error::teletext_opening` | `QVN_STATUS_TELETEXT_OPENING` | 29 | `teletext.opening` |
+| `Error::teletext_busy` | `QVN_STATUS_TELETEXT_BUSY` | 30 | `teletext.busy` |
+| `Error::teletext_page_unknown` | `QVN_STATUS_TELETEXT_PAGE_UNKNOWN` | 31 | `teletext.page_unknown` |
+| `Error::invalid_carrier` | `QVN_STATUS_INVALID_CARRIER` | 32 | `scan.invalid_carrier` |
+| `Error::invalid_channel_identity` | `QVN_STATUS_INVALID_CHANNEL_IDENTITY` | 33 | `channel.invalid_identity` |
+| `Error::invalid_guide_window` | `QVN_STATUS_INVALID_GUIDE_WINDOW` | 34 | `guide.invalid_window` |
+| `Error::logo_absent` | `QVN_STATUS_LOGO_ABSENT` | 35 | `logo.absent` |
+| `Error::logo_too_large` | `QVN_STATUS_LOGO_TOO_LARGE` | 36 | `logo.too_large` |
+| `Error::logo_unsupported` | `QVN_STATUS_LOGO_UNSUPPORTED` | 37 | `logo.unsupported` |
+| `Error::logo_store_full` | `QVN_STATUS_LOGO_STORE_FULL` | 38 | `logo.store_full` |
 
 Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
 
