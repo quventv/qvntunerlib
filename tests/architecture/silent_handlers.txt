@@ -1,4 +1,3 @@
 # Handlers that catch everything and do nothing, as "<count> <file>". A count only goes down;
 # a handler around a log call stays, since a failed log has nowhere to be reported.
-1 adapters/satip/satip_session.cpp
 1 application/scan_job.cpp
