@@ -11,3 +11,9 @@ race:hdhomerun_video_thread_execute
 # when it loads the file of a table (loadFileLocked, visit). ThreadSanitizer reports the inversion from inside libtscore,
 # which is not ours and is not instrumented; the code that starts both paths is the library's own.
 deadlock:ts::Names::AllInstances
+#
+# libstdc++ releases the control block of a shared_ptr and a weak_ptr with an atomic count and a fence, and ThreadSanitizer
+# does not model a fence: it reports the destructor of the block against a virtual call made on it by the other owner
+# as a race on the vptr. Every owner here is a shared_ptr or a weak_ptr of its own, which the standard makes safe, and the
+# data behind them is taken under a mutex, so no access of ours is unordered.
+race:std::_Sp_counted_base

@@ -71,7 +71,7 @@ if qvn_preset_plan '' >/dev/null 2>&1; then exit 1; fi
 ( qvn_preset_environment gcc-tsan; [[ "$TSAN_OPTIONS" == *halt_on_error=1* && "$TSAN_OPTIONS" == *suppressions=/src/tests/tsan.supp* ]] )
 # The file the container reads is in the tree, and each line of it names a function: a race or a lock order.
 suppressions="$(dirname "$1")/../../tests/tsan.supp"
-[[ -f "$suppressions" && "$(grep -c -v -E '^(#|$)' "$suppressions")" == "$(grep -c -E '^(race:[a-z_]+|deadlock:[A-Za-z_:]+)$' "$suppressions")" ]]
+[[ -f "$suppressions" && "$(grep -c -v -E '^(#|$)' "$suppressions")" == "$(grep -c -E '^(race|deadlock):[A-Za-z_:]+$' "$suppressions")" ]]
 ( qvn_preset_environment gcc-asan; [[ "$ASAN_OPTIONS" == *halt_on_error=1* && "$UBSAN_OPTIONS" == *halt_on_error=1* ]] )
 if qvn_preset_environment msan >/dev/null 2>&1; then exit 1; fi
 [[ "$(qvn_prepare_preset_work "$fixture/work" "$revision")" == "$fixture/work/$revision" ]]
