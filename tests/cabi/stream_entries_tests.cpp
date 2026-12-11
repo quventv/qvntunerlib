@@ -122,7 +122,7 @@ TEST_CASE("A read that may wait as long as a read can returns when the source en
     std::uint64_t written = 99;
     std::uint32_t end = 99;
     const auto began = std::chrono::steady_clock::now();
-    std::jthread closer([source] {
+    const std::jthread closer([source] {
         std::this_thread::sleep_for(100ms);
         source->close();
     });

@@ -53,7 +53,7 @@ TEST_CASE("A seat that is moved keeps its one place and the seat it left gives n
     auto first = limit.take();
     REQUIRE(first.has_value());
     {
-        const std::optional<SeatLimit::Seat> moved(std::move(*first));
+        const auto moved = std::move(first);
         CHECK(limit.taken() == 1);
 
         first.reset();
@@ -71,8 +71,10 @@ TEST_CASE("Seats taken from several threads never pass the limit and all come ba
     std::atomic<std::size_t> inside{0};
     std::atomic<std::size_t> most{0};
     {
+        constexpr int workers = 8;
         std::vector<std::jthread> threads;
-        for (int id = 0; id < 8; ++id) {
+        threads.reserve(workers);
+        for (int id = 0; id < workers; ++id) {
             threads.emplace_back([&] {
                 for (int round = 0; round < 2000; ++round) {
                     const auto seat = limit.take();
