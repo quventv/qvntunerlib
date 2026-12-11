@@ -117,7 +117,7 @@ void TeletextSubscription::cancel() noexcept
 {
     stopping_ = true;
     dispatcher_->cancel();
-    // The sink that cancels from its own thread leaves the reader to end by itself, which it does within one patience.
+    // A sink cancelling itself leaves the reader to end alone.
     if (receiver_->delivering_here()) { return; }
     const std::scoped_lock lock(join_mutex_);
     if (reader_.joinable()) { reader_.join(); }
@@ -166,7 +166,7 @@ void TeletextSubscription::run()
         reason_->store(TeletextEndReason::failed);
         dispatcher_->end();
     }
-    // The use of the session is given back as soon as the reading ends, whoever still holds the subscription.
+    // The use of the session returns when the reading ends.
     lease_.reset();
 }
 
@@ -206,7 +206,7 @@ void TeletextSubscription::finish()
 
 bool TeletextSubscriptions::has_room()
 {
-    // Declared first, so that a subscription this call was the last to hold is destroyed after the lock is released.
+    // Declared first: the last holder dies after the unlock.
     std::vector<std::shared_ptr<TeletextSubscription>> seen;
     const std::scoped_lock lock(mutex_);
     prune(seen);
@@ -234,7 +234,7 @@ void TeletextSubscriptions::close() noexcept
         }
         held_.clear();
     }
-    // With no lock held: a sink may call back into the session while it is told that the subscription ended.
+    // No lock is held: the sink may call back.
     for (const auto& each : ending) { each->close(); }
 }
 
