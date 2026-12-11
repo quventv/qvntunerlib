@@ -129,6 +129,9 @@ add_test(NAME qvn_host_prints_the_stated_version COMMAND qvntuner --version)
 set_tests_properties(qvn_host_prints_the_stated_version PROPERTIES PASS_REGULAR_EXPRESSION "^qvntuner ${_qvn_version_pattern}\n" TIMEOUT 30)
 add_test(NAME qvn_version_suffix_is_checked COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckVersionSuffix.cmake)
 set_tests_properties(qvn_version_suffix_is_checked PROPERTIES TIMEOUT 60)
+add_test(NAME qvn_macos_build_leaves_out_multicast COMMAND ${CMAKE_COMMAND} "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/ci/build-macos.sh"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/CheckMacosTestRun.cmake)
+set_tests_properties(qvn_macos_build_leaves_out_multicast PROPERTIES TIMEOUT 30)
 
 if(APPLE)
     find_program(QVN_BASH bash)

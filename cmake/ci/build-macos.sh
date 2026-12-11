@@ -128,7 +128,8 @@ if grep -q "was built for newer 'macOS' version" "$work/host.log"; then
     exit 1
 fi
 # TSDuck reads its configuration files from /opt/homebrew or /usr/local by architecture when none stands beside the tests.
-TSPLUGINS_PATH="$TSDUCK/share/tsduck" ctest --test-dir "$work/host" --output-on-failure --timeout 90 -j "$jobs"
+# The cases labelled multicast join a group on the network of the machine, so they never run on a Mac.
+TSPLUGINS_PATH="$TSDUCK/share/tsduck" ctest --test-dir "$work/host" --output-on-failure --timeout 90 -j "$jobs" -LE multicast
 
 pwsh -NoProfile -File "$root/cmake/ci/package-macos.ps1" -Rid "$rid" -Build "$work/host" \
     -BridgeBuild "$work/host" -Output "$work/payload" -SourceCommit "$revision" \
