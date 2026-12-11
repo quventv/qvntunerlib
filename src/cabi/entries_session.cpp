@@ -3,6 +3,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "cabi/arguments.hpp"
 #include "cabi/boundary.hpp"
@@ -12,6 +13,7 @@
 #include "cabi/statuses.hpp"
 #include "cabi/value_codes.hpp"
 #include "qvntuner/qvntuner.h"
+#include "qvntuner/scan_request.hpp"
 
 using qvn::cabi::Arguments;
 using qvn::cabi::Boundary;
@@ -75,6 +77,37 @@ qvn_status qvn_session_start_scan(qvn_session* session, const char* plan)
     return Boundary(session->log.get()).run("scan start", [&]() -> qvn_status {
         const std::optional<std::string_view> named = plan == nullptr ? std::nullopt : std::optional<std::string_view>(plan);
         return Statuses().of(session->session.start_scan(named));
+    });
+}
+
+qvn_status qvn_carrier_parse(const char* text, qvn_text** canonical, uint64_t* frequency_hz)
+{
+    if (!Arguments().all(text)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    if (canonical != nullptr) { *canonical = nullptr; }
+    return Boundary().run("carrier check", [&]() -> qvn_status {
+        const auto parsed = qvntuner::CarrierSpec::parse(text);
+        if (!parsed) { return Statuses().of(parsed.error()); }
+        if (frequency_hz != nullptr) { *frequency_hz = parsed->frequency_hz(); }
+        if (canonical != nullptr) { HandOver().give(canonical, std::make_unique<qvn_text>(parsed->text())); }
+        return QVN_STATUS_OK;
+    });
+}
+
+qvn_status qvn_session_start_scan_carriers(qvn_session* session, const char* const* carriers, uint64_t count)
+{
+    if (!Arguments().all(session, carriers)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    if (count == 0 || count > qvntuner::ChosenCarriers::most) { return QVN_STATUS_INVALID_CARRIER; }
+    return Boundary(session->log.get()).run("scan start", [&]() -> qvn_status {
+        std::vector<qvntuner::CarrierSpec> specs;
+        for (uint64_t at = 0; at < count; ++at) {
+            if (carriers[at] == nullptr) { return QVN_STATUS_INVALID_ARGUMENT; }
+            auto parsed = qvntuner::CarrierSpec::parse(carriers[at]);
+            if (!parsed) { return Statuses().of(parsed.error()); }
+            specs.push_back(std::move(*parsed));
+        }
+        auto chosen = qvntuner::ChosenCarriers::make(std::move(specs));
+        if (!chosen) { return Statuses().of(chosen.error()); }
+        return Statuses().of(session->session.start_scan(qvntuner::ScanRequest{std::move(*chosen)}));
     });
 }
 

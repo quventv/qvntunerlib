@@ -1,6 +1,8 @@
 #pragma once
 
 #include <expected>
+#include <cstddef>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +20,10 @@ enum class CarrierError {
     range,
     /// @brief The delivery kind has no registered parser.
     unknown_kind,
+    /// @brief A list of carriers names one tuning twice.
+    duplicate,
+    /// @brief A list of carriers is empty or longer than the limit.
+    count,
 };
 
 /// @brief Gets the stable code of a carrier error.
@@ -29,6 +35,8 @@ enum class CarrierError {
     case CarrierError::syntax: return "carrier.syntax";
     case CarrierError::range: return "carrier.range";
     case CarrierError::unknown_kind: return "carrier.unknown_kind";
+    case CarrierError::duplicate: return "carrier.duplicate";
+    case CarrierError::count: return "carrier.count";
     }
     return "carrier.unknown";
 }
@@ -44,6 +52,10 @@ public:
     /// @brief Gets the immutable multiplex described by the grammar.
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> multiplex() const { return multiplex_; }
 
+    /// @brief Writes the carrier in the full spelling of the grammar, which `parse` reads back to the same carrier.
+    /// @return `t:<hz>:<bandwidth>`, `t2:<hz>:<bandwidth>[:<pipe>]`, `c:<hz>:<symbols>`, `s:<hz>:<h|v|l|r>:<symbols>[:2]` or `a:<hz>`.
+    [[nodiscard]] std::string text() const;
+
 private:
     explicit CarrierGrammar(std::shared_ptr<const domain::Multiplex> multiplex) : multiplex_(std::move(multiplex)) {}
     std::shared_ptr<const domain::Multiplex> multiplex_;
@@ -56,6 +68,15 @@ public:
     /// @param entries The carriers in their requested order.
     /// @return The checked list, deduplicated without reordering, or the refusal.
     [[nodiscard]] static std::expected<ExplicitCarrierPlan, CarrierError> parse(std::span<const std::string> entries);
+
+    /// @brief Parses the carriers of a request: each its own group, none named twice.
+    /// @param entries The carriers in their requested order, from one to `most` of them.
+    /// @return The list, or the refusal: `CarrierError::count` for none or more than `most`, `CarrierError::duplicate` for a tuning named twice,
+    /// and the grammar error of the first carrier outside the grammar.
+    [[nodiscard]] static std::expected<ExplicitCarrierPlan, CarrierError> choose(std::span<const std::string> entries);
+
+    /// @brief The most carriers a request may list.
+    static constexpr std::size_t most = 64;
 
     /// @inheritdoc
     [[nodiscard]] std::vector<CarrierAlternatives> groups() const override;

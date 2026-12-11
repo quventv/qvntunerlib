@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <utility>
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
@@ -172,4 +173,53 @@ TEST_CASE("Every multiplex leaf has a carrier spelling that recreates its identi
         REQUIRE(parsed);
         CHECK(identity.read(*parsed->multiplex()) == identity.read(*leaf));
     }
+}
+
+TEST_CASE("A carrier is written in the full spelling, which reads back to the same carrier", "[carrier][text]")
+{
+    const std::array<std::pair<const char*, const char*>, 11> samples{{
+        {"546000000", "t:546000000:8000000"}, {"t:474000000:7000000", "t:474000000:7000000"}, {"t2:546000000", "t2:546000000:8000000"},
+        {"t2:546000000:8000000:1", "t2:546000000:8000000:1"}, {"t:177500000:7000000:255", "t2:177500000:7000000:255"}, {"c:306000000:6875000", "c:306000000:6875000"},
+        {"s:11700000000:H:27500000", "s:11700000000:h:27500000"}, {"s:11700000000:v:22000000:2", "s:11700000000:v:22000000:2"},
+        {"s:11700000000:L:22000000", "s:11700000000:l:22000000"}, {"s:11700000000:r:22000000:2", "s:11700000000:r:22000000:2"}, {"a:177000000", "a:177000000"}}};
+    for (const auto& [given, written] : samples) {
+        INFO(given);
+        const auto parsed = application::CarrierGrammar::parse(given);
+        REQUIRE(parsed);
+        CHECK(parsed->text() == written);
+        const auto again = application::CarrierGrammar::parse(parsed->text());
+        REQUIRE(again);
+        CHECK(again->text() == written);
+        CHECK(application::MultiplexKeyReader().read(*again->multiplex()) == application::MultiplexKeyReader().read(*parsed->multiplex()));
+    }
+}
+
+TEST_CASE("A list of chosen carriers keeps its order, and refuses none, too many, a tuning twice and any carrier outside the grammar", "[carrier][choose]")
+{
+    using application::CarrierError;
+    using application::ExplicitCarrierPlan;
+    const auto kept = ExplicitCarrierPlan::choose(std::vector<std::string>{"600000000", "t2:546000000", "a:177000000"});
+    REQUIRE(kept);
+    const auto groups = kept->groups();
+    REQUIRE(groups.size() == 3);
+    CHECK(groups[0].candidates().front()->frequency().hertz() == 600000000);
+    CHECK(groups[1].candidates().front()->frequency().hertz() == 546000000);
+
+    const auto refused = [](std::vector<std::string> entries) {
+        const auto chosen = ExplicitCarrierPlan::choose(entries);
+        REQUIRE_FALSE(chosen);
+        return chosen.error();
+    };
+    CHECK(refused({}) == CarrierError::count);
+    CHECK(refused(std::vector<std::string>(ExplicitCarrierPlan::most + 1, "546000000")) == CarrierError::count);
+    CHECK(refused({"546000000", "t:546000000:8000000"}) == CarrierError::duplicate);
+    CHECK(refused({"546000000", "546000000"}) == CarrierError::duplicate);
+    CHECK(refused({"546000000", "abc"}) == CarrierError::syntax);
+    CHECK(refused({"x:546000000"}) == CarrierError::unknown_kind);
+    CHECK(refused({"546000000", "t:546000000:9000000"}) == CarrierError::range);
+
+    std::vector<std::string> most;
+    for (std::size_t at = 0; at < ExplicitCarrierPlan::most; ++at) { most.push_back(std::to_string(474'000'000 + at * 8'000'000)); }
+    CHECK(ExplicitCarrierPlan::choose(most));
+    CHECK(refused({"546000000", "546000000", "abc"}) == CarrierError::duplicate);
 }

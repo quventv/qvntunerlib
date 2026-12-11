@@ -136,6 +136,8 @@ qvn_scan_status Records::of(const qvntuner::ScanStatus& status) const
     record.services = status.services;
     record.resumed_from = status.resumed_from.value_or(0);
     record.generation = status.generation;
+    record.origin = ValueCodes().of(status.origin);
+    record.plan = status.plan.c_str();
     return record;
 }
 

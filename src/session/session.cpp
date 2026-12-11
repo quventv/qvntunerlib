@@ -47,6 +47,18 @@ std::expected<void, Error> Session::start_scan(std::optional<std::string_view> p
     return plan ? state_->start_named_scan(*plan) : state_->start_configured_scan();
 }
 
+std::expected<void, Error> Session::start_scan(const ScanRequest& request)
+{
+    QVN_EXPECTS(state_ != nullptr);
+    struct Visitor {
+        State& state;
+        std::expected<void, Error> operator()(const ConfiguredPlan&) const { return state.start_configured_scan(); }
+        std::expected<void, Error> operator()(const NamedPlan& named) const { return state.start_named_scan(named.name()); }
+        std::expected<void, Error> operator()(const ChosenCarriers& chosen) const { return state.start_chosen_carriers(chosen); }
+    };
+    return std::visit(Visitor{*state_}, request);
+}
+
 void Session::stop_scan()
 {
     QVN_EXPECTS(state_ != nullptr);

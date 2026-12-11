@@ -51,6 +51,11 @@ public:
     /// @return The public outcome.
     [[nodiscard]] qvntuner::ScanOutcome of(application::ScanOutcome outcome) const noexcept;
 
+    /// @brief Maps what a scan was asked to visit.
+    /// @param origin The origin.
+    /// @return The public origin.
+    [[nodiscard]] qvntuner::ScanOrigin of(application::ScanOrigin origin) const noexcept;
+
     /// @brief Maps where a scan stands.
     /// @param status The status; its issues are not part of the public value.
     /// @return The public status.

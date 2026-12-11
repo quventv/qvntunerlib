@@ -39,7 +39,7 @@
   },
   "statusOrigins": [
     {"origin": "none", "plan": null},
-    {"origin": "configured", "plan": "europe"},
+    {"origin": "configured", "plan": null},
     {"origin": "plan", "plan": "uk"},
     {"origin": "carriers", "plan": null}
   ]

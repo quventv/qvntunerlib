@@ -315,6 +315,11 @@ TEST_CASE("Every request to scan a plan of the shared cases starts or refuses as
         const auto& started = entry.at("started");
         CHECK(served.scans.started.load() == started.at("configured").get<unsigned>());
         CHECK(served.scans.planned.load() == started.at("plans").get<unsigned>());
+        if (started.contains("origin")) {
+            const std::scoped_lock lock(served.scans.mutex);
+            CHECK(application::code_of(served.scans.last_source.origin) == (started.at("origin").get<std::string>() == "chosen_carriers" ? "carriers" : "plan"));
+            CHECK(served.scans.last_plan->groups().size() == started.at("carriers").get<std::size_t>());
+        }
         if (!started.at("plan").is_null()) {
             const std::scoped_lock lock(served.scans.mutex);
             const auto expected = served.plans.make(started.at("plan").get<std::string>());

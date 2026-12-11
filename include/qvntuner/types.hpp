@@ -115,7 +115,7 @@ struct ScanStatus {
     std::uint64_t generation = 0;
     /// @brief What the running scan or the last one was asked to visit.
     ScanOrigin origin = ScanOrigin::none;
-    /// @brief The name of the plan the running scan or the last one visited; empty when it visited carriers or none ran.
+    /// @brief The name of the plan a request named for the running scan or the last one; empty for the configured plan, for carriers and when none ran.
     std::string plan{};
 };
 

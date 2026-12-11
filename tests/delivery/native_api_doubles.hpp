@@ -46,11 +46,12 @@ public:
         return {};
     }
     /// @inheritdoc
-    std::expected<void, application::ScanStartError> start(std::shared_ptr<const application::CarrierPlan> plan) override
+    std::expected<void, application::ScanStartError> start(std::shared_ptr<const application::CarrierPlan> plan, application::ScanSource source) override
     {
         ++planned;
         const std::scoped_lock lock(mutex);
         last_plan = std::move(plan);
+        last_source = std::move(source);
         if (refusal) { return std::unexpected(*refusal); }
         return {};
     }
@@ -69,6 +70,8 @@ public:
     std::atomic<unsigned> planned{0};
     /// @brief The plan of the last start of a chosen plan.
     std::shared_ptr<const application::CarrierPlan> last_plan;
+    application::ScanSource last_source;
+    using application::ScanPlanControl::start;
     /// @brief Number of stops asked.
     std::atomic<unsigned> stopped{0};
     /// @brief Guards the members a case changes while requests are served.

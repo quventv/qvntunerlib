@@ -93,6 +93,40 @@ struct ScanBandEntry {
     friend bool operator==(const ScanBandEntry&, const ScanBandEntry&) = default;
 };
 
+/// @brief Names what a scan was asked to visit.
+enum class ScanOrigin {
+    /// @brief No scan has been started.
+    none,
+    /// @brief The plan the device is configured with.
+    configured_plan,
+    /// @brief A plan of the plan table named in the request.
+    named_plan,
+    /// @brief Carriers the caller chose.
+    chosen_carriers,
+};
+
+/// @brief Gets the code of an origin in the documents of the native interface.
+/// @param origin The origin.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(ScanOrigin origin) noexcept
+{
+    switch (origin) {
+    case ScanOrigin::none: return "none";
+    case ScanOrigin::configured_plan: return "configured";
+    case ScanOrigin::named_plan: return "plan";
+    case ScanOrigin::chosen_carriers: return "carriers";
+    }
+    return "unknown";
+}
+
+/// @brief Says what a scan was asked to visit.
+struct ScanSource {
+    /// @brief What the request named.
+    ScanOrigin origin = ScanOrigin::none;
+    /// @brief The name of the plan a request named, empty for any other origin.
+    std::string plan{};
+};
+
 /// @brief Describes where a scan stands.
 struct ScanStatus {
     /// @brief Whether a scan is running.
@@ -117,6 +151,8 @@ struct ScanStatus {
     std::uint64_t generation = 0;
     /// @brief The refusal of the last attempted start, if it was not accepted.
     std::optional<ScanStartError> start_refusal{};
+    /// @brief What the running scan or the last one was asked to visit.
+    ScanSource source{};
 };
 
 /// @brief Says where the scans of a device stand.
@@ -152,9 +188,15 @@ public:
 
     /// @brief Starts a scan of a plan that runs on its own.
     /// @param plan The carriers to ask; a scan interrupted on another plan is not resumed.
+    /// @param source What the request named, which the status then reports.
     /// @return Nothing once the scan is under way, or why it was not started.
     /// @exception std::invalid_argument The plan is null or has no carrier group.
-    [[nodiscard]] virtual std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan) = 0;
+    [[nodiscard]] virtual std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan, ScanSource source) = 0;
+
+    /// @brief Starts a scan of a plan whose origin the status does not report.
+    /// @param plan The carriers to ask.
+    /// @return As `start(plan, source)` with no origin.
+    [[nodiscard]] std::expected<void, ScanStartError> start(std::shared_ptr<const CarrierPlan> plan) { return start(std::move(plan), ScanSource{}); }
 
 protected:
     ScanPlanControl() = default;

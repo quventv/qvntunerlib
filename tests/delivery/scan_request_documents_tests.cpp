@@ -1,5 +1,7 @@
 #include <optional>
 #include <string>
+#include <variant>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -71,4 +73,31 @@ TEST_CASE("A deeply nested body is refused without recursing through it", "[deli
 
     REQUIRE_FALSE(asked);
     CHECK(asked.error() == ScanRequestError::malformed);
+}
+
+TEST_CASE("A body that lists carriers gives them as written, and any other shape of the member is refused", "[delivery][api][scan][carriers]")
+{
+    const auto listed = ScanRequestDocuments().request(R"({"carriers":["546000000","t2:546000000:8000000:1"]})");
+    REQUIRE(listed);
+    const auto* carriers = std::get_if<qvn::delivery::CarrierScanBody>(&*listed);
+    REQUIRE(carriers != nullptr);
+    CHECK(carriers->carriers == std::vector<std::string>{"546000000", "t2:546000000:8000000:1"});
+    const auto empty = ScanRequestDocuments().request(R"({"carriers":[]})");
+    REQUIRE(empty);
+    CHECK(std::get<qvn::delivery::CarrierScanBody>(*empty).carriers.empty());
+
+    const auto named = ScanRequestDocuments().request(R"({"plan":"uk"})");
+    REQUIRE(named);
+    CHECK(std::get<qvn::delivery::NamedScanBody>(*named).plan == "uk");
+    CHECK(std::holds_alternative<qvn::delivery::ConfiguredScanBody>(*ScanRequestDocuments().request("")));
+    CHECK(std::holds_alternative<qvn::delivery::ConfiguredScanBody>(*ScanRequestDocuments().request("{}")));
+
+    for (const auto* refused : {R"({"plan":"uk","carriers":["546000000"]})", R"({"carriers":"546000000"})", R"({"carriers":[546000000]})",
+             R"({"carriers":["546000000",null]})", R"({"carriers":{"a":"b"}})", R"({"carriers":null})", R"({"carriers":["546000000"],"carriers":["1"]})",
+             R"({"channels":[1]})", R"({"carriers":["546000000"]} x)", "[]", R"("carriers")"}) {
+        INFO(refused);
+        const auto answer = ScanRequestDocuments().request(refused);
+        REQUIRE_FALSE(answer);
+        CHECK(answer.error() == ScanRequestError::malformed);
+    }
 }

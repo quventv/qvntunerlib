@@ -605,7 +605,7 @@ typedef struct qvn_scan_status {
     uint32_t origin;
     /// @brief Reserved, zero.
     uint32_t reserved;
-    /// @brief The name of the plan the scan visited, or an empty text; borrowed from the snapshot.
+    /// @brief The name of the plan a request named, or an empty text for the configured plan, for carriers and when no scan ran; borrowed from the snapshot.
     const char* plan;
 } qvn_scan_status;
 

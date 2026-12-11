@@ -49,6 +49,11 @@ public:
     /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::LineupOrigin origin) const noexcept;
 
+    /// @brief Gets the `QVN_SCAN_ORIGIN_*` value of what a scan was asked to visit.
+    /// @param origin The origin.
+    /// @return The constant.
+    [[nodiscard]] std::uint32_t of(qvntuner::ScanOrigin origin) const noexcept;
+
     /// @brief Gets the `QVN_SCAN_*` value of the outcome of a scan.
     /// @param outcome The outcome.
     /// @return The constant.

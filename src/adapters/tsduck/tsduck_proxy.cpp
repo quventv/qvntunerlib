@@ -378,39 +378,39 @@ Attached attach(std::vector<ScannedService>& services, std::vector<ServiceDetail
     return attached;
 }
 
-/// @brief Tells whether a set of descriptions answers the whole read of a multiplex or one decoding of a growing capture.
-enum class Reading {
-    /// @brief The read ended: a service left without a programme map stays without one.
-    whole,
-    /// @brief A decoding of the packets gathered so far: a later decoding may still bring the maps.
-    partial,
-};
-
 /// @brief Writes what became of a set of descriptions.
 /// @param services How many services there were.
 /// @param attached What was attached.
 /// @param output What the bridge sent.
-/// @param reading Whether the set answers a whole read; only then do services without a programme map say something is wrong.
-void report_attached(std::size_t services, const Attached& attached, const Descriptions& output, Reading reading)
+void report_attached(std::size_t services, const Attached& attached, const Descriptions& output)
 {
     bridge().report([&](spdlog::logger& logger) {
         SPDLOG_LOGGER_DEBUG(&logger, "TSDuck described {} of {} services, {} with a programme map.", attached.described, services, attached.mapped);
         if (output.refused != 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck sent {} service descriptions outside the contract.", output.refused); }
         if (output.last_refusal) { SPDLOG_LOGGER_DEBUG(&logger, "The last refused description failed on its {}.", code_of(*output.last_refusal)); }
-        if (reading == Reading::whole && attached.described != 0 && attached.mapped == 0) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); }
     });
+}
+
+/// @brief Warns that the whole read of a multiplex gave services and the programme map of none.
+/// @param attached What was attached to the services of the read.
+void report_unmapped(const Attached& attached)
+{
+    if (attached.described == 0 || attached.mapped != 0) { return; }
+    bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); });
 }
 
 // A refused description leaves the plain service list.
 template <DescriptionCall Call>
-void attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic, Reading reading)
+Attached attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
 {
     auto output = read_descriptions(call);
     if (!output) {
         bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck service descriptions could not be read: {}.", diagnostic()); });
-        return;
+        return {};
     }
-    report_attached(services.size(), attach(services, output->read), *output, reading);
+    const auto attached = attach(services, output->read);
+    report_attached(services.size(), attached, *output);
+    return attached;
 }
 /// @brief Puts an event of the bridge into the guide store, with the details that came just before it.
 /// @param parts The store and the clock.
@@ -515,9 +515,9 @@ public:
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
         if (!services) { report_refusal("service read", services.error()); return services; }
-        attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        report_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
             return bridge().describe_services(handle_.get(), context, callback);
-        }, [&] { return bridge().diagnostic(handle_.get()); }, Reading::whole);
+        }, [&] { return bridge().diagnostic(handle_.get()); }));
         return services;
     }
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
@@ -887,7 +887,7 @@ std::expected<std::vector<ScannedService>, TunerError> TsduckDecoding::services(
     if (!services) { return services; }
     attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
         return bridge().describe_services_read(packets.data(), packets.size(), context, callback);
-    }, [] { return bridge().diagnostic(); }, Reading::partial);
+    }, [] { return bridge().diagnostic(); });
     return services;
 }
 
