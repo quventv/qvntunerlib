@@ -221,7 +221,8 @@ TEST_CASE("A page wait ends when the channel ends", "[delivery][teletext][routes
 }
 TEST_CASE("A wait longer than the limit is cut to the limit", "[delivery][teletext][routes]")
 {
-    Rig rig;
+    // The limit is 150 ms; the wait asked for is years.
+    Rig rig{delivery::TeletextRouteTimes{150ms, 50ms}};
     Served served(rig.routes);
     const auto started = std::chrono::steady_clock::now();
 
@@ -229,7 +230,7 @@ TEST_CASE("A wait longer than the limit is cut to the limit", "[delivery][telete
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
-    CHECK(std::chrono::steady_clock::now() - started < 4000ms);
+    CHECK(std::chrono::steady_clock::now() - started < 1000ms);
 }
 
 TEST_CASE("A page number that cannot be one is unknown without opening the channel", "[delivery][teletext][routes]")

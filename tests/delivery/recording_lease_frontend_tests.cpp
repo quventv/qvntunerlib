@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 #include "recording_diagnostics.hpp"
 
+#include "../support/eventually.hpp"
 #include "loopback_http_peer.hpp"
 #include "memory_logos.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
@@ -160,10 +161,12 @@ private:
 };
 
 struct Rig {
-    explicit Rig(std::string secret)
+    explicit Rig(std::string secret, FrontendTimes times = {})
         : api(guide, lineup, logos, scans, recordings, std::move(secret), signal, devices, diagnostics),
           hdhr(DeviceIdentity{"10AB12CD","Quven tuner","",1}, lineup, viewers, recordings, scans, diagnostics)
     {
+        api.set_times(times);
+        hdhr.set_times(times);
         diagnostics->take_from(qvn::application::DiagnosticLevel::debug);
         api_port = api.start("127.0.0.1", 0).value();
         hdhr_port = hdhr.start("127.0.0.1", 0).value();
@@ -330,12 +333,12 @@ TEST_CASE("Both local HTTP frontends reject a request outside their size and syn
 
 TEST_CASE("An incomplete local HTTP request cannot keep a worker for longer than its read bound", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    Rig rig{std::string(token), FrontendTimes{150ms, 10000ms, 2000ms}};
     qvn::testing::LoopbackHttpPeer partial(rig.api_port);
     REQUIRE(partial.connected());
     REQUIRE(partial.send("POST /api/v1/recordings/leases HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer " +
         std::string(token) + "\r\nContent-Length: 13\r\nContent-Type: application/json\r\n\r\n{"));
-    const auto answer = partial.read(3s);
+    const auto answer = partial.read(1s);
     CHECK(partial.closed());
     CHECK(answer.find("201 Created") == std::string::npos);
     CHECK(rig.recordings.list().empty());
@@ -343,7 +346,7 @@ TEST_CASE("An incomplete local HTTP request cannot keep a worker for longer than
     qvn::testing::LoopbackHttpPeer header(rig.hdhr_port);
     REQUIRE(header.connected());
     REQUIRE(header.send("GET /discover.json HTTP/1.1\r\nHost: local"));
-    const auto refused = header.read(3s);
+    const auto refused = header.read(1s);
     CHECK(header.closed());
     CHECK(refused.find("200 OK") == std::string::npos);
 }
@@ -391,52 +394,36 @@ TEST_CASE("An unrecognized HTTP path is never copied verbatim into the log", "[d
     CHECK(rig.output().find("private-placeholder") == std::string::npos);
 }
 
-TEST_CASE("An HDHomeRun stream stays alive through a four second pause in a local reader", "[delivery][hostile]")
+TEST_CASE("An HDHomeRun stream stays alive through a pause shorter than the write deadline in a local reader", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    Rig rig{std::string(token), FrontendTimes{2000ms, 1000ms, 2000ms}};
     rig.viewers.burst = true;
     {
         qvn::testing::LoopbackHttpPeer peer(rig.hdhr_port, 4096);
         REQUIRE(peer.connected());
         REQUIRE(peer.send("GET /auto/v1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-        const auto until = std::chrono::steady_clock::now() + 1s;
-        while (rig.viewers.active == 0 && std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_for(5ms);
-        }
-        REQUIRE(rig.viewers.active == 1);
-        std::this_thread::sleep_for(4s);
-        CHECK(rig.viewers.active == 1);
+        REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 1s));
+        // A third of the deadline without a read must not end it.
+        CHECK_FALSE(qvn::testing::eventually([&] { return rig.viewers.active != 1; }, 300ms));
         const auto answer = peer.read(1s);
         CHECK(answer.find("HTTP/1.1 200") != std::string::npos);
         CHECK(answer.size() > 188);
     }
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (rig.viewers.active != 0 && std::chrono::steady_clock::now() < until) {
-        std::this_thread::sleep_for(5ms);
-    }
-    CHECK(rig.viewers.active == 0);
+    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 2s));
 }
 
 TEST_CASE("A local stream reader that never resumes releases its handler within the write deadline", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    Rig rig{std::string(token), FrontendTimes{2000ms, 300ms, 2000ms}};
     rig.viewers.burst = true;
     qvn::testing::LoopbackHttpPeer peer(rig.hdhr_port, 4096);
     REQUIRE(peer.connected());
     REQUIRE(peer.send("GET /auto/v1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    const auto opened = std::chrono::steady_clock::now() + 1s;
-    while (rig.viewers.active == 0 && std::chrono::steady_clock::now() < opened) {
-        std::this_thread::sleep_for(5ms);
-    }
-    REQUIRE(rig.viewers.active == 1);
+    REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 1s));
     const auto health = httplib::Client("127.0.0.1", rig.hdhr_port).Get("/lineup_status.json");
     REQUIRE(health);
     CHECK(health->status == 200);
-    const auto deadline = std::chrono::steady_clock::now() + 13s;
-    while (rig.viewers.active != 0 && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(20ms);
-    }
-    CHECK(rig.viewers.active == 0);
+    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 3s));
 }
 
 TEST_CASE("A failed recording release is not reported as a completed or already-absent lease", "[delivery][recordings]")

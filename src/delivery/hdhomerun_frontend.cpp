@@ -219,7 +219,7 @@ void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, appl
 void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,
     std::string_view audience) const
 {
-    const auto stream = std::make_shared<DeadlineStream>(std::move(opened), write_deadline);
+    const auto stream = std::make_shared<DeadlineStream>(std::move(opened), times().write);
     response.set_chunked_content_provider(
         transport_stream,
         [this, stream, number, audience, idle_since = std::optional<std::chrono::steady_clock::time_point>()](

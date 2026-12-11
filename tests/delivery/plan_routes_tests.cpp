@@ -65,7 +65,7 @@ TEST_CASE("The estimate follows the wait for a lock and rounds up to the second"
     CHECK(document.at(0).at("estimatedSeconds") == 1);
 }
 
-TEST_CASE("The route names itself in the log and needs a diagnostics port", "[delivery][plans]")
+TEST_CASE("The route names itself in the log and needs a diagnostics port", "[delivery][plans][isolated]")
 {
     const auto registry = application::BandPlanRegistry::embedded();
     delivery::PlanRoutes routes(registry, 8000ms, std::make_shared<application::SilentDiagnostics>());
