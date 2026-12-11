@@ -23,6 +23,38 @@ struct GuideRating {
     std::uint8_t age;
 };
 
+/// @brief Tells whether an event is on the air, as the broadcaster says it in the event information table.
+enum class RunningStatus {
+    /// @brief The broadcaster says nothing, or says a value this version does not name.
+    undefined,
+    /// @brief The event is not running.
+    not_running,
+    /// @brief The event starts in a few minutes.
+    starts_soon,
+    /// @brief The event is paused.
+    paused,
+    /// @brief The event is on the air.
+    running,
+    /// @brief The service is off the air.
+    off_air,
+};
+
+/// @brief Gets the code of a running status in the documents of the HTTP interface.
+/// @param status The status.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(RunningStatus status) noexcept
+{
+    switch (status) {
+    case RunningStatus::undefined: return "undefined";
+    case RunningStatus::not_running: return "not_running";
+    case RunningStatus::starts_soon: return "starts_soon";
+    case RunningStatus::paused: return "paused";
+    case RunningStatus::running: return "running";
+    case RunningStatus::off_air: return "off_air";
+    }
+    return "unknown";
+}
+
 /// @brief Describes one programme the guide holds.
 struct GuideEvent {
     /// @brief The identifier the service gives the event; unique within its service.
@@ -41,6 +73,14 @@ struct GuideEvent {
     std::vector<std::string> genres;
     /// @brief The age ratings that name an age, one for each country the broadcaster lists.
     std::vector<GuideRating> ratings;
+    /// @brief The CRID of the series the event belongs to, as `crid://<authority>/<identifier>`; empty when the broadcaster gives none.
+    /// @details Read from the content identifier descriptor, for the entries of type 0x02 of ETSI TS 102 323 that carry their CRID in the descriptor.
+    std::string series_crid{};
+    /// @brief The CRID of the episode, as `crid://<authority>/<identifier>`; empty when the broadcaster gives none.
+    /// @details Read as `series_crid` is, from the entries of type 0x01.
+    std::string episode_crid{};
+    /// @brief Whether the broadcaster says the event is on the air.
+    RunningStatus running_status = RunningStatus::undefined;
 };
 
 /// @brief Tells what one channel shows at an instant and what follows it.

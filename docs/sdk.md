@@ -94,3 +94,15 @@ The native interface of a server serves every route [native-api.md](native-api.m
 ## Errors
 
 `Error` lists every refusal and failure of the library. Values are only added, never renamed, removed or renumbered, so a `switch` without a default label keeps compiling until its compiler says a value is missing. `code_of` gives the stable code of a value, the one the HTTP interface writes in its refusals (`tuner.busy`, `scan.already_running`, `band_plan.unknown_plan`).
+
+## Plans, chosen carriers and the identity of a channel
+
+`Session::plan_infos` lists the plans of the plan table as `PlanInfo`: the name a scan asks for, a stable English `title`, the ISO 3166-1 alpha-2 `countries` the plan covers, the systems it tries, the number of carrier groups and the longest a scan of it takes when nothing locks. The library does not translate a country. `Session::start_scan(const ScanRequest&)` takes a `ConfiguredPlan`, a `NamedPlan` or `ChosenCarriers`: a variant, so a request that names a plan and carriers at once cannot be written. `CarrierSpec::parse` checks a carrier in the grammar of `--carrier` and returns `Error::invalid_carrier` outside it; `ChosenCarriers::make` refuses an empty list, more than 64 carriers and a repeated tuning. `ScanStatus::origin` and `ScanStatus::plan` say what the last scan was asked to visit. `Session::find_channel` and `Session::open_channel` take a `ChannelIdentity`, the original network, the transport stream and the service, which a scan does not change; `parse_channel_identity` reads the text `<onid>.<tsid>.<sid>`.
+
+## The guide of a window
+
+`Session::guide_window` lists the events of one channel that overlap a window of at most fourteen days, ordered by start time; an empty list is a channel the guide holds nothing for. `GuideEvent` carries `series_crid` and `episode_crid`, empty when the broadcaster gives none, and `running_status`.
+
+## Teletext
+
+`Session::teletext_pages` lists what a channel has sent, `Session::teletext_page` gives the latest transmission of a page or of one of its sub-codes, and both may wait up to ten seconds for a page to arrive. The first request for a channel opens its teletext, which tunes a tuner when none is on its multiplex; a session keeps the channel for 30 seconds after its last user and at most two channels are open at once, so `Error::teletext_session_limit` is an answer to expect. `Session::teletext_subscribe` follows a channel with a `TeletextSink`: `TeletextPageChanges` delivers a `TeletextPageStored` for each page stored, `TeletextSubtitleCues` delivers the subtitles of one page as `TeletextCueShown`. The library calls the sink from a thread of its own, in order and one event at a time, holds no lock of the session while it does and keeps a queue of 64 events, after which the oldest are lost and a `TeletextMissed` says so; `TeletextEnded` is the last event. A `TeletextSubscription` is destroyed from the sink or from another thread, and the sink is not called again once the destruction returns. `Error::teletext_busy` is given by a server only.

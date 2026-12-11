@@ -33,3 +33,15 @@ The function a caller gives in `qvn_options::log_function` is called from thread
 ## Reading a stream
 
 `qvn_stream_read` takes a buffer of at least `QVN_TRANSPORT_PACKET_SIZE` bytes and a wait in milliseconds. It writes whole transport packets whenever the buffer holds that many, and keeps what does not fit for the next read. The `end` it returns is `QVN_STREAM_OPEN` while the stream may give more, `QVN_STREAM_IDLE` when nothing arrived within the wait, and a final end otherwise.
+
+## Plans, chosen carriers and the identity of a channel
+
+`qvn_session_plans_info` gives a snapshot of the plans, read with `qvn_plans_count`, `qvn_plans_get`, `qvn_plans_country` and `qvn_plans_system`. `qvn_carrier_parse` checks a carrier in the grammar of `--carrier` and gives its full spelling, `qvn_session_start_scan_carriers` starts a scan of one to `QVN_SCAN_MOST_CARRIERS` carriers, and `qvn_scan_status` carries the `origin` and the `plan` of the last scan. `qvn_channel_identity_parse`, `qvn_session_find_channel` and `qvn_session_open_channel_by_identity` find and open a channel by its original network, transport stream and service; `qvn_session_find_channel` gives a snapshot of one channel, read as any other.
+
+## The guide of a window
+
+`qvn_session_guide_window` gives a snapshot of the events of one channel in a window of at most fourteen days, read with `qvn_events_count`, `qvn_events_get`, `qvn_events_genre` and `qvn_events_rating`. `qvn_guide_event` gains `running_status`, `series_crid` and `episode_crid` at its end, and so does `qvn_scan_status` its `origin` and `plan`; a program built with the first header keeps working, as the section on structures says.
+
+## Teletext
+
+`qvn_session_teletext_index` and `qvn_session_teletext_page` give the snapshots of what a channel has sent and of one page, read with `qvn_teletext_index_*`, `qvn_teletext_page_info` and `qvn_teletext_page_cell`; an address is the magazine times 256 plus the page number, so `0x100` is page 100. `qvn_session_teletext_subscribe` follows a channel with a function: it is called from a thread of the library, one event at a time and in order, with no lock of the session held, so it may call the library and may destroy its own subscription, which takes effect when it returns. A subscription that falls behind by more than 64 events loses the oldest and is told with `QVN_TELETEXT_EVENT_MISSED`; `QVN_TELETEXT_EVENT_ENDED` is the last event. `qvn_teletext_subscription_destroy` from another thread waits for the delivery in progress, and the function is not called again once it returns.

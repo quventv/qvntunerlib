@@ -30,7 +30,7 @@ The C++ interface is a source interface. Its signatures carry types of the stand
 
 ## The C interface: version and structures
 
-`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 1.0.0 is version 1.0.
+`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 1.0.0 is version 1.0, and library 1.1.0 is version 1.1.
 
 Each structure of the header starts with `struct_size`, which is its only version. The caller sets it to the `sizeof` of the structure in the header it compiled with, and `qvn_options_init` does it for the options. The library then follows these rules:
 

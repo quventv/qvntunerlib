@@ -46,7 +46,7 @@ extern "C" {
 /// @brief The major number of the interface; it changes when a function or a field is removed or changes meaning.
 #define QVN_ABI_MAJOR 1
 /// @brief The minor number of the interface; it changes when a function, a field at the end of a structure or a constant is added.
-#define QVN_ABI_MINOR 0
+#define QVN_ABI_MINOR 1
 /// @brief The number of the interface as `qvn_abi_version` gives it: the major in the high sixteen bits, the minor in the low ones.
 #define QVN_ABI_VERSION ((QVN_ABI_MAJOR << 16) | QVN_ABI_MINOR)
 
@@ -122,7 +122,24 @@ enum : qvn_status {
     /// @brief The line-up names no carrier for a refresh to visit; `guide.refresh_empty_lineup`.
     QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP = 25,
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
-    QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26
+    QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
+    // newsonn2: teletext, chosen carriers, guide window, channel identity.
+    /// @brief The channel carries no teletext; `teletext.absent`.
+    QVN_STATUS_TELETEXT_ABSENT = 27,
+    /// @brief As many channels are open for teletext as the session allows; `teletext.session_limit`.
+    QVN_STATUS_TELETEXT_SESSION_LIMIT = 28,
+    /// @brief Another request has been opening the teletext of the channel for too long; `teletext.opening`.
+    QVN_STATUS_TELETEXT_OPENING = 29,
+    /// @brief The server allows no more teletext streams or waits; `teletext.busy`. Only a server gives it.
+    QVN_STATUS_TELETEXT_BUSY = 30,
+    /// @brief The channel has not sent the page, or the sub-code, that was asked for; `teletext.page_unknown`.
+    QVN_STATUS_TELETEXT_PAGE_UNKNOWN = 31,
+    /// @brief A carrier is not in the grammar of a carrier, repeats another or exceeds the limit; `scan.invalid_carrier`.
+    QVN_STATUS_INVALID_CARRIER = 32,
+    /// @brief The text that names a service is not three decimal numbers separated by dots; `channel.invalid_identity`.
+    QVN_STATUS_INVALID_CHANNEL_IDENTITY = 33,
+    /// @brief The window of the guide is empty, reversed or longer than fourteen days; `guide.invalid_window`.
+    QVN_STATUS_INVALID_GUIDE_WINDOW = 34
 };
 
 /// @brief Tells whether a fact is known.
@@ -297,6 +314,117 @@ enum {
     QVN_STREAM_SOURCE_ENDED = 3
 };
 
+// newsonn2: values of the guide, the scan and teletext.
+
+/// @brief Whether an event is on the air, as the broadcaster says it.
+enum {
+    /// @brief The broadcaster says nothing, or says a value this version does not name.
+    QVN_RUNNING_UNDEFINED = 0,
+    /// @brief The event is not running.
+    QVN_RUNNING_NOT_RUNNING = 1,
+    /// @brief The event starts in a few minutes.
+    QVN_RUNNING_STARTS_SOON = 2,
+    /// @brief The event is paused.
+    QVN_RUNNING_PAUSED = 3,
+    /// @brief The event is on the air.
+    QVN_RUNNING_RUNNING = 4,
+    /// @brief The service is off the air.
+    QVN_RUNNING_OFF_AIR = 5
+};
+
+/// @brief What a scan was asked to visit.
+enum {
+    /// @brief No scan has been started since the session opened.
+    QVN_SCAN_ORIGIN_NONE = 0,
+    /// @brief The plan the session is configured with.
+    QVN_SCAN_ORIGIN_CONFIGURED_PLAN = 1,
+    /// @brief A plan of the plan table named in the request.
+    QVN_SCAN_ORIGIN_NAMED_PLAN = 2,
+    /// @brief Carriers the caller chose.
+    QVN_SCAN_ORIGIN_CHOSEN_CARRIERS = 3
+};
+
+/// @brief What a subscription to the teletext of a channel asks for.
+enum {
+    /// @brief An event each time the channel stores a page.
+    QVN_TELETEXT_FEED_PAGES = 0,
+    /// @brief The subtitles of one page.
+    QVN_TELETEXT_FEED_CUES = 1
+};
+
+/// @brief The kind of an event of a teletext subscription.
+enum {
+    /// @brief A page was stored; `qvn_teletext_event::address`, `subcode` and `sequence` say which.
+    QVN_TELETEXT_EVENT_PAGE_STORED = 0,
+    /// @brief A subtitle of the page asked for is shown; `start_ticks`, `duration_ticks` and the lines say when and what.
+    QVN_TELETEXT_EVENT_CUE = 1,
+    /// @brief Changes were lost because the subscriber fell behind.
+    QVN_TELETEXT_EVENT_MISSED = 2,
+    /// @brief The teletext of the channel ended; `end_reason` says why. It is the last event, delivered once.
+    QVN_TELETEXT_EVENT_ENDED = 3
+};
+
+/// @brief Why the teletext of a channel ended for a subscriber.
+enum {
+    /// @brief The channel was lost: the tuner left or the session was destroyed.
+    QVN_TELETEXT_END_SOURCE_ENDED = 0,
+    /// @brief The stream of the channel fell behind and was cut off.
+    QVN_TELETEXT_END_TOO_SLOW = 1,
+    /// @brief The channel sent nothing for longer than the patience of the session.
+    QVN_TELETEXT_END_SILENT = 2,
+    /// @brief The session of the channel was stopped.
+    QVN_TELETEXT_END_STOPPED = 3,
+    /// @brief Reading or decoding failed.
+    QVN_TELETEXT_END_FAILED = 4
+};
+
+/// @brief How a cell of a teletext page is drawn; the values add up.
+enum {
+    /// @brief The foreground flashes.
+    QVN_TELETEXT_CELL_FLASHING = 1,
+    /// @brief The cell is inside a box, the area a newsflash or a subtitle shows.
+    QVN_TELETEXT_CELL_BOXED = 2,
+    /// @brief The cell is shown as a space until it is revealed.
+    QVN_TELETEXT_CELL_CONCEALED = 4,
+    /// @brief The character is a block mosaic.
+    QVN_TELETEXT_CELL_MOSAIC = 8,
+    /// @brief The mosaic is drawn with a border around each block.
+    QVN_TELETEXT_CELL_SEPARATED_MOSAIC = 16,
+    /// @brief The cell is the upper half of a double-height character.
+    QVN_TELETEXT_CELL_DOUBLE_HEIGHT_UPPER = 32,
+    /// @brief The cell is the lower half of a double-height character.
+    QVN_TELETEXT_CELL_DOUBLE_HEIGHT_LOWER = 64
+};
+
+/// @brief The control bits of the header of a teletext page; the values add up.
+enum {
+    /// @brief The packets of an earlier transmission of the page are to be erased.
+    QVN_TELETEXT_HEADER_ERASE = 1,
+    /// @brief The page is a newsflash.
+    QVN_TELETEXT_HEADER_NEWSFLASH = 2,
+    /// @brief The page is a subtitle.
+    QVN_TELETEXT_HEADER_SUBTITLE = 4,
+    /// @brief The data of row 0 is not displayed.
+    QVN_TELETEXT_HEADER_SUPPRESS_HEADER = 8,
+    /// @brief The page changed since its last transmission.
+    QVN_TELETEXT_HEADER_UPDATE = 16,
+    /// @brief The page is not in the numerical order of a sequence.
+    QVN_TELETEXT_HEADER_INTERRUPTED = 32,
+    /// @brief The data of rows 1 to 24 is not displayed.
+    QVN_TELETEXT_HEADER_INHIBIT_DISPLAY = 64,
+    /// @brief The service is in serial mode.
+    QVN_TELETEXT_HEADER_SERIAL = 128
+};
+
+/// @brief The rows of a teletext page, row 0 the header.
+#define QVN_TELETEXT_ROWS 25
+/// @brief The columns of a teletext page.
+#define QVN_TELETEXT_COLUMNS 40
+/// @brief The most carriers one call of `qvn_session_start_scan_carriers` takes.
+#define QVN_SCAN_MOST_CARRIERS 64
+/// @brief The longest a wait of a teletext call lasts, in milliseconds; a longer one is cut to it.
+#define QVN_TELETEXT_LONGEST_WAIT_MS 10000
+
 /// @brief A catalog of the ways of receiving this build brings; sessions are opened from it.
 typedef struct qvn_catalog qvn_catalog;
 /// @brief A receiving device with its line-up, its scans, its guide and its streams.
@@ -315,6 +443,17 @@ typedef struct qvn_scan_report qvn_scan_report;
 typedef struct qvn_guide qvn_guide;
 /// @brief What each tuner measures, a snapshot.
 typedef struct qvn_signal qvn_signal;
+// newsonn2: handles of the plans, the guide window and teletext.
+/// @brief The plans a scan may ask with what is known of each, a snapshot that owns their texts.
+typedef struct qvn_plans qvn_plans;
+/// @brief The events of the guide in a window of time, a snapshot that owns their texts.
+typedef struct qvn_events qvn_events;
+/// @brief The teletext pages a channel has sent, a snapshot.
+typedef struct qvn_teletext_index qvn_teletext_index;
+/// @brief One decoded teletext page, a snapshot.
+typedef struct qvn_teletext_page qvn_teletext_page;
+/// @brief A subscription to the teletext of one channel; destroying it ends the delivery.
+typedef struct qvn_teletext_subscription qvn_teletext_subscription;
 
 /// @brief Receives one line of the log.
 /// @details The library calls it from any thread it owns, concurrently, with at most five lines a minute for one place of the
@@ -429,6 +568,13 @@ typedef struct qvn_scan_status {
     uint64_t resumed_from;
     /// @brief The latest generation reserved for a scan.
     uint64_t generation;
+    // newsonn2: added in interface 1.1.
+    /// @brief A `QVN_SCAN_ORIGIN_*` value: what the running scan or the last one was asked to visit.
+    uint32_t origin;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The name of the plan the scan visited, or an empty text; borrowed from the snapshot.
+    const char* plan;
 } qvn_scan_status;
 
 /// @brief One carrier group of a scan.
@@ -477,6 +623,15 @@ typedef struct qvn_guide_event {
     const char* description;
     /// @brief The extended description; borrowed from the snapshot.
     const char* extended_description;
+    // newsonn2: added in interface 1.1.
+    /// @brief A `QVN_RUNNING_*` value.
+    uint32_t running_status;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The CRID of the series as `crid://<authority>/<identifier>`, or an empty text; borrowed from the snapshot.
+    const char* series_crid;
+    /// @brief The CRID of the episode in the same form, or an empty text; borrowed from the snapshot.
+    const char* episode_crid;
 } qvn_guide_event;
 
 /// @brief The age rating of an event for one country.
@@ -559,18 +714,122 @@ typedef struct qvn_signal_reading {
     int64_t quality;
 } qvn_signal_reading;
 
+// newsonn2: structures of the plans and of teletext.
+
+/// @brief One plan of the plan table.
+typedef struct qvn_plan_info {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The number of carrier groups a scan of the plan visits.
+    uint32_t carriers;
+    /// @brief The number of countries `qvn_plans_country` gives.
+    uint32_t country_count;
+    /// @brief The number of reception systems `qvn_plans_system` gives.
+    uint32_t system_count;
+    /// @brief The longest a scan of the plan takes when nothing locks, in seconds; an estimate.
+    uint64_t estimated_seconds;
+    /// @brief The name a scan asks the plan by; borrowed from the snapshot.
+    const char* name;
+    /// @brief A stable name in English, never translated; borrowed from the snapshot.
+    const char* title;
+} qvn_plan_info;
+
+/// @brief One page of the index of a channel, with the number of its sub-codes.
+typedef struct qvn_teletext_entry {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The address of the page: the magazine, from 1 to 8, times 256 plus the page number, so that `0x100` is page 100 and `0x8a5` is page 8a5.
+    uint32_t address;
+    /// @brief The number of sub-codes `qvn_teletext_index_subcode` gives for the page.
+    uint32_t subcode_count;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+} qvn_teletext_entry;
+
+/// @brief The header of a teletext page.
+typedef struct qvn_teletext_info {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The address of the page, as `qvn_teletext_entry::address` gives it.
+    uint32_t address;
+    /// @brief The sub-code, from 0x0000 to 0x3F7F.
+    uint32_t subcode;
+    /// @brief A bit set of `QVN_TELETEXT_HEADER_*` values.
+    uint32_t header_flags;
+    /// @brief The national option designation, from 0 to 7.
+    uint32_t national_option;
+    /// @brief Nonzero when the packet that carried the page had a time stamp and `pts` is set.
+    uint32_t has_pts;
+    /// @brief The 90 kHz time stamp of the packet that carried the page.
+    uint64_t pts;
+} qvn_teletext_info;
+
+/// @brief One cell of a teletext page.
+typedef struct qvn_teletext_cell {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The character as a Unicode code point; a space where nothing is shown.
+    uint32_t character;
+    /// @brief The combining mark that goes with the character, or zero.
+    uint32_t combining;
+    /// @brief The colour of the character, from 0 (black) to 7 (white) in the order black, red, green, yellow, blue, magenta, cyan, white.
+    uint32_t foreground;
+    /// @brief The colour behind the character, in the same order.
+    uint32_t background;
+    /// @brief A bit set of `QVN_TELETEXT_CELL_*` values.
+    uint32_t flags;
+} qvn_teletext_cell;
+
+/// @brief One event of a teletext subscription; valid during the call of the callback only.
+typedef struct qvn_teletext_event {
+    /// @brief The `sizeof` this structure had when the library compiled; a caller reads no field past it.
+    uint32_t struct_size;
+    /// @brief A `QVN_TELETEXT_EVENT_*` value.
+    uint32_t kind;
+    /// @brief The address of the page of a `QVN_TELETEXT_EVENT_PAGE_STORED`, as `qvn_teletext_entry::address` gives it.
+    uint32_t address;
+    /// @brief The sub-code of a `QVN_TELETEXT_EVENT_PAGE_STORED`.
+    uint32_t subcode;
+    /// @brief A `QVN_TELETEXT_END_*` value, for a `QVN_TELETEXT_EVENT_ENDED`.
+    uint32_t end_reason;
+    /// @brief The number of lines of a `QVN_TELETEXT_EVENT_CUE`.
+    uint32_t line_count;
+    /// @brief The sequence of a `QVN_TELETEXT_EVENT_PAGE_STORED`.
+    uint64_t sequence;
+    /// @brief The start of a cue, in 90 kHz ticks of the time stamps of the stream.
+    uint64_t start_ticks;
+    /// @brief The duration of a cue, in 90 kHz ticks.
+    uint64_t duration_ticks;
+    /// @brief The lines of a cue, `line_count` texts in UTF-8; null for any other kind.
+    const char* const* lines;
+} qvn_teletext_event;
+
+/// @brief Receives the events of a subscription to the teletext of a channel.
+/// @details The library calls it from a thread of its own, one event after another and never at the same time with itself, in the order
+/// the events happened. It does not hold a lock of the session, so it may call the functions of the library, including destroying its own
+/// subscription, which takes effect when it returns. It must return quickly, must not throw or jump out of the call. A caller that falls
+/// behind by more than 64 events loses the oldest and is told with `QVN_TELETEXT_EVENT_MISSED`. `QVN_TELETEXT_EVENT_ENDED` comes last, once.
+/// @param user The pointer given to `qvn_session_teletext_subscribe`.
+/// @param event The event, valid during the call.
+typedef void (*qvn_teletext_function)(void* user, const qvn_teletext_event* event);
+
 static_assert(sizeof(qvn_log_function) == 8, "A function pointer is eight bytes.");
 static_assert(sizeof(qvn_options) == 64, "The layout of qvn_options is fixed: two 32-bit fields and seven pointers.");
 static_assert(sizeof(qvn_component) == 40, "The layout of qvn_component is fixed: eight 32-bit fields and a pointer.");
 static_assert(sizeof(qvn_channel) == 72, "The layout of qvn_channel is fixed: twelve 32-bit fields, a 64-bit field and two pointers.");
-static_assert(sizeof(qvn_scan_status) == 64, "The layout of qvn_scan_status is fixed: six 32-bit fields and five 64-bit ones.");
+static_assert(sizeof(qvn_scan_status) == 80, "The layout of qvn_scan_status is fixed: eight 32-bit fields, five 64-bit ones and a pointer.");
 static_assert(sizeof(qvn_scan_band) == 24, "The layout of qvn_scan_band is fixed: two 32-bit fields and two 64-bit ones.");
 static_assert(sizeof(qvn_channel_guide) == 24, "The layout of qvn_channel_guide is fixed: four 32-bit fields and a pointer.");
-static_assert(sizeof(qvn_guide_event) == 56, "The layout of qvn_guide_event is fixed: four 32-bit fields, two 64-bit ones and three pointers.");
+static_assert(sizeof(qvn_guide_event) == 80, "The layout of qvn_guide_event is fixed: six 32-bit fields, two 64-bit ones and five pointers.");
 static_assert(sizeof(qvn_guide_rating) == 16, "The layout of qvn_guide_rating is fixed: two 32-bit fields and a pointer.");
 static_assert(sizeof(qvn_clock_comparison) == 32, "The layout of qvn_clock_comparison is fixed: four 32-bit fields and two 64-bit ones.");
 static_assert(sizeof(qvn_guide_refresh_status) == 56, "The layout of qvn_guide_refresh_status is fixed: six 32-bit fields and four 64-bit ones.");
 static_assert(sizeof(qvn_signal_reading) == 64, "The layout of qvn_signal_reading is fixed: ten 32-bit fields and three 64-bit ones.");
+static_assert(sizeof(qvn_plan_info) == 40, "The layout of qvn_plan_info is fixed: four 32-bit fields, a 64-bit one and two pointers.");
+static_assert(sizeof(qvn_teletext_entry) == 16, "The layout of qvn_teletext_entry is fixed: four 32-bit fields.");
+static_assert(sizeof(qvn_teletext_info) == 32, "The layout of qvn_teletext_info is fixed: six 32-bit fields and a 64-bit one.");
+static_assert(sizeof(qvn_teletext_cell) == 24, "The layout of qvn_teletext_cell is fixed: six 32-bit fields.");
+static_assert(sizeof(qvn_teletext_event) == 56, "The layout of qvn_teletext_event is fixed: six 32-bit fields, three 64-bit ones and a pointer.");
 
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.
@@ -867,6 +1126,216 @@ QVN_API uint64_t qvn_signal_count(const qvn_signal* signal);
 /// @param signal The snapshot, or null.
 QVN_API void qvn_signal_destroy(qvn_signal* signal);
 
+// newsonn2: the plans of the plan table, carriers chosen by the caller, the guide window, the identity of a channel and teletext.
+
+/// @brief Lists the plans a scan may ask, with what is known of each, in the order of the plan table.
+/// @param session The session.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK` or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_plans_info(const qvn_session* session, qvn_plans** out);
+
+/// @brief Counts the plans of a snapshot.
+/// @param plans The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_plans_count(const qvn_plans* plans);
+
+/// @brief Gets one plan of a snapshot.
+/// @param plans The snapshot.
+/// @param index The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a structure
+/// smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_plans_get(const qvn_plans* plans, uint64_t index, qvn_plan_info* out);
+
+/// @brief Gets one country a plan covers.
+/// @param plans The snapshot.
+/// @param index The position of the plan, from zero.
+/// @param country The position of the country, from zero, below `qvn_plan_info::country_count`.
+/// @return The ISO 3166-1 alpha-2 code in capitals, borrowed from the snapshot, or null for a position the snapshot does not have.
+QVN_API const char* qvn_plans_country(const qvn_plans* plans, uint64_t index, uint32_t country);
+
+/// @brief Gets one reception system a plan tries.
+/// @param plans The snapshot.
+/// @param index The position of the plan, from zero.
+/// @param system The position of the system, from zero, below `qvn_plan_info::system_count`.
+/// @return The name, such as `DVB-T`, borrowed from the snapshot, or null for a position the snapshot does not have.
+QVN_API const char* qvn_plans_system(const qvn_plans* plans, uint64_t index, uint32_t system);
+
+/// @brief Destroys a snapshot of plans; the texts it gave are no longer valid.
+/// @param plans The snapshot, or null.
+QVN_API void qvn_plans_destroy(qvn_plans* plans);
+
+/// @brief Checks a carrier in the grammar of `--carrier` and gives it in its full spelling.
+/// @param text The carrier, such as `546000000` or `t2:546000000:8000000:1`.
+/// @param canonical Receives the full spelling, or null when the caller wants none, or null on failure.
+/// @param frequency_hz Receives the frequency in hertz, or null when the caller wants none.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_CARRIER` for a text outside the grammar, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_carrier_parse(const char* text, qvn_text** canonical, uint64_t* frequency_hz);
+
+/// @brief Starts a scan of carriers the caller chose, each as its own group in the order given; it runs on a thread of its own.
+/// @param session The session.
+/// @param carriers `count` texts in the grammar of `qvn_carrier_parse`.
+/// @param count The number of carriers, from one to `QVN_SCAN_MOST_CARRIERS`.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_CARRIER` for a text outside the grammar, a repeated tuning, no carrier or more than the limit,
+/// or the refusals of `qvn_session_start_scan` other than `QVN_STATUS_UNKNOWN_PLAN`.
+[[nodiscard]] QVN_API qvn_status qvn_session_start_scan_carriers(qvn_session* session, const char* const* carriers, uint64_t count);
+
+/// @brief Lists the events the guide holds for one channel in a window of time.
+/// @param session The session.
+/// @param channel The number the line-up gives the channel.
+/// @param from The start of the window, in seconds since 1970-01-01 00:00:00 UTC.
+/// @param to The end of the window, later than `from` by at most fourteen days.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK` also for a channel the guide holds nothing for, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_INVALID_GUIDE_WINDOW`,
+/// `QVN_STATUS_TUNER_FAILED` when an internal fault stopped the reading, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_guide_window(const qvn_session* session, uint32_t channel, int64_t from, int64_t to, qvn_events** out);
+
+/// @brief Counts the events of a snapshot, ordered by start time.
+/// @param events The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_events_count(const qvn_events* events);
+
+/// @brief Gets one event of a snapshot.
+/// @param events The snapshot.
+/// @param index The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a structure
+/// smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_events_get(const qvn_events* events, uint64_t index, qvn_guide_event* out);
+
+/// @brief Gets one genre of an event of a snapshot.
+/// @param events The snapshot.
+/// @param index The position of the event, from zero.
+/// @param genre The position of the genre, from zero, below `qvn_guide_event::genre_count`.
+/// @return The genre as the XMLTV guide writes it, borrowed from the snapshot, or null for a position the snapshot does not have.
+QVN_API const char* qvn_events_genre(const qvn_events* events, uint64_t index, uint32_t genre);
+
+/// @brief Gets one rating of an event of a snapshot.
+/// @param events The snapshot.
+/// @param index The position of the event, from zero.
+/// @param rating The position of the rating, from zero, below `qvn_guide_event::rating_count`.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_events_rating(const qvn_events* events, uint64_t index, uint32_t rating, qvn_guide_rating* out);
+
+/// @brief Destroys a snapshot of events; the texts it gave are no longer valid.
+/// @param events The snapshot, or null.
+QVN_API void qvn_events_destroy(qvn_events* events);
+
+/// @brief Reads the identity of a service from its text, `<onid>.<tsid>.<sid>`, each number in decimal from 0 to 65535.
+/// @param text The text.
+/// @param original_network Receives the identifier of the original network.
+/// @param transport_stream Receives the identifier of the transport stream.
+/// @param service Receives the identifier of the service.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_CHANNEL_IDENTITY` for any other text, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_channel_identity_parse(const char* text, uint32_t* original_network, uint32_t* transport_stream, uint32_t* service);
+
+/// @brief Finds the channel of a service by its identity, which a scan does not change.
+/// @param session The session.
+/// @param original_network The identifier of the original network, from 0 to 65535.
+/// @param transport_stream The identifier of the transport stream, from 0 to 65535.
+/// @param service The identifier of the service, from 0 to 65535.
+/// @param out Receives a snapshot of exactly one channel, the one with the lowest number if the line-up holds several of that identity, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_INVALID_ARGUMENT` for an identifier above 65535, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_find_channel(const qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_channels** out);
+
+/// @brief Opens the channel of a service for one viewer.
+/// @param session The session.
+/// @param original_network The identifier of the original network, from 0 to 65535.
+/// @param transport_stream The identifier of the transport stream, from 0 to 65535.
+/// @param service The identifier of the service, from 0 to 65535.
+/// @param out Receives the stream, or null on failure.
+/// @return The statuses of `qvn_session_open_channel`, and `QVN_STATUS_INVALID_ARGUMENT` for an identifier above 65535.
+[[nodiscard]] QVN_API qvn_status qvn_session_open_channel_by_identity(qvn_session* session, uint32_t original_network, uint32_t transport_stream, uint32_t service, qvn_stream** out);
+
+/// @brief Lists the teletext pages a channel has sent.
+/// @details The first request for a channel opens its teletext, which tunes a tuner when none is on its multiplex.
+/// @param session The session.
+/// @param channel The number the line-up gives the channel.
+/// @param wait_ms How long to hold an empty answer until a page arrives; more than `QVN_TELETEXT_LONGEST_WAIT_MS` is cut to it.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK` also for no page, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_TELETEXT_ABSENT`, `QVN_STATUS_TELETEXT_SESSION_LIMIT`,
+/// `QVN_STATUS_TELETEXT_OPENING`, the tuner statuses of `qvn_session_open_channel`, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_teletext_index(qvn_session* session, uint32_t channel, uint32_t wait_ms, qvn_teletext_index** out);
+
+/// @brief Gets the number of changes the channel had stored when the snapshot was made.
+/// @param index The snapshot, or null.
+/// @return The sequence; zero for null.
+QVN_API uint64_t qvn_teletext_index_sequence(const qvn_teletext_index* index);
+
+/// @brief Counts the pages of a snapshot, in the order the channel first sent them.
+/// @param index The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_teletext_index_count(const qvn_teletext_index* index);
+
+/// @brief Gets one page of a snapshot.
+/// @param index The snapshot.
+/// @param page The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a structure
+/// smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_teletext_index_get(const qvn_teletext_index* index, uint64_t page, qvn_teletext_entry* out);
+
+/// @brief Gets one sub-code of a page of a snapshot.
+/// @param index The snapshot.
+/// @param page The position of the page, from zero.
+/// @param position The position of the sub-code, from zero, below `qvn_teletext_entry::subcode_count`.
+/// @param subcode Receives the sub-code, from 0x0000 to 0x3F7F.
+/// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_teletext_index_subcode(const qvn_teletext_index* index, uint64_t page, uint64_t position, uint32_t* subcode);
+
+/// @brief Destroys a snapshot of the index.
+/// @param index The snapshot, or null.
+QVN_API void qvn_teletext_index_destroy(qvn_teletext_index* index);
+
+/// @brief Gets the latest transmission of a teletext page of a channel.
+/// @param session The session.
+/// @param channel The number the line-up gives the channel.
+/// @param address The address of the page, as `qvn_teletext_entry::address` gives it, from 0x100 to 0x8FF.
+/// @param has_subcode Nonzero when `subcode` names the sub-code to get; zero for the latest transmission of any sub-code.
+/// @param subcode The sub-code, from 0x0000 to 0x3F7F, read only when `has_subcode` is nonzero.
+/// @param wait_ms How long to wait for the page when the channel has not sent it; more than `QVN_TELETEXT_LONGEST_WAIT_MS` is cut to it.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_TELETEXT_PAGE_UNKNOWN` when none arrived within the wait, `QVN_STATUS_INVALID_ARGUMENT` for an
+/// address or a sub-code out of range, or the statuses of `qvn_session_teletext_index`.
+[[nodiscard]] QVN_API qvn_status qvn_session_teletext_page(qvn_session* session, uint32_t channel, uint32_t address, uint32_t has_subcode, uint32_t subcode, uint32_t wait_ms, qvn_teletext_page** out);
+
+/// @brief Gets the header of a page.
+/// @param page The snapshot.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
+[[nodiscard]] QVN_API qvn_status qvn_teletext_page_info(const qvn_teletext_page* page, qvn_teletext_info* out);
+
+/// @brief Gets one cell of a page.
+/// @param page The snapshot.
+/// @param row The row, from 0 to `QVN_TELETEXT_ROWS` less one.
+/// @param column The column, from 0 to `QVN_TELETEXT_COLUMNS` less one.
+/// @param out The structure to fill; its `struct_size` is set by the caller.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a cell the page does not have or a structure smaller
+/// than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_teletext_page_cell(const qvn_teletext_page* page, uint32_t row, uint32_t column, qvn_teletext_cell* out);
+
+/// @brief Destroys a snapshot of a page.
+/// @param page The snapshot, or null.
+QVN_API void qvn_teletext_page_destroy(qvn_teletext_page* page);
+
+/// @brief Follows the teletext of a channel: the pages it stores, or the subtitles of one page.
+/// @param session The session.
+/// @param channel The number the line-up gives the channel.
+/// @param feed A `QVN_TELETEXT_FEED_*` value.
+/// @param cue_address The address of the page that carries the subtitles, read only when `feed` is `QVN_TELETEXT_FEED_CUES`.
+/// @param callback Receives the events; it and `user` must stay valid until the subscription is destroyed.
+/// @param user The pointer handed to `callback`.
+/// @param out Receives the subscription, or null on failure.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_ARGUMENT` for a null callback, a feed this version does not name or an address out of range,
+/// or the statuses of `qvn_session_teletext_index`.
+[[nodiscard]] QVN_API qvn_status qvn_session_teletext_subscribe(qvn_session* session, uint32_t channel, uint32_t feed, uint32_t cue_address, qvn_teletext_function callback, void* user, qvn_teletext_subscription** out);
+
+/// @brief Ends the delivery of a subscription and gives the channel up once nobody else uses it.
+/// @details Called from the callback of the subscription, it takes effect when the callback returns; from another thread it waits for the
+/// delivery in progress. After it returns the callback is not called again.
+/// @param subscription The subscription, or null.
+QVN_API void qvn_teletext_subscription_destroy(qvn_teletext_subscription* subscription);
 #ifdef __cplusplus
 }
 #endif

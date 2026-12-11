@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "qvntuner/service.hpp"
@@ -54,6 +55,32 @@ enum class ScanOutcome {
     nothing_found,
 };
 
+/// @brief Tells what the running scan or the last one was asked to visit.
+enum class ScanOrigin {
+    /// @brief No scan has been started since the session opened.
+    none,
+    /// @brief The plan the session is configured with.
+    configured_plan,
+    /// @brief A plan of the plan table named in the request.
+    named_plan,
+    /// @brief Carriers the caller chose.
+    chosen_carriers,
+};
+
+/// @brief Gets the code of a scan origin in the documents of the HTTP interface.
+/// @param origin The origin.
+/// @return The code, with static storage; `unknown` for a value this version does not name.
+[[nodiscard]] constexpr std::string_view code_of(ScanOrigin origin) noexcept
+{
+    switch (origin) {
+    case ScanOrigin::none: return "none";
+    case ScanOrigin::configured_plan: return "configured";
+    case ScanOrigin::named_plan: return "plan";
+    case ScanOrigin::chosen_carriers: return "carriers";
+    }
+    return "unknown";
+}
+
 /// @brief Describes one carrier group of a scan.
 struct ScanBand {
     /// @brief The frequency the group asks, in hertz.
@@ -83,6 +110,10 @@ struct ScanStatus {
     std::vector<std::string> preview{};
     /// @brief The latest generation reserved for a scan; it only grows and survives a restart when a data folder is set.
     std::uint64_t generation = 0;
+    /// @brief What the running scan or the last one was asked to visit.
+    ScanOrigin origin = ScanOrigin::none;
+    /// @brief The name of the plan the running scan or the last one visited; empty when it visited carriers or none ran.
+    std::string plan{};
 };
 
 /// @brief Holds one reading of a signal with its unit.

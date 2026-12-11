@@ -4,6 +4,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Added
+- List the plans of the plan table with their stable English title, the ISO 3166-1 alpha-2 codes of the countries they cover, their systems, their carrier groups and the longest a scan of each takes when nothing locks: `GET /scan/plans`, `Session::plan_infos` and `qvn_session_plans_info`.
+- Scan carriers the caller chose, up to 64, in the grammar of `--carrier`: `POST /scan` with `carriers`, `Session::start_scan(const ScanRequest&)`, `CarrierSpec::parse` and `qvn_session_start_scan_carriers`; the status of a scan says what it was asked to visit.
+- Give each guide event the CRID of its series and of its episode and the running status the broadcaster states, and list the events of one channel in a window of up to fourteen days: `GET /guide?channel=<n>&from=<unix>&to=<unix>`, `Session::guide_window` and `qvn_session_guide_window`.
+- Find and open a channel by the identity of its service, which a scan does not change: `GET /channels?service=<onid>.<tsid>.<sid>`, `Session::find_channel`, `Session::open_channel(const ChannelIdentity&)` and `qvn_session_find_channel`.
+- Read the teletext of a channel from the C++ and the C interfaces as the HTTP interface serves it: the list of pages, one page or sub-code with a wait, and a subscription to the pages stored and to the subtitles of a page.
+
 ### Fixed
 - Order the library path of GCC 16 before the one of the system in the Linux builder image, so that the C interface and its examples link against the standard library of GCC 16 on arm64, where the file of the system sorted before the file of the compiler and the link failed on the symbols of GCC 16.
 

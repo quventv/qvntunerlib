@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "mostCarriers": 64,
+  "plans": {
+    "name": "two plans of the compiled table",
+    "body": "[{\"name\":\"europe\",\"title\":\"Europe, DVB-T and DVB-T2\",\"countries\":[\"DE\",\"ES\",\"FR\",\"IT\"],\"systems\":[\"DVB-T\",\"DVB-T2\"],\"carriers\":36,\"estimatedSeconds\":576},{\"name\":\"usa\",\"title\":\"United States, ATSC\",\"countries\":[\"US\"],\"systems\":[\"ATSC\"],\"carriers\":35,\"estimatedSeconds\":280}]"
+  },
+  "planWithoutCountry": {
+    "name": "a plan of a replaced table that names no country",
+    "body": "[{\"name\":\"lab\",\"title\":\"lab\",\"countries\":[],\"systems\":[\"DVB-T\",\"DVB-T2\"],\"carriers\":1,\"estimatedSeconds\":16}]"
+  },
+  "canonical": [
+    {"text": "546000000", "canonical": "t:546000000:8000000"},
+    {"text": "t:474000000:7000000", "canonical": "t:474000000:7000000"},
+    {"text": "t2:546000000:8000000:1", "canonical": "t2:546000000:8000000:1"},
+    {"text": "c:306000000:6875000", "canonical": "c:306000000:6875000"},
+    {"text": "a:177000000", "canonical": "a:177000000"}
+  ],
+  "malformedCarriers": ["", "abc", "0", "t:", "t:546000000", "t:546000000:9000000", "t2:546000000:8000000:256", "x:546000000", "546000000 ", "-546000000", "t:546000000:8000000:1:1"],
+  "requests": {
+    "accepted": [
+      {"name": "no body", "body": null, "origin": "configured"},
+      {"name": "empty object", "body": "{}", "origin": "configured"},
+      {"name": "a plan", "body": "{\"plan\":\"uk\"}", "origin": "plan"},
+      {"name": "one carrier", "body": "{\"carriers\":[\"546000000\"]}", "origin": "carriers"},
+      {"name": "carriers of several systems", "body": "{\"carriers\":[\"t2:546000000:8000000:1\",\"a:177000000\"]}", "origin": "carriers"}
+    ],
+    "refused": [
+      {"name": "a plan and carriers", "body": "{\"plan\":\"uk\",\"carriers\":[\"546000000\"]}", "status": 400, "code": "scan.invalid"},
+      {"name": "carriers that is no list", "body": "{\"carriers\":\"546000000\"}", "status": 400, "code": "scan.invalid"},
+      {"name": "a carrier that is no text", "body": "{\"carriers\":[546000000]}", "status": 400, "code": "scan.invalid"},
+      {"name": "another member", "body": "{\"channels\":[1]}", "status": 400, "code": "scan.invalid"},
+      {"name": "no carrier", "body": "{\"carriers\":[]}", "status": 400, "code": "scan.invalid_carrier"},
+      {"name": "a carrier outside the grammar", "body": "{\"carriers\":[\"abc\"]}", "status": 400, "code": "scan.invalid_carrier"},
+      {"name": "one tuning twice, spelled two ways", "body": "{\"carriers\":[\"546000000\",\"t:546000000:8000000\"]}", "status": 400, "code": "scan.invalid_carrier"},
+      {"name": "more carriers than the limit", "carrierCount": 65, "first": 474000000, "step": 8000000, "status": 400, "code": "scan.invalid_carrier"},
+      {"name": "a plan the table does not hold", "body": "{\"plan\":\"nowhere\"}", "status": 404, "code": "band_plan.unknown_plan"}
+    ]
+  },
+  "statusOrigins": [
+    {"origin": "none", "plan": null},
+    {"origin": "configured", "plan": "europe"},
+    {"origin": "plan", "plan": "uk"},
+    {"origin": "carriers", "plan": null}
+  ]
+}

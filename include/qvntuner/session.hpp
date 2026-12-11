@@ -14,10 +14,13 @@
 #include <string_view>
 #include <vector>
 
+#include "qvntuner/channel_identity.hpp"
 #include "qvntuner/error.hpp"
 #include "qvntuner/export.hpp"
 #include "qvntuner/guide.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/scan_request.hpp"
+#include "qvntuner/teletext.hpp"
 #include "qvntuner/types.hpp"
 
 /// @brief The public interface of the library.
@@ -214,6 +217,63 @@ public:
     /// @return The passport, or `Error::unknown_device` for a position the list does not have,
     /// `Error::passport_unavailable` where the platform has no probe, or the tuner error that stopped the read.
     [[nodiscard]] std::expected<Passport, Error> passport(std::size_t ordinal) const;
+
+    // newsonn2: plans, scan request, channel identity, guide window, teletext.
+
+    /// @brief Lists the plans a scan may ask, with what is known of each.
+    /// @return The plans, in the order of the plan table, as `plans()` names them. An internal fault is written at error level and reads as no plan.
+    [[nodiscard]] std::vector<PlanInfo> plan_infos() const;
+
+    /// @brief Starts a scan of a plan or of carriers the caller chose, which runs on a thread of its own.
+    /// @param request What to visit; `ConfiguredPlan` is the call `start_scan()` makes, and only it resumes an interrupted scan.
+    /// @return Nothing once the scan is under way, or the refusals of `start_scan(std::optional<std::string_view>)`. A scan of chosen
+    /// carriers also ends the line-up it replaces only if it completes, as every scan does.
+    [[nodiscard]] std::expected<void, Error> start_scan(const ScanRequest& request);
+
+    /// @brief Finds the channel of a service by its identity.
+    /// @param identity The identity, which a scan does not change.
+    /// @return The channel with that identity, the one with the lowest number if the line-up holds several, or `Error::unknown_channel`.
+    [[nodiscard]] std::expected<Channel, Error> find_channel(const ChannelIdentity& identity) const;
+
+    /// @brief Opens the channel of a service for one viewer.
+    /// @param identity The identity, as `find_channel` takes it.
+    /// @return The stream, `Error::unknown_channel` when the line-up holds no such service, or the errors of `open_channel(std::uint32_t)`.
+    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(const ChannelIdentity& identity);
+
+    /// @brief Lists the events the guide holds for one channel in a window of time.
+    /// @param channel The number the line-up gives the channel.
+    /// @param from The start of the window, in universal time.
+    /// @param to The end of the window, later than `from` by at most fourteen days.
+    /// @return The events that overlap the window, ordered by start time, or `Error::unknown_channel` or `Error::invalid_guide_window`.
+    /// A channel the guide holds nothing for gives an empty list, which is not a failure. `Error::tuner_failed` says that an internal fault
+    /// stopped the reading.
+    [[nodiscard]] std::expected<std::vector<GuideEvent>, Error> guide_window(std::uint32_t channel, std::chrono::sys_seconds from, std::chrono::sys_seconds to) const;
+
+    /// @brief Lists the teletext pages a channel has sent.
+    /// @details The first request for a channel opens its teletext, which tunes a tuner when none is on its multiplex; the session keeps the
+    /// channel for 30 seconds after its last user and at most two channels are open at once.
+    /// @param channel The number the line-up gives the channel.
+    /// @param wait How long to hold an empty answer until a page arrives; longer than ten seconds is ten seconds, and zero waits for nothing.
+    /// @return The pages, possibly none, or `Error::unknown_channel`, `Error::teletext_absent`, `Error::teletext_session_limit`,
+    /// `Error::teletext_opening` or the tuner errors of `open_channel`.
+    [[nodiscard]] std::expected<TeletextIndex, Error> teletext_pages(std::uint32_t channel, std::chrono::milliseconds wait = std::chrono::milliseconds{0});
+
+    /// @brief Gets the latest transmission of a teletext page of a channel.
+    /// @param channel The number the line-up gives the channel.
+    /// @param address The page.
+    /// @param subcode The sub-code, or nothing for the latest transmission of any sub-code of the page.
+    /// @param wait How long to wait for the page when the channel has not sent it; longer than ten seconds is ten seconds.
+    /// @return The page, `Error::teletext_page_unknown` when none arrived within the wait, or the errors of `teletext_pages`.
+    [[nodiscard]] std::expected<TeletextPage, Error> teletext_page(std::uint32_t channel, TeletextAddress address,
+        std::optional<std::uint16_t> subcode = std::nullopt, std::chrono::milliseconds wait = std::chrono::milliseconds{0});
+
+    /// @brief Follows the teletext of a channel: the pages it stores, or the subtitles of one page.
+    /// @param channel The number the line-up gives the channel.
+    /// @param feed What to deliver.
+    /// @param sink Receives the events; it is shared with the subscription, which keeps it alive until the delivery ends, and must not be null.
+    /// @return The subscription, which delivers what the channel stores after this call returns, as `TeletextIndex::sequence` counts it, or
+    /// `Error::invalid_option` for a null sink, or the errors of `teletext_pages`.
+    [[nodiscard]] std::expected<TeletextSubscription, Error> teletext_subscribe(std::uint32_t channel, const TeletextFeed& feed, std::shared_ptr<TeletextSink> sink);
 
 private:
     struct State;
