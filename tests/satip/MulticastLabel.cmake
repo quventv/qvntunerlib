@@ -1,0 +1,11 @@
+# Proves that the multicast case alone carries its label.
+set(expected "An announcement answers a search sent to the port of its group, with the description and the device")
+execute_process(COMMAND "${CTEST}" --test-dir "${BUILD}" -N -L "^multicast$" OUTPUT_VARIABLE listed RESULT_VARIABLE status)
+if(NOT status EQUAL 0)
+    message(FATAL_ERROR "ctest could not list the cases labelled multicast: ${status}")
+endif()
+string(REGEX MATCHALL "Test +#[0-9]+: [^\n]*" cases "${listed}")
+list(TRANSFORM cases REPLACE "^Test +#[0-9]+: " "")
+if(NOT cases STREQUAL expected)
+    message(FATAL_ERROR "The cases labelled multicast are '${cases}', not the announcement case alone.")
+endif()

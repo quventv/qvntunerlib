@@ -5,4 +5,7 @@ if(TARGET qvn::satip)
         target_compile_definitions(qvn_satip_tests PRIVATE QVN_SOURCE_COMMIT="${QVN_SOURCE_COMMIT}")
         qvn_stage_satip_runtime(qvn_satip_tests)
     endif()
+    add_test(NAME qvn_satip_multicast_label COMMAND ${CMAKE_COMMAND} "-DCTEST=${CMAKE_CTEST_COMMAND}"
+        "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}" -P ${CMAKE_CURRENT_SOURCE_DIR}/MulticastLabel.cmake)
+    set_tests_properties(qvn_satip_multicast_label PROPERTIES TIMEOUT 60)
 endif()

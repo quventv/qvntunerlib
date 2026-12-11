@@ -804,7 +804,7 @@ std::string answer_to_search(std::uint16_t port, int attempts)
 
 } // namespace
 
-TEST_CASE("An announcement answers a search sent to the port of its group, with the description and the device", "[satip][ssdp]")
+TEST_CASE("An announcement answers a search sent to the port of its group, with the description and the device", "[satip][ssdp][multicast]")
 {
     const auto port = free_udp_port();
     const delivery::SatIpAnnouncement announcement(uk_device(), "127.0.0.1", 5004, std::make_shared<qvn::testing::RecordingDiagnostics>(), delivery::SsdpGroup{"239.255.77.77", port, true, true, "127.0.0.1"});

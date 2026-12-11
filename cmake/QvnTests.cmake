@@ -11,5 +11,6 @@ function(qvn_add_tests name)
     if(arg_SERIAL)
         list(APPEND properties RUN_SERIAL TRUE)
     endif()
-    catch_discover_tests(${name} PROPERTIES ${properties} DISCOVERY_MODE PRE_TEST)
+    # Tags become labels that a runner can leave out.
+    catch_discover_tests(${name} PROPERTIES ${properties} DISCOVERY_MODE PRE_TEST ADD_TAGS_AS_LABELS)
 endfunction()
