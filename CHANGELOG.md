@@ -4,6 +4,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
+First stable release; the code is that of 0.9.9-rc03.
+
+### Changed
+- Release the version as stable: the default of `QVN_VERSION_SUFFIX` is empty again, so the program, the library and the package state 1.0.0.
+- State in `docs/api-stability.md` the rules of stability as the ones in force from this release, where they were the rules of the version to come.
 ## [0.9.9-rc03] - 2026-12-11
 
 ### Fixed
