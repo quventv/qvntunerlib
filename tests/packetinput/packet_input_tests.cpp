@@ -244,7 +244,13 @@ public:
             return std::vector<application::ScannedService>{};
         }
         if (mode_ == Mode::empty_then_failed) { return std::unexpected(application::TunerError::failed); }
-        if (mode_ == Mode::failing_between && calls != 1 && calls != 3) { return std::unexpected(application::TunerError::failed); }
+        if (mode_ == Mode::failing_between && calls != 1 && calls != 3) {
+            ++failures;
+            return std::unexpected(application::TunerError::failed);
+        }
+        if (mode_ == Mode::failing_between && calls == 3) {
+            return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(4), {}, "Later"}};
+        }
         if ((mode_ == Mode::found || mode_ == Mode::failing_between) && !bytes.empty()) {
             return std::vector<application::ScannedService>{{1, 2, domain::ServiceId(3), {}, "Found"}};
         }
@@ -258,6 +264,7 @@ public:
     mutable std::size_t greatest = 0;
     mutable unsigned calls = 0;
     mutable unsigned at_cap = 0;
+    mutable unsigned failures = 0;
 private:
     Mode mode_;
 };
@@ -375,8 +382,10 @@ TEST_CASE("A scan whose decodings fail between and after unmapped services keeps
     const auto services = tuner.read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 1);
-    CHECK(services->front().name == "Found");
-    CHECK(decoder->calls > 2);
+    CHECK(services->front().name == "Later");
+    CHECK(services->front().service == domain::ServiceId(4));
+    CHECK(decoder->calls > 3);
+    CHECK(decoder->failures == decoder->calls - 2);
 }
 
 TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")

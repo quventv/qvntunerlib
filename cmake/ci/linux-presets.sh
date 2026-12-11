@@ -25,7 +25,7 @@ qvn_preset_plan() {
         gcc-docs)
             preset_cmake=gcc preset_stage=docs preset_dir=build-gcc-docs preset_build_type=Release preset_timeout=900 preset_divisor=1
             preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_REQUIRE_DOCS=ON) preset_targets=(docs)
-            preset_ctest_filter=(-L package --no-tests=error) ;;
+            preset_ctest_filter=(-L '^package$' --no-tests=error) ;;
         *) echo "Unsupported builder preset '${1:-}'" >&2; return 64 ;;
     esac
 }

@@ -59,7 +59,7 @@ qvn_preset_plan gcc-coverage
 [[ "$preset_dir" == build-gcc-coverage && "$preset_coverage" == 1 && "$preset_package" == 0 && "$preset_stage" == coverage ]]
 qvn_preset_plan gcc-docs
 [[ "$preset_cmake" == gcc && "$preset_stage" == docs && "$preset_package" == 0 && "${preset_cmake_options[*]}" == -DQVN_REQUIRE_DOCS=ON ]]
-[[ "${preset_targets[*]}" == docs && "${preset_ctest_filter[*]}" == '-L package --no-tests=error' ]]
+[[ "${preset_targets[*]}" == docs && "${preset_ctest_filter[*]}" == '-L ^package$ --no-tests=error' ]]
 qvn_preset_plan gcc-check
 [[ "$preset_cmake" == gcc && "$preset_stage" == release && "$preset_dir" == build-gcc-check && "$preset_build_type" == Release && "$preset_package" == 0 ]]
 ( qvn_preset_environment gcc-check )
