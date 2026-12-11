@@ -29,7 +29,7 @@ Device device(DeviceState state)
 }
 
 template <class Body>
-const Body& only(const std::vector<EventBody>& events)
+Body only(const std::vector<EventBody>& events)
 {
     REQUIRE(events.size() == 1);
     REQUIRE(std::holds_alternative<Body>(events.front()));

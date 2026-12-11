@@ -4,6 +4,7 @@
 /// @brief Defines the events a session reports, the sink that receives them and the subscription that connects the two.
 
 #include <concepts>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -368,6 +369,38 @@ protected:
 
 /// @brief The sink of the events of a session.
 using EventSink = Sink<Event>;
+
+/// @brief Names the event bodies that report a kind of event, which a typed sink can ask for.
+/// @tparam TBody The body.
+template <class TBody>
+concept KindedEvent = requires { requires kind_of(EventBody{TBody{}}).has_value(); };
+
+/// @brief Narrows a sink of one kind of event to the sink of a session.
+/// @details A consumer of `TBody` is a consumer of every event that holds a `TBody`, so `Sink<TBody>` stands where `Sink<Event>` is
+/// asked for, the way a parameter type is contravariant: the adapter hands over the events that hold a `TBody` and drops the others.
+/// `Session::subscribe_to` asks the session for the one kind it needs.
+/// @tparam TBody The body the target receives; it must report a kind, so `LaggedEvent` and `EndedEvent` are not accepted.
+template <KindedEvent TBody>
+class TypedSink final : public EventSink {
+public:
+    /// @brief Makes the adapter.
+    /// @param target Receives the bodies; not null.
+    explicit TypedSink(std::shared_ptr<Sink<TBody>> target) noexcept : target_(std::move(target)) {}
+
+    /// @brief Hands the body of an event to the target when it holds a `TBody`.
+    /// @param event The event, valid during the call only.
+    void deliver(const Event& event) noexcept override
+    {
+        if (const auto* body = std::get_if<TBody>(&event.body)) { target_->deliver(*body); }
+    }
+
+    /// @brief Gets the one kind of event the target receives.
+    /// @return The selection of that kind.
+    [[nodiscard]] static constexpr EventKinds kinds() noexcept { return EventKinds{*kind_of(EventBody{TBody{}})}; }
+
+private:
+    std::shared_ptr<Sink<TBody>> target_;
+};
 
 /// @brief Connects a sink to the events of a session; destroying it disconnects them.
 /// @details A subscription is moved, never copied. The one type serves every kind of event: the events of a session, the pages of a

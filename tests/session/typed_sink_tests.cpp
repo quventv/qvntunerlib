@@ -1,0 +1,60 @@
+#include <memory>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "qvntuner/events.hpp"
+
+using namespace qvntuner;
+
+namespace {
+
+template <class TBody>
+class Collect final : public Sink<TBody> {
+public:
+    void deliver(const TBody& body) noexcept override { received.push_back(body); }
+    std::vector<TBody> received;
+};
+
+} // namespace
+
+static_assert(KindedEvent<ScanEvent>);
+static_assert(KindedEvent<TunerEvent>);
+static_assert(!KindedEvent<LaggedEvent>);
+static_assert(!KindedEvent<EndedEvent>);
+static_assert(!KindedEvent<int>);
+
+TEST_CASE("A typed sink hands over the bodies of its alternative and drops every other, in order", "[events][typed]")
+{
+    const auto target = std::make_shared<Collect<LeaseEvent>>();
+    TypedSink<LeaseEvent> sink(target);
+    sink.deliver(Event{1, ScanEvent{}});
+    sink.deliver(Event{2, LeaseEvent{LeaseChange::taken, 5, 0}});
+    sink.deliver(Event{3, LaggedEvent{4}});
+    sink.deliver(Event{4, LeaseEvent{LeaseChange::released, 5, 0}});
+    sink.deliver(Event{5, EndedEvent{}});
+    REQUIRE(target->received.size() == 2);
+    CHECK(target->received[0].change == LeaseChange::taken);
+    CHECK(target->received[1].change == LeaseChange::released);
+}
+
+TEST_CASE("A typed sink asks for exactly the kind of its alternative, one for each kind", "[events][typed]")
+{
+    CHECK(TypedSink<ScanEvent>::kinds() == EventKinds{EventKind::scan});
+    CHECK(TypedSink<LineupEvent>::kinds() == EventKinds{EventKind::lineup});
+    CHECK(TypedSink<DeviceEvent>::kinds() == EventKinds{EventKind::device});
+    CHECK(TypedSink<GuideUpdateEvent>::kinds() == EventKinds{EventKind::guide});
+    CHECK(TypedSink<LeaseEvent>::kinds() == EventKinds{EventKind::lease});
+    CHECK(TypedSink<TunerEvent>::kinds() == EventKinds{EventKind::tuner});
+}
+
+TEST_CASE("One target may stand behind two typed sinks of the same alternative without hearing an event twice", "[events][typed]")
+{
+    const auto target = std::make_shared<Collect<TunerEvent>>();
+    TypedSink<TunerEvent> first(target);
+    TypedSink<TunerEvent> second(target);
+    first.deliver(Event{1, TunerEvent{0, TunerUse::viewing, 5}});
+    CHECK(target->received.size() == 1);
+    second.deliver(Event{1, TunerEvent{1, TunerUse::free, std::nullopt}});
+    CHECK(target->received.size() == 2);
+}

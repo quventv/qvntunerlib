@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -284,4 +285,91 @@ TEST_CASE("A good map is written at debug level and its change of kept component
     CHECK(debug == 2);
     CHECK(info == 1);
     CHECK(warnings_of(*diagnostics) == 0);
+}
+
+TEST_CASE("Feeding the packets one at a time gives what feeding them together gives, over and over", "[component][property]")
+{
+    const auto source = source_of(cases().at("source"));
+    const auto stream = stream_of(source);
+    for (const auto* selection : {"", "audio:ita", "video,audio:eng", "subtitle,teletext,data", "audio:fra"}) {
+        INFO(selection);
+        ComponentFilter together(std::make_unique<PassThrough>(), picks_of(selection));
+        ComponentFilter apart(std::make_unique<PassThrough>(), picks_of(selection));
+        std::vector<std::uint8_t> one;
+        std::vector<std::uint8_t> two;
+        for (int round = 0; round < 3; ++round) {
+            together.filter(stream, one);
+            for (std::size_t at = 0; at < stream.size(); at += packet_size) {
+                apart.filter(std::span<const std::uint8_t>(stream).subspan(at, packet_size), two);
+            }
+        }
+        CHECK(one == two);
+    }
+}
+
+TEST_CASE("Whatever bytes are damaged, the filter emits whole packets, never a map with a bad checksum and never a component the map does not name", "[component][hostile][property]")
+{
+    const auto source = source_of(cases().at("source"));
+    const auto good = stream_of(source);
+    std::mt19937_64 random(0xF1A7);
+    std::set<std::uint16_t> known;
+    for (const auto& component : source.components) { known.insert(component.pid); }
+    for (int round = 0; round < 4000; ++round) {
+        auto damaged = good;
+        const auto flips = 1 + random() % 4;
+        for (std::size_t flip = 0; flip < flips; ++flip) { damaged[random() % damaged.size()] ^= static_cast<std::uint8_t>(1 + random() % 255); }
+        ComponentFilter filter(std::make_unique<PassThrough>(), picks_of(round % 2 == 0 ? "audio:ita" : "video,subtitle"));
+        std::vector<std::uint8_t> out;
+        filter.filter(damaged, out);
+        filter.filter(good, out);
+        REQUIRE(out.size() % packet_size == 0);
+        for (std::size_t at = 0; at < out.size(); at += packet_size) { REQUIRE(out[at] == 0x47); }
+        for (const auto& component : filter.listed()) { REQUIRE(known.contains(component.pid)); }
+        for (std::size_t at = 0; at + packet_size <= out.size(); at += packet_size) {
+            if (pid_of(&out[at]) != map_pid) { continue; }
+            const std::vector<std::uint8_t> one(out.begin() + static_cast<std::ptrdiff_t>(at), out.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
+            const auto map = map_of(one);
+            REQUIRE(map.found);
+            REQUIRE(map.crc_ok);
+        }
+    }
+}
+TEST_CASE("A map that ends in the packet where the next one begins is read, and the next one with it", "[component][hostile]")
+{
+    Source big;
+    big.clock = 0x100;
+    for (std::uint16_t pid = 0x100; pid < 0x100 + 20; ++pid) { big.components.push_back({pid, pid == 0x100 ? "video" : "audio", "ita"}); }
+    const auto first = stream_of(big, 0);
+    const auto small = stream_of(source_of(cases().at("source")), 1);
+    const auto at = map_packet(first);
+    const auto total = 3 + static_cast<std::size_t>(((first[at + 6] & 0x0F) << 8) | first[at + 7]);
+    constexpr std::size_t first_payload = packet_size - 5;
+    REQUIRE(total > first_payload);
+    const auto tail = total - first_payload;
+    const auto second_at = map_packet(small);
+    const auto second_total = 3 + static_cast<std::size_t>(((small[second_at + 6] & 0x0F) << 8) | small[second_at + 7]);
+    REQUIRE(1 + tail + second_total <= packet_size - 4);
+
+    // The tail of the first map and the whole of the second share one packet, as a multiplexer that packs its sections does.
+    std::vector<std::uint8_t> shared(first.begin() + static_cast<std::ptrdiff_t>(at), first.begin() + static_cast<std::ptrdiff_t>(at + packet_size));
+    std::array<std::uint8_t, packet_size> packet;
+    packet.fill(0xFF);
+    packet[0] = 0x47;
+    packet[1] = static_cast<std::uint8_t>(0x40 | (map_pid >> 8));
+    packet[2] = static_cast<std::uint8_t>(map_pid);
+    packet[3] = 0x11;
+    packet[4] = static_cast<std::uint8_t>(tail);
+    std::copy_n(first.begin() + static_cast<std::ptrdiff_t>(at + packet_size + 4), tail, packet.begin() + 5);
+    std::copy_n(small.begin() + static_cast<std::ptrdiff_t>(second_at + 5), second_total, packet.begin() + 5 + static_cast<std::ptrdiff_t>(tail));
+    shared.insert(shared.end(), packet.begin(), packet.end());
+
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"), diagnostics);
+    const auto out = run(filter, shared);
+    CHECK(warnings_of(*diagnostics) == 0);
+    std::vector<std::uint16_t> listed;
+    for (const auto& component : filter.listed()) { listed.push_back(component.pid); }
+    CHECK(listed == std::vector<std::uint16_t>{257});
+    CHECK(map_of(out).crc_ok);
+    CHECK(map_of(out).pids.size() == 19);
 }

@@ -19,6 +19,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "delivery/probe_routes.hpp"
 #include "delivery/tuner_routes.hpp"
+#include "memory_logos.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
@@ -70,7 +71,7 @@ TunerUseKind use_named(const std::string& code)
 // One interface with tuner and probe groups over a case.
 struct Served {
     explicit Served(std::string token = secret)
-        : signal(1), api(guide, lineup, qvn::delivery::ScanDesk(scans), recordings, std::move(token), signal, devices,
+        : signal(1), api(guide, lineup, logos, qvn::delivery::ScanDesk(scans), recordings, std::move(token), signal, devices,
               std::make_shared<SilentDiagnostics>(), NativeApiFrontend::default_signal_pace, {},
               NativeApiFrontend::RouteGroups{std::make_shared<qvn::delivery::TunerRoutes>(usage, std::make_shared<SilentDiagnostics>()),
                   std::make_shared<qvn::delivery::ProbeRoutes>(probe, std::make_shared<SilentDiagnostics>())})
@@ -92,6 +93,7 @@ struct Served {
     qvn::testing::SettableLineup lineup;
     qvn::testing::ScriptedScans scans;
     qvn::testing::SettableDevices devices;
+    LogoArchive logos = qvn::testing::memory_logos();
     DisabledRecordingLeases recordings;
     SignalBoard signal;
     FixedUsage usage;

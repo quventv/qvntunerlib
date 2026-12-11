@@ -45,7 +45,8 @@ private:
     void take(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept);
     void watch(std::span<const std::uint8_t> packets);
     void take_table_of_programmes(std::span<const std::uint8_t> packet);
-    [[nodiscard]] std::optional<Map> read_map(std::span<const std::uint8_t> packet);
+    [[nodiscard]] std::vector<Map> read_maps(std::span<const std::uint8_t> packet);
+    [[nodiscard]] std::optional<Map> parse_section();
     void apply(Map map, std::vector<std::uint8_t>* kept);
     void write_map(const Map& map, std::vector<std::uint8_t>& kept);
     void write_clock(std::span<const std::uint8_t> packet, std::vector<std::uint8_t>& kept) const;

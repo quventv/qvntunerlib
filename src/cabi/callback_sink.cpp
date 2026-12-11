@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <optional>
 #include <variant>
 
 #include "cabi/event_records.hpp"
@@ -11,34 +12,94 @@ namespace qvn::cabi {
 
 namespace {
 
-/// @brief Calls the function of the caller that stands for each alternative of an event body; a function that is null is skipped.
-/// @details There is one overload for each alternative and no template, so an alternative added to the body does not compile here
-/// until its record and its function are named.
+/// @brief Names the function of the caller that stands for an event, and the kind it asks for.
+/// @details Every alternative of the event body has a specialization and the primary template has no definition, so an alternative
+/// added without one does not compile where the sink visits it or lists its kinds.
+/// @tparam TEvent The event.
+template <class TEvent>
+struct Callback;
+
+template <>
+struct Callback<qvntuner::ScanEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_scan;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::scan;
+};
+
+template <>
+struct Callback<qvntuner::LineupEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_lineup;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::lineup;
+};
+
+template <>
+struct Callback<qvntuner::DeviceEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_device;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::device;
+};
+
+template <>
+struct Callback<qvntuner::GuideUpdateEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_guide;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::guide;
+};
+
+template <>
+struct Callback<qvntuner::LeaseEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_lease;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::lease;
+};
+
+template <>
+struct Callback<qvntuner::TunerEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_tuner;
+    static constexpr std::optional<qvntuner::EventKind> kind = qvntuner::EventKind::tuner;
+};
+
+template <>
+struct Callback<qvntuner::LaggedEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_lagged;
+    static constexpr std::optional<qvntuner::EventKind> kind = std::nullopt;
+};
+
+template <>
+struct Callback<qvntuner::EndedEvent> {
+    static constexpr auto function = &qvn_event_callbacks::on_ended;
+    static constexpr std::optional<qvntuner::EventKind> kind = std::nullopt;
+};
+
+/// @brief Calls the function of the caller that stands for the alternative a body holds; a function that is null is skipped.
 class Calls final {
 public:
     Calls(const qvn_event_callbacks& callbacks, std::uint64_t sequence) noexcept : callbacks_(callbacks), sequence_(sequence) {}
 
-    void operator()(const qvntuner::ScanEvent& event) const noexcept { call(callbacks_.on_scan, event); }
-    void operator()(const qvntuner::LineupEvent& event) const noexcept { call(callbacks_.on_lineup, event); }
-    void operator()(const qvntuner::DeviceEvent& event) const noexcept { call(callbacks_.on_device, event); }
-    void operator()(const qvntuner::GuideUpdateEvent& event) const noexcept { call(callbacks_.on_guide, event); }
-    void operator()(const qvntuner::LeaseEvent& event) const noexcept { call(callbacks_.on_lease, event); }
-    void operator()(const qvntuner::TunerEvent& event) const noexcept { call(callbacks_.on_tuner, event); }
-    void operator()(const qvntuner::LaggedEvent& event) const noexcept { call(callbacks_.on_lagged, event); }
-    void operator()(const qvntuner::EndedEvent& event) const noexcept { call(callbacks_.on_ended, event); }
-
-private:
-    template <typename Function, typename Event>
-    void call(Function function, const Event& event) const noexcept
+    template <class TEvent>
+    void operator()(const TEvent& event) const noexcept
     {
+        const auto function = callbacks_.*Callback<TEvent>::function;
         if (function == nullptr) { return; }
         const auto record = EventRecords().of(event);
         function(callbacks_.user, sequence_, &record);
     }
 
+private:
     const qvn_event_callbacks& callbacks_;
     std::uint64_t sequence_;
 };
+
+/// @brief Collects the kinds whose function is set, over every alternative of the body.
+template <class... TEvents>
+qvntuner::EventKinds kinds_of(const qvn_event_callbacks& callbacks, const std::variant<TEvents...>*) noexcept
+{
+    qvntuner::EventKinds kinds;
+    (
+        [&] {
+            if constexpr (Callback<TEvents>::kind) {
+                if (callbacks.*Callback<TEvents>::function != nullptr) { kinds = kinds.with(*Callback<TEvents>::kind); }
+            }
+        }(),
+        ...);
+    return kinds;
+}
 
 } // namespace
 
@@ -55,14 +116,7 @@ void CallbackSink::deliver(const qvntuner::Event& event) noexcept
 
 qvntuner::EventKinds CallbackSink::kinds() const noexcept
 {
-    qvntuner::EventKinds kinds;
-    if (callbacks_.on_scan != nullptr) { kinds = kinds.with(qvntuner::EventKind::scan); }
-    if (callbacks_.on_lineup != nullptr) { kinds = kinds.with(qvntuner::EventKind::lineup); }
-    if (callbacks_.on_device != nullptr) { kinds = kinds.with(qvntuner::EventKind::device); }
-    if (callbacks_.on_guide != nullptr) { kinds = kinds.with(qvntuner::EventKind::guide); }
-    if (callbacks_.on_lease != nullptr) { kinds = kinds.with(qvntuner::EventKind::lease); }
-    if (callbacks_.on_tuner != nullptr) { kinds = kinds.with(qvntuner::EventKind::tuner); }
-    return kinds;
+    return kinds_of(callbacks_, static_cast<const qvntuner::EventBody*>(nullptr));
 }
 
 } // namespace qvn::cabi
