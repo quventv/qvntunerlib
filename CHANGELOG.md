@@ -4,6 +4,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [0.9.9-rc02] - 2026-12-11
+
+### Fixed
+- Count no log failure for the first notice of the TSDuck bridge, which arrived before the logger was set: `/health` showed `logFailures` 1 from the start, with nothing in the log to say why.
+- Tell once, on the standard error, of the first failure of the log of the host, with what the logger said (withheld when it may name a folder), instead of counting it in silence.
+
 ## [0.9.9-rc01] - 2026-12-11
 
 ### Fixed

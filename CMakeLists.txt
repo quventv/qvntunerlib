@@ -64,7 +64,7 @@ endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
-set(QVN_VERSION_SUFFIX "-rc01" CACHE STRING "Pre-release suffix of the stated version: empty or -rcNN.")
+set(QVN_VERSION_SUFFIX "-rc02" CACHE STRING "Pre-release suffix of the stated version: empty or -rcNN.")
 include(QvnVersion)
 qvn_version_of(_qvn_stated_version "${PROJECT_VERSION}" "${QVN_VERSION_SUFFIX}")
 set(QVN_VERSION "${_qvn_stated_version}" CACHE INTERNAL "The version the program, the library and the package state.")
