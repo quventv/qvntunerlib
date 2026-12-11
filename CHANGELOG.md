@@ -4,13 +4,37 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-11
+## [0.9.9-rc04] - 2026-12-11
 
-First stable release; the code is that of 0.9.9-rc03, with the vectors of two loops reserved before they are filled, which changes no behaviour.
+### Fixed
+- Destroy the receivers of time and of details of a stream of the TSDuck bridge only after its reading thread has ended; a table that arrived while the stream was destroyed could reach a receiver already freed.
+- Give a service the network announces only as hidden no channel number on a tuner, as a recording already gave it none.
+- Wait, in a scan through the USB bridge, an HDHomeRun or a SAT>IP server, until every service found has its programme map, so that the line-up lists the audio, the subtitles and the teletext of each channel; a scan often ended with its services and none of their programme maps.
+- Keep the paths of the machine that builds a package out of the binaries and the files of the macOS and Windows packages, and refuse a package that names one.
+- Limit the lines of one kind, from one site and at one level, that the log of the library writes in a minute, as the log of the host does.
+- Refuse at the start, with `invalid_option`, a port named twice among the four the server listens on; zero, which asks for a free port, may repeat.
+- Refuse an option an example does not know with the usage status, and end `stream_to_file` with status 1 when the channel ends early.
+- Cut the text of a log line on the boundary of a character, never inside one.
+- Leave the buffer of a read empty when the default read of a channel stream fails.
+- List in the sentence that refuses a tuner only the delivery systems the device receives after its quirks, not those a quirk removed.
+- Keep a SAT>IP session alive every thirty seconds instead of every second when the server states no timeout for it.
+- Give the inventory of the USB bridge the vendor and the product the bridge states.
+- Say on every platform that the USB bridge needs a socket, not on Windows alone.
+- Write a line for each way the SSDP announcement ends without starting, and let it listen on an address that is named.
+- Refuse a macOS payload that holds no Mach-O file, or a folder the architecture check cannot read, instead of passing the check.
+- Show the example of a cable plan table on the host configuration page as a code block; the stray fence made the rest of the page read as code.
+- State on the interface page that a teletext request for a channel the line-up does not hold answers `teletext.absent`, and the 503 refusals a recording lease may give.
 
 ### Changed
-- Release the version as stable: the default of `QVN_VERSION_SUFFIX` is empty again, so the program, the library and the package state 1.0.0.
-- State in `docs/api-stability.md` the rules of stability as the ones in force from this release, where they were the rules of the version to come.
+- State in the headers and the SDK page the contracts that were loose: the null arguments of the C interface, the end of a stream read, the device of a session a server holds, the plan a host part replaces, the files `qvntuner_RUNTIME_FILES` lists and the refusal of SAT>IP over a carrier plan without a terrestrial or cable carrier.
+- Build the SAT>IP bridge of the MSVC build in `src/adapters/satip`; `QVN_SATIP_BRIDGE_DIR` names that folder of the MSVC build tree.
+- Leave the test that joins a multicast group out of the test runs of the Windows and macOS builds, so that no test opens the firewall of a developer machine; the Linux builder still runs it.
+
+### Added
+- Run the contract tests of the Linux builder with the test suite on Linux, with the variables of the builder unset as it expects.
+- Test the C interface with a read of no wait and one of the longest wait, the options of the server that the discovery and identity documents carry and a server assigned over another.
+- Test the refusal of a USB bridge that greets with text that is not a JSON object, and the end of a SAT>IP reception when the server says goodbye.
+- Feed the scan cases of the packet input one packet a millisecond, so that each case ends by the window or the decoding it proves and not by the packet cap a fast machine reaches first.
 
 ## [0.9.9-rc03] - 2026-12-11
 
