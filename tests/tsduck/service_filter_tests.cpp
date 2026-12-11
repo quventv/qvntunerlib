@@ -58,6 +58,15 @@ public:
         append(table, map_pid);
     }
 
+    /// @brief Writes a programme map whose program carries descriptors given as bytes, and one stream.
+    void described_map(std::uint16_t service, ts::PID map_pid, ts::PID stream, const std::vector<std::vector<std::uint8_t>>& descriptors)
+    {
+        ts::PMT table(1, true, service, stream);
+        table.streams[stream].stream_type = 0x1B;
+        for (const auto& each : descriptors) { table.descs.add(each.data(), each.size()); }
+        append(table, map_pid);
+    }
+
     void payload(ts::PID pid, std::uint8_t mark)
     {
         ts::TSPacket packet = ts::NullPacket;
@@ -294,4 +303,35 @@ TEST_CASE("The PIDs of entitlement control messages that the map names pass with
     CHECK(std::ranges::count(read.marks, 2) == 1);
     CHECK(std::ranges::count(read.marks, 3) == 0);
     CHECK(std::ranges::count(read.marks, 4) == 0);
+}
+
+TEST_CASE("A conditional access descriptor too short to name a PID keeps nothing", "[tsduck][filter]")
+{
+    Multiplex multiplex;
+    multiplex.programmes({{1551, 0x100}});
+    multiplex.described_map(1551, 0x100, 0x101, {{0x09, 0x03, 0x06, 0x04, 0xE1}});
+    for (ts::PID pid = 0x101; pid < 0x200; ++pid) { multiplex.payload(pid, 1); }
+    TsduckServiceFilter filter{ServiceId(1551)};
+    std::vector<std::uint8_t> kept;
+
+    filter.filter(multiplex.bytes, kept);
+
+    CHECK(Kept(kept).pids == std::set<ts::PID>{ts::PID_PAT, 0x100, 0x101});
+}
+
+TEST_CASE("A conditional access descriptor that names the null PID keeps no null packet", "[tsduck][filter]")
+{
+    Multiplex multiplex;
+    multiplex.programmes({{1551, 0x100}});
+    multiplex.described_map(1551, 0x100, 0x101, {{0x09, 0x04, 0x06, 0x04, 0xFF, 0xFF}});
+    multiplex.payload(0x101, 1);
+    multiplex.payload(ts::PID_NULL, 2);
+    TsduckServiceFilter filter{ServiceId(1551)};
+    std::vector<std::uint8_t> kept;
+
+    filter.filter(multiplex.bytes, kept);
+
+    const Kept read(kept);
+    CHECK(std::ranges::count(read.marks, 1) == 1);
+    CHECK(std::ranges::count(read.marks, 2) == 0);
 }

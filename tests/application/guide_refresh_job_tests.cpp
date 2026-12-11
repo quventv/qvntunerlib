@@ -336,6 +336,7 @@ TEST_CASE("A tuner taken away during the reading is let go at once, the carrier 
 
     REQUIRE(fixture.finished());
     CHECK(std::chrono::steady_clock::now() - taken < 2s);
+    CHECK(fixture.job.status().outcome == GuideRefreshOutcome::completed);
     CHECK(fixture.job.status().skipped == 1);
     CHECK(fixture.job.status().visited == 0);
     CHECK(fixture.record.stopped == 1);
@@ -547,13 +548,22 @@ TEST_CASE("A refresh whose poll is zero is refused as a violated precondition", 
 
 TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[application][guide][refresh]")
 {
+    Record record;
     {
-        Fixture fixture(2, {10s, 100ms, 5ms});
-        REQUIRE(fixture.job.start());
-        fixture.until_started();
-        CHECK(fixture.record.live_leases == 1);
+        const FixedCarriers carriers(2);
+        FakeTuners tuners(record);
+        FakeReception reception(record);
+        qvn::testing::RecordingTelemetry telemetry;
+        qvn::testing::RecordingDiagnostics diagnostics;
+        qvn::testing::ManualSteadyClock clock;
+        GuideStore store(16, telemetry);
+        GuideRefreshJob job(carriers, tuners, reception, store, diagnostics, clock, {10s, 100ms, 5ms});
+        REQUIRE(job.start());
+        for (int at = 0; at < 400 && record.count() == 0; ++at) { std::this_thread::sleep_for(5ms); }
+        CHECK(record.live_leases == 1);
     }
-    SUCCEED();
+    CHECK(record.stopped == 1);
+    CHECK(record.live_leases == 0);
 }
 
 TEST_CASE("Every refusal and outcome has a code", "[application][guide][refresh]")

@@ -6,7 +6,6 @@
 #include <set>
 #include <tuple>
 #include <vector>
-#include <vector>
 
 #include "adapters/tsduck/live_acquisition.hpp"
 #include "application/multiplex_key.hpp"

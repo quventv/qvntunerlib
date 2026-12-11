@@ -15,7 +15,7 @@ namespace qvn::adapters {
 class TsduckDecoding final : public application::MultiplexDecoding {
 public:
     /// @brief Opens and checks the decoder before any receiver is composed.
-    /// @param failures The optional host receiver for escaped logging failures.
+    /// @param failures The optional host receiver for escaped logging failures; one given by a later call is ignored.
     /// @param log Receives the lines of the bridge, in place of the logger an earlier call gave; null leaves the bridge with none.
     /// @return The decoder or a named failure identifying the unavailable ABI or version.
     [[nodiscard]] static std::expected<std::shared_ptr<TsduckDecoding>, std::string> open(std::shared_ptr<application::LogFailureReporter> failures = {},

@@ -8,6 +8,7 @@
 #include <tuple>
 #include <utility>
 
+#include "adapters/tsduck/channel_numbers.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "tsBinaryTable.h"
 #include "tsDescriptor.h"
@@ -24,11 +25,6 @@ namespace {
 
 constexpr ts::PID network_pid = 0x0010;
 constexpr ts::PID description_pid = 0x0011;
-constexpr std::uint8_t channel_number_tag = 0x83;
-/// @brief The private data specifiers that give descriptor 0x83 its meaning: EACEM, NorDig and UK DTG.
-constexpr std::array<std::uint32_t, 3> channel_number_specifiers{0x00000028U, 0x00000029U, 0x0000233AU};
-/// @brief The bit of the second byte of an entry that marks the service visible.
-constexpr std::uint8_t visible_service_flag = 0x80;
 
 static_assert(domain::transport_packet_size == ts::PKT_SIZE);
 
@@ -49,7 +45,7 @@ public:
         programmes_.feed(packet);
     }
 
-    [[nodiscard]] bool complete() const noexcept { return described_.has_value() && numbered_ && programmes_.complete(); }
+    [[nodiscard]] bool complete() const noexcept { return described_.has_value() && channels_.seen() && programmes_.complete(); }
 
     [[nodiscard]] std::optional<std::vector<application::ScannedService>> services()
     {
@@ -59,9 +55,8 @@ public:
         std::vector<application::ScannedService> listed = *described_;
         const auto details = ServiceDetailsReader().read(duck_, sdt_.get(), &programmes_);
         for (application::ScannedService& each : listed) {
-            const auto number = numbers_.find({each.original_network, each.transport_stream, each.service.value()});
-            if (number != numbers_.end()) {
-                if (const auto lcn = domain::Lcn::from(number->second)) {
+            if (const auto number = channels_.number_of(each.original_network, each.transport_stream, each.service.value())) {
+                if (const auto lcn = domain::Lcn::from(*number)) {
                     each.lcn = *lcn;
                 }
             }
@@ -78,7 +73,7 @@ private:
         if (table.tableId() == ts::TID_SDT_ACT) {
             describe(std::make_shared<const ts::SDT>(duck_, table));
         } else if (table.tableId() == ts::TID_NIT_ACT) {
-            number(ts::NIT(duck_, table));
+            channels_.read(ts::NIT(duck_, table));
         }
     }
 
@@ -96,36 +91,12 @@ private:
         sdt_ = std::move(table);
     }
 
-    void number(const ts::NIT& table)
-    {
-        if (!table.isValid()) {
-            return;
-        }
-        for (const auto& [stream, transport] : table.transports) {
-            for (std::size_t at = 0; at < transport.descs.count(); ++at) {
-                const ts::Descriptor& descriptor = transport.descs[at];
-                if (descriptor.tag() != channel_number_tag ||
-                    !std::ranges::contains(channel_number_specifiers, static_cast<std::uint32_t>(transport.descs.privateDataSpecifier(at)))) {
-                    continue;
-                }
-                const std::uint8_t* const body = descriptor.payload();
-                for (std::size_t entry = 0; entry + 4 <= descriptor.payloadSize(); entry += 4) {
-                    if ((body[entry + 2] & visible_service_flag) == 0) { continue; }
-                    const auto service = static_cast<std::uint16_t>((body[entry] << 8) | body[entry + 1]);
-                    numbers_[{stream.original_network_id, stream.transport_stream_id, service}] = ((body[entry + 2] & 0x03) << 8) | body[entry + 3];
-                }
-            }
-        }
-        numbered_ = true;
-    }
-
     ts::DuckContext duck_;
     ts::SectionDemux demux_;
     ServiceProgrammes programmes_;
     std::shared_ptr<const ts::SDT> sdt_;
     std::optional<std::vector<application::ScannedService>> described_;
-    std::map<std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>, int> numbers_;
-    bool numbered_ = false;
+    ChannelNumbers channels_;
 };
 
 

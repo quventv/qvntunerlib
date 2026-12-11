@@ -136,7 +136,7 @@ public:
 private:
     using Component = std::shared_ptr<const domain::ServiceComponent>;
 
-    // The longest text a description carries.
+    /// @brief The longest text, in bytes, a description carries.
     static constexpr std::size_t longest_text = 1024 * 1024;
 
     /// @brief Finds why the fixed part of a description is refused.

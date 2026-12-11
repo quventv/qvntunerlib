@@ -1,19 +1,50 @@
 #include "adapters/tsduck/tsduck_tuner.hpp"
 
+#include <memory>
+#include <optional>
 #include <utility>
 #include <stdexcept>
 
+#include "adapters/tsduck/channel_numbers.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "tsNIT.h"
 #include "tsService.h"
 #include "tsTSScanner.h"
 
 namespace qvn::adapters {
 
 using application::TunerError;
+
+namespace {
+
+/// @brief Reads the channel numbers the NIT of a scan holds.
+/// @param scanner The scanner that holds the tables.
+/// @return The numbers; none when the scanner holds no NIT.
+ChannelNumbers channel_numbers_of(const ts::TSScanner& scanner)
+{
+    std::shared_ptr<ts::NIT> nit;
+    scanner.getNIT(nit);
+    ChannelNumbers channels;
+    if (nit) { channels.read(*nit); }
+    return channels;
+}
+
+/// @brief Gets the channel number of a service: the one TSDuck read, unless the network marks the service hidden.
+/// @param service The service.
+/// @param channels The numbers the NIT holds.
+/// @return The number, or nothing when TSDuck read none, the network hides the service or the number is out of range.
+std::optional<domain::Lcn> lcn_of(const ts::Service& service, const ChannelNumbers& channels)
+{
+    if (!service.hasLCN() || channels.hidden(service.getONId(), service.getTSId(), service.getId())) { return std::nullopt; }
+    if (const auto lcn = domain::Lcn::from(service.getLCN())) { return *lcn; }
+    return std::nullopt;
+}
+
+} // namespace
 
 TsduckTuner::TsduckTuner(std::string device, std::chrono::milliseconds lock_wait, std::shared_ptr<const TsduckPlatform> platform)
     : platform_(std::move(platform)), session_(platform_ ? std::make_unique<TsduckSession>(std::move(device), lock_wait, *platform_)
@@ -69,12 +100,12 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
     scanner.getSDT(sdt);
     // Maps that had not arrived leave their streams unknown.
     const auto described = ServiceDetailsReader().read(session_->duck(), sdt.get(), programmes_.get());
+    const auto channels = channel_numbers_of(scanner);
 
     std::vector<application::ScannedService> services;
     for (const ts::Service& each : listed) {
-        const auto lcn = each.hasLCN() ? domain::Lcn::from(each.getLCN()) : std::unexpected(domain::ValueError::below_range);
         services.push_back(application::ScannedService{each.getONId(), each.getTSId(), domain::ServiceId(each.getId()),
-            lcn ? std::optional(*lcn) : std::nullopt, each.getName().toUTF8()});
+            lcn_of(each, channels), each.getName().toUTF8()});
         if (const auto details = described.find(each.getId()); details != described.end()) {
             services.back().details = details->second;
         }

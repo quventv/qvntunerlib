@@ -79,7 +79,7 @@ The main options follow; service installation, the configuration file and the re
 | `--data <folder>` | Line-up, guide, logs and state | |
 | `--listen <ipv4>` | Address of the HTTP servers | `127.0.0.1` |
 | `--port`, `--api-port` | HDHomeRun port and HTTP interface port | 5004, 5005 |
-| `--discovery` | Answer HDHomeRun discovery on the network | off |
+| `--discovery` | Answer HDHomeRun discovery on every interface, whatever `--listen` says | off |
 | `--satip` | Also serve SAT>IP | off |
 | `--config <file>` | `key=value` file; the command line takes precedence | |
 | `--verbose` | Trace and debug logging | off |
@@ -125,7 +125,7 @@ target_link_libraries(channels PRIVATE qvntuner::qvntuner)
 
 Add `qvntuner::server` to serve a session over HTTP, with `COMPONENTS server` in `find_package`; a C program links `qvntuner::c_api` instead. The package finds `spdlog`, `nlohmann_json`, `httplib` and `unofficial-live555` with `find_package`, so the prefix that holds them must be on the search path, for example the `installed` folder of vcpkg given as `CMAKE_PREFIX_PATH`; on Linux the build links TSDuck, which `TSDUCK` in the environment names when it is not in a default place.
 
-On Windows and macOS the default backend loads the TSDuck bridge from the folder of the program, and `BackendCatalog::open` answers `backend.unavailable` when it is not there. Copy the files of `${qvntuner_BRIDGE_DIR}` beside the program; the package sets that variable. Without a tuner, set `options.backend` to `"recording"` and `options.source` to a transport stream file, which needs no bridge; the package test opens its session that way.
+On Windows and macOS the default backend loads the TSDuck bridge from the folder of the program, and `BackendCatalog::open` answers `backend.unavailable` when it is not there. Copy the files that `qvntuner_BRIDGE_FILES` lists beside the program, and on Windows those of `qvntuner_RUNTIME_FILES` as well; the package sets both variables. Without a tuner, set `options.backend` to `"recording"` and `options.source` to a transport stream file, which needs no bridge; the package test opens its session that way.
 
 [docs/sdk.md](docs/sdk.md) states what the headers promise, from the rules for threads and lifetimes to the guide as values. Each program of [examples](examples) is built with the library as `qvntuner-<name>`:
 
@@ -162,7 +162,7 @@ Each takes `--backend`, `--source` and `--data`.
 
 ## Network access
 
-The daemon listens on the local machine only. `--listen 0.0.0.0` opens it to the network.
+The HTTP servers listen on the local machine only. `--listen 0.0.0.0` opens them to the network. `--discovery` answers on every interface whatever `--listen` says, including while the HTTP ports stay on loopback.
 
 > [!WARNING]
 > The stream port has no authentication. Open it only on a network you trust.

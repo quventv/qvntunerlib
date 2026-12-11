@@ -106,20 +106,22 @@ struct TimeReceiver final : application::TimeObserver {
     }
 };
 struct qvn_td_stream {
-    std::unique_ptr<application::MultiplexStream> value;
     adapters::BoundedDiagnostic<256> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
     std::shared_ptr<TimeReceiver> time;
+    // Declared last: destroyed first, which joins its thread.
+    std::unique_ptr<application::MultiplexStream> value;
 };
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
     adapters::BoundedDiagnostic<256> diagnostic;
 };
 struct qvn_td_event_reader {
-    adapters::TsduckEventReader value;
     adapters::BoundedDiagnostic<256> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
     std::shared_ptr<TimeReceiver> time;
+    // Declared last: destroyed before the receivers.
+    adapters::TsduckEventReader value;
 };
 
 namespace {
@@ -390,7 +392,6 @@ int32_t describe(const std::vector<application::ScannedService>& listed, void* c
     return QVN_TD_OK;
 }
 
-// Details go first, so the receiver holds them.
 /// @brief Replaces the registration held by a handle through the member that names it.
 /// @param handle The handle.
 /// @param receiver The member of the handle that holds the receiver.
@@ -410,6 +411,7 @@ int32_t replace_receiver(Handle* handle, std::shared_ptr<Receiver> Handle::*rece
 void event_to(const application::GuideEvent& event, void* context, qvn_td_event_cb callback, const DetailsReceiver& details)
 {
     const adapters::EventDetailsWire wire;
+    // Details go first, so the receiver holds them.
     if (const auto target = details.current(); target && wire.has_details(event)) {
         wire.write(event, [&](const qvn_td_event_details& described) { target->callback(target->context, &described); });
     }
@@ -592,11 +594,15 @@ qvn_td_stream* QVN_TD_CALL qvn_td_stream_create(qvn_td_text source, uint32_t wai
         else if (source_kind == QVN_TD_SOURCE_DEVICE) { stream = std::make_unique<adapters::TsduckMultiplexStream>(std::move(named),
             std::chrono::milliseconds(wait_ms), std::move(output), bridge_composition.platform); }
         else { return static_cast<qvn_td_stream*>(nullptr); }
-        return new qvn_td_stream{std::move(stream), {}, details, time};
+        return new qvn_td_stream{{}, details, time, std::move(stream)};
     });
 }
 
-void QVN_TD_CALL qvn_td_stream_destroy(qvn_td_stream* handle) { delete handle; }
+void QVN_TD_CALL qvn_td_stream_destroy(qvn_td_stream* handle)
+{
+    qvn_td_stream_stop(handle);
+    delete handle;
+}
 
 int32_t QVN_TD_CALL qvn_td_stream_start(qvn_td_stream* handle, const qvn_td_carrier* value)
 {
@@ -638,9 +644,9 @@ qvn_td_event_reader* QVN_TD_CALL qvn_td_event_reader_create(void* context, qvn_t
         if (!callback) { return static_cast<qvn_td_event_reader*>(nullptr); }
         const auto details = std::make_shared<DetailsReceiver>();
         const auto time = std::make_shared<TimeReceiver>();
-        return new qvn_td_event_reader{adapters::TsduckEventReader([=](application::GuideEvent event) {
+        return new qvn_td_event_reader{{}, details, time, adapters::TsduckEventReader([=](application::GuideEvent event) {
             event_to(event, context, callback, *details);
-        }, *time), {}, details, time};
+        }, *time)};
     });
 }
 

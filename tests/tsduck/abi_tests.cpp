@@ -42,7 +42,7 @@ TEST_CASE("The C ABI rejects invalid arguments and names file errors", "[tsduck]
     qvn_td_tuner_destroy(tuner);
 }
 
-TEST_CASE("Packet decoding crosses the C interface without allocating for the caller", "[tsduck][abi]")
+TEST_CASE("Packets that hold no service read as no signal, and an impossible request is refused", "[tsduck][abi]")
 {
     const std::array<uint8_t, 188> garbage{};
     const auto count = [](void* context, const qvn_td_service*) { ++*static_cast<int*>(context); };
@@ -906,4 +906,63 @@ TEST_CASE("A receiver replaced while the reader runs is never seen half changed"
     CHECK(mismatches == 0);
     CHECK(first_calls + second_calls <= reads);
     qvn_td_event_reader_destroy(reader);
+}
+
+TEST_CASE("Destroying a started stream never calls a receiver that was already freed", "[tsduck][abi][threads]")
+{
+    using namespace std::chrono_literals;
+    const auto path = qvn::testing::ScratchPath("qvn-abi-time-destroy", ".ts").path();
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
+    } cleanup{path};
+    {
+        // Sixteen time tables with running counters loop without a break.
+        std::vector<uint8_t> bytes;
+        for (unsigned at = 0; at < 16; ++at) {
+            std::array<uint8_t, 188> packet{};
+            packet.fill(0xFF);
+            const std::array<uint8_t, 13> table{0x47, 0x40, 0x14, static_cast<uint8_t>(0x10 | at), 0x00, 0x70, 0x70, 0x05, 0xEF, 0xC5, 0x12, 0x00,
+                static_cast<uint8_t>(((at / 10) << 4) | (at % 10))};
+            std::copy(table.begin(), table.end(), packet.begin());
+            bytes.insert(bytes.end(), packet.begin(), packet.end());
+        }
+        std::ofstream file(path, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(file.good());
+    }
+    struct Gate {
+        std::promise<void> entered;
+        std::shared_future<void> released;
+        std::atomic<unsigned> calls{0};
+    };
+    std::promise<void> release;
+    Gate gate{std::promise<void>{}, release.get_future().share()};
+    auto entered = gate.entered.get_future();
+    const auto utf8 = path.u8string();
+    const std::string source(utf8.begin(), utf8.end());
+    const qvn_td_carrier carrier{474000000, 8000000, 0, QVN_TD_TERRESTRIAL, -1, 0, 0};
+    auto* stream = qvn_td_stream_create({source.data(), source.size()}, 100, QVN_TD_SOURCE_RECORDING, nullptr,
+        [](void*, const uint8_t*, uint64_t) noexcept {}, [](void*, const qvn_td_event*) noexcept {}, [](void*, const qvn_td_signal*) noexcept {},
+        [](void*) noexcept {});
+    REQUIRE(stream);
+    REQUIRE(qvn_td_stream_set_details_cb(stream, nullptr, [](void*, const qvn_td_event_details*) noexcept {}) == QVN_TD_OK);
+    REQUIRE(qvn_td_stream_set_time_cb(stream, &gate, [](void* raw, const qvn_td_network_time*) noexcept {
+        auto& gate = *static_cast<Gate*>(raw);
+        if (gate.calls++ == 0) {
+            gate.entered.set_value();
+            static_cast<void>(gate.released.wait_for(5s));
+        }
+    }) == QVN_TD_OK);
+    REQUIRE(qvn_td_stream_start(stream, &carrier) == QVN_TD_OK);
+    REQUIRE(entered.wait_for(2s) == std::future_status::ready);
+
+    // The first table holds the reading thread.
+    auto destroyed = std::async(std::launch::async, [stream] { qvn_td_stream_destroy(stream); });
+    std::this_thread::sleep_for(200ms);
+    release.set_value();
+
+    REQUIRE(destroyed.wait_for(5s) == std::future_status::ready);
+    destroyed.get();
+    CHECK(gate.calls >= 1);
 }

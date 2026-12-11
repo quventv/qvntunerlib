@@ -12,6 +12,7 @@ discovery=false
 ```
 
 - Command-line values override file values; a command-line carrier list or recording replaces the configured source. `--no-discovery`, `--no-verbose` and `--no-satip` turn off configured flags.
+- `discovery=true` answers HDHomeRun discovery on every interface of the machine, whatever `listen` says; the HTTP frontends keep the address of `listen`.
 - Invalid entries are refused with their line and a fixed diagnostic; inaccessible files are refused without echoing their paths. Effective options satisfy the command-line constraints.
 - Credentials remain in the environment.
 

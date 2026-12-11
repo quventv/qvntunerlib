@@ -1,3 +1,4 @@
+#include "adapters/tsduck/channel_numbers.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
@@ -12,15 +13,21 @@
 #endif
 #include "application/multiplex_key.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "tsBinaryTable.h"
+#include "tsDescriptor.h"
 #include "tsDuckContext.h"
 #include "tsNIT.h"
 #include "tsPAT.h"
@@ -132,7 +139,9 @@ void announce(ts::DuckContext& duck, ts::NIT& nit, uint16_t stream, uint8_t pipe
 
 class EmulatedTuner final {
 public:
-    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true)
+    using Amend = std::function<void(ts::DuckContext&, ts::PAT&, ts::SDT&, ts::NIT&)>;
+
+    explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true, const Amend& amend = {})
         : base_(qvn::testing::ScratchPath("qvn-t2").path()),
           xml_(base_), recording_(base_)
     {
@@ -146,6 +155,7 @@ public:
         ts::NIT nit(true, 1, true, 1);
         announce(duck, nit, 10, 0, 546000000);
         if (multiple) { announce(duck, nit, 11, 1, 546000000); }
+        if (amend) { amend(duck, pat, sdt, nit); }
         {
             std::ofstream file(recording_, std::ios::binary);
             append(file, duck, pat, 0);
@@ -461,4 +471,70 @@ TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "
         CHECK(result);
         stream.stop();
     }
+}
+
+namespace {
+
+/// @brief Adds descriptor 0x83 under a private data specifier to the transport 10 of a network.
+void number_services(ts::NIT& nit, std::uint8_t specifier, const std::vector<std::uint8_t>& entries)
+{
+    auto& descriptors = nit.transports[ts::TransportStreamId(10, 1)].descs;
+    const std::array<std::uint8_t, 4> data{0x00, 0x00, 0x00, specifier};
+    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x5F), data.data(), data.size()));
+    descriptors.add(ts::Descriptor(static_cast<ts::DID>(0x83), entries.data(), entries.size()));
+}
+
+} // namespace
+
+TEST_CASE("A service the network announces as hidden has no channel number on the tuner, and a visible one keeps its number", "[tsduck][nit][numbering]")
+{
+    const EmulatedTuner emulation(false, false, true, [](ts::DuckContext& duck, ts::PAT& pat, ts::SDT& sdt, ts::NIT& nit) {
+        pat.pmts[2] = 0x101;
+        sdt.services[2].descs.add(duck, ts::ServiceDescriptor(1, u"QVN", u"Visible service"));
+        // Service 1 hidden as 5, service 2 visible as 7.
+        number_services(nit, 0x28, {0x00, 0x01, 0x7C, 0x05, 0x00, 0x02, 0xFC, 0x07});
+    });
+    TestPlatform platform;
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value);
+    REQUIRE(tuner.tune(requested, nullptr));
+
+    const auto services = tuner.read_services();
+
+    REQUIRE(services);
+    const auto find = [&](std::uint16_t id) {
+        return std::ranges::find_if(*services, [id](const application::ScannedService& each) { return each.service.value() == id; });
+    };
+    const auto hidden = find(1);
+    const auto visible = find(2);
+    REQUIRE(hidden != services->end());
+    REQUIRE(visible != services->end());
+    CHECK_FALSE(hidden->lcn.has_value());
+    REQUIRE(visible->lcn.has_value());
+    CHECK(visible->lcn->value() == 7);
+}
+
+TEST_CASE("A network numbers a service by a visible entry under a known specifier and never by a hidden or foreign one", "[tsduck][nit][numbering]")
+{
+    ts::DuckContext duck;
+    ts::NIT table(true, 1, true, 1);
+    number_services(table, 0x28, {0x00, 0x01, 0x7C, 0x05, 0x00, 0x02, 0xFC, 0x07, 0x00, 0x03, 0x7C, 0x08, 0x00, 0x03, 0xFC, 0x09});
+    number_services(table, 0x99, {0x00, 0x04, 0xFC, 0x0A});
+    adapters::ChannelNumbers numbers;
+    REQUIRE_FALSE(numbers.seen());
+
+    numbers.read(ts::NIT(duck, ts::BinaryTable()));
+    CHECK_FALSE(numbers.seen());
+    numbers.read(table);
+
+    CHECK(numbers.seen());
+    CHECK_FALSE(numbers.number_of(1, 10, 1));
+    CHECK(numbers.hidden(1, 10, 1));
+    CHECK(numbers.number_of(1, 10, 2) == 7);
+    CHECK_FALSE(numbers.hidden(1, 10, 2));
+    CHECK(numbers.number_of(1, 10, 3) == 9);
+    CHECK_FALSE(numbers.hidden(1, 10, 3));
+    CHECK_FALSE(numbers.number_of(1, 10, 4));
+    CHECK_FALSE(numbers.hidden(1, 10, 4));
+    CHECK_FALSE(numbers.number_of(2, 10, 2));
+    CHECK_FALSE(numbers.hidden(1, 11, 1));
 }
