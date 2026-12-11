@@ -17,6 +17,7 @@
 #include "application/multiplex_sharing.hpp"
 #include "application/multiplex_streams.hpp"
 #include "application/reception.hpp"
+#include "application/recording_book.hpp"
 #include "application/recording_leases.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/stream_observer.hpp"
@@ -88,8 +89,7 @@ private:
     class Reception;
     class Notices;
     class Stream;
-    struct Recording;
-    using Recordings = std::map<std::string, std::shared_ptr<Recording>, std::less<>>;
+    using Recording = RecordingBook::Entry;
 
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
@@ -98,8 +98,7 @@ private:
     /// @brief Names how a lease came to an end.
     enum class LeaseEnd { released, expired };
 
-    [[nodiscard]] Recordings::iterator find_recording(std::string_view id);
-    void release_recording(Recordings::iterator recording, LeaseEnd end, Notices& notices);
+    void release_recording(RecordingBook::Iterator recording, LeaseEnd end, Notices& notices);
     void remember_counts(std::size_t tuner, const StreamCounts& counts);
     [[nodiscard]] std::optional<Clock::time_point> read_clock() const noexcept;
     void expire(std::optional<Clock::time_point> now, Notices& notices);
@@ -119,7 +118,7 @@ private:
     std::vector<StreamCounts> last_counts_;
     StreamObserver* observer_ = nullptr;
     std::shared_ptr<Diagnostics> diagnostics_;
-    Recordings recordings_;
+    RecordingBook recordings_;
     std::jthread reaper_;
 };
 

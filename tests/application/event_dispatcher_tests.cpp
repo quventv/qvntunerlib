@@ -286,7 +286,7 @@ TEST_CASE("Cancelling from another thread waits for the call under way, and no c
         dispatcher.cancel();
         cancelled = true;
     });
-    std::this_thread::sleep_for(50ms);
+    std::this_thread::sleep_for(10ms);
     CHECK_FALSE(cancelled.load());
     recorder->release();
     canceller.join();

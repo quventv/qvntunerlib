@@ -321,7 +321,7 @@ std::vector<std::optional<SignalReading>> Session::signal() const
     readings.reserve(state_->signal.tuners());
     for (std::size_t tuner = 0; tuner < state_->signal.tuners(); ++tuner) {
         readings.push_back(boundary.falling_back("signal reading", std::optional<SignalReading>{},
-            [&] { return ValueMapping().of(tuner, state_->probed.read(tuner)); }));
+            [&] { return ValueMapping().of(tuner, state_->observation.probed.read(tuner)); }));
     }
     return readings;
 }
@@ -329,13 +329,13 @@ std::vector<std::optional<SignalReading>> Session::signal() const
 std::expected<std::vector<Device>, Error> Session::devices() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return state_->device_list();
+    return state_->observation.devices();
 }
 
 std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
 {
     QVN_EXPECTS(state_ != nullptr);
-    auto located = state_->directory.locate(ordinal);
+    auto located = state_->observation.directory.locate(ordinal);
     if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
@@ -354,7 +354,7 @@ std::expected<Passport, Error> Session::passport(std::size_t ordinal) const
 std::expected<std::string, Error> Session::passport_document(std::size_t ordinal) const
 {
     QVN_EXPECTS(state_ != nullptr);
-    const auto located = state_->directory.locate(ordinal);
+    const auto located = state_->observation.directory.locate(ordinal);
     if (!located) { return std::unexpected(ErrorMapping().of(located.error())); }
     const auto* probe = state_->probe.get();
     if (probe == nullptr) { return std::unexpected(Error::passport_unavailable); }
@@ -391,7 +391,7 @@ Health Session::health() const
 std::vector<TunerOccupancy> Session::tuners() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return state_->tuner_list();
+    return state_->observation.tuners();
 }
 
 std::expected<std::size_t, Error> Session::start_probe(const CarrierSpec& carrier)
@@ -400,7 +400,7 @@ std::expected<std::size_t, Error> Session::start_probe(const CarrierSpec& carrie
     return FaultBoundary(*state_->diagnostics).refusing("signal probe start", Error::tuner_failed, [&]() -> std::expected<std::size_t, Error> {
         const auto grammar = qvn::application::CarrierGrammar::parse(carrier.text());
         if (!grammar) { return std::unexpected(Error::invalid_carrier); }
-        const auto started = state_->probes.start(grammar->multiplex());
+        const auto started = state_->observation.probes.start(grammar->multiplex());
         if (started) { return *started; }
         switch (started.error()) {
         case qvn::application::SignalProbe::Refusal::tuner_busy: return std::unexpected(Error::tuner_busy);
@@ -414,7 +414,7 @@ void Session::stop_probe()
 {
     QVN_EXPECTS(state_ != nullptr);
     // The call is noexcept.
-    state_->probes.stop();
+    state_->observation.probes.stop();
 }
 
 std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink> sink, EventKinds kinds)
@@ -426,7 +426,7 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
             const auto kind = kind_of(event.body);
             return !kind || kinds.contains(*kind);
         };
-        auto made = state_->event_bus.subscribe(std::move(sink), std::move(filter));
+        auto made = state_->observation.event_bus.subscribe(std::move(sink), std::move(filter));
         if (!made) {
             switch (made.error()) {
             case qvn::application::SubscribeRefusal::full:
@@ -435,7 +435,7 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
             }
             std::unreachable();
         }
-        state_->watcher.wake();
+        state_->observation.watcher.wake();
         return SessionAccess().subscription_of(std::move(*made));
     });
 }

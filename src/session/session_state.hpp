@@ -41,6 +41,7 @@
 #include "session/lineup_restore.hpp"
 #include "session/roles.hpp"
 #include "session/scan_pause.hpp"
+#include "session/session_observation.hpp"
 #include "session/session_dependencies.hpp"
 #include "session/stream_registry.hpp"
 #include "session/stream_relay.hpp"
@@ -54,10 +55,6 @@ struct qvntuner::Session::State {
     static constexpr std::size_t viewer_backlog_bytes = std::size_t{8} * 1024 * 1024;
     /// @brief How long a scan waits before it asks a busy tuner again.
     static constexpr std::chrono::seconds busy_wait{4};
-    /// @brief The most subscriptions to events a session serves at once.
-    static constexpr std::size_t subscription_limit = 64;
-    /// @brief The events the queue of a subscription holds before it overflows.
-    static constexpr std::size_t subscription_queue = 64;
 
     /// @brief Composes the session.
     /// @param dependencies What it is made from; every required member must be set.
@@ -107,14 +104,6 @@ struct qvntuner::Session::State {
     /// @return Nothing once under way, or the reason it did not start.
     [[nodiscard]] std::expected<void, Error> start_guide_refresh();
 
-    /// @brief Lists the devices with their positions, states and connections, merging what the machine lists now into the roster.
-    /// @return The devices, or the reason the machine could not be asked.
-    [[nodiscard]] std::expected<std::vector<qvntuner::Device>, Error> device_list();
-
-    /// @brief Reads what holds each tuner.
-    /// @return One entry for each tuner.
-    [[nodiscard]] std::vector<qvntuner::TunerOccupancy> tuner_list() const;
-
     /// @brief Reads the session at one instant, for the events.
     /// @param depth Whether to ask the machine for its devices.
     /// @return The snapshot.
@@ -143,31 +132,25 @@ struct qvntuner::Session::State {
     qvn::application::NetworkClock network{*wall, *diagnostics};
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
-    qvn::application::DeviceDirectory directory{*inventory, sharing, signal};
-    qvn::session::SessionEventBus event_bus{diagnostics, subscription_limit, subscription_queue};
-    qvn::session::StreamRelay relay{event_bus, directory};
     qvn::application::LineupGuide guide;
     qvn::application::ChannelNumbering numbering;
     qvn::session::ScanPause pause{busy_wait, *clock};
     qvn::application::ScanUseCase rescan;
     qvn::application::ScanJob scans;
     qvn::application::TunedChannelStreams streams;
-    qvn::application::TunerUsageReader usage{sharing, streams, directory};
-    qvn::application::SignalProbe probes{sharing, *receptions, signal, *diagnostics, *clock};
     // Unmade before the streams its sessions hold.
     qvn::application::teletext::LineupTeletextPids teletext_pids{lineup};
     qvn::application::teletext::TeletextReportLog teletext_reports{*diagnostics};
     qvn::application::teletext::TeletextSessions teletext;
     // Ended first, since a subscription holds a session.
     qvn::session::TeletextSubscriptions teletext_subscriptions;
-    qvn::application::ProbedReadings probed{signal, probes};
     // Unmade before the reception, the sharing and the store.
     qvn::application::LineupCarriers carriers{lineup};
     qvn::application::SharingGuideTuners guide_tuners{sharing};
     qvn::application::GuideRefreshJob guide_refresh;
     std::function<std::uint64_t()> log_failures;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
+    // What the session shows of itself; made after the streams and the scans it reads, and stopped before them.
+    qvn::session::SessionObservation observation;
     qvn::session::Roles roles;
-    // Declared last: stopped before the members it reads.
-    qvn::session::ActivityWatcher watcher;
 };

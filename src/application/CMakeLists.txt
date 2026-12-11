@@ -28,6 +28,7 @@ add_library(qvn_application STATIC
     multiplex_sharing.cpp
     network_clock.cpp
     packet_fan_out.cpp
+    recording_book.cpp
     plan_options.cpp
     programme_map.cpp
     psi_section_reader.cpp
