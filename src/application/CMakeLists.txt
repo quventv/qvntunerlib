@@ -28,6 +28,8 @@ add_library(qvn_application STATIC
     network_clock.cpp
     packet_fan_out.cpp
     plan_options.cpp
+    programme_map.cpp
+    psi_section_reader.cpp
     scan_job.cpp
     scan_use_case.cpp
     sharing_guide_tuners.cpp

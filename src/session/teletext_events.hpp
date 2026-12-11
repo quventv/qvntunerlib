@@ -52,11 +52,8 @@ struct TeletextEventPolicy {
 
 static_assert(application::EventPolicy<TeletextEventPolicy, qvntuner::TeletextEvent>);
 
-/// @brief The dispatcher of the events of one subscription to teletext.
-using TeletextDispatcher = application::EventDispatcher<qvntuner::TeletextEvent, TeletextEventPolicy>;
-
 /// @brief Hands the events of a subscription to the sink the caller gave, and puts into the last one the reason the subscription ended for.
-class TeletextReceiver final : public application::EventReceiver<qvntuner::TeletextEvent> {
+class TeletextReceiver final {
 public:
     /// @brief Wraps a sink.
     /// @param sink The sink; not null.
@@ -66,8 +63,9 @@ public:
     {
     }
 
-    /// @inheritdoc
-    void deliver(const qvntuner::TeletextEvent& event) noexcept override;
+    /// @brief Hands an event to the sink, and writes the reason the subscription ended for into the last one.
+    /// @param event The event, valid during the call only.
+    void deliver(const qvntuner::TeletextEvent& event) noexcept;
 
     /// @brief Tells whether the calling thread is the one that is delivering an event now.
     /// @return True from inside the sink.
@@ -78,6 +76,9 @@ private:
     std::shared_ptr<const std::atomic<qvntuner::TeletextEndReason>> reason_;
     std::atomic<std::thread::id> delivering_{};
 };
+
+/// @brief The dispatcher of the events of one subscription to teletext.
+using TeletextDispatcher = application::EventDispatcher<qvntuner::TeletextEvent, TeletextEventPolicy, TeletextReceiver>;
 
 /// @brief Follows the teletext of one channel for a sink: reads the cache of its session on a thread of its own and queues what it finds for the
 /// thread that delivers.

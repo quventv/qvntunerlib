@@ -49,8 +49,6 @@ struct ProbePolicy {
 static_assert(EventPolicy<ProbePolicy, Probe>);
 
 using ProbeQueue = EventQueue<Probe, ProbePolicy>;
-using ProbeDispatcher = EventDispatcher<Probe, ProbePolicy>;
-using ProbeBus = EventBus<Probe, ProbePolicy>;
 
 Probe progress(int subject, int value) { return Probe{0, Probe::Kind::progress, subject, value, 0}; }
 Probe fact(int value) { return Probe{0, Probe::Kind::fact, 0, value, 0}; }
@@ -63,9 +61,9 @@ std::vector<Probe> drain(ProbeQueue& queue)
 }
 
 // Records what it is given; a case can hold the call.
-class Recorder final : public EventReceiver<Probe> {
+class Recorder final {
 public:
-    void deliver(const Probe& event) noexcept override
+    void deliver(const Probe& event) noexcept
     {
         std::function<void(const Probe&)> hook;
         {
@@ -112,6 +110,9 @@ private:
 std::shared_ptr<Diagnostics> quiet() { return std::make_shared<SilentDiagnostics>(); }
 
 } // namespace
+
+using ProbeDispatcher = EventDispatcher<Probe, ProbePolicy, Recorder>;
+using ProbeBus = EventBus<Probe, ProbePolicy, Recorder>;
 
 TEST_CASE("A newer progress event replaces the pending one of its subject and goes to the end", "[events][queue]")
 {

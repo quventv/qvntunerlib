@@ -140,20 +140,6 @@ struct SessionEventPolicy {
 static_assert(application::EventPolicy<SessionEventPolicy, qvntuner::Event>);
 
 /// @brief The bus the events of a session go through.
-using SessionEventBus = application::EventBus<qvntuner::Event, SessionEventPolicy>;
-
-/// @brief Hands the events of a subscription to the sink the caller gave.
-class SinkReceiver final : public application::EventReceiver<qvntuner::Event> {
-public:
-    /// @brief Wraps a sink.
-    /// @param sink The sink; not null.
-    explicit SinkReceiver(std::shared_ptr<qvntuner::EventSink> sink) noexcept : sink_(std::move(sink)) {}
-
-    /// @inheritdoc
-    void deliver(const qvntuner::Event& event) noexcept override { sink_->deliver(event); }
-
-private:
-    std::shared_ptr<qvntuner::EventSink> sink_;
-};
+using SessionEventBus = application::EventBus<qvntuner::Event, SessionEventPolicy, qvntuner::EventSink>;
 
 } // namespace qvn::session

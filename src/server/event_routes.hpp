@@ -19,7 +19,7 @@ namespace qvn::server {
 /// @brief Hands the events of a subscription to the thread of a request one at a time.
 /// @details The dispatcher calls `deliver` from its own thread and the request thread calls `take`. `deliver` waits while the last event
 /// is not taken, so a client that reads slowly holds back its own subscription, whose queue keeps what waits and tells how much it lost.
-class EventHandoff final : public application::EventReceiver<qvntuner::Event> {
+class EventHandoff final : public qvntuner::EventSink {
 public:
     /// @inheritdoc
     void deliver(const qvntuner::Event& event) noexcept override;

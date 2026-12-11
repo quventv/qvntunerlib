@@ -19,32 +19,17 @@
 
 namespace qvn::application {
 
-/// @brief Receives the events of one subscription.
-/// @details A receiver is called from the thread of the dispatcher that serves it, never from two threads at once for one
-/// subscription. It may call back into the library and may cancel its own subscription.
+/// @brief Names what a dispatcher needs of the thing that receives its events: a `deliver` that takes an event and never throws.
+/// @details The receiver is a template parameter, not a base class the library defines, so the public `Sink<TEvent>` of the interface
+/// can be the receiver as it stands: this layer never names a public header, and the interface does not repeat an abstract class that
+/// is already written here. A receiver is called from the thread of the dispatcher that serves it, never from two threads at once for
+/// one subscription; it may call back into the library and may cancel its own subscription.
+/// @tparam TReceiver The receiver.
 /// @tparam TEvent The type of event.
-template <class TEvent>
-class EventReceiver {
-public:
-    /// @brief Destroys the receiver.
-    virtual ~EventReceiver() = default;
-
-    /// @brief Receives one event.
-    /// @param event The event, valid during the call only.
-    virtual void deliver(const TEvent& event) noexcept = 0;
-
-protected:
-    /// @brief Only a derived class makes a receiver.
-    EventReceiver() = default;
-    /// @brief Makes a receiver as a copy of another, for a derived class.
-    /// @param other The receiver to copy.
-    EventReceiver(const EventReceiver& other) = default;
-    /// @brief Copies another receiver into this one, for a derived class.
-    /// @param other The receiver to copy.
-    /// @return This receiver.
-    EventReceiver& operator=(const EventReceiver& other) = default;
+template <class TReceiver, class TEvent>
+concept EventReceiver = requires(TReceiver& receiver, const TEvent& event) {
+    { receiver.deliver(event) } noexcept;
 };
-
 /// @brief Names what a kind of event needs to know of its values to be queued: which pending value a newer one replaces, how the
 /// numbering is written into a value, and the two values the queue makes itself.
 /// @tparam Policy The class that states it.
@@ -190,11 +175,12 @@ protected:
 /// the thread, which cannot join itself, is detached and ends once the call under way returns. The receiver is called with no lock held.
 /// @tparam TEvent The type of event.
 /// @tparam Policy The rules of the kind of event.
-template <class TEvent, EventPolicy<TEvent> Policy>
+/// @tparam TReceiver The receiver of the events.
+template <class TEvent, EventPolicy<TEvent> Policy, EventReceiver<TEvent> TReceiver>
 class EventDispatcher final : public Subscribed {
 public:
     /// @brief The receiver of the events.
-    using Receiver = EventReceiver<TEvent>;
+    using Receiver = TReceiver;
 
     /// @brief Starts the thread that delivers.
     /// @param receiver Where the events go; it is held until the subscription ends. A null receiver makes a subscription that is not active.
@@ -358,11 +344,12 @@ enum class SubscribeRefusal {
 /// under either.
 /// @tparam TEvent The type of event.
 /// @tparam Policy The rules of the kind of event.
-template <class TEvent, EventPolicy<TEvent> Policy>
+/// @tparam TReceiver The receiver of the events.
+template <class TEvent, EventPolicy<TEvent> Policy, EventReceiver<TEvent> TReceiver>
 class EventBus {
 public:
     /// @brief The dispatcher of one subscription.
-    using Dispatcher = EventDispatcher<TEvent, Policy>;
+    using Dispatcher = EventDispatcher<TEvent, Policy, TReceiver>;
     /// @brief The receiver of the events.
     using Receiver = typename Dispatcher::Receiver;
     /// @brief Tells whether an event goes to a subscription; it is called with the lock of the bus held, so it only reads the event.

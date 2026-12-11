@@ -60,6 +60,16 @@ struct ComponentPick {
     [[nodiscard]] friend bool operator==(const ComponentPick&, const ComponentPick&) = default;
 };
 
+/// @brief What a pick looks at in a component: its class, its language and its packet identifier.
+struct ComponentFacts {
+    /// @brief The class.
+    ComponentClass kind = ComponentClass::data;
+    /// @brief The language, or empty when the component declares none; it is read, never kept.
+    std::string_view language{};
+    /// @brief The packet identifier.
+    std::uint16_t pid = 0;
+};
+
 /// @brief One component the programme map of a service names.
 struct ListedComponent {
     /// @brief The packet identifier.
@@ -72,6 +82,10 @@ struct ListedComponent {
     std::string language;
     /// @brief The descriptors of the entry, as the map carries them.
     std::vector<std::uint8_t> descriptors;
+
+    /// @brief Gets what a pick looks at.
+    /// @return The facts, which borrow the language of this component.
+    [[nodiscard]] ComponentFacts facts() const noexcept { return ComponentFacts{kind, language, pid}; }
 };
 
 /// @brief Tells which components of a service a stream carries: all of them, or the ones some picks match.
@@ -109,7 +123,7 @@ public:
     /// @brief Tells whether a component is picked.
     /// @param component The component.
     /// @return True when the list picks every component or one pick matches by class, language and identifier.
-    [[nodiscard]] bool matches(const ListedComponent& component) const;
+    [[nodiscard]] bool matches(const ComponentFacts& component) const noexcept;
 
     /// @brief Gets the canonical text, which `parse` reads back; empty for the list that picks every component.
     /// @return The text.

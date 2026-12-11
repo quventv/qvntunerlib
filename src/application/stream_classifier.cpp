@@ -21,7 +21,7 @@ struct TagEntry {
     ComponentClass kind;
 };
 
-constexpr std::array<TypeEntry, 12> types{{
+constexpr std::array<TypeEntry, 21> types{{
     {0x01, ComponentClass::video, false},
     {0x02, ComponentClass::video, false},
     {0x03, ComponentClass::audio, false},
@@ -31,8 +31,17 @@ constexpr std::array<TypeEntry, 12> types{{
     {0x10, ComponentClass::video, false},
     {0x11, ComponentClass::audio, false},
     {0x1B, ComponentClass::video, false},
+    {0x1C, ComponentClass::audio, false},
+    {0x20, ComponentClass::video, false},
+    {0x21, ComponentClass::video, false},
     {0x24, ComponentClass::video, false},
+    {0x32, ComponentClass::video, false},
+    {0x33, ComponentClass::video, false},
+    {0x42, ComponentClass::video, false},
     {0x81, ComponentClass::audio, false},
+    {0x82, ComponentClass::audio, false},
+    {0x85, ComponentClass::audio, false},
+    {0x86, ComponentClass::audio, false},
     {0x87, ComponentClass::audio, false},
 }};
 

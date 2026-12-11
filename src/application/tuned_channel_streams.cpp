@@ -89,8 +89,43 @@ struct TunedChannelStreams::Recording {
     std::atomic<bool> released = false;
 };
 
-class TunedChannelStreams::Stream final : public ChannelStream {
+/// @brief Collects what the observer is told while the lock of the opener is held, and tells it when the collector goes out of scope.
+/// @details A collector is declared before the lock of the function that uses it, so the observer is called after the lock is released
+/// and may call the library.
+class TunedChannelStreams::Notices final {
 public:
+    explicit Notices(StreamObserver* observer) noexcept : observer_(observer) {}
+    Notices(const Notices&) = delete;
+    Notices& operator=(const Notices&) = delete;
+    ~Notices() { flush(); }
+
+    void lease_taken(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_taken(lease); }); }
+    void lease_released(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_released(lease); }); }
+    void lease_expired(RecordingLease lease) { add([lease = std::move(lease)](StreamObserver& observer) { observer.lease_expired(lease); }); }
+    void reception_started(std::size_t tuner) { add([tuner](StreamObserver& observer) { observer.reception_started(tuner); }); }
+    void reception_failed(std::size_t tuner, TunerError error) { add([tuner, error](StreamObserver& observer) { observer.reception_failed(tuner, error); }); }
+
+    /// @brief Tells the observer what was collected, in order, and forgets it.
+    void flush() noexcept
+    {
+        auto pending = std::move(pending_);
+        pending_.clear();
+        if (observer_ == nullptr) { return; }
+        for (const auto& notice : pending) { notice(*observer_); }
+    }
+
+private:
+    template <class Notice>
+    void add(Notice notice)
+    {
+        if (observer_ != nullptr) { pending_.emplace_back(std::move(notice)); }
+    }
+
+    StreamObserver* observer_;
+    std::vector<std::function<void(StreamObserver&)>> pending_;
+};
+
+class TunedChannelStreams::Stream final : public ChannelStream {public:
     using Claim = std::variant<Lease<ViewerClaim>, std::shared_ptr<Recording>>;
 
     Stream(TunedChannelStreams& owner, Claim claim, std::shared_ptr<Reception> reception, std::unique_ptr<ServiceFilter> filter,
@@ -217,14 +252,15 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
 
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
-    expire(read_clock());
+    expire(read_clock(), notices);
     auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(*channel->carrier));
     if (!lease) {
         return std::unexpected(ChannelOpenError::tuner_busy);
     }
 
-    auto reception = receive(*channel->carrier, lease->tuner());
+    auto reception = receive(*channel->carrier, lease->tuner(), notices);
     if (!reception) {
         return std::unexpected(reception.error());
     }
@@ -239,14 +275,15 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
 
 std::expected<MultiplexView, ChannelOpenError> TunedChannelStreams::open_multiplex(const domain::Multiplex& multiplex)
 {
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
-    expire(read_clock());
+    expire(read_clock(), notices);
     auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(multiplex));
     if (!lease) {
         return std::unexpected(ChannelOpenError::tuner_busy);
     }
     const auto tuner = lease->tuner();
-    auto reception = receive(multiplex, tuner);
+    auto reception = receive(multiplex, tuner, notices);
     if (!reception) {
         return std::unexpected(reception.error());
     }
@@ -259,9 +296,10 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
     if (!channel) {
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
     const auto now = read_clock();
-    expire(now);
+    expire(now, notices);
     if (!now) { return std::unexpected(ChannelOpenError::failed); }
     const auto bits = ids_.next();
     if (!bits) {
@@ -282,27 +320,29 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
     auto recording = std::make_shared<Recording>(info, *channel, std::move(*lease), expires_after(*now));
     recordings_.emplace(info.id, std::move(recording));
     wake();
-    if (observer_ != nullptr) { observer_->lease_taken(info); }
+    notices.lease_taken(info);
     return info;
 }
 
 std::expected<void, ChannelOpenError> TunedChannelStreams::release(std::string_view id)
 {
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
-    expire(read_clock());
+    expire(read_clock(), notices);
     const auto found = find_recording(id);
     if (found == recordings_.end()) {
         return std::unexpected(ChannelOpenError::lease_unknown);
     }
-    release_recording(found, LeaseEnd::released);
+    release_recording(found, LeaseEnd::released, notices);
     wake();
     return {};
 }
 
 std::vector<RecordingLease> TunedChannelStreams::list()
 {
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
-    expire(read_clock());
+    expire(read_clock(), notices);
     std::vector<RecordingLease> result;
     result.reserve(recordings_.size());
     for (const auto& [id, recording] : recordings_) {
@@ -319,8 +359,9 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open_selected(std::uint32_t number, std::string_view id,
     const ComponentPicks& picks)
 {
+    Notices notices(observer_);
     const std::scoped_lock lock(mutex_);
-    expire(read_clock());
+    expire(read_clock(), notices);
     const auto found = find_recording(id);
     if (found == recordings_.end()) {
         return std::unexpected(ChannelOpenError::lease_unknown);
@@ -329,7 +370,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (recording->info.channel != number) {
         return std::unexpected(ChannelOpenError::lease_channel_mismatch);
     }
-    auto reception = receive(*recording->channel.carrier, recording->info.tuner);
+    auto reception = receive(*recording->channel.carrier, recording->info.tuner, notices);
     if (!reception) {
         return std::unexpected(reception.error());
     }
@@ -346,7 +387,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
 }
 
 std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError> TunedChannelStreams::receive(const domain::Multiplex& multiplex,
-    std::size_t tuner)
+    std::size_t tuner, Notices& notices)
 {
     const auto key = MultiplexKeyReader().read(multiplex);
     stop_previous(tuner, key);
@@ -363,11 +404,11 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     reception->stream = factory_.stream(tuner, reception->packets);
     if (!reception->stream) { return std::unexpected(ChannelOpenError::failed); }
     if (const auto started = reception->stream->start(multiplex); !started) {
-        if (observer_ != nullptr) { observer_->reception_failed(tuner, started.error()); }
+        notices.reception_failed(tuner, started.error());
         return std::unexpected(refusal_of(started.error()));
     }
     receptions_[tuner] = reception;
-    if (observer_ != nullptr) { observer_->reception_started(tuner); }
+    notices.reception_started(tuner);
     return reception;
 }
 
@@ -434,7 +475,7 @@ TunedChannelStreams::Recordings::iterator TunedChannelStreams::find_recording(st
     return found;
 }
 
-void TunedChannelStreams::release_recording(Recordings::iterator found, LeaseEnd end)
+void TunedChannelStreams::release_recording(Recordings::iterator found, LeaseEnd end, Notices& notices)
 {
     auto recording = found->second;
     recording->released.store(true);
@@ -443,11 +484,10 @@ void TunedChannelStreams::release_recording(Recordings::iterator found, LeaseEnd
     if (sharing_.last(*recording->lease)) { stop_reception(tuner); }
     recording->lease.reset();
     recordings_.erase(found);
-    if (observer_ == nullptr) { return; }
     if (end == LeaseEnd::released) {
-        observer_->lease_released(recording->info);
+        notices.lease_released(recording->info);
     } else {
-        observer_->lease_expired(recording->info);
+        notices.lease_expired(recording->info);
     }
 }
 
@@ -457,12 +497,12 @@ std::optional<TunedChannelStreams::Clock::time_point> TunedChannelStreams::read_
     catch (...) { return std::nullopt; }
 }
 
-void TunedChannelStreams::expire(std::optional<Clock::time_point> now)
+void TunedChannelStreams::expire(std::optional<Clock::time_point> now, Notices& notices)
 {
     for (auto at = recordings_.begin(); at != recordings_.end();) {
         const auto current = at++;
         if (current->second->active_streams == 0 && (!now || current->second->deadline <= *now)) {
-            release_recording(current, LeaseEnd::expired);
+            release_recording(current, LeaseEnd::expired, notices);
         }
     }
 }
@@ -477,14 +517,18 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
 {
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
+        Notices notices(observer_);
         const auto now = read_clock();
-        expire(now);
+        expire(now, notices);
         std::optional<Clock::time_point> earliest;
         for (const auto& [id, recording] : recordings_) {
             if (recording->active_streams == 0 && (!earliest || recording->deadline < *earliest)) {
                 earliest = recording->deadline;
             }
         }
+        lock.unlock();
+        notices.flush();
+        lock.lock();
         const auto generation = generation_;
         const auto changed = [&] { return generation_ != generation; };
         if (earliest && now) {
