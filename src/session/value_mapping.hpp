@@ -188,8 +188,6 @@ public:
     /// @param end The end.
     /// @return The public end.
     [[nodiscard]] qvntuner::StreamEnd of(application::StreamEnd end) const noexcept;
-
-
 };
 
 } // namespace qvn::session

@@ -56,7 +56,7 @@ public:
     [[nodiscard]] std::expected<qvntuner::Session, qvntuner::Error> open(const qvntuner::Options& options) const;
 
     /// @brief Opens a session with the log, the plans and the tables a host holds, in place of the ones the options make.
-    /// @param options What the session is made from; `log`, `plan` and `plan_table` are not read.
+    /// @param options What the session is made from; `log` and `plan_table` are not read, and `plan` is read only when the parts hold no carrier plan.
     /// @param parts What the host brings.
     /// @return The session, or the refusal of the options, of the catalogue or of the assembly.
     /// @pre The logger, the counter and the plan table of the parts are not null.

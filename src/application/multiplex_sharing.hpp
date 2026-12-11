@@ -138,6 +138,8 @@ public:
     MultiplexSharing(std::size_t tuners, std::chrono::milliseconds scan_release_wait);
 
     /// @brief Leases a share of a tuner locked, or to be locked, to a multiplex.
+    /// @details When every tuner is held, a viewer may take one from a guide refresh and a recording from a refresh or a scan: the holder
+    /// is revoked and the call waits at most `scan_release_wait` for it to close.
     /// @tparam Claim The purpose of the lease.
     /// @param multiplex The multiplex to read.
     /// @return The lease, or `LeaseError::tuner_busy` when no tuner is free or may be taken.
@@ -204,15 +206,23 @@ private:
     template <LeaseClaim Claim>
     friend class Lease;
 
+    /// @brief One holder of a tuner: its share and what it holds the tuner for.
     struct Holder {
+        /// @brief The share the holder keeps.
         std::shared_ptr<TunerShare> share;
+        /// @brief What the share was taken for.
         Requester requester;
     };
 
+    /// @brief The state of one tuner.
     struct Slot {
+        /// @brief The multiplex the tuner is locked to, or nothing while it is free or reserved whole.
         std::optional<MultiplexKey> multiplex;
+        /// @brief The shares that hold the tuner.
         std::vector<Holder> holders;
+        /// @brief What the whole-tuner reservation is for, or nothing when none holds the tuner.
         std::optional<Requester> reservation;
+        /// @brief Whether the reservation was asked to let go and the slot waits for it to close.
         bool handoff = false;
     };
 
@@ -239,9 +249,22 @@ private:
     /// @return `true` when the reservation was given up in time.
     [[nodiscard]] bool wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot);
 
+    /// @brief Takes a share of a tuner for a multiplex, taking the tuner from another holder when the requester may.
+    /// @details Taking a tuner from a scan or a refresh waits at most `scan_release_wait` for it to close.
+    /// @param multiplex The multiplex to read.
+    /// @param requester What the share is taken for.
+    /// @return The share, or `LeaseError::tuner_busy` when no tuner is free or may be taken, or the holder did not let go in time.
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, Requester requester);
+
+    /// @brief Takes a whole tuner that nobody holds.
+    /// @param purpose What the reservation is for.
+    /// @return The share, or `LeaseError::tuner_busy` when every tuner is held.
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take_whole(Requester purpose);
 
+    /// @brief Releases a whole-tuner lease and tells whether the tuner was taken away from it before.
+    /// @tparam Claim The scan or refresh claim.
+    /// @param lease The lease; one of another sharing or already released is left alone.
+    /// @return True when the share was revoked; otherwise false.
     template <WholeTunerClaim Claim>
     [[nodiscard]] bool release_observing_revocation(Lease<Claim>& lease) noexcept
     {
@@ -253,12 +276,22 @@ private:
         return share->revoked.load();
     }
 
+    /// @brief Determines whether a share is the only holder of its tuner.
+    /// @param share The share.
+    /// @return True when the share is the one holder.
     [[nodiscard]] bool last_holder(const std::shared_ptr<TunerShare>& share) const;
+
+    /// @brief Gives a share back, and frees the tuner when it was the last holder.
+    /// @param share The share.
     void release(const TunerShare& share) noexcept;
 
+    /// @brief Guards the slots.
     mutable std::mutex mutex_;
+    /// @brief Signalled when a tuner is left with no holder.
     std::condition_variable released_;
+    /// @brief The state of each tuner.
     std::vector<Slot> slots_;
+    /// @brief The longest a taker waits for a revoked scan or refresh to close.
     std::chrono::milliseconds scan_release_wait_;
 };
 
@@ -270,4 +303,5 @@ void Lease<Claim>::release() noexcept
         share_.reset();
     }
 }
+
 } // namespace qvn::application

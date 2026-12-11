@@ -12,7 +12,7 @@
 /// - A handle is made by a function that takes the address of a pointer and is destroyed by the function named after it.
 ///   Destroying a null handle does nothing.
 /// - Every function that takes a handle, an address or a text fails with `QVN_STATUS_INVALID_ARGUMENT` when it is given a null
-///   one, and leaves what it was to write untouched or zeroed.
+///   one, and then leaves what it was to write untouched; any other failure writes null to the handle it was to make.
 /// - A text is UTF-8 and ends with a zero byte. A text a function returns is borrowed: it is valid until the handle that gave it
 ///   is destroyed and the library never changes it. A text a caller passes is copied before the function returns.
 /// - A structure starts with its `struct_size`, which the caller sets to the `sizeof` it compiled with. A later version of the
@@ -287,7 +287,7 @@ enum {
 
 /// @brief Why a read of a stream gave no bytes, or that it may give more.
 enum {
-    /// @brief The stream is open; the read gave bytes, or none because nothing arrived and `QVN_STREAM_IDLE` says so.
+    /// @brief The stream is open and the read gave bytes.
     QVN_STREAM_OPEN = 0,
     /// @brief Nothing arrived within the wait; the stream is open and can be read again.
     QVN_STREAM_IDLE = 1,

@@ -421,7 +421,6 @@ qvntuner::PassportNotice ValueMapping::of(application::PassportNotice value) con
     std::unreachable();
 }
 
-
 namespace {
 
 std::optional<qvntuner::Range> range_of(const std::optional<application::ValueRange>& range)
@@ -477,6 +476,7 @@ qvntuner::Passport ValueMapping::of(const application::DevicePassport& passport)
     }
     return mapped;
 }
+
 qvntuner::StreamEnd ValueMapping::of(application::StreamEnd end) const noexcept
 {
     using application::StreamEnd;

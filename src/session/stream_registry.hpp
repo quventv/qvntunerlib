@@ -22,9 +22,7 @@ namespace qvn::session {
 /// The bytes a read took from the stream and did not give out stay for the next read, which makes the packets of the stream
 /// a stream of whole packets of any size of buffer.
 ///
-/// Each byte given out is copied once, from the buffer the stream filled to the buffer of the caller. The copy is there because
-/// the stream fills a buffer of its own, which also holds what does not fit the caller; `copied_bytes` counts the copies so
-/// that a change which removes the copy has a number to show against.
+/// Each byte given out is copied once, from the buffer the stream filled to the buffer of the caller; `copied_bytes` counts the copies.
 class OpenStream final {
 public:
     /// @brief The size of the buffer an allocating read makes: 128 transport packets, enough for what a tuner delivers in a

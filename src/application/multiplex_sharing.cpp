@@ -81,6 +81,7 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
     slot->reservation.reset();
     return share;
 }
+
 std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take_whole(Requester purpose)
 {
     const std::scoped_lock lock(mutex_);

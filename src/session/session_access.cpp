@@ -4,7 +4,6 @@
 #include <string_view>
 #include <utility>
 
-
 #include "session/channel_stream_state.hpp"
 #include "session/error_mapping.hpp"
 #include "session/fault_boundary.hpp"

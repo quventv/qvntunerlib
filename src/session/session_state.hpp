@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-
 #include "application/carrier_plan.hpp"
 #include "application/diagnostics.hpp"
 #include "application/channel_numbering.hpp"

@@ -16,7 +16,7 @@ class RestartedWork final {
 public:
     /// @brief Initializes the runner.
     /// @param diagnostics The sink of the failure lines; it outlives this object.
-    /// @param site The site named in the lines.
+    /// @param site The site named in the lines; the text it views must outlive this object.
     /// @param most_failures The failures in a row that end the work.
     /// @pre `most_failures` is more than zero.
     RestartedWork(Diagnostics& diagnostics, std::string_view site, unsigned most_failures) : diagnostics_(diagnostics), site_(site), most_failures_(most_failures)
@@ -54,9 +54,13 @@ public:
     [[nodiscard]] unsigned failures() const noexcept { return failures_; }
 
 private:
+    /// @brief Takes the lines of the failures.
     Diagnostics& diagnostics_;
+    /// @brief The site the lines name; viewed, not copied.
     std::string_view site_;
+    /// @brief The failures in a row that end the work.
     unsigned most_failures_;
+    /// @brief The failures since the work last worked.
     unsigned failures_ = 0;
 };
 

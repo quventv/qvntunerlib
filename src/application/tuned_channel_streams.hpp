@@ -22,7 +22,9 @@
 namespace qvn::application {
 
 /// @brief Opens channels on shared tuners and holds priority recording claims.
-/// @details It outlives every stream it opened.
+/// @details It outlives every stream it opened. One lock serializes its calls and the closing of its streams, and it is held while a
+/// tuner is leased: a call that takes the tuner from a scan or a guide refresh waits at most the `scan_release_wait` of the sharing for
+/// it to close, and the other calls and the closing of streams wait that long meanwhile.
 class TunedChannelStreams final : public ChannelStreams, public RecordingLeases, public MultiplexStreams {
 public:
     /// @brief The monotonic clock used for expiry of inactive leases.
@@ -46,10 +48,14 @@ public:
     [[nodiscard]] bool available() const noexcept override { return true; }
 
     /// @inheritdoc
+    /// @details Takes a tuner from a guide refresh when none is free, and then waits at most `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) override;
     /// @inheritdoc
+    /// @details Takes a tuner from a guide refresh when none is free, and then waits at most `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<MultiplexView, ChannelOpenError> open_multiplex(const domain::Multiplex& multiplex) override;
     /// @inheritdoc
+    /// @details Takes a tuner from a viewer, a scan or a guide refresh when none is free; from a scan or a refresh it waits at most
+    /// `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<RecordingLease, ChannelOpenError> take(std::uint32_t channel) override;
     /// @inheritdoc
     [[nodiscard]] std::expected<void, ChannelOpenError> release(std::string_view id) override;

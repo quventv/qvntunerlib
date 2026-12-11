@@ -41,6 +41,8 @@ struct ReceivedService {
 enum class ReceivedServiceError { missing_carrier };
 
 /// @brief Converts a numbered occurrence only when it identifies its carrier.
+/// @param service The numbered occurrence.
+/// @return The occurrence with its carrier, or `ReceivedServiceError::missing_carrier` when it names none.
 [[nodiscard]] std::expected<ReceivedService, ReceivedServiceError> received_service(NumberedService service);
 
 /// @brief Retains a partial scan while its tuner is released.
@@ -104,7 +106,12 @@ public:
     ScanUseCase(const ChannelNumbering& numbering, std::function<void()> wait_while_busy);
 
     /// @brief Scans an explicit flat list, each carrier as its own group.
+    /// @param tuner The tuner to ask.
     /// @param carriers Carriers that outlive this call, none null.
+    /// @param on_progress Called after each consumed group.
+    /// @param stop Asked before every tune and after reading a group.
+    /// @param observer The optional scan-time signal receiver.
+    /// @return What was found, as `scan_groups` gives it.
     [[nodiscard]] ScanReport scan(Tuner& tuner, std::span<const domain::Multiplex* const> carriers,
         const std::function<void(const ScanProgress&)>& on_progress, const std::function<bool()>& stop = {}, ScanSignalObserver* observer = nullptr) const;
 
@@ -123,19 +130,38 @@ public:
 private:
     /// @brief What the carriers of one group came to: an issue, the carriers the air named, and why the scan halted.
     struct GroupOutcome {
+        /// @brief The failure that ended the group, or nothing when a candidate locked and its services were read.
         std::optional<ScanIssue> issue;
+        /// @brief The carriers the air named, to be asked as groups of their own.
         std::vector<std::shared_ptr<const domain::Multiplex>> discovered;
+        /// @brief Why the scan has to halt, or nothing when it goes on to the next group.
         std::optional<TunerError> halted;
     };
 
     /// @brief Asks the alternatives of a group in order, until one locks or the scan has to halt.
+    /// @param tuner The tuner to ask.
+    /// @param discovery What the tuner knows of the carriers the air names, or null when it knows none.
+    /// @param group The alternatives of one carrier.
+    /// @param checkpoint Takes the services of the carrier that locked.
+    /// @param known The identities already asked or to be asked; the one that locked is added.
+    /// @param stop Asked before every tune and after reading the services.
+    /// @param observer The optional scan-time signal receiver.
+    /// @return What the group came to.
     [[nodiscard]] GroupOutcome scan_group(Tuner& tuner, const CarrierDiscovery* discovery, const CarrierAlternatives& group,
         ScanCheckpoint& checkpoint, std::set<MultiplexKey>& known, const std::function<bool()>& stop, ScanSignalObserver* observer) const;
 
+    /// @brief Tunes a carrier, asking again while the tuner is busy, up to `busy_retries` more times.
+    /// @param tuner The tuner to ask.
+    /// @param carrier The carrier.
+    /// @param stop Asked before every attempt.
+    /// @param observer The optional scan-time signal receiver.
+    /// @return Nothing once the carrier locked, or why it did not.
     [[nodiscard]] std::expected<void, TunerError> tune(Tuner& tuner, const domain::Multiplex& carrier,
         const std::function<bool()>& stop, ScanSignalObserver* observer) const;
 
+    /// @brief Numbers the services found.
     const ChannelNumbering& numbering_;
+    /// @brief Called before a busy tuner is asked again.
     std::function<void()> wait_while_busy_;
 };
 
