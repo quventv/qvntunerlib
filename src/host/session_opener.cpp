@@ -165,8 +165,8 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open_checked(co
             .wall = session::NotNull<std::shared_ptr<const application::WallClock>>(std::make_shared<const application::SystemWallClock>()),
             .probe = probe_of(diagnostics, options, parts.quirks, clock),
             .satip_frontends = satip_frontends_,
-            .logo_storage = std::move(logo_storage),
             .guide_dwell = parts.guide_dwell,
+            .logo_storage = std::move(logo_storage),
             .log_failures = [failures]() noexcept { return static_cast<std::uint64_t>(failures->value()); }};
         if (parts.carrier_plan) { return access.assemble(std::move(dependencies), options, parts.carrier_plan); }
         return access.assemble(std::move(dependencies), options);
