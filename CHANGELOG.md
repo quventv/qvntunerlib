@@ -10,6 +10,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Add the signal probe for pointing an antenna: `POST` and `DELETE /signal/probe`, `Session::start_probe` and `qvn_session_start_probe`, whose readings carry `probe`.
 - Add events without polling: `GET /events` as a stream of server-sent events, `Session::subscribe` with `Sink<TEvent>` and `Subscription`, and `qvn_session_subscribe` with `qvn_event_callbacks`; a slow reader gets a `lagged` event and the end of the session an `ended` one.
 - Bring devices, passports, recording leases, the list of leases, health and the server into the C interface and the list of leases and health into the C++ one, as `qvn_session_devices`, `qvn_session_passport`, `qvn_session_take_recording`, `qvn_session_recording_leases`, `qvn_session_health` and `qvn_server_start`.
+- Let a viewer choose the components of a stream: `ComponentSelection` and `OpenOptions` for `open_channel` and `open_recording`, `ChannelStream::components`, `?components=` on `/auto/v<number>`, and `qvn_session_open_channel_ex` with `qvn_stream_components`. The filter runs for each viewer after the multiplex is shared, so viewers with different selections still use one tuner.
 - Refuse a surface that lacks a capability another has, with a check that compares the routes of the HTTP interface, the members of the C++ interface and the exports of the C interface with `tests/architecture/surface_parity.txt`.
 
 ### Fixed

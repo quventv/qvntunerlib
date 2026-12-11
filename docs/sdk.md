@@ -26,6 +26,7 @@ The headers in `include/qvntuner` are the whole public surface. They include the
 | `qvntuner/tuners.hpp` | `TunerUse`, `TunerOccupancy` and `RecordingLeaseInfo`. |
 | `qvntuner/events.hpp` | `Event` with its alternatives, `EventKinds`, `EventSink` and `Subscription`. |
 | `qvntuner/health.hpp` | `Health`. |
+| `qvntuner/selection.hpp` | `ComponentKind`, `ComponentSelector`, `ComponentSelection` and `OpenOptions`. |
 | `qvntuner/error.hpp` | `Error` and `code_of`. |
 | `qvntuner/version.hpp` | `version()`. |
 | `qvntuner/server.hpp` | `Server`, `ServerOptions`, `DiscoveryOptions` and `SatIpOptions`, in the `qvntuner::server` component. |
@@ -91,6 +92,10 @@ Each `Channel` carries `details`, a `ServiceDetails`: its `kind` (television, ra
 `tuners()` answers one `TunerOccupancy` for each tuner: what holds it (`TunerUse`), the channel, the viewers and leases on it, and the bytes and continuity errors of its current multiplex. It reads the state of the session and never asks a tuner. `recording_leases()` lists the leases that are held, with their identifiers, and answers `Error::recording_disabled` when the session offers none; `take_recording`, `open_recording` and `RecordingLease::release` are as before.
 
 `health()` answers a `Health`: how the line-up came to be, why the last start of a scan was refused, and how many lines the log failed to write. It asks no tuner and cannot fail.
+
+## Choosing the components of a stream
+
+`open_channel(number, options)` and `open_recording(lease, options)` take an `OpenOptions` whose `selection` is a `ComponentSelection`: all components by default, or one to sixteen `ComponentSelector` values, each a kind (`video`, `audio`, `subtitle`, `teletext`, `data`) with an optional language of three lowercase letters and an optional packet identifier from 0x0010 to 0x1FFE. `ComponentSelection::make` and `ComponentSelection::parse` check the list and answer `Error::invalid_component_selection`, so a function that takes a selection is never handed one it would refuse. The filter acts for each viewer after the multiplex is shared: viewers of one multiplex with different selections use one tuner. The stream carries the table of programmes, the map of the programme rewritten with the components kept, and their packets; the packet identifier of the programme clock is always delivered, and when its component is not kept it carries packets of the clock alone. A selector that matches nothing is not an error. `ChannelStream::components()` lists what the stream delivers now, as `Stream` values, and follows the programme map when the source changes it while the stream is open, applying the selection to the new map and changing the version of the rewritten one. It is empty until the tables of the multiplex have named the service. The text form, `video,audio:ita,subtitle:eng@0x0301`, is the one the HTTP interface takes in `components=`.
 
 ## The signal probe
 

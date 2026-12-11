@@ -21,6 +21,8 @@
 #include "qvntuner/health.hpp"
 #include "qvntuner/passport.hpp"
 #include "qvntuner/scan_request.hpp"
+#include "qvntuner/selection.hpp"
+#include "qvntuner/service.hpp"
 #include "qvntuner/tuners.hpp"
 #include "qvntuner/types.hpp"
 
@@ -156,9 +158,11 @@ public:
 
     /// @brief Opens a channel for one viewer.
     /// @param number The number the line-up gives the channel.
+    /// @param options What the stream is opened with; the components it carries, all of them by default. Viewers of one multiplex
+    /// with different selections share one tuner.
     /// @return The stream, or `Error::unknown_channel`, `Error::tuner_busy`, `Error::no_signal`, `Error::plp_required`,
     /// `Error::plp_unsupported`, `Error::cancelled` or `Error::tuner_failed`.
-    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(std::uint32_t number);
+    [[nodiscard]] std::expected<ChannelStream, Error> open_channel(std::uint32_t number, const OpenOptions& options = {});
 
     /// @brief Holds the tuner of a channel for a recording; a recording takes a tuner from a scan or a viewer.
     /// @param channel The number the line-up gives the channel.
@@ -169,8 +173,9 @@ public:
 
     /// @brief Opens the stream of a recording that is held.
     /// @param lease The lease `take_recording` returned.
+    /// @param options What the stream is opened with; the components it carries, all of them by default.
     /// @return The stream, or `Error::lease_unknown` when the lease expired or was released, or a tuner error.
-    [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease);
+    [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease, const OpenOptions& options = {});
 
     /// @brief Writes the guide as an XMLTV document in UTF-8, whose channel identifiers are the numbers of the line-up.
     /// @return The document, or `Error::tuner_failed` when an internal fault stopped the writing, which is not an empty guide:
@@ -302,6 +307,15 @@ public:
     /// @return The bytes, as `read` into a span gives them, in a buffer made for the call, of at most 24064 bytes, or why none
     /// came.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait);
+
+    /// @brief Lists the components the stream delivers now.
+    /// @details They are the components of the programme map of the service that the selection keeps, in the order of that map: what
+    /// the stream's own programme map, rewritten for this viewer, lists. The packet identifier of the programme clock is always
+    /// delivered; when its component is not kept it carries packets of the clock alone and is not listed. The list is empty until the
+    /// tables of the multiplex have named the service, which is also when the first bytes come, and it changes when the programme
+    /// map of the service changes while the stream is open.
+    /// @return The components, which a selection that picks none leaves empty.
+    [[nodiscard]] std::vector<Stream> components() const;
 
 private:
     struct State;

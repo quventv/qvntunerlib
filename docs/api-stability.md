@@ -65,6 +65,8 @@ Each structure of the header starts with `struct_size`, which is its only versio
 | `qvn_ended_event` | 8 | `reason` |
 | `qvn_event_callbacks` | 80 | `on_ended` |
 | `qvn_server_options` | 64 | `discovery_address` |
+| `qvn_component_selector` | 24 | `language` |
+| `qvn_open_options` | 24 | `selectors` |
 
 `qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. The structures below it in the table were released with 1.1 and carry their first size from it.
 
@@ -103,6 +105,7 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::guide_refresh_empty_lineup` | `QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP` | 25 | `guide.refresh_empty_lineup` |
 | `Error::guide_refresh_worker_unavailable` | `QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE` | 26 | `guide.refresh_worker_unavailable` |
 | `Error::events_busy` | `QVN_STATUS_EVENTS_BUSY` | 35 | `events.busy` |
+| `Error::invalid_component_selection` | `QVN_STATUS_INVALID_COMPONENT_SELECTION` | 39 | `stream.invalid_components` |
 
 Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
 

@@ -10,6 +10,7 @@
 #include "qvntuner/guide.hpp"
 #include "qvntuner/health.hpp"
 #include "qvntuner/passport.hpp"
+#include "qvntuner/selection.hpp"
 #include "qvntuner/service.hpp"
 #include "qvntuner/session.hpp"
 #include "qvntuner/tuners.hpp"

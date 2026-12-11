@@ -18,7 +18,8 @@ scan | GET /scan, POST /scan, DELETE /scan | Session::start_scan, Session::stop_
 plans | n/a: the plan table is the host's own | Session::plans | qvn_session_plans
 
 # Streams
-channel stream | n/a: the HDHomeRun frontend streams it | Session::open_channel, ChannelStream::read | qvn_session_open_channel, qvn_stream_read, qvn_stream_destroy
+channel stream | n/a: the HDHomeRun frontend streams it | Session::open_channel, ChannelStream::read | qvn_session_open_channel, qvn_session_open_channel_ex, qvn_open_options_init, qvn_stream_read, qvn_stream_destroy
+stream components | n/a: the components query of the HDHomeRun frontend picks them | ChannelStream::components | qvn_stream_components, qvn_components_count, qvn_components_get, qvn_components_destroy
 
 # Guide
 guide | GET /guide/now, GET /guide.xml | Session::guide_now, Session::guide_xmltv | qvn_session_guide_now, qvn_session_guide_xmltv, qvn_guide_count, qvn_guide_get, qvn_guide_get_event, qvn_guide_get_genre, qvn_guide_get_rating, qvn_guide_destroy

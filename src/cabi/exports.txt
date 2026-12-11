@@ -9,6 +9,9 @@ qvn_channels_component
 qvn_channels_count
 qvn_channels_destroy
 qvn_channels_get
+qvn_components_count
+qvn_components_destroy
+qvn_components_get
 qvn_devices_count
 qvn_devices_destroy
 qvn_devices_get
@@ -25,6 +28,7 @@ qvn_lease_release
 qvn_leases_count
 qvn_leases_destroy
 qvn_leases_get
+qvn_open_options_init
 qvn_options_init
 qvn_scan_report_band
 qvn_scan_report_destroy
@@ -44,6 +48,7 @@ qvn_session_guide_xmltv
 qvn_session_health
 qvn_session_lineup_origin
 qvn_session_open_channel
+qvn_session_open_channel_ex
 qvn_session_open_recording
 qvn_session_passport
 qvn_session_plans
@@ -63,6 +68,7 @@ qvn_signal_count
 qvn_signal_destroy
 qvn_signal_get
 qvn_status_code
+qvn_stream_components
 qvn_stream_destroy
 qvn_stream_read
 qvn_strings_count

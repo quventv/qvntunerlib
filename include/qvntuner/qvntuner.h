@@ -124,7 +124,9 @@ enum : qvn_status {
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
     QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
     /// @brief The session already serves the most subscriptions to events it allows, which is eight; `events.busy`.
-    QVN_STATUS_EVENTS_BUSY = 35
+    QVN_STATUS_EVENTS_BUSY = 35,
+    /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one that is not valid; `stream.invalid_components`.
+    QVN_STATUS_INVALID_COMPONENT_SELECTION = 39
 };
 
 /// @brief Tells whether a fact is known.
@@ -399,6 +401,8 @@ typedef struct qvn_lease qvn_lease;
 typedef struct qvn_subscription qvn_subscription;
 /// @brief The network frontends of a session; destroying it stops them.
 typedef struct qvn_server qvn_server;
+/// @brief The components a stream delivers, a snapshot that owns their texts.
+typedef struct qvn_components qvn_components;
 
 /// @brief Receives one line of the log.
 /// @details The library calls it from any thread it owns, concurrently, with at most five lines a minute for one place of the
@@ -884,6 +888,36 @@ typedef struct qvn_event_callbacks {
     qvn_ended_event_function on_ended;
 } qvn_event_callbacks;
 
+/// @brief Picks components of a service by their kind and, when given, their language and their packet identifier.
+typedef struct qvn_component_selector {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief A `QVN_COMPONENT_*` value.
+    uint32_t kind;
+    /// @brief Nonzero when `pid` is set; the identifier is then from 0x0010 to 0x1FFE.
+    uint32_t has_pid;
+    /// @brief The packet identifier.
+    uint32_t pid;
+    /// @brief The language as three lowercase letters, or null for any; only audio, subtitle and teletext declare one.
+    const char* language;
+} qvn_component_selector;
+
+/// @brief Holds what a stream is opened with.
+/// @details Start from `qvn_open_options_init`, which asks for all components. The selectors are an array whose stride is declared,
+/// so that a later version can add fields to a selector: element `i` starts `i * selector_size` bytes after `selectors`.
+typedef struct qvn_open_options {
+    /// @brief The `sizeof` this structure had when the caller compiled.
+    uint32_t struct_size;
+    /// @brief The number of selectors, from 0 to 16; zero asks for all components.
+    uint32_t selector_count;
+    /// @brief The `sizeof` a `qvn_component_selector` had when the caller compiled; at least the first version.
+    uint32_t selector_size;
+    /// @brief Reserved, zero.
+    uint32_t reserved;
+    /// @brief The selectors; may be null when `selector_count` is zero. The array is copied before the function returns.
+    const qvn_component_selector* selectors;
+} qvn_open_options;
+
 /// @brief Holds what the network frontends of a session are made from.
 /// @details Start from `qvn_server_options_init`. A null text takes the default of the same option of the C++ interface.
 typedef struct qvn_server_options {
@@ -938,6 +972,8 @@ static_assert(sizeof(qvn_tuner_event) == 24, "The layout of qvn_tuner_event is f
 static_assert(sizeof(qvn_lagged_event) == 16, "The layout of qvn_lagged_event is fixed: two 32-bit fields and a 64-bit one.");
 static_assert(sizeof(qvn_ended_event) == 8, "The layout of qvn_ended_event is fixed: two 32-bit fields.");
 static_assert(sizeof(qvn_event_callbacks) == 80, "The layout of qvn_event_callbacks is fixed: two 32-bit fields and nine pointers.");
+static_assert(sizeof(qvn_component_selector) == 24, "The layout of qvn_component_selector is fixed: four 32-bit fields and a pointer.");
+static_assert(sizeof(qvn_open_options) == 24, "The layout of qvn_open_options is fixed: four 32-bit fields and a pointer.");
 static_assert(sizeof(qvn_server_options) == 64, "The layout of qvn_server_options is fixed: eight 32-bit fields and four pointers.");
 
 /// @brief Gets the version of the library.
@@ -1325,10 +1361,50 @@ QVN_API void qvn_tuners_destroy(qvn_tuners* tuners);
 /// @brief Opens the stream of a recording that is held.
 /// @param session The session the lease was taken from.
 /// @param lease The lease.
+/// @param options What the stream is opened with, or null for all components.
 /// @param out Receives the stream, or null on failure.
-/// @return `QVN_STATUS_OK`, `QVN_STATUS_LEASE_UNKNOWN` when the lease expired, was released or belongs to another session, a tuner
-/// error, or a failure of this boundary.
-[[nodiscard]] QVN_API qvn_status qvn_session_open_recording(qvn_session* session, const qvn_lease* lease, qvn_stream** out);
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_LEASE_UNKNOWN` when the lease expired, was released or belongs to another session,
+/// `QVN_STATUS_INVALID_COMPONENT_SELECTION`, a tuner error, or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_session_open_recording(qvn_session* session, const qvn_lease* lease, const qvn_open_options* options, qvn_stream** out);
+
+/// @brief Fills an options structure with the defaults: all components.
+/// @param options The structure; it is written whole, and `struct_size` and `selector_size` are set.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null pointer.
+[[nodiscard]] QVN_API qvn_status qvn_open_options_init(qvn_open_options* options);
+
+/// @brief Opens a channel for one viewer with the components the options pick; viewers of one multiplex with different selections share one tuner.
+/// @param session The session.
+/// @param number The number the line-up gives the channel.
+/// @param options What the stream is opened with, or null for all components.
+/// @param out Receives the stream, or null on failure.
+/// @return What `qvn_session_open_channel` returns, and `QVN_STATUS_INVALID_COMPONENT_SELECTION`, or `QVN_STATUS_INVALID_ARGUMENT` for a
+/// structure smaller than the first version or a selector size smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_session_open_channel_ex(qvn_session* session, uint32_t number, const qvn_open_options* options, qvn_stream** out);
+
+/// @brief Lists the components a stream delivers now: those of the programme map of the service that the selection keeps.
+/// @details The packet identifier of the programme clock is always delivered; when its component is not kept it is not listed.
+/// The list is empty until the tables of the multiplex have named the service, and changes when the programme map changes.
+/// @param stream The stream.
+/// @param out Receives the snapshot, or null on failure.
+/// @return `QVN_STATUS_OK` or a failure of this boundary.
+[[nodiscard]] QVN_API qvn_status qvn_stream_components(const qvn_stream* stream, qvn_components** out);
+
+/// @brief Counts the components of a snapshot.
+/// @param components The snapshot, or null.
+/// @return The count; zero for null.
+QVN_API uint64_t qvn_components_count(const qvn_components* components);
+
+/// @brief Gets one component of a snapshot.
+/// @param components The snapshot.
+/// @param index The position, from zero.
+/// @param out The structure to fill; its `struct_size` is set by the caller. `language` is borrowed from the snapshot.
+/// @return `QVN_STATUS_OK`, or `QVN_STATUS_INVALID_ARGUMENT` for a null argument, a position the snapshot does not have or a
+/// structure smaller than the first version.
+[[nodiscard]] QVN_API qvn_status qvn_components_get(const qvn_components* components, uint64_t index, qvn_component* out);
+
+/// @brief Destroys a snapshot of components; the texts it gave are no longer valid.
+/// @param components The snapshot, or null.
+QVN_API void qvn_components_destroy(qvn_components* components);
 
 /// @brief Gets the channel, the tuner and the identifier of a lease.
 /// @param lease The lease.
