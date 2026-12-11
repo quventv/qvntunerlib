@@ -116,9 +116,9 @@ struct qvntuner::Session::State {
     [[nodiscard]] std::vector<qvntuner::TunerOccupancy> tuner_list() const;
 
     /// @brief Reads the session at one instant, for the events.
-    /// @param with_devices Whether to ask the machine for its devices.
+    /// @param depth Whether to ask the machine for its devices.
     /// @return The snapshot.
-    [[nodiscard]] qvn::session::ActivitySnapshot snapshot(bool with_devices);
+    [[nodiscard]] qvn::session::ActivitySnapshot snapshot(qvn::session::ActivityDepth depth);
 
 
     std::shared_ptr<qvn::application::Diagnostics> diagnostics;

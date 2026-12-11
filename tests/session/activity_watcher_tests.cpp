@@ -31,8 +31,9 @@ bool eventually(const auto& condition)
 
 // What the watcher reads and publishes, under a case's control.
 struct Scene {
-    ActivitySnapshot read(bool with_devices)
+    ActivitySnapshot read(qvn::session::ActivityDepth depth)
     {
+        const bool with_devices = depth == qvn::session::ActivityDepth::with_devices;
         const std::scoped_lock lock(mutex);
         ++reads;
         asked_devices.push_back(with_devices);
@@ -68,7 +69,7 @@ struct Scene {
 
 std::unique_ptr<ActivityWatcher> watch(Scene& scene, ActivityTiming timing = ActivityTiming{2ms, 3})
 {
-    return std::make_unique<ActivityWatcher>([&scene](bool with_devices) { return scene.read(with_devices); },
+    return std::make_unique<ActivityWatcher>([&scene](qvn::session::ActivityDepth depth) { return scene.read(depth); },
         [&scene](const EventBody& body) { scene.publish(body); }, [&scene] { return scene.subscribed(); },
         std::make_shared<qvn::application::SilentDiagnostics>(), timing);
 }

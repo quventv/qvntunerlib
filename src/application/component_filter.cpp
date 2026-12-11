@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "application/stream_classifier.hpp"
+
 namespace qvn::application {
 
 namespace {
@@ -53,25 +55,6 @@ std::size_t payload_of(std::span<const std::uint8_t> packet) noexcept
     if ((control & 0x1) == 0) { return packet_size; }
     if ((control & 0x2) == 0) { return payload_start; }
     return (std::min)(packet_size, payload_start + 1 + static_cast<std::size_t>(packet[4]));
-}
-
-ComponentClass class_of(std::uint8_t stream_type, std::span<const std::uint8_t> descriptors) noexcept
-{
-    switch (stream_type) {
-    case 0x01: case 0x02: case 0x10: case 0x1B: case 0x24: return ComponentClass::video;
-    case 0x03: case 0x04: case 0x0F: case 0x11: case 0x81: case 0x87: return ComponentClass::audio;
-    case 0x06: break;
-    default: return ComponentClass::data;
-    }
-    for (std::size_t at = 0; at + 2 <= descriptors.size(); at += 2 + descriptors[at + 1]) {
-        switch (descriptors[at]) {
-        case 0x56: return ComponentClass::teletext;
-        case 0x59: return ComponentClass::subtitle;
-        case 0x6A: case 0x7A: case 0x7B: case 0x7C: return ComponentClass::audio;
-        default: break;
-        }
-    }
-    return ComponentClass::data;
 }
 
 std::string language_of(ComponentClass kind, std::span<const std::uint8_t> descriptors)
@@ -252,7 +235,7 @@ std::optional<ComponentFilter::Map> ComponentFilter::parse_section()
         component.stream_type = whole[at];
         component.pid = static_cast<std::uint16_t>(((whole[at + 1] & 0x1F) << 8) | whole[at + 2]);
         component.descriptors.assign(whole.begin() + static_cast<std::ptrdiff_t>(at + 5), whole.begin() + static_cast<std::ptrdiff_t>(at + 5 + info));
-        component.kind = class_of(component.stream_type, component.descriptors);
+        component.kind = StreamClassifier().of(component.stream_type, component.descriptors);
         component.language = language_of(component.kind, component.descriptors);
         map.components.push_back(std::move(component));
         at += 5 + info;

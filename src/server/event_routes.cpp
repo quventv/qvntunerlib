@@ -9,6 +9,7 @@
 #include <variant>
 #include <vector>
 
+#include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
 #include "domain/contract.hpp"
 
@@ -272,6 +273,7 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
                 if (stream->finished) { sink.done(); }
                 return true;
             } catch (...) {
+                diagnostics_->warning("events.stream_fault", "A stream of events ended on a fault: {}.", application::HandledException().text());
                 return false;
             }
         },

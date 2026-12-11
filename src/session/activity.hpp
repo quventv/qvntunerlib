@@ -11,6 +11,14 @@
 
 namespace qvn::session {
 
+/// @brief Tells how much a reading of the activity asks of the machine.
+enum class ActivityDepth {
+    /// @brief Reads what the session holds in memory and asks the machine for nothing.
+    without_devices,
+    /// @brief Also asks the machine for its devices, which enumerates them.
+    with_devices,
+};
+
 /// @brief What a session shows at one instant, as far as events are concerned.
 struct ActivitySnapshot {
     /// @brief Where the scan stands.

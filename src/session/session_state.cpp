@@ -61,7 +61,7 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
           .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
           .device_views = directory, .usage = usage, .probes = probes, .event_bus = event_bus},
-      watcher([this](bool with_devices) { return snapshot(with_devices); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
+      watcher([this](qvn::session::ActivityDepth depth) { return snapshot(depth); }, [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
           [this] { return event_bus.subscriptions(); }, diagnostics)
 {
     streams.observe(relay);
@@ -146,7 +146,7 @@ std::vector<qvntuner::TunerOccupancy> Session::State::tuner_list() const
     });
 }
 
-qvn::session::ActivitySnapshot Session::State::snapshot(bool with_devices)
+qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDepth depth)
 {
     const qvn::session::ValueMapping mapping;
     qvn::session::ActivitySnapshot reading;
@@ -155,7 +155,7 @@ qvn::session::ActivitySnapshot Session::State::snapshot(bool with_devices)
     reading.channels = lineup.size();
     reading.refresh = mapping.of(guide_refresh.status());
     reading.tuners = tuner_list();
-    if (with_devices) {
+    if (depth == qvn::session::ActivityDepth::with_devices) {
         if (auto devices = device_list()) { reading.devices = std::move(*devices); }
     }
     return reading;
