@@ -127,6 +127,9 @@ private:
     [[nodiscard]] std::optional<Admitted> admit(const httplib::Request& request, httplib::Response& response) const;
     void list(const httplib::Request& request, httplib::Response& response) const;
     void page(const httplib::Request& request, httplib::Response& response) const;
+    /// @brief Answers that a page is not there, and writes it at Debug without the page or the channel.
+    /// @param response The answer.
+    void page_unknown(httplib::Response& response) const;
     void events(const httplib::Request& request, httplib::Response& response) const;
     void subtitles(const httplib::Request& request, httplib::Response& response) const;
     void open_stream(const httplib::Request& request, httplib::Response& response, const FeedFactory& make_feed) const;

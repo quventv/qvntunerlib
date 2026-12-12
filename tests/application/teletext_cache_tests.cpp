@@ -319,7 +319,7 @@ TEST_CASE("A page evicted from a full cache is written at Debug and a cache that
     CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 2);
 }
 
-TEST_CASE("A page of a magazine outside 1 to 8 or of a sub-code past the last is left out and written at Debug, and the edges are pages", "[teletext][cache][diagnostics]")
+TEST_CASE("A page of a magazine outside 1 to 8 or of a sub-code past the last is left out and warned of, and the edges are pages", "[teletext][cache][diagnostics]")
 {
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
@@ -331,13 +331,13 @@ TEST_CASE("A page of a magazine outside 1 to 8 or of a sub-code past the last is
     CHECK(cache.empty());
     CHECK(cache.sequence() == 0);
     CHECK(cache.changes_after(0).changes.empty());
-    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache_refused") == 5);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "teletext.cache_refused") == 5);
 
     cache.page(page_of(1, 0x10, 0));
     cache.page(page_of(8, 0xFE, TeletextPageKey::last_subcode));
     CHECK(cache.sequence() == 2);
     CHECK(cache.keys().size() == 2);
-    CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache_refused") == 5);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "teletext.cache_refused") == 5);
 }
 
 TEST_CASE("Releasing a cache closes it and gives its pages back", "[teletext][cache]")

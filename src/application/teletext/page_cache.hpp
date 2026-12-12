@@ -84,7 +84,7 @@ public:
     explicit TeletextPageCache(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
 
     /// @brief Stores a page.
-    /// @param stored The page; one of a magazine outside 1 to 8 or of a sub-code past the last is left out and written at Debug, so that
+    /// @param stored The page; one of a magazine outside 1 to 8 or of a sub-code past the last is left out and written as a warning, so that
     /// no key of a change names a page that cannot be.
     void page(const TeletextPage& stored) override;
 

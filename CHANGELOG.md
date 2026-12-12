@@ -24,7 +24,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Changed
 - Answer a request for a teletext page whose sub-code is past 0x3F7F as `teletext.page_unknown` at once, on the HTTP interface, the C++ interface and the C interface alike: the HTTP interface opened the channel and waited for a page that cannot exist, and `qvn_session_teletext_page` answered `QVN_STATUS_INVALID_ARGUMENT` and read a sub-code of more than 16 bits as its low bits.
-- Leave out of the page cache of a channel a page of a magazine outside 1 to 8 or of a sub-code past 0x3F7F, which no stream carries, and write it at Debug, so that the changes of the cache name only pages that can be.
+- Leave out of the page cache of a channel a page of a magazine outside 1 to 8 or of a sub-code past 0x3F7F, which no stream carries, and write a warning for it, so that the changes of the cache name only pages that can be.
 - Cut the magazine and the page number that `QVN_TELETEXT_ADDRESS` takes to their own bits, so that a page number above 255 no longer changes the magazine.
 - Tell a subtitle that the library could not make for a subscriber to the teletext as a `QVN_TELETEXT_EVENT_MISSED`, in place of dropping it without a word.
 - Name a USB device by its serial number only when the number is printable ASCII, has no colon and holds at most 64 characters, and write the warning about a place or a serial number that is not well formed once for the backend, in place of every listing.

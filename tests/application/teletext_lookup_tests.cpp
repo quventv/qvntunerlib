@@ -71,17 +71,17 @@ TEST_CASE("A lookup of a page that is not there gives up when the wait is spent,
 {
     Rig rig;
 
-    CHECK_FALSE(rig.lookup.find(rig.cache, key_of(0), TeletextPageMatch::exact, 20ms, 5ms).has_value());
+    CHECK_FALSE(rig.lookup.find(rig.cache, key_of(0), TeletextPageMatch::exact, 5ms, 1ms).has_value());
     CHECK_FALSE(rig.lookup.find(rig.cache, key_of(0), TeletextPageMatch::latest, 1ms, 1s).has_value());
 
     rig.cache.page(sub_page(0));
-    CHECK(rig.lookup.find(rig.cache, key_of(0), TeletextPageMatch::exact, 20ms, 5ms).has_value());
+    CHECK(rig.lookup.find(rig.cache, key_of(0), TeletextPageMatch::exact, 0ms, 5ms).has_value());
 }
 
 TEST_CASE("A lookup with no patience waits for the time it was given and does not spin, and a page stored in that time ends it", "[teletext][lookup]")
 {
     Rig rig;
-    constexpr auto wait = 200ms;
+    constexpr auto wait = 100ms;
 
     const auto cpu_before = processor_time();
     const auto begun = std::chrono::steady_clock::now();

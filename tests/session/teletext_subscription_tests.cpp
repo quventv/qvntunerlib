@@ -20,6 +20,7 @@
 #include "../application/teletext_service_stream.hpp"
 #include "../application/teletext_session_fakes.hpp"
 #include "../support/eventually.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/steady_clock.hpp"
@@ -36,11 +37,18 @@ constexpr std::uint32_t channel = 7;
 /// @brief The table of teletext sessions of a session, over scripted streams of a channel that carries teletext.
 class Table final {
 public:
-    explicit Table(testing::TeletextSessionLimits limits = {}) : sessions(streams, pids, steady, limits, observer, diagnostics) {}
+    /// @brief Makes the table.
+    /// @param limits The limits of the sessions.
+    /// @param source The clock of the sessions and of the subscriptions; the clock of the system when none is given.
+    explicit Table(testing::TeletextSessionLimits limits = {}, const application::SteadyClock* source = nullptr)
+        : clock(source != nullptr ? *source : steady), sessions(streams, pids, clock, limits, observer, diagnostics)
+    {
+    }
 
     testing::ScriptedStreams streams;
     testing::FixedPids pids;
     application::SystemSteadyClock steady;
+    const application::SteadyClock& clock;
     application::SilentDiagnostics diagnostics;
     testing::SilentSessionObserver observer;
     application::teletext::TeletextSessions sessions;
@@ -57,7 +65,7 @@ public:
     {
         auto lease = sessions.acquire(channel);
         REQUIRE(lease);
-        auto started = session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), steady, std::move(written));
+        auto started = session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), clock, std::move(written));
         REQUIRE(started);
         return *started;
     }
@@ -394,11 +402,13 @@ TEST_CASE("A subscription ends with the reason of the session of its channel: a 
     };
     for (const Case each : {Case{Cause::slow, Reason::too_slow}, Case{Cause::throwing, Reason::failed}, Case{Cause::silent, Reason::silent}}) {
         INFO("cause " << static_cast<int>(each.cause));
-        Table table(each.cause == Cause::silent ? testing::limits(1000ms, 100ms) : testing::limits());
+        testing::ManualSteadyClock manual;
+        Table table(each.cause == Cause::silent ? testing::limits(1000ms, 100ms) : testing::limits(), &manual);
         const auto sink = std::make_shared<Collector>();
         const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
         if (each.cause == Cause::slow) { table.streams.state_of(channel)->end(testing::StreamEnd::too_slow); }
         if (each.cause == Cause::throwing) { table.streams.state_of(channel)->fail_read = true; }
+        if (each.cause == Cause::silent) { manual.advance(200ms); }
 
         REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextEnded>(sink->events()).empty(); }, 10s));
         const auto ended = bodies_of<qvntuner::TeletextEnded>(sink->events());

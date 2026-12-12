@@ -109,7 +109,7 @@ qvn_status qvn_session_teletext_page(qvn_session* session, uint32_t channel, uin
     if (!page) { return QVN_STATUS_INVALID_ARGUMENT; }
     return Boundary(session->log.get()).run("teletext page", [&]() -> qvn_status {
         // Too wide for 16 bits is past the last anyway.
-        const std::optional<std::uint16_t> chosen = has_subcode != 0 ? std::optional<std::uint16_t>(static_cast<std::uint16_t>((std::min)(subcode, uint32_t{0xFFFF}))) : std::nullopt;
+        const std::optional<std::uint16_t> chosen = has_subcode != 0 ? std::optional<std::uint16_t>(static_cast<std::uint16_t>((std::min)(subcode, uint32_t{(std::numeric_limits<std::uint16_t>::max)()}))) : std::nullopt;
         auto found = session->session.teletext_page(channel, *page, chosen, wait_of(wait_ms));
         if (!found) { return Statuses().of(found.error()); }
         HandOver().give(out, std::make_unique<qvn_teletext_page>(qvn_teletext_page{std::move(*found)}));

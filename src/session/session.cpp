@@ -143,7 +143,10 @@ std::expected<TeletextPage, Error> Session::teletext_page(std::uint32_t channel,
         using qvn::application::teletext::TeletextPageLookup;
         using qvn::application::teletext::TeletextPageMatch;
         // Neither page FF nor a sub-code past the last exists.
-        if (address.page() == TeletextAddress::last_page || (subcode && *subcode > TeletextPageKey::last_subcode)) { return std::unexpected(Error::teletext_page_unknown); }
+        if (address.page() == TeletextAddress::last_page || (subcode && *subcode > TeletextPageKey::last_subcode)) {
+            state_->diagnostics->debug("teletext.page_unknown", "A page that cannot be was asked for and refused before a channel was opened.");
+            return std::unexpected(Error::teletext_page_unknown);
+        }
         auto lease = state_->open_teletext(channel);
         if (!lease) { return std::unexpected(lease.error()); }
         const qvn::application::teletext::TeletextPageKey wanted{address.magazine(), address.page(), subcode.value_or(0)};

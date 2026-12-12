@@ -16,6 +16,7 @@
 
 #include "../application/synthetic_service.hpp"
 #include "../application/teletext_service_stream.hpp"
+#include "../support/eventually.hpp"
 #include "../support/device_passport_fixtures.hpp"
 #include "domain/service_component.hpp"
 #include "fixtures.hpp"
@@ -40,13 +41,11 @@ std::shared_ptr<qvn::testing::FakeBackendState> new_state()
     return std::make_shared<qvn::testing::FakeBackendState>();
 }
 
-/// @brief Waits for a condition without sleeping, for at most the guard.
+/// @brief Waits for a condition, for at most the guard.
 template <typename Condition>
 bool until(Condition condition)
 {
-    const auto limit = std::chrono::steady_clock::now() + guard;
-    while (!condition() && std::chrono::steady_clock::now() < limit) { std::this_thread::yield(); }
-    return condition();
+    return qvn::testing::eventually(std::move(condition), guard);
 }
 
 /// @brief Answers the passport of every device, or the failure a case asks for.
