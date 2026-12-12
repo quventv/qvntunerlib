@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "application/diagnostics.hpp"
@@ -235,6 +236,10 @@ public:
     /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
     static constexpr unsigned warnings_per_minute = 5;
 
+    /// @brief The most times a read asks again because the logo was replaced while its image was read; each time another set has finished,
+    /// so a read that reaches it says that it gave up with `LogoError::storage` and a Warning, and never that the logo is absent.
+    static constexpr unsigned most_reads = 64;
+
     /// @brief Opens the archive over a storage and lists what it holds.
     /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; no
     /// image it lists is read here.
@@ -268,12 +273,6 @@ private:
     /// @return The holding, or nothing when the archive holds none.
     [[nodiscard]] std::optional<Held> held_for(const domain::ServiceIdentity& service) const;
 
-    /// @brief Fills the version of a holding from its image, which is read here, with no lock held.
-    /// @param service The service.
-    /// @param held The holding; its size and version are filled.
-    /// @return Nothing, or the refusal of the storage.
-    [[nodiscard]] std::expected<void, LogoError> learn(const domain::ServiceIdentity& service, Held& held) const;
-
     /// @brief Writes the version of a holding into the table unless the service now holds something else.
     /// @param service The service.
     /// @param seen The holding the answer was made on.
@@ -282,7 +281,21 @@ private:
     /// @brief Drops a holding the storage no longer has, unless the service now holds something else.
     /// @param service The service.
     /// @param seen The holding that was found missing.
-    void drop(const domain::ServiceIdentity& service, const Held& seen) const;
+    /// @return True when the holding was dropped; false when the service holds another one now, or none.
+    bool drop(const domain::ServiceIdentity& service, const Held& seen) const;
+
+    /// @brief The holding was replaced while its image was read, so the question is asked again.
+    struct Replaced {};
+
+    /// @brief How the read of the image of one holding ended: with the logo, with a refusal, or with the holding replaced meanwhile.
+    using HeldRead = std::variant<StoredLogo, LogoError, Replaced>;
+
+    /// @brief Reads the image of a holding, and takes its version again when the image is not the one the holding was versioned from.
+    /// @details The one place that takes the version of a logo read from its storage.
+    /// @param service The service.
+    /// @param seen The holding the question was made on.
+    /// @return How the read ended.
+    [[nodiscard]] HeldRead read_held(const domain::ServiceIdentity& service, Held seen) const;
 
     /// @brief Writes a warning unless the archive already wrote `warnings_per_minute` of them in the minute, and says how many it held back.
     /// @param site The constant that names where the line arose.

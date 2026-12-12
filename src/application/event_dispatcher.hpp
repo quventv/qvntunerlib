@@ -100,11 +100,14 @@ public:
 
     /// @brief Queues the end of the subscription behind what waits.
     /// @return True when it was queued; false when it already was.
+    /// @exception std::bad_alloc The end could not be made or queued; the queue is as it was, with no number taken and not ended.
     bool end()
     {
         if (ended_) { return false; }
+        // Placed first, so that a failure changes nothing.
+        queue_.push_back(Policy::ended(next_));
         ended_ = true;
-        queue_.push_back(Policy::ended(next_++));
+        ++next_;
         return true;
     }
 

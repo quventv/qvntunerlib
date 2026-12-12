@@ -1153,6 +1153,125 @@ TEST_CASE("Retiring the opener waits for a call of the observer that is already 
     CHECK(observer.finished.load());
 }
 
+namespace {
+
+// Counts the leases it hears expire.
+class ExpiryCounter final : public StreamObserver {
+public:
+    void lease_taken(const RecordingLease&) noexcept override {}
+    void lease_released(const RecordingLease&) noexcept override {}
+    void lease_expired(const RecordingLease&) noexcept override { ++expired; }
+    void reception_started(std::size_t) noexcept override {}
+    void reception_failed(std::size_t, TunerError) noexcept override {}
+
+    std::atomic<int> expired{0};
+};
+
+} // namespace
+
+TEST_CASE("A lease clock that fails at the deadline is read again by the reaper, which expires the lease once it answers", "[application][recordings][reaper][race]")
+{
+    std::atomic<long> milliseconds{0};
+    std::atomic<bool> failed{false};
+    std::atomic<int> failures{0};
+    Rig rig(1, 1024, [&] {
+        const auto value = milliseconds.load();
+        if (failed.load()) {
+            ++failures;
+            throw std::runtime_error("Clock unavailable");
+        }
+        return TunedChannelStreams::Clock::time_point(std::chrono::milliseconds(value));
+    }, 5ms);
+    // The grace is shorter than the default retry.
+    CHECK(rig.streams.clock_retry() == 5ms);
+    ExpiryCounter observer;
+    rig.streams.observe(observer);
+    REQUIRE(rig.streams.take(1).has_value());
+
+    failed = true;
+    milliseconds = 10'000;
+    REQUIRE(qvn::testing::eventually([&] { return failures.load() >= 3; }));
+    CHECK(observer.expired.load() == 0);
+    failed = false;
+
+    CHECK(qvn::testing::eventually([&] { return observer.expired.load() == 1; }));
+    CHECK(rig.streams.list().empty());
+    CHECK(rig.sharing.reserve().has_value());
+    // The observer goes out of scope before the opener does.
+    rig.streams.retire();
+}
+
+TEST_CASE("Releasing a recording while its tuner is still starting abandons the start, stops the tuner once and gives it back", "[application][recordings][slow][race]")
+{
+    Rig rig;
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease.has_value());
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> opened = std::unexpected(ChannelOpenError::failed);
+    HeldStart held(rig.tuners);
+    held.run([&] { opened = rig.streams.open(1, lease->id); });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
+
+    REQUIRE(rig.streams.release(lease->id).has_value());
+    held.finish();
+
+    REQUIRE_FALSE(opened.has_value());
+    CHECK(opened.error() == ChannelOpenError::cancelled);
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.streams.list().empty());
+    CHECK(rig.sharing.reserve().has_value());
+    CHECK(rig.streams.open(1).has_value());
+    CHECK(rig.tuners.started().size() == 2);
+}
+
+TEST_CASE("Retiring the opener while an open waits for its tuner does not end the open and tells the observer nothing of it", "[application][reaper][slow][race]")
+{
+    Rig rig;
+    Counting observer;
+    rig.streams.observe(observer);
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> opened = std::unexpected(ChannelOpenError::failed);
+    HeldStart held(rig.tuners);
+    held.run([&] { opened = rig.streams.open(1); });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
+
+    rig.streams.retire();
+    held.finish();
+
+    CHECK(opened.has_value());
+    CHECK(observer.told.load() == 0);
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
+}
+
+TEST_CASE("Taking a recording on another multiplex while a viewer's tuner is still starting abandons that start and refuses the viewer", "[application][recordings][slow][race]")
+{
+    Rig rig;
+    std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> opened = std::unexpected(ChannelOpenError::failed);
+    HeldStart held(rig.tuners);
+    held.run([&] { opened = rig.streams.open(1); });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
+
+    const auto lease = rig.streams.take(3);
+    held.finish();
+
+    REQUIRE(lease.has_value());
+    REQUIRE_FALSE(opened.has_value());
+    CHECK(opened.error() == ChannelOpenError::cancelled);
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.streams.list().size() == 1);
+}
+
+TEST_CASE("The reaper asks again for a clock it could not read after the grace or the default retry, whichever is shorter", "[application][recordings][reaper]")
+{
+    const Rig production(1, 1024, TunedChannelStreams::Clock::now, TunedChannelStreams::default_lease_grace);
+    const Rig between(1, 1024, TunedChannelStreams::Clock::now, 400ms);
+    const Rig short_grace(1, 1024, TunedChannelStreams::Clock::now, 5ms);
+
+    CHECK(production.streams.clock_retry() == TunedChannelStreams::default_clock_retry);
+    CHECK(between.streams.clock_retry() == 400ms);
+    CHECK(short_grace.streams.clock_retry() == 5ms);
+    CHECK(TunedChannelStreams::default_clock_retry == 1s);
+}
+
 TEST_CASE("An opener with no clock or a lease grace that is not positive is a violated precondition", "[application][recordings][precondition]")
 {
     const qvn::testing::PreconditionTrap trap;

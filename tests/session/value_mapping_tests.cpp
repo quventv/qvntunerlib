@@ -13,6 +13,7 @@
 #include "application/logo_archive.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "application/multiplex_key.hpp"
+#include "application/teletext/page_cache.hpp"
 #include "../support/discard.hpp"
 #include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
@@ -478,6 +479,26 @@ TEST_CASE("Every format of a logo reaches the public format of the same signatur
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
+TEST_CASE("The keys of a page cache are grouped by address with their sub-codes in order, and a key no cache holds is refused", "[session][values][teletext]")
+{
+    using qvn::application::teletext::TeletextPageKey;
+    const qvn::session::ValueMapping mapping{};
+    const std::vector<TeletextPageKey> keys{{1, 0x00, 0}, {1, 0x00, 1}, {1, 0x10, 0}, {2, 0x00, 0}};
+
+    const auto index = mapping.of(keys, 9);
+
+    CHECK(index.sequence == 9);
+    REQUIRE(index.pages.size() == 3);
+    CHECK(index.pages[0].address == qvntuner::TeletextAddress::from_parts(1, 0x00).value());
+    CHECK(index.pages[0].subcodes == std::vector<std::uint16_t>{0, 1});
+    CHECK(index.pages[1].address == qvntuner::TeletextAddress::from_parts(1, 0x10).value());
+    CHECK(index.pages[1].subcodes == std::vector<std::uint16_t>{0});
+    CHECK(index.pages[2].address == qvntuner::TeletextAddress::from_parts(2, 0x00).value());
+    CHECK(mapping.of(std::vector<TeletextPageKey>{}, 1).pages.empty());
+    CHECK_THROWS_AS(mapping.of(std::vector<TeletextPageKey>{{0, 0x10, 0}}, 1), std::bad_optional_access);
+    CHECK_THROWS_AS(mapping.of(std::vector<TeletextPageKey>{{9, 0x10, 0}}, 1), std::bad_optional_access);
+}
+
 TEST_CASE("A logo keeps its image byte for byte and its version as text", "[session][values][logo]")
 {
     const auto mapped = ValueMapping().of(application::StoredLogo{{application::LogoKind::webp, 4, "0123456789abcdef0123456789abcdef"},

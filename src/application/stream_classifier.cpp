@@ -3,131 +3,160 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <variant>
 
 namespace qvn::application {
 
 namespace {
 
-/// @brief One stream type, the class it stands for and the codec it names; a private stream is classed and coded by its descriptors.
-struct TypeEntry {
+using Video = domain::VideoCodec;
+using Sound = domain::AudioCodec;
+
+/// @brief Picks the call that handles each alternative of a variant, so that a visit names every one and none is left to a default.
+/// @tparam Handlers The callables, one for each alternative.
+template <class... Handlers>
+struct Overloaded : Handlers... {
+    using Handlers::operator()...;
+};
+
+template <class... Handlers>
+Overloaded(Handlers...) -> Overloaded<Handlers...>;
+
+/// @brief A stream type that carries a picture, with the codec it names.
+struct PictureType {
     std::uint8_t type;
-    ComponentClass kind;
-    bool by_descriptors;
-    domain::VideoCodec video;
-    domain::AudioCodec audio;
+    Video codec;
 };
 
-/// @brief One descriptor tag that classes a private stream and may name the codec of its sound.
-struct TagEntry {
+/// @brief A stream type that carries a sound, with the codec it names.
+struct SoundType {
+    std::uint8_t type;
+    Sound codec;
+};
+
+/// @brief A private stream type, whose class and codec the descriptors of its entry give.
+struct PrivateType {
+    std::uint8_t type;
+};
+
+/// @brief One row of the table of stream types: a sum, so that a codec belongs to a class by construction.
+using TypeRow = std::variant<PictureType, SoundType, PrivateType>;
+
+/// @brief A descriptor tag that marks a private stream as teletext.
+struct TeletextTag {
     std::uint8_t tag;
-    ComponentClass kind;
-    domain::AudioCodec audio;
 };
 
-/// @brief Makes the row of a stream type that carries a picture.
-/// @param type The stream type.
-/// @param codec The codec the type names, or `unrecognised` when it names none.
-/// @return The row.
-constexpr TypeEntry video_type(std::uint8_t type, domain::VideoCodec codec = domain::VideoCodec::unrecognised) noexcept
+/// @brief A descriptor tag that marks a private stream as subtitles.
+struct SubtitleTag {
+    std::uint8_t tag;
+};
+
+/// @brief A descriptor tag that marks a private stream as a sound, with the codec it names.
+struct SoundTag {
+    std::uint8_t tag;
+    Sound codec;
+};
+
+/// @brief One row of the table of descriptor tags: a sum, so that only a sound tag names a codec.
+using TagRow = std::variant<TeletextTag, SubtitleTag, SoundTag>;
+
+/// @brief Gets the stream type of a row.
+/// @param row The row.
+/// @return The type.
+constexpr std::uint8_t type_of(const TypeRow& row) noexcept
 {
-    return {type, ComponentClass::video, false, codec, domain::AudioCodec::unrecognised};
+    return std::visit([](const auto& each) { return each.type; }, row);
 }
 
-/// @brief Makes the row of a stream type that carries a sound.
-/// @param type The stream type.
-/// @param codec The codec the type names, or `unrecognised` when it names none.
-/// @return The row.
-constexpr TypeEntry audio_type(std::uint8_t type, domain::AudioCodec codec = domain::AudioCodec::unrecognised) noexcept
+/// @brief Gets the tag of a row.
+/// @param row The row.
+/// @return The tag.
+constexpr std::uint8_t tag_of(const TagRow& row) noexcept
 {
-    return {type, ComponentClass::audio, false, domain::VideoCodec::unrecognised, codec};
-}
-
-/// @brief Makes the row of a private stream type, whose class and codec its descriptors give.
-/// @param type The stream type.
-/// @return The row.
-constexpr TypeEntry private_type(std::uint8_t type) noexcept
-{
-    return {type, StreamClassifier::unlisted, true, domain::VideoCodec::unrecognised, domain::AudioCodec::unrecognised};
-}
-
-/// @brief Makes the row of a descriptor tag.
-/// @param tag The tag.
-/// @param kind The class of the private stream the tag marks.
-/// @param codec The sound codec the tag names, or `unrecognised` when it names none.
-/// @return The row.
-constexpr TagEntry tag_of(std::uint8_t tag, ComponentClass kind, domain::AudioCodec codec = domain::AudioCodec::unrecognised) noexcept
-{
-    return {tag, kind, codec};
+    return std::visit([](const auto& each) { return each.tag; }, row);
 }
 
 // 0x1C is MPEG-4 audio and names no codec.
-constexpr std::array<TypeEntry, 21> types{{
-    video_type(0x01, domain::VideoCodec::mpeg2),
-    video_type(0x02, domain::VideoCodec::mpeg2),
-    audio_type(0x03, domain::AudioCodec::mpeg),
-    audio_type(0x04, domain::AudioCodec::mpeg),
-    private_type(0x06),
-    audio_type(0x0F, domain::AudioCodec::aac),
-    video_type(0x10),
-    audio_type(0x11, domain::AudioCodec::aac),
-    video_type(0x1B, domain::VideoCodec::h264),
-    audio_type(0x1C),
-    video_type(0x20),
-    video_type(0x21),
-    video_type(0x24, domain::VideoCodec::hevc),
-    video_type(0x32),
-    video_type(0x33, domain::VideoCodec::vvc),
-    video_type(0x42),
-    audio_type(0x81, domain::AudioCodec::ac3),
-    audio_type(0x82, domain::AudioCodec::dts),
-    audio_type(0x85, domain::AudioCodec::dts),
-    audio_type(0x86, domain::AudioCodec::dts),
-    audio_type(0x87, domain::AudioCodec::eac3),
+constexpr std::array<TypeRow, 21> types{{
+    PictureType{0x01, Video::mpeg2},
+    PictureType{0x02, Video::mpeg2},
+    SoundType{0x03, Sound::mpeg},
+    SoundType{0x04, Sound::mpeg},
+    PrivateType{0x06},
+    SoundType{0x0F, Sound::aac},
+    PictureType{0x10, Video::unrecognised},
+    SoundType{0x11, Sound::aac},
+    PictureType{0x1B, Video::h264},
+    SoundType{0x1C, Sound::unrecognised},
+    PictureType{0x20, Video::unrecognised},
+    PictureType{0x21, Video::unrecognised},
+    PictureType{0x24, Video::hevc},
+    PictureType{0x32, Video::unrecognised},
+    PictureType{0x33, Video::vvc},
+    PictureType{0x42, Video::unrecognised},
+    SoundType{0x81, Sound::ac3},
+    SoundType{0x82, Sound::dts},
+    SoundType{0x85, Sound::dts},
+    SoundType{0x86, Sound::dts},
+    SoundType{0x87, Sound::eac3},
 }};
 
-constexpr std::array<TagEntry, 7> tags{{
-    tag_of(0x46, ComponentClass::teletext),
-    tag_of(0x56, ComponentClass::teletext),
-    tag_of(0x59, ComponentClass::subtitle),
-    tag_of(0x6A, ComponentClass::audio, domain::AudioCodec::ac3),
-    tag_of(0x7A, ComponentClass::audio, domain::AudioCodec::eac3),
-    tag_of(0x7B, ComponentClass::audio, domain::AudioCodec::dts),
-    tag_of(0x7C, ComponentClass::audio, domain::AudioCodec::aac),
+constexpr std::array<TagRow, 7> tags{{
+    TeletextTag{0x46},
+    TeletextTag{0x56},
+    SubtitleTag{0x59},
+    SoundTag{0x6A, Sound::ac3},
+    SoundTag{0x7A, Sound::eac3},
+    SoundTag{0x7B, Sound::dts},
+    SoundTag{0x7C, Sound::aac},
 }};
 
-static_assert(std::ranges::is_sorted(types, {}, &TypeEntry::type), "The stream types are searched, so they stay in order.");
-static_assert(std::ranges::adjacent_find(types, {}, &TypeEntry::type) == types.end(), "A stream type has one entry.");
-static_assert(std::ranges::is_sorted(tags, {}, &TagEntry::tag), "The descriptor tags are searched, so they stay in order.");
-static_assert(std::ranges::adjacent_find(tags, {}, &TagEntry::tag) == tags.end(), "A descriptor tag has one entry.");
-static_assert(std::ranges::all_of(types,
-                  [](const TypeEntry& entry) {
-                      return (entry.video == domain::VideoCodec::unrecognised || entry.kind == ComponentClass::video)
-                          && (entry.audio == domain::AudioCodec::unrecognised || entry.kind == ComponentClass::audio);
-                  }),
-    "A stream type names a codec only of its own class.");
-static_assert(std::ranges::all_of(tags, [](const TagEntry& entry) { return entry.audio == domain::AudioCodec::unrecognised || entry.kind == ComponentClass::audio; }),
-    "A descriptor tag names a codec only when it classes a sound.");
+static_assert(std::ranges::is_sorted(types, {}, type_of), "The stream types are searched, so they stay in order.");
+static_assert(std::ranges::adjacent_find(types, {}, type_of) == types.end(), "A stream type has one entry.");
+static_assert(std::ranges::is_sorted(tags, {}, tag_of), "The descriptor tags are searched, so they stay in order.");
+static_assert(std::ranges::adjacent_find(tags, {}, tag_of) == tags.end(), "A descriptor tag has one entry.");
 
 /// @brief Finds the row of a stream type.
 /// @param type The stream type.
 /// @return The row, or null when the table does not list the type.
-const TypeEntry* find_type(std::uint8_t type) noexcept
+const TypeRow* find_type(std::uint8_t type) noexcept
 {
-    const auto found = std::ranges::lower_bound(types, type, {}, &TypeEntry::type);
-    return found != types.end() && found->type == type ? &*found : nullptr;
+    const auto found = std::ranges::lower_bound(types, type, {}, type_of);
+    return found != types.end() && type_of(*found) == type ? &*found : nullptr;
 }
 
 /// @brief Finds the first descriptor of an entry whose tag the table lists.
 /// @param descriptors The descriptors of the entry, as the map carries them; a descriptor that overruns them ends the walk.
-/// @return The tag entry, or null when no descriptor has one.
-const TagEntry* first_tag(std::span<const std::uint8_t> descriptors) noexcept
+/// @return The tag row, or null when no descriptor has one.
+const TagRow* first_tag(std::span<const std::uint8_t> descriptors) noexcept
 {
     for (std::size_t at = 0; at + 2 <= descriptors.size(); at += 2 + static_cast<std::size_t>(descriptors[at + 1])) {
         if (at + 2 + static_cast<std::size_t>(descriptors[at + 1]) > descriptors.size()) { break; }
-        const auto found = std::ranges::lower_bound(tags, descriptors[at], {}, &TagEntry::tag);
-        if (found != tags.end() && found->tag == descriptors[at]) { return &*found; }
+        const auto found = std::ranges::lower_bound(tags, descriptors[at], {}, tag_of);
+        if (found != tags.end() && tag_of(*found) == descriptors[at]) { return &*found; }
     }
     return nullptr;
+}
+
+/// @brief Gets the class a descriptor tag gives to a private stream.
+/// @param row The row.
+/// @return The class.
+constexpr ComponentClass class_of(const TagRow& row) noexcept
+{
+    return std::visit(Overloaded{[](const TeletextTag&) { return ComponentClass::teletext; }, [](const SubtitleTag&) { return ComponentClass::subtitle; },
+                          [](const SoundTag&) { return ComponentClass::audio; }},
+        row);
+}
+
+/// @brief Gets the sound codec a descriptor tag names.
+/// @param row The row.
+/// @return The codec, or `unrecognised` for a tag that does not mark a sound.
+constexpr Sound codec_of(const TagRow& row) noexcept
+{
+    return std::visit(Overloaded{[](const TeletextTag&) { return Sound::unrecognised; }, [](const SubtitleTag&) { return Sound::unrecognised; },
+                          [](const SoundTag& each) { return each.codec; }},
+        row);
 }
 
 } // namespace
@@ -139,26 +168,35 @@ bool StreamClassifier::names(std::uint8_t stream_type) const noexcept
 
 ComponentClass StreamClassifier::of(std::uint8_t stream_type, std::span<const std::uint8_t> descriptors) const noexcept
 {
-    const auto* entry = find_type(stream_type);
-    if (entry == nullptr) { return unlisted; }
-    if (!entry->by_descriptors) { return entry->kind; }
-    const auto* tag = first_tag(descriptors);
-    return tag != nullptr ? tag->kind : entry->kind;
+    const auto* row = find_type(stream_type);
+    if (row == nullptr) { return unlisted; }
+    return std::visit(Overloaded{[](const PictureType&) { return ComponentClass::video; }, [](const SoundType&) { return ComponentClass::audio; },
+                          [&](const PrivateType&) {
+                              const auto* tag = first_tag(descriptors);
+                              return tag != nullptr ? class_of(*tag) : unlisted;
+                          }},
+        *row);
 }
 
 domain::VideoCodec StreamClassifier::video_codec_of(std::uint8_t stream_type) const noexcept
 {
-    const auto* entry = find_type(stream_type);
-    return entry != nullptr ? entry->video : domain::VideoCodec::unrecognised;
+    const auto* row = find_type(stream_type);
+    if (row == nullptr) { return Video::unrecognised; }
+    return std::visit(Overloaded{[](const PictureType& each) { return each.codec; }, [](const SoundType&) { return Video::unrecognised; },
+                          [](const PrivateType&) { return Video::unrecognised; }},
+        *row);
 }
 
 domain::AudioCodec StreamClassifier::audio_codec_of(std::uint8_t stream_type, std::span<const std::uint8_t> descriptors) const noexcept
 {
-    const auto* entry = find_type(stream_type);
-    if (entry == nullptr) { return domain::AudioCodec::unrecognised; }
-    if (!entry->by_descriptors) { return entry->audio; }
-    const auto* tag = first_tag(descriptors);
-    return tag != nullptr ? tag->audio : domain::AudioCodec::unrecognised;
+    const auto* row = find_type(stream_type);
+    if (row == nullptr) { return Sound::unrecognised; }
+    return std::visit(Overloaded{[](const PictureType&) { return Sound::unrecognised; }, [](const SoundType& each) { return each.codec; },
+                          [&](const PrivateType&) {
+                              const auto* tag = first_tag(descriptors);
+                              return tag != nullptr ? codec_of(*tag) : Sound::unrecognised;
+                          }},
+        *row);
 }
 
 } // namespace qvn::application
