@@ -19,10 +19,10 @@ The device name given to --device.
 The scan plan, such as europe. Omit it for the plan the device is configured with.
 
 .PARAMETER Token
-The bearer token of the host, when it was started with one.
+The bearer token of 16 characters or more that the script gives the host it starts, in QVNTUNER_TOKEN, and sends with its requests. Without one the scan route refuses the request.
 
 .PARAMETER Log
-The log file to write, or to read when -Executable is omitted. Defaults to a file in the scratch folder.
+The log file to write, or to read when -Executable is omitted. Defaults to a file in the temporary folder that the script removes after its report; name a file to keep it.
 
 .PARAMETER Window
 The gathering window in milliseconds the build under test uses; 4000 in 1.1.0. Only the report depends on it.
@@ -59,8 +59,16 @@ function Invoke-Scan {
     param([string]$Executable, [string]$Device, [string]$Plan, [string]$Token, [string]$Log, [int]$Port, [int]$ApiPort, [int]$LimitSeconds)
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ("qvn-scan-window-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $scratch | Out-Null
-    $arguments = @('--device', $Device, '--data', $scratch, '--port', $Port, '--api-port', $ApiPort, '--no-discovery', '--verbose')
-    $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardError $Log -PassThru -WindowStyle Hidden
+    # Start-Process joins its list with spaces, so an argument with one is quoted here.
+    $arguments = @('--device', $Device, '--data', $scratch, '--port', $Port, '--api-port', $ApiPort, '--no-discovery', '--verbose') |
+        ForEach-Object { if ("$_" -match '\s') { '"{0}"' -f $_ } else { "$_" } }
+    $inherited = $env:QVNTUNER_TOKEN
+    if ($Token) { $env:QVNTUNER_TOKEN = $Token }
+    try {
+        $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardError $Log -PassThru -WindowStyle Hidden
+    } finally {
+        if ($null -eq $inherited) { Remove-Item Env:\QVNTUNER_TOKEN -ErrorAction SilentlyContinue } else { $env:QVNTUNER_TOKEN = $inherited }
+    }
     $headers = if ($Token) { @{ Authorization = "Bearer $Token" } } else { @{} }
     $api = "http://127.0.0.1:$ApiPort/api/v1"
     try {
@@ -79,15 +87,21 @@ function Invoke-Scan {
         } while ($status.running)
         [pscustomobject]@{ Seconds = [int]((Get-Date) - $started).TotalSeconds; Outcome = $status.outcome; Services = $status.services; Carriers = $status.total }
     } finally {
-        if (-not $process.HasExited) { Stop-Process -Id $process.Id }
-        Remove-Item -Recurse -Force $scratch
+        if (-not $process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue }
+        # The host holds its data folder and the log until it has ended.
+        if (-not $process.WaitForExit(30000)) { Write-Warning "The host did not end within 30 s; its data folder $scratch is left in place." }
+        else { Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue }
     }
 }
 
 $run = $null
+$ownLog = $false
 if ($Executable) {
     if (-not $Device) { throw 'Name the device with -Device.' }
-    if (-not $Log) { $Log = Join-Path ([IO.Path]::GetTempPath()) 'qvn-scan-window.log' }
+    if (-not $Log) {
+        $Log = Join-Path ([IO.Path]::GetTempPath()) ("qvn-scan-window-" + [guid]::NewGuid().ToString('N') + ".log")
+        $ownLog = $true
+    }
     $run = Invoke-Scan -Executable $Executable -Device $Device -Plan $Plan -Token $Token -Log $Log -Port $Port -ApiPort $ApiPort -LimitSeconds $ScanLimitSeconds
 } elseif (-not $Log -or -not (Test-Path $Log)) {
     throw 'Give -Executable to run a scan, or -Log with the path of a log to read.'
@@ -103,7 +117,7 @@ $carriers = foreach ($text in Get-Content -Path $Log) {
     }
 }
 $carriers = @($carriers)
-if ($carriers.Count -eq 0) { throw 'The log holds no carrier scan line: the host must run with --verbose and the tuner must be a packet input tuner.' }
+if ($carriers.Count -eq 0) { throw "The log $Log holds no carrier scan line: the host must run with --verbose and the tuner must be a packet input tuner." }
 
 $withServices = @($carriers | Where-Object { $_.Services -gt 0 })
 $byWindow = @($carriers | Where-Object { $_.End -eq 'window' })
@@ -127,4 +141,4 @@ $rows = foreach ($fraction in 0.5, 0.9, 0.99, 1.0) {
 $rows | Format-Table -AutoSize
 Write-Host ("Carriers whose services last changed at {0} ms or later (three quarters of the {1} ms window): {2} of {3}." -f $lateEnough, $Window, $late.Count, $withServices.Count)
 Write-Host ("Carriers that ended by the window with a service lacking its programme map: {0}." -f $unmapped.Count)
-Write-Host ("Time the window cost in carriers that never mapped every service: {0} ms in all." -f (($byWindow | Measure-Object -Property Elapsed -Sum).Sum))
+Write-Host ("Time the window cost in carriers that never mapped every service: {0} ms in all." -f (($byWindow | Measure-Object -Property Elapsed -Sum).Sum))if ($ownLog) { Remove-Item -Force $Log -ErrorAction SilentlyContinue }
