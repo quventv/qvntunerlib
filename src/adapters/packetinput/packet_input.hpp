@@ -106,8 +106,22 @@ public:
         return std::move(state.services);
     }
 private:
+    /// @brief What ended the gathering of a scan.
+    enum class End {
+        /// @brief Every service found had its programme map.
+        mapped,
+        /// @brief The window ran out.
+        window,
+        /// @brief The scan held as many bytes as it keeps.
+        bytes,
+    };
+
     /// @brief What a scan has gathered so far.
     struct ScanState {
+        End end = End::window;
+        std::pair<std::size_t, std::size_t> reached{0, 0};
+        std::optional<std::chrono::milliseconds> first_services;
+        std::optional<std::chrono::milliseconds> last_change;
         std::vector<std::uint8_t> bytes;
         std::size_t decoded = 0;
         std::size_t dropped = 0;
@@ -117,12 +131,32 @@ private:
 
     static constexpr std::size_t max_scan_bytes = PacketBatch::packet_size * 100'000;
 
+    /// @brief Gets the word the log uses for what ended a scan.
+    /// @param end What ended it.
+    /// @return The word, with static storage.
+    [[nodiscard]] static constexpr std::string_view word_of(End end) noexcept
+    {
+        switch (end) {
+        case End::mapped: return "mapped";
+        case End::window: return "window";
+        case End::bytes: return "bytes";
+        }
+        std::unreachable();
+    }
+
+    /// @brief Counts the services that have their programme map.
+    /// @param services What the scan found.
+    /// @return The count.
+    [[nodiscard]] static std::size_t mapped_in(const std::vector<application::ScannedService>& services) noexcept
+    {
+        return static_cast<std::size_t>(std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); }));
+    }
+
     /// @brief Warns once when the window ended with services and the programme map of none of them.
     /// @param services What the scan found.
     void warn_unmapped(const std::vector<application::ScannedService>& services) const
     {
-        const auto mapped = std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); });
-        if (!services.empty() && mapped == 0) {
+        if (!services.empty() && mapped_in(services) == 0) {
             diagnostics_->warning(packet_input_site, "The scan read no programme map of {} services within its window.", services.size());
         }
     }
@@ -165,9 +199,45 @@ private:
             std::ranges::all_of(state.services, [](const application::ScannedService& service) { return service.details.components.has_value(); });
     }
 
+    /// @brief Remembers when the services decoded, or the programme maps among them, last grew.
+    /// @param state What the scan has gathered.
+    /// @param elapsed The time since the scan began.
+    static void note(ScanState& state, std::chrono::steady_clock::duration elapsed)
+    {
+        const std::pair reached{state.services.size(), mapped_in(state.services)};
+        if (reached.first == 0 || reached == state.reached) { return; }
+        state.reached = reached;
+        const auto at = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed);
+        if (!state.first_services) { state.first_services = at; }
+        state.last_change = at;
+    }
+
+    /// @brief Writes how a scan ended and when its services appeared, the figures that say whether the window suits the carriers.
+    /// @param state What the scan gathered.
+    /// @param elapsed The time the gathering took.
+    void report(const ScanState& state, std::chrono::steady_clock::duration elapsed) const
+    {
+        const auto none = std::chrono::milliseconds{-1};
+        diagnostics_->debug(packet_input_site, "A carrier scan ended by {} after {} ms: {} services, {} with a programme map; the first at {} ms, the last change at {} ms; {} bytes.",
+            word_of(state.end), std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), state.services.size(), mapped_in(state.services),
+            state.first_services.value_or(none).count(), state.last_change.value_or(none).count(), state.bytes.size());
+    }
+
+    /// @brief Gathers the batches of a scan and reports how it ended.
+    /// @param state What the scan gathers.
+    void collect(ScanState& state)
+    {
+        const auto started = std::chrono::steady_clock::now();
+        gather(state, started);
+        if (state.end == End::window && state.bytes.size() >= max_scan_bytes) { state.end = End::bytes; }
+        report(state, std::chrono::steady_clock::now() - started);
+    }
+
     /// @brief Gathers batches and decodes them at the chosen interval until every service found has its programme map or the window ends.
     /// @details A service table can be read before the programme maps: the services last found stand when a later decoding fails.
-    void collect(ScanState& state)
+    /// @param state What the scan gathers.
+    /// @param started When the scan began.
+    void gather(ScanState& state, std::chrono::steady_clock::time_point started)
     {
         using Clock = std::chrono::steady_clock;
         const auto until = Clock::now() + timing_.scan_window;
@@ -177,7 +247,9 @@ private:
             take(state);
             if (!state.bytes.empty() && (Clock::now() >= next_decode || state.bytes.size() == max_scan_bytes)) {
                 decode(state);
+                note(state, Clock::now() - started);
                 if (mapped(state)) {
+                    state.end = End::mapped;
                     return;
                 }
                 if (!state.error && !state.services.empty()) { found = state.services; }
@@ -186,6 +258,7 @@ private:
         }
         if (!state.bytes.empty() && state.bytes.size() != state.decoded && !mapped(state)) {
             decode(state);
+            note(state, Clock::now() - started);
         }
         if (found && (state.error || state.services.empty())) {
             state.services = std::move(*found);
