@@ -24,6 +24,8 @@
       {"name": "reversed", "query": "channel=1&from=1700000100&to=1700000000", "status": 400, "code": "guide.invalid_window"},
       {"name": "empty", "query": "channel=1&from=1700000000&to=1700000000", "status": 400, "code": "guide.invalid_window"},
       {"name": "one second too long", "query": "channel=1&from=1700000000&to=1701209601", "status": 400, "code": "guide.invalid_window"},
+      {"name": "a repeated from", "query": "channel=1&from=1700000000&from=1700000100&to=1700000200", "status": 400, "code": "guide.invalid_window"},
+      {"name": "a repeated to", "query": "channel=1&from=1700000000&to=1700000100&to=1700000200", "status": 400, "code": "guide.invalid_window"},
       {"name": "not a number", "query": "channel=1&from=abc&to=1700000000", "status": 400, "code": "guide.invalid_window"},
       {"name": "a negative time", "query": "channel=1&from=-1&to=100", "status": 400, "code": "guide.invalid_window"},
       {"name": "the largest instant from zero", "query": "channel=1&from=0&to=9223372036854775807", "status": 400, "code": "guide.invalid_window"},

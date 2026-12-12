@@ -256,9 +256,11 @@ std::vector<std::string_view> BandPlanRegistry::names() const
     return names;
 }
 
-std::vector<PlanSummary> BandPlanRegistry::summaries() const
+std::vector<PlanSummary> BandPlanRegistry::summaries() const { return summaries_; }
+
+BandPlanRegistry::BandPlanRegistry(std::vector<Entry> entries) : entries_(std::move(entries))
 {
-    std::vector<PlanSummary> summaries;
+    std::vector<PlanSummary>& summaries = summaries_;
     summaries.reserve(entries_.size());
     for (const auto& entry : entries_) {
         PlanSummary summary{entry.name, entry.description, {}, 0, 0};
@@ -272,7 +274,6 @@ std::vector<PlanSummary> BandPlanRegistry::summaries() const
         }
         summaries.push_back(std::move(summary));
     }
-    return summaries;
 }
 
 std::expected<std::shared_ptr<const CarrierPlan>, BandPlanError> BandPlanRegistry::make(std::string_view name) const

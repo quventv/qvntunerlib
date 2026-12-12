@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <memory>
 #include <set>
 #include <span>
@@ -14,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/logo_images.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/logo_archive.hpp"
 #include "application/silent_diagnostics.hpp"
@@ -85,6 +87,41 @@ public:
 
 private:
     std::vector<application::LogoEntry> held_;
+};
+
+/// @brief A storage that holds the read of one service until a case lets it go, so that the case can ask other questions meanwhile.
+class GatedStorage final : public application::LogoStorage {
+public:
+    explicit GatedStorage(domain::ServiceIdentity gated) : gated_(gated), released_(release_.get_future().share()) {}
+    ~GatedStorage() override { let_go(); }
+
+    std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner_.list(); }
+    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& service, LogoKind kind) const override
+    {
+        if (armed_ && service == gated_) {
+            entered_.set_value();
+            static_cast<void>(released_.wait_for(std::chrono::seconds(10)));
+        }
+        return inner_.read(service, kind);
+    }
+    std::expected<void, LogoError> write(const domain::ServiceIdentity& service, LogoKind kind, std::span<const std::byte> image) override { return inner_.write(service, kind, image); }
+    std::expected<void, LogoError> remove(const domain::ServiceIdentity& service) override { return inner_.remove(service); }
+
+    /// @brief Makes the next read of the gated service wait.
+    /// @return A future that is ready once a read waits.
+    std::future<void> arm() { armed_ = true; return entered_.get_future(); }
+    /// @brief Lets the waiting read go.
+    void let_go() { if (!let_go_) { let_go_ = true; release_.set_value(); } }
+
+    application::MemoryLogoStorage inner_;
+
+private:
+    domain::ServiceIdentity gated_;
+    std::atomic<bool> armed_{false};
+    bool let_go_ = false;
+    mutable std::promise<void> entered_;
+    std::promise<void> release_;
+    std::shared_future<void> released_;
 };
 
 } // namespace
@@ -438,4 +475,94 @@ TEST_CASE("A storage that fails again and again is warned of five times a minute
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.write_failed") == application::LogoArchive::warnings_per_minute);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning) == application::LogoArchive::warnings_per_minute);
     CHECK(diagnostics->count(application::DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("A slow read of one logo delays no other question about the archive", "[logo][concurrency]")
+{
+    auto storage = std::make_unique<GatedStorage>(service(1));
+    auto* gated = storage.get();
+    const auto first = png(40);
+    const auto second = png(50);
+    REQUIRE(gated->inner_.write(service(1), LogoKind::png, std::as_bytes(std::span(first))).has_value());
+    REQUIRE(gated->inner_.write(service(2), LogoKind::png, std::as_bytes(std::span(second))).has_value());
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    auto entered = gated->arm();
+    auto slow = std::async(std::launch::async, [&] { return archive.get(service(1)); });
+    REQUIRE(entered.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+
+    const auto image = png(60);
+    auto questions = std::async(std::launch::async, [&] {
+        const auto info = archive.info(service(2));
+        const auto read = archive.get(service(2));
+        const auto set = archive.set(service(3), std::as_bytes(std::span(image)));
+        const auto removed = archive.remove(service(2));
+        return info.has_value() && read.has_value() && set.has_value() && removed.has_value();
+    });
+    const bool answered = questions.wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    gated->let_go();
+
+    REQUIRE(answered);
+    CHECK(questions.get());
+    CHECK(slow.get().has_value());
+    CHECK(archive.info(service(3))->size == 60);
+}
+
+TEST_CASE("A logo the storage lists but has lost is dropped when the archive opens and takes no place", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    flaky->vanished = true;
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    application::LogoArchive archive(std::move(storage), diagnostics);
+
+    CHECK(flaky->reads == 2);
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(archive.get(service(2)).error() == LogoError::absent);
+    CHECK(flaky->reads == 2);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.file_missing") == 2);
+    flaky->vanished = false;
+    for (std::size_t at = 0; at < application::LogoCatalogue::most_logos; ++at) {
+        REQUIRE(archive.set({1, static_cast<std::uint16_t>(at), domain::ServiceId(1)}, png()).has_value());
+    }
+    CHECK(archive.set(service(9), png()).error() == LogoError::store_full);
+}
+
+TEST_CASE("A question about a logo whose image could not be read at opening drops it once the image is gone", "[logo]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    flaky->read_fails = true;
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    application::LogoArchive archive(std::move(storage), diagnostics);
+    REQUIRE(flaky->reads == 1);
+
+    flaky->read_fails = false;
+    flaky->vanished = true;
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(flaky->reads == 2);
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(archive.get(service(1)).error() == LogoError::absent);
+    CHECK(flaky->reads == 2);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.file_missing") == 1);
+}
+
+TEST_CASE("The cap of warnings opens again after a minute, and the archive tells how many it held back", "[logo][logging]")
+{
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::debug);
+    auto clock = std::make_shared<qvn::testing::ManualSteadyClock>();
+    auto storage = std::make_unique<FlakyStorage>();
+    storage->write_fails = true;
+    application::LogoArchive archive(std::move(storage), diagnostics, clock);
+
+    for (unsigned attempt = 0; attempt < 20; ++attempt) { CHECK(archive.set(service(1), png()).error() == LogoError::storage); }
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.write_failed") == application::LogoArchive::warnings_per_minute);
+    clock->advance(std::chrono::seconds(59));
+    CHECK(archive.set(service(1), png()).error() == LogoError::storage);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.write_failed") == application::LogoArchive::warnings_per_minute);
+
+    clock->advance(std::chrono::seconds(2));
+    CHECK(archive.set(service(1), png()).error() == LogoError::storage);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.write_failed") == application::LogoArchive::warnings_per_minute + 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "logo.warnings_capped") == 1);
 }

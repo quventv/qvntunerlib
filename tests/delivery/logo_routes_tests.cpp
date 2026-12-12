@@ -490,6 +490,7 @@ TEST_CASE("A declared length over the limit is refused from the headers, with th
     CHECK(image.find(R"({"code":"logo.too_large"})") != std::string::npos);
     const auto scan = raw_exchange(served.port, "POST /api/v1/scan HTTP/1.1\r\n" + auth + "\r\nContent-Length: 65537", "");
     CHECK(scan.find("HTTP/1.1 413") != std::string::npos);
+    CHECK(scan.find(R"({"code":"request.too_large"})") != std::string::npos);
     const auto number = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: 99999999999999999999999", "");
     // A length that fits no number is refused, never read.
     CHECK(number.find("HTTP/1.1 4") != std::string::npos);

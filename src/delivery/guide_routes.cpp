@@ -31,10 +31,10 @@ constexpr std::string_view window_path = "/api/v1/guide";
 /// @brief Reads an instant in Unix seconds from a parameter of a request.
 /// @param request The request.
 /// @param name The name of the parameter.
-/// @return The instant, or nothing when the parameter is missing or is not made of digits alone.
+/// @return The instant, or nothing when the parameter is missing, repeated or not made of digits alone.
 std::optional<std::chrono::sys_seconds> instant_param(const httplib::Request& request, const char* name)
 {
-    if (!request.has_param(name)) { return std::nullopt; }
+    if (request.get_param_value_count(name) != 1) { return std::nullopt; }
     const auto seconds = application::DecimalText(request.get_param_value(name)).as<std::int64_t>();
     if (!seconds) { return std::nullopt; }
     return std::chrono::sys_seconds(std::chrono::seconds(*seconds));

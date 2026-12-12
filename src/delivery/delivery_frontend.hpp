@@ -70,7 +70,7 @@ protected:
 
     /// @brief Writes the refusal of a body whose declared length is over its limit.
     /// @param request The request.
-    /// @param response The response, whose status is already 413.
+    /// @param response The response, whose status is already 413; the base writes the document `request.too_large`.
     virtual void refuse_oversized(const httplib::Request& request, httplib::Response& response) const;
 
     /// @brief Gets the canonical, non-sensitive route name for logging.

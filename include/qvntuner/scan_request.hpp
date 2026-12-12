@@ -24,7 +24,7 @@ struct PlanInfo {
     std::string name;
     /// @brief A stable name in English, never translated, for a caller to show next to the name, such as `Europe, DVB-T and DVB-T2`.
     std::string title;
-    /// @brief The countries the plan covers, as ISO 3166-1 alpha-2 codes in capitals, in alphabetical order; the library does not translate them.
+    /// @brief The countries the plan covers, as ISO 3166-1 alpha-2 codes in capitals, in alphabetical order; the library does not translate them. A country may be covered by a regional plan and by its own.
     /// A plan that names no country gives an empty list.
     std::vector<std::string> countries;
     /// @brief The reception systems the plan tries, such as `DVB-T`, `DVB-T2` or `ATSC`, in the order it tries them.

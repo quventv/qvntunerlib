@@ -68,6 +68,19 @@ void GuideStore::visit(const std::function<void(const GuideEvent&)>& each) const
     for (const auto& [key, event] : events_) { each(event); }
 }
 
+void GuideStore::visit_service(const domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const
+{
+    const std::scoped_lock lock(mutex_);
+    const auto network = service.original_network;
+    const auto stream = service.transport_stream;
+    const auto number = service.service.value();
+    for (auto at = events_.lower_bound(Key(network, stream, number, 0)); at != events_.end(); ++at) {
+        const auto& [key, event] = *at;
+        if (std::get<0>(key) != network || std::get<1>(key) != stream || std::get<2>(key) != number) { break; }
+        each(event);
+    }
+}
+
 std::size_t GuideStore::size() const
 {
     const std::scoped_lock lock(mutex_);

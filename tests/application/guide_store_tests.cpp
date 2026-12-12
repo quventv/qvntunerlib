@@ -1,5 +1,8 @@
 #include "../support/recording_telemetry.hpp"
 #include <chrono>
+#include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -8,6 +11,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "application/guide_now.hpp"
+#include "application/guide_window.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup_guide.hpp"
 #include "../support/present.hpp"
@@ -418,4 +422,89 @@ TEST_CASE("The guide document is built again only when the line-up or an event c
     static_cast<void>(unsure.document());
     static_cast<void>(unsure.document());
     CHECK(silent.reads == 2);
+}
+
+namespace {
+
+/// @brief Forwards a store and counts the walks over every event, which a reader of one channel must not make.
+class WalkCounting final : public GuideEventSource {
+public:
+    explicit WalkCounting(const GuideStore& store) : store_(store) {}
+    [[nodiscard]] std::vector<GuideEvent> events() const override { return store_.events(); }
+    void visit(const std::function<void(const GuideEvent&)>& each) const override
+    {
+        ++walks;
+        store_.visit(each);
+    }
+    void visit_service(const qvn::domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const override { store_.visit_service(service, each); }
+    void report_invalid() const noexcept override {}
+
+    mutable int walks = 0;
+
+private:
+    const GuideStore& store_;
+};
+
+} // namespace
+
+TEST_CASE("The events of one service are read without those of its neighbours, at the edges of every number", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(1000, telemetry);
+    const std::uint16_t numbers[] = {0, 1, 2, 255, 256, 65534, 65535};
+    const std::uint16_t ids[] = {0, 1, 65535};
+    for (const std::uint16_t network : {std::uint16_t{8572}, std::uint16_t{8573}}) {
+        for (const std::uint16_t stream : {std::uint16_t{203}, std::uint16_t{204}}) {
+            for (const auto number : numbers) {
+                for (const auto id : ids) {
+                    REQUIRE(store.put(GuideEvent{network, stream, ServiceId(number), id, noon, 1h, "t", {}}, noon - 1h) == GuidePutResult::stored);
+                }
+            }
+        }
+    }
+
+    for (const std::uint16_t network : {std::uint16_t{8572}, std::uint16_t{8573}, std::uint16_t{1}}) {
+        for (const std::uint16_t stream : {std::uint16_t{203}, std::uint16_t{204}}) {
+            for (const auto number : numbers) {
+                const qvn::domain::ServiceIdentity service{network, stream, ServiceId(number)};
+                std::vector<std::uint16_t> read;
+                store.visit_service(service, [&](const GuideEvent& each) {
+                    CHECK(each.identity() == service);
+                    read.push_back(each.event);
+                });
+                std::vector<std::uint16_t> expected;
+                for (const auto& each : store.events()) {
+                    if (each.identity() == service) { expected.push_back(each.event); }
+                }
+                CHECK(read == expected);
+            }
+        }
+    }
+    std::size_t none = 0;
+    store.visit_service({8572, 203, ServiceId(3)}, [&](const GuideEvent&) { ++none; });
+    CHECK(none == 0);
+}
+
+TEST_CASE("A window of one channel is read from the events of that channel and never walks the store", "[application][guide][store][window]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(6000, telemetry);
+    for (std::uint16_t number = 1; number <= 100; ++number) {
+        for (std::uint16_t id = 0; id < 50; ++id) {
+            REQUIRE(store.put(event(number, id, noon + std::chrono::hours(id), 1h), noon - 1h) == GuidePutResult::stored);
+        }
+    }
+    const WalkCounting source(store);
+    const auto channel = NumberedService{ScannedService{8572, 203, ServiceId(42), std::nullopt, "Rai 1"}, 1};
+    const auto window = GuideWindow::make(noon + 10h, noon + 20h);
+    REQUIRE(window);
+
+    const auto read = GuideWindowReader().read(channel, source, *window);
+
+    CHECK(source.walks == 0);
+    // An event ending as the window starts is out.
+    REQUIRE(read.size() == 10);
+    for (const auto& each : read) { CHECK(each.service == ServiceId(42)); }
+    CHECK(read.front().event == 10);
+    CHECK(read.back().event == 19);
 }

@@ -59,7 +59,7 @@ class GuideWindowReader final {
 public:
     /// @brief Reads the window.
     /// @param channel The channel whose service the events belong to.
-    /// @param source The events of the guide, visited once.
+    /// @param source The events of the guide; only those of the channel are visited.
     /// @param window The span of time.
     /// @return The events of the service that start before the end of the window and end after its start, ordered by start and then by identifier.
     /// Events of zero or negative length are not read.
@@ -67,8 +67,8 @@ public:
     {
         std::vector<GuideEvent> found;
         const auto identity = channel.service.identity();
-        source.visit([&](const GuideEvent& event) {
-            if (event.lasts <= std::chrono::seconds::zero() || event.identity() != identity) { return; }
+        source.visit_service(identity, [&](const GuideEvent& event) {
+            if (event.lasts <= std::chrono::seconds::zero()) { return; }
             if (event.starts < window.to() && event.starts + event.lasts > window.from()) { found.push_back(event); }
         });
         std::ranges::sort(found, {}, [](const GuideEvent& event) { return std::pair(event.starts, event.event); });

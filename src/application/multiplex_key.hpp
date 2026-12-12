@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 #include "domain/multiplex.hpp"
 
@@ -36,7 +37,7 @@ enum class MultiplexDelivery {
     case MultiplexDelivery::dvb_s2: return "dvb_s2";
     case MultiplexDelivery::atsc: return "atsc";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Gets the name of a delivery system as a person writes it.
@@ -52,7 +53,7 @@ enum class MultiplexDelivery {
     case MultiplexDelivery::dvb_s2: return "DVB-S2";
     case MultiplexDelivery::atsc: return "ATSC";
     }
-    return "unknown";
+    std::unreachable();
 }
 
 /// @brief Identifies the exact carrier a tuner locks to for sharing.
