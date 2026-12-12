@@ -592,7 +592,9 @@ TEST_CASE("A place that is not well formed is a warning told once, a place that 
     diagnostics->take_from(application::DiagnosticLevel::trace);
     const adapters::UsbHostBackend backend(application::BackendRequest{diagnostics, peer.path(), 500ms});
     const auto inventory = backend.inventory();
+    // The backend warns once at its start of no decoder.
     const auto warnings = [&] { return diagnostics->count(application::DiagnosticLevel::warning, "usbhost.backend"); };
+    const auto before = warnings();
 
     const auto whole = inventory->list();
     const auto after_whole = warnings();
@@ -605,10 +607,10 @@ TEST_CASE("A place that is not well formed is a warning told once, a place that 
 
     REQUIRE((whole && unknown && refused && refused_again));
     REQUIRE((whole->size() == 1 && refused->size() == 1));
-    CHECK(after_whole == 0);
-    CHECK(after_unknown == 0);
-    CHECK(after_refused == 1);
-    CHECK(warnings() == 1);
+    CHECK(after_whole == before);
+    CHECK(after_unknown == before);
+    CHECK(after_refused == before + 1);
+    CHECK(warnings() == before + 1);
     const auto lines = diagnostics->lines();
     CHECK(std::ranges::count_if(lines, [](const auto& line) { return line.message.find("is named by") != std::string::npos; }) == 4);
     CHECK(whole->front().identity == "usb:2040:8268:SECRET-77");

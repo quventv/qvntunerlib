@@ -5,6 +5,7 @@ qvn_add_tests(qvn_cabi_tests
         catalog_entries_tests.cpp
         device_entries_tests.cpp
         end_to_end_tests.cpp
+        exported_entries_tests.cpp
         options_tests.cpp
         records_tests.cpp
         session_entries_tests.cpp

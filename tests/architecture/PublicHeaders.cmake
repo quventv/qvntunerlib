@@ -7,8 +7,8 @@ if(NOT headers)
     message(FATAL_ERROR "No public header under ${INCLUDE_ROOT}/qvntuner.")
 endif()
 
-# The C header takes fixed-width integers from C.
-set(c_headers stdint.h)
+# The C header takes fixed-width integers and offsetof from C.
+set(c_headers stdint.h stddef.h)
 set(failures)
 foreach(header IN LISTS headers)
     file(RELATIVE_PATH shown "${INCLUDE_ROOT}" "${header}")
