@@ -7,6 +7,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ### Added
 - Write at debug level, for each carrier a scan through the HDHomeRun or SAT>IP tuner gathers, what ended the gathering, how long it took, how many services were decoded and when the services and their programme maps last grew; `tools/measure-scan-window.ps1` reads these lines and reports whether the fixed gathering window of four seconds suits the carriers of a place.
 
+### Changed
+- Host the USB tuner driver of version 0.3.1 in the macOS packages, built from its revision 573e077, which writes a warning when a device states a serial number that it cannot give and documents how a program makes the identity of a device from the information of the bridge. The package still runs the driver and refuses one that says another version than the one the script names.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added
