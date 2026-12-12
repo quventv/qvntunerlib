@@ -41,11 +41,12 @@ TEST_CASE("A bridge that is not running is reported absent without waiting for i
 {
     const testing::ScratchPath path("qvn-no-bridge", ".sock");
     testing::RecordingDiagnostics diagnostics;
-    adapters::UsbHostSession bridge(path.path().string(), 0, 10ms, diagnostics);
+    // A limit far past the bound: a wait would show.
+    adapters::UsbHostSession bridge(path.path().string(), 0, 60s, diagnostics);
     const auto asked = std::chrono::steady_clock::now();
     const auto inventory = bridge.device();
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
-    CHECK(std::chrono::steady_clock::now() - asked < 1s);
+    CHECK(std::chrono::steady_clock::now() - asked < 30s);
     REQUIRE(inventory);
     CHECK_FALSE(*inventory);
     REQUIRE_FALSE(tuned);
@@ -80,6 +81,7 @@ constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"
 TEST_CASE("The USB bridge version two sends a split packet without losing its boundaries")
 {
     std::array<std::string, 4> commands;
+    std::atomic<unsigned> reads{0};
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
@@ -96,7 +98,9 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
         std::string packet(188, 'x');
         packet[0] = 0x47;
         fake.send(stream, std::string(greeting) + packet.substr(0, 82));
-        std::this_thread::sleep_for(5ms);
+        // A whole read begins after the first part left.
+        const auto seen = reads.load();
+        static_cast<void>(qvn::testing::eventually([&] { return reads.load() >= seen + 2; }, 1s));
         fake.send(stream, packet.substr(82) + packet);
         fake.close(stream);
         fake.close(control);
@@ -108,9 +112,10 @@ TEST_CASE("The USB bridge version two sends a split packet without losing its bo
     std::vector<std::uint8_t> data;
     CHECK(qvn::testing::eventually([&] {
         const auto batch = bridge.packets();
+        ++reads;
         data.insert(data.end(), batch.begin(), batch.end());
         return data.size() >= 376;
-    }, 300ms));
+    }, 2s));
     REQUIRE(data.size() == 376);
     CHECK(data[0] == 0x47);
     CHECK(data[188] == 0x47);
@@ -828,7 +833,17 @@ TEST_CASE("A USB backend built with no multiplex decoder says so, and says that 
 
 namespace {
 
-extern "C" void note_alarm(int) {}
+static_assert(std::atomic<unsigned>::is_always_lock_free, "A signal handler counts in it.");
+std::atomic<unsigned> alarms{0};
+
+extern "C" void note_alarm(int) { ++alarms; }
+
+/// @brief Waits until signals have interrupted the client five times more.
+void until_interrupted()
+{
+    const auto seen = alarms.load();
+    static_cast<void>(qvn::testing::eventually([seen] { return alarms.load() >= seen + 5; }));
+}
 
 /// @brief Delivers SIGALRM to the process every millisecond, with no restart of the calls it interrupts.
 class AlarmEveryMillisecond final {
@@ -868,13 +883,13 @@ TEST_CASE("A signal that interrupts the wait for the USB bridge does not end the
         pthread_sigmask(SIG_BLOCK, &alarm, nullptr);
         const auto control = fake.accept();
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(25ms);
+        until_interrupted();
         fake.send(control, greeting);
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(25ms);
+        until_interrupted();
         fake.send(control, "{\"id\":1,\"ok\":true}\n");
         static_cast<void>(fake.line(control));
-        std::this_thread::sleep_for(25ms);
+        until_interrupted();
         fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\"}\n");
         const auto stream = fake.accept();
         static_cast<void>(fake.line(stream));
