@@ -150,7 +150,7 @@ struct qvntuner::Session::State {
     qvn::application::GuideRefreshJob guide_refresh;
     std::function<std::uint64_t()> log_failures;
     std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
-    // What the session shows of itself; made after the streams and the scans it reads, and stopped before them.
+    // What the session shows; made after what it reads.
     qvn::session::SessionObservation observation;
     qvn::session::Roles roles;
 };
