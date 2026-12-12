@@ -235,7 +235,6 @@ TEST_CASE("The usage of a tuner says what holds it, and what a free one last car
     rig.inventory.owned_by({"A", "B", "C", "D"});
     (void)rig.directory.list();
     FixedActivity activity;
-    activity.values = {ReceptionActivity{5, StreamCounts{1000, 2}}, ReceptionActivity{std::nullopt, StreamCounts{7, 0}}};
     const TunerUsageReader reader(rig.sharing, activity, rig.directory);
 
     const auto first = rig.sharing.lease<ViewerClaim>(mux(546'000'000));
@@ -246,15 +245,20 @@ TEST_CASE("The usage of a tuner says what holds it, and what a free one last car
     REQUIRE(second.has_value());
     REQUIRE(probe.has_value());
     REQUIRE(scan.has_value());
+    // The viewers' tuner is the one that counts.
+    const auto viewing = first->tuner();
+    activity.values.assign(4, ReceptionActivity{std::nullopt, StreamCounts{7, 0}});
+    activity.values[viewing] = ReceptionActivity{5, StreamCounts{1000, 2}};
 
     const auto usage = reader.read();
     REQUIRE(usage.size() == 4);
-    CHECK(usage[0].use == TunerUseKind::viewing);
-    CHECK(usage[0].viewers == 2);
-    CHECK(usage[0].channel == 5);
-    CHECK(usage[0].counts.bytes == 1000);
-    CHECK(usage[0].counts.continuity_errors == 2);
-    CHECK(usage[0].device == 0);
+    CHECK(second->tuner() == viewing);
+    CHECK(usage[viewing].use == TunerUseKind::viewing);
+    CHECK(usage[viewing].viewers == 2);
+    CHECK(usage[viewing].channel == 5);
+    CHECK(usage[viewing].counts.bytes == 1000);
+    CHECK(usage[viewing].counts.continuity_errors == 2);
+    CHECK(usage[viewing].device == viewing);
     CHECK(usage[probe->tuner()].use == TunerUseKind::probing);
     CHECK(usage[scan->tuner()].use == TunerUseKind::scanning);
     CHECK_FALSE(usage[probe->tuner()].channel.has_value());

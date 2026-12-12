@@ -4,6 +4,7 @@
 #include <thread>
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <memory>
 #include <algorithm>
 #include <iterator>
@@ -35,8 +36,13 @@ namespace {
 
 // What the fake streams of a case did, in order.
 struct Tuners {
-    std::vector<std::uint64_t> started;
-    std::vector<std::uint64_t> stopped;
+    /// @brief Gets the carriers the streams started, in order; safe from any thread.
+    [[nodiscard]] std::vector<std::uint64_t> started() const { const std::scoped_lock lock(mutex); return started_; }
+    /// @brief Gets the carriers the streams stopped, in order; safe from any thread.
+    [[nodiscard]] std::vector<std::uint64_t> stopped() const { const std::scoped_lock lock(mutex); return stopped_; }
+    void record_start(std::uint64_t hertz) { const std::scoped_lock lock(mutex); started_.push_back(hertz); }
+    void record_stop(std::uint64_t hertz) { const std::scoped_lock lock(mutex); stopped_.push_back(hertz); }
+
     std::optional<TunerError> refusal;
     PacketFanOut* publishing = nullptr;
     bool no_stream = false;
@@ -44,6 +50,11 @@ struct Tuners {
     bool filter_throws = false;
     std::optional<qvn::testing::synthetic::Source> tables;
     std::function<void()> gate;
+
+private:
+    mutable std::mutex mutex;
+    std::vector<std::uint64_t> started_;
+    std::vector<std::uint64_t> stopped_;
 };
 
 class FakeStream final : public MultiplexStream {
@@ -59,7 +70,7 @@ public:
             return std::unexpected(*tuners_.refusal);
         }
         hertz_ = multiplex.frequency().hertz();
-        tuners_.started.push_back(*hertz_);
+        tuners_.record_start(*hertz_);
         tuners_.publishing = &packets_;
         return {};
     }
@@ -67,7 +78,7 @@ public:
     void stop() noexcept override
     {
         if (hertz_) {
-            tuners_.stopped.push_back(hertz_.value());
+            tuners_.record_stop(hertz_.value());
             hertz_.reset();
             packets_.close();
         }
@@ -77,6 +88,44 @@ private:
     Tuners& tuners_;
     PacketFanOut& packets_;
     std::optional<std::uint64_t> hertz_;
+};
+
+// Holds the start of a tuner until released, and frees it and joins its thread when the case ends however it ends.
+class HeldStart {
+public:
+    explicit HeldStart(Tuners& tuners) : released_(release_.get_future().share())
+    {
+        tuners.gate = [this] {
+            entered_ = true;
+            released_.wait();
+        };
+    }
+
+    ~HeldStart() { release(); }
+
+    HeldStart(const HeldStart&) = delete;
+    HeldStart& operator=(const HeldStart&) = delete;
+
+    void run(std::function<void()> work) { opener_ = std::jthread(std::move(work)); }
+    [[nodiscard]] bool entered() const { return entered_.load(); }
+
+    void release()
+    {
+        if (!freed_.exchange(true)) { release_.set_value(); }
+    }
+
+    void finish()
+    {
+        release();
+        if (opener_.joinable()) { opener_.join(); }
+    }
+
+private:
+    std::promise<void> release_;
+    std::shared_future<void> released_;
+    std::atomic<bool> entered_{false};
+    std::atomic<bool> freed_{false};
+    std::jthread opener_;
 };
 
 // Emits the tables and components of one service.
@@ -175,7 +224,7 @@ TEST_CASE("Two viewers of one multiplex share its tuner and each reads its own s
 
     rig.publish({1, 2, 2, 9, 1});
 
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
     CHECK((*one)->read(0ms).value() == std::vector<std::uint8_t>{1, 1});
     CHECK((*two)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
 }
@@ -187,12 +236,12 @@ TEST_CASE("The tuner stops when its last viewer leaves, not its first", "[applic
     auto two = rig.streams.open(2);
 
     one->reset();
-    CHECK(rig.tuners.stopped.empty());
+    CHECK(rig.tuners.stopped().empty());
     rig.publish({2});
     CHECK((*two)->read(0ms).value() == std::vector<std::uint8_t>{2});
 
     two->reset();
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
     CHECK_FALSE(rig.sharing.locked_to(0).has_value());
 }
 
@@ -202,12 +251,12 @@ TEST_CASE("A channel of another multiplex is refused while the only tuner is hel
     auto held = rig.streams.open(1);
 
     CHECK(refusal_of(rig.streams.open(3)) == ChannelOpenError::tuner_busy);
-    CHECK(rig.tuners.started.size() == 1);
+    CHECK(rig.tuners.started().size() == 1);
 
     held->reset();
     const auto other = rig.streams.open(3);
     CHECK(other.has_value());
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000, 682'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000, 682'000'000});
 }
 
 TEST_CASE("A second tuner takes the second multiplex", "[application][channels]")
@@ -219,7 +268,7 @@ TEST_CASE("A second tuner takes the second multiplex", "[application][channels]"
 
     CHECK(one.has_value());
     CHECK(other.has_value());
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000, 682'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000, 682'000'000});
 }
 
 TEST_CASE("A number the line-up does not hold opens nothing and holds no tuner", "[application][channels]")
@@ -228,7 +277,7 @@ TEST_CASE("A number the line-up does not hold opens nothing and holds no tuner",
 
     CHECK(refusal_of(rig.streams.open(0)) == ChannelOpenError::unknown_channel);
     CHECK(refusal_of(rig.streams.open(4)) == ChannelOpenError::unknown_channel);
-    CHECK(rig.tuners.started.empty());
+    CHECK(rig.tuners.started().empty());
     CHECK_FALSE(rig.sharing.locked_to(0).has_value());
 }
 
@@ -260,8 +309,8 @@ TEST_CASE("A recording that takes the tuner ends the viewer, and the next viewer
 
     const auto joined = rig.streams.open(3);
     REQUIRE(joined.has_value());
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000, 682'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000, 682'000'000});
     rig.publish({3});
     CHECK((*joined)->read(0ms).value() == std::vector<std::uint8_t>{3});
     CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::tuner_busy);
@@ -326,7 +375,7 @@ TEST_CASE("A recording lease holds its multiplex and keeps same-multiplex viewer
     rig.publish({1, 2, 1, 2});
     CHECK((*viewer)->read(0ms).value() == std::vector<std::uint8_t>{1, 1});
     CHECK((*recording)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
-    CHECK(rig.tuners.started.size() == 1);
+    CHECK(rig.tuners.started().size() == 1);
     REQUIRE(rig.streams.release(lease->id));
     CHECK(refusal_of(rig.streams.release(lease->id)) == ChannelOpenError::lease_unknown);
     CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
@@ -341,14 +390,14 @@ TEST_CASE("Taking a recording lease stops a viewer on another multiplex before o
     REQUIRE(viewer);
     const auto lease = rig.streams.take(3);
     REQUIRE(lease);
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
     CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::source_ended);
     const auto recording = rig.streams.open(3, lease->id);
     REQUIRE(recording);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000, 682'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000, 682'000'000});
     CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::tuner_busy);
     REQUIRE(rig.streams.release(lease->id));
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000, 682'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000, 682'000'000});
     CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
     CHECK(rig.sharing.reserve().has_value());
 }
@@ -470,14 +519,14 @@ TEST_CASE("Two recordings of one multiplex keep independent claims and the same 
     const auto two = rig.streams.open(2, second->id);
     REQUIRE(one);
     REQUIRE(two);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
     REQUIRE(rig.streams.release(first->id));
-    CHECK(rig.tuners.stopped.empty());
+    CHECK(rig.tuners.stopped().empty());
     CHECK(refusal_of((*one)->read(0ms)) == StreamEnd::source_ended);
     rig.publish({1, 2, 2});
     CHECK((*two)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
     REQUIRE(rig.streams.release(second->id));
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
 }
 
 TEST_CASE("Releasing a recording wakes a blocked stream reader and returns its tuner once", "[application][recordings]")
@@ -501,9 +550,9 @@ TEST_CASE("Releasing a recording wakes a blocked stream reader and returns its t
     REQUIRE(rig.streams.release(taken->id));
     reader.join();
     CHECK(ended == StreamEnd::source_ended);
-    CHECK(rig.tuners.stopped.size() == 1);
+    CHECK(rig.tuners.stopped().size() == 1);
     CHECK(refusal_of(rig.streams.release(taken->id)) == ChannelOpenError::lease_unknown);
-    CHECK(rig.tuners.stopped.size() == 1);
+    CHECK(rig.tuners.stopped().size() == 1);
     CHECK(rig.sharing.reserve());
 }
 
@@ -528,8 +577,8 @@ TEST_CASE("A failed reception is replaced even while an old same-multiplex reade
     CHECK(refusal_of((*old)->read(0ms)) == StreamEnd::source_ended);
     const auto current = rig.streams.open(2);
     REQUIRE(current);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546000000, 546000000});
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546000000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546000000, 546000000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546000000});
     old->reset();
     rig.publish({2, 2});
     CHECK((*current)->read(0ms).value() == std::vector<std::uint8_t>{2, 2});
@@ -557,29 +606,29 @@ TEST_CASE("An absent or throwing service filter stops only the reception it star
     Rig rig;
     rig.tuners.no_filter = true;
     CHECK(refusal_of(rig.streams.open(1)) == ChannelOpenError::failed);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546'000'000});
     CHECK_FALSE(rig.sharing.locked_to(0));
     rig.tuners.no_filter = false;
     rig.tuners.filter_throws = true;
     CHECK_THROWS_AS(rig.streams.open(1).has_value(), std::logic_error);
-    CHECK(rig.tuners.stopped.size() == 2);
+    CHECK(rig.tuners.stopped().size() == 2);
     CHECK_FALSE(rig.sharing.locked_to(0));
 
     const auto taken = rig.streams.take(1);
     REQUIRE(taken);
     CHECK_THROWS_AS(rig.streams.open(1, taken->id).has_value(), std::logic_error);
-    CHECK(rig.tuners.stopped.size() == 3);
+    CHECK(rig.tuners.stopped().size() == 3);
     rig.tuners.filter_throws = false;
     rig.tuners.no_filter = true;
     CHECK(refusal_of(rig.streams.open(1, taken->id)) == ChannelOpenError::failed);
-    CHECK(rig.tuners.stopped.size() == 4);
+    CHECK(rig.tuners.stopped().size() == 4);
     // The claim outlives a failed opening.
     REQUIRE(rig.streams.list().size() == 1);
     rig.tuners.no_filter = false;
     const auto recording = rig.streams.open(1, taken->id);
     REQUIRE(recording);
-    CHECK(rig.tuners.started.size() == 5);
+    CHECK(rig.tuners.started().size() == 5);
 
     // A failed open on a shared multiplex spares the reception.
     rig.tuners.no_filter = true;
@@ -587,12 +636,12 @@ TEST_CASE("An absent or throwing service filter stops only the reception it star
     rig.tuners.no_filter = false;
     rig.tuners.filter_throws = true;
     CHECK_THROWS_AS(rig.streams.open(2).has_value(), std::logic_error);
-    CHECK(rig.tuners.started.size() == 5);
-    CHECK(rig.tuners.stopped.size() == 4);
+    CHECK(rig.tuners.started().size() == 5);
+    CHECK(rig.tuners.stopped().size() == 4);
     rig.publish({1, 2, 1});
     CHECK((*recording)->read(0ms).value() == std::vector<std::uint8_t>{1, 1});
     REQUIRE(rig.streams.release(taken->id));
-    CHECK(rig.tuners.stopped.size() == 5);
+    CHECK(rig.tuners.stopped().size() == 5);
     CHECK(rig.sharing.reserve());
 }
 
@@ -606,9 +655,9 @@ TEST_CASE("The last viewer stops reception even while a released recording retai
     const auto recording = rig.streams.open(2, claim->id);
     REQUIRE(recording);
     REQUIRE(rig.streams.release(claim->id));
-    CHECK(rig.tuners.stopped.empty());
+    CHECK(rig.tuners.stopped().empty());
     viewer->reset();
-    CHECK(rig.tuners.stopped == std::vector<std::uint64_t>{546000000});
+    CHECK(rig.tuners.stopped() == std::vector<std::uint64_t>{546000000});
     CHECK(rig.sharing.reserve());
     CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::source_ended);
 }
@@ -808,7 +857,7 @@ TEST_CASE("Two viewers of one multiplex with different selections share one tune
     const auto heard = (*italian)->read(0ms).value();
     const auto spoken = (*english)->read(0ms).value();
     const auto whole = (*everything)->read(0ms).value();
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
     CHECK(pids_of(heard).count(257) == 1);
     CHECK(pids_of(heard).count(258) == 0);
     CHECK(pids_of(spoken).count(258) == 1);
@@ -876,42 +925,28 @@ TEST_CASE("An observer that calls the opener from its callback does not wait for
 TEST_CASE("A tuner that is slow to lock does not hold up the activity of the others", "[application][channels][slow]")
 {
     Rig rig(2);
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic<bool> entered{false};
-    rig.tuners.gate = [&] {
-        entered = true;
-        released.wait();
-    };
-    std::thread opening([&] { static_cast<void>(rig.streams.open(1)); });
-    REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
+    HeldStart held(rig.tuners);
+    held.run([&] { static_cast<void>(rig.streams.open(1)); });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
     auto answered = std::async(std::launch::async, [&] { return rig.streams.activity().size(); });
     const bool in_time = answered.wait_for(10s) == std::future_status::ready;
-    release.set_value();
-    opening.join();
+    held.finish();
     CHECK(in_time);
 }
 
 TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits for it and shares it", "[application][channels][slow]")
 {
     Rig rig;
-    std::promise<void> release;
-    const auto released = release.get_future().share();
-    std::atomic<bool> entered{false};
-    rig.tuners.gate = [&] {
-        entered = true;
-        released.wait();
-    };
+    HeldStart held(rig.tuners);
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> first = std::unexpected(ChannelOpenError::failed);
-    std::thread opening([&] { first = rig.streams.open(1); });
-    REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
+    held.run([&] { first = rig.streams.open(1); });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
     auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
-    release.set_value();
-    opening.join();
+    held.finish();
     const auto joined = second.get();
     REQUIRE(first.has_value());
     REQUIRE(joined.has_value());
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
 }
 
 TEST_CASE("A tuner that fails to start fails the viewer that asked and lets the next one try again", "[application][channels]")
@@ -924,7 +959,7 @@ TEST_CASE("A tuner that fails to start fails the viewer that asked and lets the 
     rig.tuners.refusal.reset();
     const auto retried = rig.streams.open(1);
     REQUIRE(retried.has_value());
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
 }
 
 namespace {
