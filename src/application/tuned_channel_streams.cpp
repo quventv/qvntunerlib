@@ -270,8 +270,7 @@ private:
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
     RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now, Clock::duration lease_grace)
     : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(clock_required(std::move(now))),
-      grace_(grace_positive(lease_grace)),
-      clock_retry_((std::min)(grace_, default_clock_retry)),
+      grace_(grace_positive(lease_grace)), clock_retry_((std::min)(grace_, default_clock_retry)),
       reaper_([this](const std::stop_token& stop) { reap(stop); })
 {
 }
