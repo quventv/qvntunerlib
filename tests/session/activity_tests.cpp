@@ -216,6 +216,8 @@ TEST_CASE("A scan that ends as another begins between two readings is told as en
     before.scan.services = 2;
     auto after = before;
     after.scan.generation = 4;
+    // The status still says how the old scan ended.
+    after.scan.outcome = ScanOutcome::interrupted;
     const auto events = ActivityDiff::between(before, after);
     REQUIRE(events.size() == 2);
     REQUIRE(std::holds_alternative<ScanEvent>(events[0]));
@@ -225,7 +227,9 @@ TEST_CASE("A scan that ends as another begins between two readings is told as en
     CHECK(old.finished);
     CHECK(old.asked == 5);
     CHECK(old.services == 2);
+    CHECK(old.outcome == ScanOutcome::interrupted);
     CHECK_FALSE(next.finished);
+    CHECK(next.outcome == ScanOutcome::none);
     CHECK(ActivityDiff::between(after, after).empty());
 }
 

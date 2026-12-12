@@ -248,7 +248,8 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
         return !kind || kinds.contains(*kind);
     });
     if (!made) {
-        // Only a full bus is a limit that was met.
+        // Only a full bus is a limit met.
+        std::string_view code = "events.busy";
         switch (made.error()) {
         case application::SubscribeRefusal::full:
             diagnostics_->info("events.stream_refused", "A stream of events was refused: the session serves the most subscriptions.");
@@ -258,9 +259,10 @@ void EventRoutes::serve(const httplib::Request& request, httplib::Response& resp
             break;
         case application::SubscribeRefusal::unavailable:
             diagnostics_->debug("events.stream_no_thread", "A stream of events was refused: the thread of its subscription was not made.");
+            code = "tuner.failed";
             break;
         }
-        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
+        delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, code);
         return;
     }
     diagnostics_->info("events.stream_opened", "A stream of events was opened for {} kind(s).", asked->size());

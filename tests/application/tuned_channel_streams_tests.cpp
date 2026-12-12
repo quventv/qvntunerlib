@@ -93,7 +93,7 @@ private:
 // Holds a tuner start until released or ended.
 class HeldStart {
 public:
-    explicit HeldStart(Tuners& tuners) : released_(release_.get_future().share())
+    explicit HeldStart(Tuners& tuners) : tuners_(tuners), released_(release_.get_future().share())
     {
         tuners.gate = [this] {
             entered_ = true;
@@ -101,7 +101,11 @@ public:
         };
     }
 
-    ~HeldStart() { release(); }
+    ~HeldStart()
+    {
+        finish();
+        tuners_.gate = {};
+    }
 
     HeldStart(const HeldStart&) = delete;
     HeldStart& operator=(const HeldStart&) = delete;
@@ -121,6 +125,7 @@ public:
     }
 
 private:
+    Tuners& tuners_;
     std::promise<void> release_;
     std::shared_future<void> released_;
     std::atomic<bool> entered_{false};
@@ -1082,6 +1087,79 @@ TEST_CASE("A lease taken while the notice of an expired one is told expires at i
     CHECK(observer.retaken.load());
     CHECK(rig.streams.list().empty());
     CHECK(rig.sharing.reserve().has_value());
+}
+
+namespace {
+
+// Stays in a notice until freed.
+class Blocking final : public StreamObserver {
+public:
+    void lease_taken(const RecordingLease&) noexcept override {}
+    void lease_released(const RecordingLease&) noexcept override
+    {
+        inside = true;
+        gate.wait();
+        finished = true;
+    }
+    void lease_expired(const RecordingLease&) noexcept override {}
+    void reception_started(std::size_t) noexcept override {}
+    void reception_failed(std::size_t, TunerError) noexcept override {}
+
+    void free()
+    {
+        if (!freed.exchange(true)) { opened.set_value(); }
+    }
+
+    std::promise<void> opened;
+    std::shared_future<void> gate{opened.get_future().share()};
+    std::atomic<bool> inside{false};
+    std::atomic<bool> finished{false};
+    std::atomic<bool> freed{false};
+};
+
+} // namespace
+
+TEST_CASE("Retiring the opener waits for a call of the observer that is already running", "[application][recordings][reaper][race]")
+{
+    Rig rig;
+    Blocking observer;
+    rig.streams.observe(observer);
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease.has_value());
+    std::atomic<bool> freed{false};
+    std::atomic<bool> returned_early{false};
+    std::jthread releasing([&] { static_cast<void>(rig.streams.release(lease->id)); });
+    std::jthread retiring;
+    // Frees the gate before the joins.
+    struct Freer {
+        Blocking& observer;
+        ~Freer() { observer.free(); }
+    } const freer{observer};
+    const bool entered = qvn::testing::eventually([&] { return observer.inside.load(); });
+    retiring = std::jthread([&] {
+        rig.streams.retire();
+        returned_early = !freed.load();
+    });
+    const bool retiring_now = qvn::testing::eventually([&] { return !rig.streams.observing(); });
+    freed = true;
+    observer.free();
+    releasing.join();
+    retiring.join();
+    CHECK(entered);
+    CHECK(retiring_now);
+    CHECK_FALSE(returned_early.load());
+    CHECK(observer.finished.load());
+}
+
+TEST_CASE("An opener with no clock or a lease grace that is not positive is refused", "[application][recordings]")
+{
+    Lineup lineup;
+    MultiplexSharing sharing(1, 200ms);
+    Tuners tuners;
+    FakeFactory factory{tuners};
+    SequenceIds ids;
+    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Clock::now, 0ms), std::invalid_argument);
+    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Now{}, 20ms), std::invalid_argument);
 }
 
 TEST_CASE("A retired opener tells no observer, expires nothing by itself and may be retired again", "[application][recordings][reaper]")

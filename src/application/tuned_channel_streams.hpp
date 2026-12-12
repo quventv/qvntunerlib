@@ -48,6 +48,7 @@ public:
     /// @param viewer_backlog The bytes a reader may leave unread before it is cut off.
     /// @param now The clock that decides whether a claim without a reader expired. An unavailable clock refuses new claims and retires inactive ones.
     /// @param lease_grace How long a claim without a reader is kept; a test shortens it so that no case waits for a real minute.
+    /// @exception std::invalid_argument `now` is empty, or `lease_grace` is not positive.
     TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory, RecordingLeaseIds& ids, std::size_t viewer_backlog,
         Now now = Clock::now, Clock::duration lease_grace = default_lease_grace);
 
@@ -59,9 +60,15 @@ public:
     void observe(StreamObserver& observer) noexcept { observer_.store(&observer, std::memory_order_release); }
 
     /// @brief Stops telling the observer and ends the thread that retires idle leases, and waits for it.
-    /// @details Called when the owner of the observer goes, so that nothing calls the observer afterwards: a call that began before it
-    /// finishes first. Leases go on to be taken, read and released, but none expires by itself and none is told to anyone.
+    /// @details Called when the owner of the observer goes, so that nothing calls the observer afterwards: a call of the observer that
+    /// began before it finishes first, and `retire` waits for it. Leases go on to be taken, read and released, but none expires by itself and
+    /// none is told to anyone. It must not be called from the observer, which would wait for itself.
     void retire() noexcept;
+
+    /// @brief Tells whether an observer is set and not retired.
+    /// @details For diagnostics and tests.
+    /// @return `true` while the observer would be told.
+    [[nodiscard]] bool observing() const noexcept { return observer_.load() != nullptr; }
 
     /// @brief Gives the filters of the streams a port to write what they find in the tables.
     /// @details Called before the first stream is opened.
@@ -156,6 +163,10 @@ private:
     std::vector<std::weak_ptr<Reception>> receptions_;
     std::vector<StreamCounts> last_counts_;
     std::atomic<StreamObserver*> observer_{nullptr};
+    // Calls of the observer in progress; `retire` waits for none.
+    std::atomic<std::size_t> telling_{0};
+    std::mutex telling_mutex_;
+    std::condition_variable told_;
     std::shared_ptr<Diagnostics> diagnostics_;
     RecordingBook recordings_;
     // Driven under the lock of the opener.
