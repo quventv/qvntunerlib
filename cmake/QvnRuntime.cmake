@@ -35,8 +35,8 @@ function(qvn_tsduck_bridge_files result)
     set(${result} "${files}" PARENT_SCOPE)
 endfunction()
 
-# Copies files next to a target through one target for each folder and kind of file, and runs the copies of a folder one
-# after another: two targets of a folder that copy the same file at once fail on Windows.
+# One copy target per folder and kind, run sequentially.
+# Two concurrent copies of a file fail on Windows.
 function(qvn_stage_beside target kind)
     string(SHA1 folder "${CMAKE_CURRENT_BINARY_DIR}")
     string(SUBSTRING "${folder}" 0 10 folder)
@@ -55,7 +55,7 @@ function(qvn_stage_beside target kind)
     set(qvn_staged ${runtime_target} PARENT_SCOPE)
 endfunction()
 
-# Stages the replaceable decoder beside a host or a native interface test.
+# Stages the replaceable decoder beside an executable.
 function(qvn_stage_tsduck_runtime target)
     if(NOT WIN32 AND NOT APPLE)
         return()
@@ -93,7 +93,7 @@ function(qvn_stage_windows_runtime target)
     endif()
 endfunction()
 
-# Stages the C API DLL before any executable or test discovery runs.
+# Stages the C API DLL before test discovery runs.
 function(qvn_stage_sentry_runtime target)
     if(WIN32 AND QVN_SENTRY)
         qvn_stage_beside(${target} sentry $<TARGET_FILE:sentry::sentry>)
@@ -109,7 +109,7 @@ function(qvn_satip_bridge_files result)
     set(${result} "${files}" PARENT_SCOPE)
 endfunction()
 
-# Stages the MSVC SAT>IP producer and its exact colocated runtime for MinGW.
+# Stages the MSVC SAT>IP bridge and runtime for MinGW.
 function(qvn_stage_satip_runtime target)
     qvn_satip_bridge_files(runtime)
     if(NOT runtime)

@@ -1,7 +1,6 @@
 # Comments of more than ten words, as "<count> <file>". A count only goes down.
 2 cmake/FindTSDuck.cmake
 2 cmake/PatchHdHomeRun.cmake
-3 cmake/QvnRuntime.cmake
 2 cmake/QvnTests.cmake
 1 cmake/StageWindowsRuntime.cmake
 1 cmake/triplets/arm64-osx.cmake
