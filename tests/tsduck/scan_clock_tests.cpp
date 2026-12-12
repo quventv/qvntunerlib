@@ -1,3 +1,4 @@
+#include "../support/eventually.hpp"
 #include "../support/scratch_path.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/ts_file_tuner.hpp"
@@ -14,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <thread>
 #include <tuple>
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
@@ -83,8 +83,7 @@ private:
 /// @return Its final status.
 application::ScanStatus completed(application::ScanJob& job)
 {
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (job.status().running && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(1ms); }
+    static_cast<void>(qvn::testing::eventually([&] { return !job.status().running; }, 2s));
     return job.status();
 }
 }

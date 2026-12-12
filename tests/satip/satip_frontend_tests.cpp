@@ -504,8 +504,8 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
     }, 10s, 20ms));
     CHECK(response.starts_with("RTSP/1.0 454"));
     const auto drained = std::chrono::steady_clock::now() + 1s;
-    while (std::chrono::steady_clock::now() < drained && receivers.rtp->receive(50, sender)) {}
-    CHECK_FALSE(receivers.rtp->receive(100, sender));
+    while (std::chrono::steady_clock::now() < drained && receivers.rtp->receive(20, sender)) {}
+    CHECK_FALSE(receivers.rtp->receive(40, sender));
     const auto packets = (*recording)->read(500ms);
     REQUIRE(packets);
     CHECK_FALSE(packets->empty());

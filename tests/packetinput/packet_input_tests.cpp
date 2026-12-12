@@ -1,3 +1,4 @@
+#include "../support/eventually.hpp"
 #include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include <array>
@@ -380,11 +381,11 @@ TEST_CASE("A scan returns at once when the first decoding maps every service")
 TEST_CASE("A scan waits out its window for a programme map that never comes and keeps the service without it")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto began = std::chrono::steady_clock::now();
     const auto services = tuner.read_services();
-    CHECK(std::chrono::steady_clock::now() - began >= 150ms);
+    CHECK(std::chrono::steady_clock::now() - began >= 40ms);
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
@@ -441,7 +442,7 @@ TEST_CASE("A scan says what ended it, how long it took and when its services and
 {
     struct Case { ScanDecoder::Mode mode; std::chrono::milliseconds window; std::string_view ended; std::string_view counted; bool timed = true; };
     for (const auto& [mode, window, ended, counted, timed] : {Case{ScanDecoder::Mode::mapped, 10s, "mapped", "1 services, 1 with a programme map"}, Case{ScanDecoder::Mode::mapped_later, 10s, "mapped", "1 services, 1 with a programme map"},
-        Case{ScanDecoder::Mode::found, 120ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 120ms, "window", "0 services, 0 with a programme map", false}}) {
+        Case{ScanDecoder::Mode::found, 40ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 40ms, "window", "0 services, 0 with a programme map", false}}) {
         INFO(static_cast<int>(mode));
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
         adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(mode)}, 0, {window, 2ms, 5ms, 1ms});
@@ -470,7 +471,7 @@ TEST_CASE("A scan of one carrier that ends with services and no programme map wa
         auto decoder = std::make_shared<ScanDecoder>(mode);
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
         {
-            adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
+            adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
             REQUIRE(tuner.tune(carrier, nullptr));
             static_cast<void>(tuner.read_services());
             // Nothing is told per carrier.
@@ -518,7 +519,7 @@ TEST_CASE("Carriers that map their services among carriers that do not are left 
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::failing_between);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {150ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -727,9 +728,7 @@ TEST_CASE("A packet input that lost its lock ends after its patience even while 
     adapters::PacketInputStream<ScriptedSession> stream(rig.request("unlocked-after-decode", 40ms), 0, unread, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
     REQUIRE(stream.start(carrier));
 
-    for (const auto until = std::chrono::steady_clock::now() + 2s; rig.outcome->failures == 0 && std::chrono::steady_clock::now() < until;) {
-        std::this_thread::sleep_for(1ms);
-    }
+    static_cast<void>(qvn::testing::eventually([&] { return rig.outcome->failures != 0; }, 2s));
 
     stream.stop();
     CHECK(rig.decoder->batches > 1);
