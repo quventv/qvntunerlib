@@ -39,8 +39,10 @@ public:
     [[nodiscard]] std::expected<LocatedDevice, LocateRefusal> locate(std::size_t ordinal) const override;
 
     /// @brief Gets the position of the device a tuner is made on, as the last listing gave it.
+    /// @details A directory that was never listed lists the devices once to answer, so the first question is not answered with nothing for
+    /// want of a listing; a listing that failed is tried again at the next question.
     /// @param tuner The zero-based index of the tuner.
-    /// @return The position, or nothing when the backend does not say, the directory was never listed or the device was not kept.
+    /// @return The position, or nothing when the backend does not say, the machine could not be listed or the device was not kept.
     [[nodiscard]] std::optional<std::size_t> ordinal_of_tuner(std::size_t tuner) const;
 
     /// @brief Records that the attempt to open or tune a tuner failed, whether or not its device was listed yet.
@@ -62,6 +64,7 @@ private:
     mutable std::mutex mutex_;
     mutable std::vector<TunerDevice> listed_;
     mutable std::vector<std::optional<std::size_t>> tuner_ordinals_;
+    mutable bool listed_once_ = false;
     std::vector<bool> tuner_failed_;
 };
 

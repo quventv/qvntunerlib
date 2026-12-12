@@ -29,6 +29,7 @@ public:
     [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
         const std::scoped_lock lock(mutex_);
+        ++listings_;
         if (failure_) { return std::unexpected(*failure_); }
         return devices_;
     }
@@ -52,6 +53,7 @@ public:
     void owned_by(std::vector<std::string> owners) { const std::scoped_lock lock(mutex_); owners_ = std::move(owners); }
     void fail_with(std::optional<TunerError> failure) { const std::scoped_lock lock(mutex_); failure_ = failure; }
     void say_nothing() { const std::scoped_lock lock(mutex_); says_ = false; }
+    [[nodiscard]] std::size_t listings() const { const std::scoped_lock lock(mutex_); return listings_; }
 
 private:
     mutable std::mutex mutex_;
@@ -59,6 +61,7 @@ private:
     std::vector<std::string> owners_;
     std::optional<TunerError> failure_;
     bool says_ = true;
+    mutable std::size_t listings_ = 0;
 };
 
 struct Rig {
@@ -274,4 +277,41 @@ TEST_CASE("The usage of a session that never received is all free with zero coun
         CHECK(entry.counts.bytes == 0);
         CHECK_FALSE(entry.device.has_value());
     }
+}
+
+TEST_CASE("The first question of which device a tuner is on lists the devices, once, and a failed listing is tried again", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    CHECK(rig.inventory.listings() == 0);
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    CHECK(rig.inventory.listings() == 1);
+    CHECK(rig.directory.ordinal_of_tuner(0) == 0);
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    CHECK(rig.inventory.listings() == 1);
+
+    Rig failing;
+    failing.inventory.list_devices({"A", "B"});
+    failing.inventory.owned_by({"A", "B"});
+    failing.inventory.fail_with(TunerError::failed);
+    CHECK_FALSE(failing.directory.ordinal_of_tuner(0).has_value());
+    CHECK_FALSE(failing.directory.ordinal_of_tuner(0).has_value());
+    CHECK(failing.inventory.listings() == 2);
+    failing.inventory.fail_with(std::nullopt);
+    CHECK(failing.directory.ordinal_of_tuner(0) == 0);
+    CHECK(failing.inventory.listings() == 3);
+}
+
+TEST_CASE("The usage of the tuners names their devices before anyone listed the devices", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    const FixedActivity activity;
+    const TunerUsageReader reader(rig.sharing, activity, rig.directory);
+    const auto usage = reader.read();
+    REQUIRE(usage.size() == 2);
+    CHECK(usage[0].device == 0);
+    CHECK(usage[1].device == 1);
 }
