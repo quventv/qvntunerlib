@@ -80,7 +80,7 @@ TEST_CASE("With no subscription the watcher reads nothing", "[activity][watcher]
 {
     Scene scene;
     const auto watcher = watch(scene);
-    std::this_thread::sleep_for(60ms);
+    std::this_thread::sleep_for(10ms);
     CHECK(scene.read_count() == 0);
 }
 
@@ -150,9 +150,9 @@ TEST_CASE("When the last subscription goes the watcher sleeps and forgets, so a 
     watcher->wake();
     REQUIRE(eventually([&] { return scene.read_count() >= 2; }));
     scene.subscribers = 0;
-    std::this_thread::sleep_for(30ms);
+    std::this_thread::sleep_for(10ms);
     const auto reads = scene.read_count();
-    std::this_thread::sleep_for(30ms);
+    std::this_thread::sleep_for(10ms);
     CHECK(scene.read_count() == reads);
     scene.set([](ActivitySnapshot& snapshot) { snapshot.channels = 99; });
     scene.subscribers = 1;

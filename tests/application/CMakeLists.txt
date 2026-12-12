@@ -47,6 +47,7 @@ qvn_add_tests(qvn_application_tests
         psi_tests.cpp
         rate_window_tests.cpp
         reception_watch_tests.cpp
+        recording_book_tests.cpp
         recording_leases_tests.cpp
         requester_tests.cpp
         teletext_assembler_tests.cpp

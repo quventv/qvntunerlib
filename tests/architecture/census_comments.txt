@@ -14,7 +14,6 @@
 2 src/host/CMakeLists.txt
 1 tests/application/scan_use_case_tests.cpp
 1 tests/application/text_encoding_tests.cpp
-2 tests/application/tuned_channel_streams_tests.cpp
 2 tests/architecture/SilentHandlers.cmake
 1 tests/fuzz/host_options_fuzz.cpp
 1 tests/hdhomerun/CMakeLists.txt

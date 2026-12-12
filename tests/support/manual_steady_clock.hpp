@@ -43,6 +43,14 @@ public:
         moved_.wait(lock, std::move(stop), [&] { return now() > seen; });
     }
 
+    /// @brief Counts the pauses callers have made on the clock so far.
+    /// @return The count, which `until_paused` waits to reach.
+    [[nodiscard]] std::size_t pauses() const
+    {
+        const std::scoped_lock lock(gate_);
+        return pauses_;
+    }
+
     /// @brief Waits until a caller has paused on the clock a number of times in all, so that a case moves the clock only when the
     /// caller is waiting for it.
     /// @param times How many pauses in all.

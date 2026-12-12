@@ -12,6 +12,7 @@
 
 #include "application/signal_probe.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "../support/manual_steady_clock.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -19,22 +20,6 @@ using qvn::domain::Frequency;
 using qvn::domain::TerrestrialMultiplex;
 
 namespace {
-
-// A clock that moves only when a case moves it.
-class ManualClock final : public SteadyClock {
-public:
-    [[nodiscard]] time_point now() const noexcept override { return time_point(std::chrono::nanoseconds(ticks_.load())); }
-
-    void pause(time_point seen, std::chrono::milliseconds, std::stop_token stop) const override
-    {
-        while (now() <= seen && !stop.stop_requested()) { std::this_thread::sleep_for(1ms); }
-    }
-
-    void advance(std::chrono::milliseconds by) { ticks_ += std::chrono::duration_cast<std::chrono::nanoseconds>(by).count(); }
-
-private:
-    std::atomic<std::int64_t> ticks_{1'000'000};
-};
 
 // Receives a carrier like a reception: locks when told.
 struct Reception final : ReceptionFactory {
@@ -94,18 +79,17 @@ struct Rig {
         return false;
     }
 
-    // Moves the clock in steps so waiting threads see each.
+    // Moves the clock and waits for the probe to look.
     void advance(std::chrono::milliseconds total)
     {
-        for (std::chrono::milliseconds moved = 0ms; moved < total; moved += 500ms) {
-            clock.advance(500ms);
-            std::this_thread::sleep_for(1ms);
-        }
+        const auto before = clock.pauses();
+        clock.advance(total);
+        REQUIRE(clock.until_paused(before + 1));
     }
 
     std::shared_ptr<const TerrestrialMultiplex> carrier = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
     SilentDiagnostics diagnostics;
-    ManualClock clock;
+    qvn::testing::ManualSteadyClock clock;
     MultiplexSharing sharing;
     SignalBoard board;
     Reception reception;
@@ -138,7 +122,7 @@ TEST_CASE("A probe ends after the idle time with nobody reading, and gives the t
     REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
     rig.advance(299'000ms);
     CHECK(rig.probe.tuner().has_value());
-    rig.advance(2'000ms);
+    rig.clock.advance(2'000ms);
     REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
     CHECK_FALSE(rig.board.read(0).has_value());
     CHECK(rig.reception.stops.load() == 1);
@@ -154,7 +138,7 @@ TEST_CASE("A read of the signal keeps the probe for the idle time more", "[appli
     rig.probe.touch();
     rig.advance(250'000ms);
     CHECK(rig.probe.tuner().has_value());
-    rig.advance(60'000ms);
+    rig.clock.advance(60'000ms);
     REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
 }
 
@@ -165,10 +149,12 @@ TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[app
     REQUIRE(rig.probe.start(rig.carrier).has_value());
     REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
     std::atomic<bool> served{false};
+    // The clock moves until the viewer is served.
     std::thread clock_thread([&] {
         while (!served.load()) {
+            const auto before = rig.clock.pauses();
             rig.clock.advance(50ms);
-            std::this_thread::sleep_for(1ms);
+            static_cast<void>(rig.clock.until_paused(before + 1, 20ms));
         }
     });
     const auto key = MultiplexKeyReader().read(TerrestrialMultiplex(Frequency::from_hertz(682'000'000).value(), 8'000'000, std::nullopt));

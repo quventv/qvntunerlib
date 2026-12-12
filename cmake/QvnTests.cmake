@@ -1,8 +1,8 @@
-# Processes a binary of tests is split into by Catch2 sharding; 1 keeps one CTest entry for each case.
+# Shards a test binary is split into; 1 keeps one entry per case.
 set(QVN_TEST_SHARDS 1 CACHE STRING "Shards of cases for each test binary; 1 keeps one entry for each case")
 set(QVN_SHARD_TIMEOUT 600 CACHE STRING "Seconds a shard of cases may run")
 
-# Adds the test executable of one module: its cases, the shared support, and discovery by CTest.
+# Adds the test executable of one module with its cases.
 function(qvn_add_tests name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "SERIAL" "" "SOURCES;LIBS")
     add_executable(${name} ${arg_SOURCES} ${PROJECT_SOURCE_DIR}/tests/support/no_dialogs.cpp)
@@ -11,12 +11,12 @@ function(qvn_add_tests name)
     qvn_target_warnings(${name})
     qvn_stage_windows_runtime(${name})
     set(properties TIMEOUT 90)
-    # SERIAL keeps other tests from running beside these, as a port they must bind has to stay free.
+    # SERIAL keeps other tests from running beside these.
     if(arg_SERIAL)
         list(APPEND properties RUN_SERIAL TRUE)
     endif()
-    # With shards a binary runs in a few processes of its own cases, each sharing what its cases build once, instead of one
-    # process for each case; a case that needs a process of its own is tagged [isolated] or [multicast] and keeps its own entry.
+    # Shards share one process per slice of cases.
+    # A case tagged [isolated] or [multicast] keeps a process of its own.
     if(QVN_TEST_SHARDS GREATER 1 AND NOT arg_SERIAL)
         math(EXPR last_shard "${QVN_TEST_SHARDS} - 1")
         foreach(shard RANGE ${last_shard})

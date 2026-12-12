@@ -64,7 +64,7 @@ qvn_preset_plan gcc-check
 [[ "$preset_cmake" == gcc && "$preset_stage" == release && "$preset_dir" == build-gcc-check && "$preset_build_type" == Release && "$preset_package" == 0 ]]
 ( qvn_preset_environment gcc-check )
 qvn_preset_plan gcc
-[[ "$preset_cmake" == gcc && "$preset_stage" == release && "${#preset_cmake_options[@]}" == 0 && "${#preset_targets[@]}" == 0 && "${#preset_ctest_filter[@]}" == 0 ]]
+[[ "$preset_cmake" == gcc && "$preset_stage" == release && "${preset_cmake_options[*]}" == -DQVN_TEST_SHARDS=4 && "${#preset_targets[@]}" == 0 && "${#preset_ctest_filter[@]}" == 0 ]]
 if qvn_preset_plan msan >/dev/null 2>&1; then exit 1; fi
 if qvn_preset_plan '' >/dev/null 2>&1; then exit 1; fi
 [[ "$(qvn_preset_test_jobs 8 4)" == 2 && "$(qvn_preset_test_jobs 1 4)" == 1 && "$(qvn_preset_test_jobs 6 1)" == 6 ]]
