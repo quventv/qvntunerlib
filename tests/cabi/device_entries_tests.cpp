@@ -285,3 +285,32 @@ TEST_CASE("Two subscriptions of the C interface hear the scan and then the line-
     CHECK(leaving.scans() == left_with);
     qvn_subscription_destroy(second);
 }
+
+TEST_CASE("A subscription with only the lagged and the ended function is refused as an invalid option, and a null or a short structure as an invalid argument", "[cabi][events]")
+{
+    Heard heard;
+    const auto session = open_handle(new_state(), three_channels());
+    qvn_event_callbacks lifecycle{};
+    lifecycle.struct_size = sizeof lifecycle;
+    lifecycle.user = &heard;
+    lifecycle.on_lagged = [](void*, uint64_t, const qvn_lagged_event*) {};
+    lifecycle.on_ended = on_ended;
+    qvn_subscription* refused = reinterpret_cast<qvn_subscription*>(&heard);
+    CHECK(qvn_session_subscribe(session.get(), &lifecycle, &refused) == QVN_STATUS_INVALID_OPTION);
+    CHECK(refused == nullptr);
+
+    lifecycle.on_lagged = nullptr;
+    refused = reinterpret_cast<qvn_subscription*>(&heard);
+    CHECK(qvn_session_subscribe(session.get(), &lifecycle, &refused) == QVN_STATUS_INVALID_OPTION);
+    CHECK(refused == nullptr);
+
+    lifecycle.on_lease = on_lease;
+    qvn_subscription* accepted = nullptr;
+    REQUIRE(qvn_session_subscribe(session.get(), &lifecycle, &accepted) == QVN_STATUS_OK);
+    CHECK(accepted != nullptr);
+    qvn_subscription_destroy(accepted);
+
+    lifecycle.struct_size = 8;
+    CHECK(qvn_session_subscribe(session.get(), &lifecycle, &refused) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(refused == nullptr);
+}

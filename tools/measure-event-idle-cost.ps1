@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+#Requires -Version 7.4
 <#
 .SYNOPSIS
 Measures the processor time an idle host spends on the events watcher, against the same host with no subscriber.
@@ -66,14 +66,25 @@ $ErrorActionPreference = 'Stop'
 
 # Seconds between keep-alives of an event stream.
 $keepAliveSeconds = 15
+$perThread = $IsWindows
 $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+
+# Quotes one argument for a process command line.
+function Format-Argument {
+    param([string]$Text)
+    if ($Text -notmatch '[\s"]' -and $Text -ne '') { return $Text }
+    $escaped = $Text -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
 
 function Get-Sample {
     param([System.Diagnostics.Process]$Process)
     $Process.Refresh()
     $threads = @{}
-    foreach ($thread in $Process.Threads) {
-        try { $threads[$thread.Id] = $thread.TotalProcessorTime.TotalSeconds } catch { continue }
+    if ($perThread) {
+        foreach ($thread in $Process.Threads) {
+            try { $threads[$thread.Id] = $thread.TotalProcessorTime.TotalSeconds } catch { continue }
+        }
     }
     [pscustomobject]@{ Cpu = $Process.TotalProcessorTime.TotalSeconds; Threads = $threads; Memory = $Process.WorkingSet64; ThreadCount = $Process.Threads.Count }
 }
@@ -94,7 +105,7 @@ function Measure-Phase {
         CorePercent = [math]::Round(($after.Cpu - $before.Cpu) / $elapsed * 100, 3)
         Threads = $after.ThreadCount
         MemoryMB = [math]::Round($after.Memory / 1MB, 1)
-        Busiest = ($busiest | ForEach-Object { '{0}:{1:N2}%' -f $_.Thread, $_.Percent }) -join ' '
+        Busiest = if ($perThread) { ($busiest | ForEach-Object { '{0}:{1:N2}%' -f $_.Thread, $_.Percent }) -join ' ' } else { 'not measured' }
     }
 }
 
@@ -157,7 +168,8 @@ try {
     New-Item -ItemType Directory -Path $work | Out-Null
     if (-not (Test-Path -LiteralPath $dataFolder)) { New-Item -ItemType Directory -Path $dataFolder | Out-Null }
     $token = [System.Security.Cryptography.RandomNumberGenerator]::GetString($alphabet, 32)
-    $arguments = @('--child', $PID, '--data', $dataFolder) + $HostArguments
+    $arguments = (@('--child', $PID, '--data', $dataFolder) + $HostArguments | ForEach-Object { Format-Argument ([string]$_) }) -join ' '
+    if (-not $perThread) { Write-Host 'The processor time of each thread is read on Windows only; the busiest threads are not listed.' }
     $env:QVNTUNER_TOKEN = $token
     try {
         $process = Start-Process -FilePath $HostPath -ArgumentList $arguments -PassThru -WindowStyle Hidden `

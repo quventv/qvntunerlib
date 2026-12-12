@@ -74,12 +74,25 @@ MultiplexSharing::Choice MultiplexSharing::choose_slot(const MultiplexKey& multi
 
 bool MultiplexSharing::wait_for_reservation(std::unique_lock<std::mutex>& lock, Slot& slot)
 {
+    // Made first, so a failure changes nothing.
+    std::vector<std::shared_ptr<TunerShare>> asked;
+    asked.reserve(slot.holders.size());
     slot.handoff = true;
-    for (const auto& holder : slot.holders) { holder.share->revoked.store(true); }
+    for (const auto& holder : slot.holders) {
+        if (!holder.share->revoked.exchange(true)) { asked.push_back(holder.share); }
+    }
     bool closed = false;
     try { closed = released_.wait_for(lock, scan_release_wait_, [&] { return !slot.reservation; }); }
-    catch (...) { slot.handoff = false; throw; }
+    catch (...) {
+        slot.handoff = false;
+        for (const auto& share : asked) { share->revoked.store(false); }
+        throw;
+    }
     slot.handoff = false;
+    // The taker gave up, so the holder keeps its tuner.
+    if (!closed) {
+        for (const auto& share : asked) { share->revoked.store(false); }
+    }
     return closed;
 }
 
@@ -92,12 +105,16 @@ std::expected<std::shared_ptr<TunerShare>, LeaseError> MultiplexSharing::take(co
     auto share = std::make_shared<TunerShare>(static_cast<std::size_t>(slot - slots_.begin()));
     if (preemption == Preemption::reservation) {
         if (!wait_for_reservation(lock, *slot)) { return std::unexpected(LeaseError::tuner_busy); }
-    } else if (preemption == Preemption::viewers) {
-        for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
-        slot->holders.clear();
     }
-    // Insertion may allocate: publish the slot after it succeeds.
-    slot->holders.push_back(Holder{share, requester});
+    // Insertion may allocate: the holders are replaced in one step.
+    if (preemption == Preemption::viewers) {
+        std::vector<Holder> replacing;
+        replacing.push_back(Holder{share, requester});
+        for (const auto& holder : slot->holders) { holder.share->revoked.store(true); }
+        slot->holders.swap(replacing);
+    } else {
+        slot->holders.push_back(Holder{share, requester});
+    }
     slot->multiplex = multiplex;
     slot->reservation.reset();
     return share;

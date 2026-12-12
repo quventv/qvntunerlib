@@ -36,7 +36,7 @@ enum class DeviceStatus {
     case DeviceStatus::removed: return "removed";
     case DeviceStatus::error: return "error";
     }
-    std::unreachable();
+    return "unknown";
 }
 
 /// @brief Gets the code of a connection in the documents of the native interface.
@@ -50,7 +50,7 @@ enum class DeviceStatus {
     case DeviceLink::pcie: return "pcie";
     case DeviceLink::unknown: return "unknown";
     }
-    std::unreachable();
+    return "unknown";
 }
 
 /// @brief One position of a list of devices: a device and what it is doing.

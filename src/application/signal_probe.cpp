@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "application/handled_exception.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application {
 
@@ -22,6 +23,7 @@ SignalProbe::~SignalProbe() { stop(); }
 
 std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<const domain::Multiplex> carrier)
 {
+    QVN_EXPECTS(carrier != nullptr);
     if (on_worker_thread()) {
         diagnostics_.debug("probe.reentrant", "A probe was refused: it was asked to start from its own thread.");
         return std::unexpected(Refusal::tuner_busy);
@@ -34,6 +36,13 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
         return std::unexpected(Refusal::tuner_busy);
     }
     const std::size_t tuner = lease->tuner();
+    // Made here, so that no stream is a refusal.
+    auto packets = std::make_shared<PacketFanOut>(no_reader_capacity);
+    auto stream = reception_.stream(tuner, *packets);
+    if (!stream) {
+        diagnostics_.warning("probe.stream", "A probe got no stream from the reception.");
+        return std::unexpected(Refusal::thread_unavailable);
+    }
     {
         const std::scoped_lock lock(mutex_);
         running_ = true;
@@ -42,9 +51,8 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
     }
     stopping_ = std::stop_source{};
     try {
-        worker_ = std::jthread([this, stop = stopping_.get_token(), held = std::move(*lease), carrier = std::move(carrier)]() mutable {
-            run(stop, std::move(held), *carrier);
-        });
+        worker_ = std::jthread([this, stop = stopping_.get_token(), held = std::move(*lease), carrier = std::move(carrier), packets = std::move(packets),
+            reading = std::move(stream)]() mutable { run(stop, std::move(held), *carrier, std::move(reading)); });
     } catch (...) {
         const std::scoped_lock lock(mutex_);
         running_ = false;
@@ -107,17 +115,14 @@ void SignalProbe::finish(std::size_t tuner, Lease<ProbeClaim> lease)
     running_ = false;
 }
 
-void SignalProbe::run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier)
+void SignalProbe::run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier, std::unique_ptr<MultiplexStream> stream)
 {
     const std::size_t tuner = lease.tuner();
     worker_id_.store(std::this_thread::get_id());
     try {
-        PacketFanOut packets(no_reader_capacity);
-        const auto stream = reception_.stream(tuner, packets);
-        if (!stream) { diagnostics_.warning("probe.stream", "A probe got no stream from the reception."); }
         bool tuned = false;
         auto next_try = clock_.now();
-        while (stream && !stop.stop_requested()) {
+        while (!stop.stop_requested()) {
             if (lease.revoked()) {
                 diagnostics_.debug("probe.revoked", "The tuner was taken from a probe.");
                 break;
@@ -140,7 +145,7 @@ void SignalProbe::run(const std::stop_token& stop, Lease<ProbeClaim> lease, cons
             }
             clock_.pause(now, timing_.poll, stop);
         }
-        if (stream) { stream->stop(); }
+        stream->stop();
     } catch (...) {
         diagnostics_.warning("probe.fault", "A probe ended on a fault: {}.", HandledException().text());
     }

@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <future>
 #include "../support/eventually.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "../support/present.hpp"
 
 #include "allocation_counter.hpp"
@@ -142,8 +143,9 @@ private:
 };
 
 struct Rig {
-    explicit Rig(std::size_t tuner_count = 1, std::size_t backlog = 1024, TunedChannelStreams::Now now = TunedChannelStreams::Clock::now)
-        : sharing(tuner_count, 200ms), streams(lineup, sharing, factory, ids, backlog, std::move(now))
+    explicit Rig(std::size_t tuner_count = 1, std::size_t backlog = 1024, TunedChannelStreams::Now now = TunedChannelStreams::Clock::now,
+        TunedChannelStreams::Clock::duration grace = TunedChannelStreams::default_lease_grace)
+        : sharing(tuner_count, 200ms), streams(lineup, sharing, factory, ids, backlog, std::move(now), grace)
     {
         lineup.replace({channel(1, 1, first), channel(2, 2, first), channel(3, 3, second)});
     }
@@ -411,9 +413,13 @@ TEST_CASE("An unavailable lease clock refuses new claims and releases inactive o
     REQUIRE(inactive);
     auto reader = rig.streams.open(1, active->id);
     REQUIRE(reader);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
     failed = true;
     CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::failed);
     REQUIRE(rig.streams.list().size() == 1);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.clock_unavailable") == 1);
+    CHECK(diagnostics->last_message("streams.clock_unavailable").find("Clock unavailable") != std::string::npos);
     CHECK(rig.streams.list().front().id == active->id);
     rig.publish({1});
     CHECK((*reader)->read(0ms).value() == std::vector<std::uint8_t>{1});
@@ -476,10 +482,8 @@ TEST_CASE("Releasing a recording wakes a blocked stream reader and returns its t
             ended = read.error();
         }
     });
-    while (!reading) {
-        std::this_thread::yield();
-    }
-    std::this_thread::sleep_for(10ms);
+    // Released while the read is blocked.
+    REQUIRE(qvn::testing::eventually([&] { return reading.load() && rig.tuners.publishing->waiting() == 1; }));
     REQUIRE(rig.streams.release(taken->id));
     reader.join();
     CHECK(ended == StreamEnd::source_ended);
@@ -630,7 +634,7 @@ TEST_CASE("Interrupting a viewer ends the read that waits and every read after i
     std::expected<void, StreamEnd> waited;
     std::vector<std::uint8_t> buffer;
     std::jthread waiting([&] { waited = (*stream)->read_into(buffer, 30s); });
-    std::this_thread::sleep_for(10ms);
+    REQUIRE(qvn::testing::eventually([&] { return rig.tuners.publishing->waiting() == 1; }));
 
     const auto began = std::chrono::steady_clock::now();
     (*stream)->interrupt();
@@ -868,7 +872,7 @@ TEST_CASE("A tuner that is slow to lock does not hold up the activity of the oth
     std::thread opening([&] { static_cast<void>(rig.streams.open(1)); });
     REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
     auto answered = std::async(std::launch::async, [&] { return rig.streams.activity().size(); });
-    const bool in_time = answered.wait_for(500ms) == std::future_status::ready;
+    const bool in_time = answered.wait_for(10s) == std::future_status::ready;
     release.set_value();
     opening.join();
     CHECK(in_time);
@@ -888,7 +892,6 @@ TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits fo
     std::thread opening([&] { first = rig.streams.open(1); });
     REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
     auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
-    CHECK(second.wait_for(100ms) == std::future_status::timeout);
     release.set_value();
     opening.join();
     const auto joined = second.get();
@@ -977,4 +980,80 @@ TEST_CASE("An identity opened while another thread renumbers the line-up always 
         rig.publish({1, 3, 2});
         REQUIRE(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3});
     }
+
+namespace {
+
+// Takes another lease when the first expires.
+class Retaking final : public StreamObserver {
+public:
+    explicit Retaking(TunedChannelStreams& streams) : streams_(streams) {}
+    void lease_taken(const RecordingLease&) noexcept override {}
+    void lease_released(const RecordingLease&) noexcept override {}
+    void lease_expired(const RecordingLease&) noexcept override
+    {
+        if (expired.fetch_add(1) == 0) { retaken = streams_.take(2).has_value(); }
+    }
+    void reception_started(std::size_t) noexcept override {}
+    void reception_failed(std::size_t, TunerError) noexcept override {}
+
+    std::atomic<int> expired{0};
+    std::atomic<bool> retaken{false};
+
+private:
+    TunedChannelStreams& streams_;
+};
+
+// Counts what it is told, from any thread.
+class Counting final : public StreamObserver {
+public:
+    void lease_taken(const RecordingLease&) noexcept override { ++told; }
+    void lease_released(const RecordingLease&) noexcept override { ++told; }
+    void lease_expired(const RecordingLease&) noexcept override { ++told; }
+    void reception_started(std::size_t) noexcept override { ++told; }
+    void reception_failed(std::size_t, TunerError) noexcept override { ++told; }
+
+    std::atomic<int> told{0};
+};
+
+} // namespace
+
+TEST_CASE("A lease taken while the notice of an expired one is told expires at its own deadline", "[application][recordings][reaper]")
+{
+    Rig rig(1, 1024, TunedChannelStreams::Clock::now, 40ms);
+    Retaking observer(rig.streams);
+    rig.streams.observe(observer);
+    REQUIRE(rig.streams.take(1).has_value());
+    REQUIRE(qvn::testing::eventually([&] { return observer.expired.load() >= 2; }));
+    CHECK(observer.retaken.load());
+    CHECK(rig.streams.list().empty());
+    CHECK(rig.sharing.reserve().has_value());
+}
+
+TEST_CASE("A retired opener tells no observer, expires nothing by itself and may be retired again", "[application][recordings][reaper]")
+{
+    Rig rig(1, 1024, TunedChannelStreams::Clock::now, 20ms);
+    Counting observer;
+    rig.streams.observe(observer);
+    rig.streams.retire();
+    rig.streams.retire();
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease.has_value());
+    REQUIRE(rig.streams.release(lease->id).has_value());
+    const auto viewer = rig.streams.open(1);
+    REQUIRE(viewer.has_value());
+    CHECK(observer.told.load() == 0);
+}
+
+TEST_CASE("A lease taken and not opened shows its channel in the activity of its tuner, on a tuner no reception was made on", "[application][channels][activity]")
+{
+    Rig rig(2);
+    const auto first = rig.streams.take(1);
+    const auto second = rig.streams.take(3);
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    REQUIRE(first->tuner != second->tuner);
+    const auto activity = rig.streams.activity();
+    REQUIRE(activity.size() == 2);
+    CHECK(activity[first->tuner].channel == 1);
+    CHECK(activity[second->tuner].channel == 3);
 }

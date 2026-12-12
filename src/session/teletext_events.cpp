@@ -32,11 +32,10 @@ TeletextEndReason reason_of(application::teletext::TeletextSessionEnd end) noexc
 
 /// @brief Makes the address of a page that a cache holds.
 /// @param key The key of the page.
-/// @return The address.
-/// @exception std::bad_optional_access The magazine is not from 1 to 8, which no page of a cache has.
-qvntuner::TeletextAddress address_of(const application::teletext::TeletextPageKey& key)
+/// @return The address, or nothing for a magazine outside 1 to 8, which no page of a cache has but a cache that is wrong may give.
+std::optional<qvntuner::TeletextAddress> address_of(const application::teletext::TeletextPageKey& key)
 {
-    return qvntuner::TeletextAddress::from_parts(key.magazine, key.page).value();
+    return qvntuner::TeletextAddress::from_parts(key.magazine, key.page);
 }
 
 /// @brief Names a reason for the log.
@@ -198,7 +197,13 @@ void TeletextSubscription::publish(const application::teletext::TeletextChanges&
         return;
     }
     for (const auto& change : changes.changes) {
-        dispatcher_->offer(TeletextEvent{0, qvntuner::TeletextPageStored{address_of(change.key), change.key.subcode, change.sequence}});
+        const auto address = address_of(change.key);
+        if (!address) {
+            // A bad key must not end the subscription.
+            diagnostics_->debug("teletext.key_dropped", "A change of the cache named a magazine outside 1 to 8 and was dropped.");
+            continue;
+        }
+        dispatcher_->offer(TeletextEvent{0, qvntuner::TeletextPageStored{*address, change.key.subcode, change.sequence}});
     }
 }
 
@@ -225,23 +230,32 @@ void TeletextSubscription::finish()
     dispatcher_->end();
 }
 
-bool TeletextSubscriptions::has_room()
+std::optional<TeletextSubscriptions::Reservation> TeletextSubscriptions::reserve()
 {
     // Declared first: a last holder is destroyed after unlock.
     std::vector<std::shared_ptr<TeletextSubscription>> seen;
     const std::scoped_lock lock(mutex_);
     prune(seen);
-    return !closed_ && held_.size() < most;
+    if (closed_ || held_.size() + reserved_ >= most) { return std::nullopt; }
+    ++reserved_;
+    return Reservation(*this);
 }
 
-bool TeletextSubscriptions::add(const std::shared_ptr<TeletextSubscription>& subscription)
+bool TeletextSubscriptions::add(Reservation place, const std::shared_ptr<TeletextSubscription>& subscription)
 {
-    std::vector<std::shared_ptr<TeletextSubscription>> seen;
     const std::scoped_lock lock(mutex_);
-    prune(seen);
-    if (closed_ || held_.size() >= most) { return false; }
+    // The place is spent here, recorded or not.
+    place.owner_ = nullptr;
+    --reserved_;
+    if (closed_) { return false; }
     held_.push_back(subscription);
     return true;
+}
+
+void TeletextSubscriptions::give_back() noexcept
+{
+    const std::scoped_lock lock(mutex_);
+    --reserved_;
 }
 
 void TeletextSubscriptions::close() noexcept

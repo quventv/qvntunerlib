@@ -25,6 +25,9 @@ public:
     /// @brief The monotonic clock the deadlines are read from.
     using Clock = std::chrono::steady_clock;
 
+    /// @brief The length of an identifier: sixteen bytes written as hexadecimal.
+    static constexpr std::size_t id_length = 32;
+
     /// @brief One recording: its lease, the channel it preserves even when the line-up changes, and its deadline.
     struct Entry {
         /// @brief Makes the entry of a recording that was just taken.
@@ -84,6 +87,10 @@ public:
     /// @param tuner The index of the tuner.
     /// @return The channel, or nothing when no recording holds that tuner.
     [[nodiscard]] std::optional<std::uint32_t> channel_on(std::size_t tuner) const;
+
+    /// @brief Gets how many tuners the recordings span.
+    /// @return One more than the highest index of a tuner a recording holds, or zero when there is none.
+    [[nodiscard]] std::size_t tuner_span() const;
 
 private:
     Entries entries_;

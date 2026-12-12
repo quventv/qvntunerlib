@@ -1,4 +1,5 @@
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -71,7 +72,7 @@ TEST_CASE("A typed sink asks for exactly the kind of its alternative, one for ea
     CHECK(TypedSink<TunerEvent>::kinds() == EventKinds{EventKind::tuner});
 }
 
-TEST_CASE("One target may stand behind two typed sinks of the same alternative without hearing an event twice", "[events][typed]")
+TEST_CASE("One target may stand behind two typed sinks of the same alternative and hears each sink once", "[events][typed]")
 {
     const auto target = std::make_shared<Collect<TunerEvent>>();
     TypedSink<TunerEvent> first(target);
@@ -80,4 +81,21 @@ TEST_CASE("One target may stand behind two typed sinks of the same alternative w
     CHECK(target->received.size() == 1);
     second.deliver(Event{1, TunerEvent{1, TunerUse::free, std::nullopt}});
     CHECK(target->received.size() == 2);
+}
+
+TEST_CASE("A typed sink refuses a null target at its construction, since its delivery cannot fail", "[events][typed]")
+{
+    CHECK_THROWS_AS(TypedSink<LeaseEvent>(std::shared_ptr<Sink<LeaseEvent>>{}), std::invalid_argument);
+}
+
+TEST_CASE("A kind cast from a number that names none selects nothing and is contained by no selection", "[events][kinds]")
+{
+    const auto beyond = static_cast<EventKind>(event_kind_count);
+    const auto far_beyond = static_cast<EventKind>(255);
+    static_assert(!EventKinds::all().contains(static_cast<EventKind>(event_kind_count)));
+    static_assert(EventKinds{}.with(static_cast<EventKind>(200)) == EventKinds{});
+    CHECK_FALSE(EventKinds::all().contains(beyond));
+    CHECK_FALSE(EventKinds::all().contains(far_beyond));
+    CHECK(EventKinds{beyond, far_beyond} == EventKinds{});
+    CHECK(EventKinds{EventKind::scan}.with(far_beyond) == EventKinds{EventKind::scan});
 }

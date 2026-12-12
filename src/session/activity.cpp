@@ -17,7 +17,10 @@ void scan_events(const ActivitySnapshot& before, const ActivitySnapshot& after, 
         events.emplace_back(ScanEvent{true, now.asked, now.total, now.services, now.outcome});
         return;
     }
-    const bool moved = now.running != was.running || now.asked != was.asked || now.total != was.total || now.services != was.services;
+    // A scan that ended as another began, between two readings.
+    const bool restarted = now.running && was.running && now.generation > was.generation;
+    if (restarted) { events.emplace_back(ScanEvent{true, was.asked, was.total, was.services, was.outcome}); }
+    const bool moved = restarted || now.running != was.running || now.asked != was.asked || now.total != was.total || now.services != was.services;
     if (now.running && moved) { events.emplace_back(ScanEvent{false, now.asked, now.total, now.services, ScanOutcome::none}); }
 }
 
@@ -52,14 +55,11 @@ void device_events(const ActivitySnapshot& before, const ActivitySnapshot& after
             continue;
         }
         const auto& was = (*before.devices)[at];
-        if (was.state == now.state) { continue; }
-        if (was.state == DeviceState::removed) {
-            events.emplace_back(DeviceEvent{DeviceChange::added, at, now.state});
-        } else if (now.state == DeviceState::removed) {
-            events.emplace_back(DeviceEvent{DeviceChange::removed, at, now.state});
-        } else {
-            events.emplace_back(DeviceEvent{DeviceChange::state, at, now.state});
-        }
+        // Another connection is a change.
+        if (was.state == now.state && was.connection == now.connection) { continue; }
+        const bool returned = was.state == DeviceState::removed && now.state != DeviceState::removed;
+        const bool left = was.state != DeviceState::removed && now.state == DeviceState::removed;
+        events.emplace_back(DeviceEvent{returned ? DeviceChange::added : left ? DeviceChange::removed : DeviceChange::state, at, now.state});
     }
 }
 

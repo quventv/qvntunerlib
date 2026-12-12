@@ -162,12 +162,14 @@ std::expected<Subscription, Error> Session::teletext_subscribe(std::uint32_t cha
         if (const auto* cues = std::get_if<TeletextSubtitleCues>(&feed); cues != nullptr && cues->address.page() == TeletextAddress::last_page) {
             return std::unexpected(Error::teletext_page_unknown);
         }
-        if (!state_->streaming.teletext_subscriptions.has_room()) { return std::unexpected(Error::teletext_busy); }
+        // The place goes back if none is made.
+        auto place = state_->streaming.teletext_subscriptions.reserve();
+        if (!place) { return std::unexpected(Error::teletext_busy); }
         auto lease = state_->open_teletext(channel);
         if (!lease) { return std::unexpected(lease.error()); }
         auto started = qvn::session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), *state_->clock, state_->diagnostics);
         if (!started) { return std::unexpected(Error::tuner_failed); }
-        if (!state_->streaming.teletext_subscriptions.add(*started)) { return std::unexpected(Error::teletext_busy); }
+        if (!state_->streaming.teletext_subscriptions.add(std::move(*place), *started)) { return std::unexpected(Error::teletext_busy); }
         state_->diagnostics->debug("session.teletext_subscribed", "A subscription to the teletext of channel {} was made.", channel);
         return SessionAccess().subscription_of(std::move(*started));
     });
@@ -426,8 +428,8 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
         if (!made) {
             switch (made.error()) {
             case qvn::application::SubscribeRefusal::full:
-            case qvn::application::SubscribeRefusal::closed:
-            case qvn::application::SubscribeRefusal::unavailable: return std::unexpected(Error::events_busy);
+            case qvn::application::SubscribeRefusal::closed: return std::unexpected(Error::events_busy);
+            case qvn::application::SubscribeRefusal::unavailable: return std::unexpected(Error::tuner_failed);
             }
             std::unreachable();
         }

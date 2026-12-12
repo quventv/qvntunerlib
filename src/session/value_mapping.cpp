@@ -293,9 +293,10 @@ qvntuner::ServiceDetails ValueMapping::of(const domain::ServiceDetails& details)
 
 application::ComponentPicks ValueMapping::of(const qvntuner::ComponentSelection& selection) const
 {
-    // The text form keeps the grammar in one place.
+    // The grammar reads every selection made.
     const auto picks = application::ComponentPicks::parse(selection.text());
-    return picks ? *picks : application::ComponentPicks{};
+    QVN_EXPECTS(picks.has_value());
+    return *picks;
 }
 
 qvntuner::GuideRefreshOutcome ValueMapping::of(application::GuideRefreshOutcome outcome) const noexcept

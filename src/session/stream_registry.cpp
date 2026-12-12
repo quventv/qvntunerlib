@@ -16,6 +16,8 @@ std::expected<std::size_t, application::StreamEnd> OpenStream::read(std::span<st
     if (const auto ready = make_ready(wait); !ready) { return std::unexpected(ready.error()); }
     std::size_t count = (std::min)(carry_.size() - carried_, into.size());
     if (count >= domain::transport_packet_size) { count -= count % domain::transport_packet_size; }
+    // Bytes promised and none given is idle.
+    if (count == 0) { return std::unexpected(application::StreamEnd::idle); }
     std::copy_n(carry_.begin() + static_cast<std::ptrdiff_t>(carried_), count, into.begin());
     carried_ += count;
     copied_ += count;

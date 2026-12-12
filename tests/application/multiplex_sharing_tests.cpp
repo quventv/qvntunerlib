@@ -470,3 +470,35 @@ TEST_CASE("Refreshes, viewers and recordings contending leave every tuner free",
     CHECK(first);
     CHECK(second);
 }
+
+TEST_CASE("A recording that gives up waiting for a scan leaves the scan unrevoked, so neither loses", "[application][sharing][revocation]")
+{
+    MultiplexSharing sharing(1, std::chrono::milliseconds(60));
+    auto scan = sharing.reserve();
+    REQUIRE(scan.has_value());
+    // The scan ignores the revocation past the wait.
+    const auto recording = sharing.lease<RecordingClaim>(mux(546'000'000));
+    REQUIRE_FALSE(recording.has_value());
+    CHECK(refusal_of(recording) == LeaseError::tuner_busy);
+    CHECK_FALSE(scan->revoked());
+    CHECK_FALSE(sharing.release_scan(*scan));
+}
+
+TEST_CASE("A recording that takes the tuner from its viewers replaces them whole and leaves the slot as the recording holds it", "[application][sharing][revocation]")
+{
+    MultiplexSharing sharing(1, std::chrono::milliseconds(60));
+    const auto first = sharing.lease<ViewerClaim>(mux(546'000'000));
+    const auto second = sharing.lease<ViewerClaim>(mux(546'000'000));
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    const auto recording = sharing.lease<RecordingClaim>(mux(682'000'000));
+    REQUIRE(recording.has_value());
+    CHECK(first->revoked());
+    CHECK(second->revoked());
+    CHECK_FALSE(recording->revoked());
+    const auto views = sharing.view();
+    REQUIRE(views.size() == 1);
+    CHECK(views[0].viewers == 0);
+    CHECK(views[0].recordings == 1);
+    CHECK(views[0].multiplex == mux(682'000'000));
+}

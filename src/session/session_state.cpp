@@ -48,10 +48,10 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       inventory(backend->inventory()),
       scanning(qvn::session::SessionScans::Sources{lineup, sharing, signal, *persistence, *telemetry, *default_plan, *backend, *receptions, events, *diagnostics,
           *clock, qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}}),
-      streaming(qvn::session::SessionStreams::Sources{lineup, sharing, *receptions, *ids, *clock, *diagnostics}),
+      streaming(qvn::session::SessionStreams::Sources{lineup, sharing, *receptions, *ids, *clock, *diagnostics, dependencies.lease_now, dependencies.lease_grace}),
       log_failures(std::move(dependencies.log_failures)),
       observation(qvn::session::SessionObservation::Sources{*inventory, sharing, signal, *receptions, streaming.streams, *clock}, diagnostics,
-          [this](qvn::session::ActivityDepth depth) { return snapshot(depth); }),
+          [this](qvn::session::ActivityDepth depth) { return snapshot(depth); }, dependencies.activity_timing),
       roles{.guide = scanning.guide, .lineup = lineup, .scan_control = scanning.scans, .scan_plans = scanning.scans, .scan_status = scanning.scans, .channels = streaming.streams,
           .recordings = streaming.streams, .multiplexes = streaming.streams, .signal = observation.probed, .inventory = *inventory, .probe = probe.get(),
           .satip_frontends = satip_frontends.get(), .teletext = streaming.teletext, .logos = logos, .plans = *plans,
@@ -87,7 +87,7 @@ std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCar
         for (const auto& carrier : chosen.carriers()) { texts.push_back(carrier.text()); }
         auto plan = qvn::application::ExplicitCarrierPlan::choose(texts);
         if (!plan) {
-            diagnostics->warning("session.chosen_carriers_refused", "A request of {} chosen carriers was refused.", texts.size());
+            diagnostics->info("session.chosen_carriers_refused", "A request of {} chosen carriers was refused.", texts.size());
             return std::unexpected(Error::invalid_carrier);
         }
         diagnostics->info("session.chosen_carriers", "A scan of {} chosen carriers was accepted.", texts.size());
@@ -142,6 +142,8 @@ Session::State::~State()
 {
     // Readers stop first, then subscriptions end, while the session stands.
     observation.stop();
+    // The opener tells the relay nothing more.
+    streaming.retire_opener();
     streaming.end_subscriptions();
     diagnostics->info("session.closing", "A session is closing.");
     scanning.stop();

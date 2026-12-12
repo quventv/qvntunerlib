@@ -122,6 +122,7 @@
   "eventRefusals": [
     {"name": "a kind this version does not name", "path": "/api/v1/events?kinds=scan,weather", "authorized": true, "status": 400, "body": "{\"code\":\"events.invalid\"}"},
     {"name": "an empty selection", "path": "/api/v1/events?kinds=", "authorized": true, "status": 400, "body": "{\"code\":\"events.invalid\"}"},
+    {"name": "the selection given twice", "path": "/api/v1/events?kinds=scan&kinds=tuner", "authorized": true, "status": 400, "body": "{\"code\":\"events.invalid\"}"},
     {"name": "the ninth stream", "path": "/api/v1/events", "authorized": true, "openStreamsBefore": 8, "status": 503, "body": "{\"code\":\"events.busy\"}"},
     {"name": "the 65th subscription of a session that holds 57 of the SDK and 7 streams", "path": "/api/v1/events", "authorized": true, "openStreamsBefore": 7, "sdkSubscriptionsBefore": 57, "status": 503, "body": "{\"code\":\"events.busy\"}"}
   ],

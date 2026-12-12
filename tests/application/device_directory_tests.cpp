@@ -1,14 +1,21 @@
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <latch>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
+#include "../support/manual_steady_clock.hpp"
 #include "application/device_directory.hpp"
 #include "application/tuner_usage.hpp"
 
@@ -28,10 +35,16 @@ class ScriptedInventory final : public DeviceInventory {
 public:
     [[nodiscard]] std::expected<std::vector<TunerDevice>, TunerError> list() const override
     {
-        const std::scoped_lock lock(mutex_);
-        ++listings_;
-        if (failure_) { return std::unexpected(*failure_); }
-        return devices_;
+        std::function<void()> hook;
+        std::expected<std::vector<TunerDevice>, TunerError> answer;
+        {
+            const std::scoped_lock lock(mutex_);
+            ++listings_;
+            hook = during_read_;
+            answer = failure_ ? std::expected<std::vector<TunerDevice>, TunerError>(std::unexpected(*failure_)) : std::expected<std::vector<TunerDevice>, TunerError>(devices_);
+        }
+        if (hook) { hook(); }
+        return answer;
     }
 
     [[nodiscard]] std::optional<std::size_t> device_of_tuner(std::size_t tuner, std::span<const TunerDevice> listed) const override
@@ -53,6 +66,8 @@ public:
     void owned_by(std::vector<std::string> owners) { const std::scoped_lock lock(mutex_); owners_ = std::move(owners); }
     void fail_with(std::optional<TunerError> failure) { const std::scoped_lock lock(mutex_); failure_ = failure; }
     void say_nothing() { const std::scoped_lock lock(mutex_); says_ = false; }
+    // Runs after the answer is read, outside the lock.
+    void during_read(std::function<void()> hook) { const std::scoped_lock lock(mutex_); during_read_ = std::move(hook); }
     [[nodiscard]] std::size_t listings() const { const std::scoped_lock lock(mutex_); return listings_; }
 
 private:
@@ -62,10 +77,11 @@ private:
     std::optional<TunerError> failure_;
     bool says_ = true;
     mutable std::size_t listings_ = 0;
+    std::function<void()> during_read_;
 };
 
 struct Rig {
-    explicit Rig(std::size_t tuners = 2) : sharing(tuners, 100ms), signal(tuners), directory(inventory, sharing, signal) {}
+    explicit Rig(std::size_t tuners = 2) : sharing(tuners, 100ms), signal(tuners), directory(inventory, sharing, signal, clock) {}
 
     DeviceStatus status_of(std::size_t ordinal)
     {
@@ -75,6 +91,7 @@ struct Rig {
     }
 
     ScriptedInventory inventory;
+    qvn::testing::ManualSteadyClock clock;
     MultiplexSharing sharing;
     SignalBoard signal;
     DeviceDirectory directory;
@@ -296,9 +313,15 @@ TEST_CASE("The first question of which device a tuner is on lists the devices, o
     failing.inventory.owned_by({"A", "B"});
     failing.inventory.fail_with(TunerError::failed);
     CHECK_FALSE(failing.directory.ordinal_of_tuner(0).has_value());
+    // Within the pace, the machine is not asked again.
     CHECK_FALSE(failing.directory.ordinal_of_tuner(0).has_value());
+    CHECK_FALSE(failing.directory.ordinal_of_tuner(1).has_value());
+    CHECK(failing.inventory.listings() == 1);
+    failing.clock.advance(DeviceDirectory::retry_after);
+    CHECK_FALSE(failing.directory.ordinal_of_tuner(1).has_value());
     CHECK(failing.inventory.listings() == 2);
     failing.inventory.fail_with(std::nullopt);
+    failing.clock.advance(DeviceDirectory::retry_after);
     CHECK(failing.directory.ordinal_of_tuner(0) == 0);
     CHECK(failing.inventory.listings() == 3);
 }
@@ -314,4 +337,80 @@ TEST_CASE("The usage of the tuners names their devices before anyone listed the 
     REQUIRE(usage.size() == 2);
     CHECK(usage[0].device == 0);
     CHECK(usage[1].device == 1);
+}
+
+TEST_CASE("Two threads that list at once never enumerate the machine at the same time, so the merges follow the enumerations", "[directory][race]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    std::atomic<int> inside{0};
+    std::atomic<int> peak{0};
+    rig.inventory.during_read([&] {
+        const int now = ++inside;
+        peak = (std::max)(peak.load(), now);
+        // Waits for a second entrant.
+        const auto until = std::chrono::steady_clock::now() + 300ms;
+        while (peak.load() < 2 && std::chrono::steady_clock::now() < until) { std::this_thread::yield(); }
+        --inside;
+    });
+    std::latch go(3);
+    {
+        std::vector<std::jthread> threads;
+        for (int each = 0; each < 2; ++each) {
+            threads.emplace_back([&] {
+                go.arrive_and_wait();
+                static_cast<void>(rig.directory.list());
+            });
+        }
+        go.arrive_and_wait();
+    }
+    CHECK(peak.load() == 1);
+}
+
+TEST_CASE("The failure and the success of a tuner noted from another thread race safely with the listing of the devices", "[directory][race]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    std::latch go(3);
+    std::atomic<bool> listing{true};
+    std::jthread noting([&] {
+        go.arrive_and_wait();
+        for (int round = 0; listing.load(); ++round) {
+            if (round % 2 == 0) { rig.directory.note_failure(0); } else { rig.directory.note_success(0); }
+        }
+    });
+    std::jthread reading([&] {
+        go.arrive_and_wait();
+        for (int round = 0; round < 300; ++round) {
+            const auto views = rig.directory.list();
+            if (!views || views->size() != 2) { listing = false; return; }
+        }
+        listing = false;
+    });
+    go.arrive_and_wait();
+    reading.join();
+    noting.join();
+    rig.directory.note_success(0);
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    rig.directory.note_failure(0);
+    CHECK(rig.status_of(0) == DeviceStatus::error);
+}
+
+TEST_CASE("The device of a tuner follows a change of the devices once the listing is stale, without a question about the devices", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    rig.inventory.list_devices({"B"});
+    rig.inventory.owned_by({"A", "B"});
+    // Within the freshness the answer is the cached one.
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    CHECK(rig.inventory.listings() == 1);
+    rig.clock.advance(DeviceDirectory::fresh_for);
+    CHECK(rig.directory.ordinal_of_tuner(1) == 1);
+    CHECK_FALSE(rig.directory.ordinal_of_tuner(0).has_value());
+    CHECK(rig.inventory.listings() == 2);
 }

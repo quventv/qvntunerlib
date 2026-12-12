@@ -5,20 +5,17 @@
 #include <atomic>
 #include <chrono>
 #include <optional>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
+
+#include "application/handled_exception.hpp"
 
 
 namespace qvn::application {
 
 namespace {
-
-constexpr auto inactive_grace = std::chrono::seconds(60);
-[[nodiscard]] TunedChannelStreams::Clock::time_point expires_after(TunedChannelStreams::Clock::time_point now)
-{
-    const auto latest = TunedChannelStreams::Clock::time_point::max();
-    return now > latest - inactive_grace ? latest : now + inactive_grace;
-}
 
 [[nodiscard]] constexpr ChannelOpenError refusal_of(TunerError error) noexcept
 {
@@ -43,8 +40,9 @@ constexpr auto inactive_grace = std::chrono::seconds(60);
 [[nodiscard]] std::string encode_id(const std::array<std::uint8_t, 16>& bytes)
 {
     constexpr std::string_view hex = "0123456789abcdef";
+    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(bytes)>> * 2 == RecordingBook::id_length, "An identifier is written in full.");
     std::string id;
-    id.reserve(32);
+    id.reserve(RecordingBook::id_length);
     for (const auto byte : bytes) {
         id += hex[byte >> 4];
         id += hex[byte & 0x0f];
@@ -148,7 +146,7 @@ public:
             reception_.reset();
             if (--recording.active_streams == 0 && !recording.released.load()) {
                 const auto now = owner_.read_clock();
-                recording.deadline = now ? expires_after(*now) : Clock::time_point::min();
+                recording.deadline = now ? owner_.expires_after(*now) : Clock::time_point::min();
                 owner_.wake();
             }
         }
@@ -222,16 +220,26 @@ private:
 };
 
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
-    RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now)
+    RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now, Clock::duration lease_grace)
     : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(now ? std::move(now) : throw std::invalid_argument("Missing lease clock")),
+      grace_(lease_grace > Clock::duration::zero() ? lease_grace : throw std::invalid_argument("Lease grace")),
       reaper_([this](const std::stop_token& stop) { reap(stop); })
 {
 }
 
-TunedChannelStreams::~TunedChannelStreams()
+TunedChannelStreams::~TunedChannelStreams() { retire(); }
+
+void TunedChannelStreams::retire() noexcept
 {
+    observer_.store(nullptr, std::memory_order_release);
     reaper_.request_stop();
-    reaper_.join();
+    if (reaper_.joinable()) { reaper_.join(); }
+}
+
+TunedChannelStreams::Clock::time_point TunedChannelStreams::expires_after(Clock::time_point now) const noexcept
+{
+    const auto latest = Clock::time_point::max();
+    return now > latest - grace_ ? latest : now + grace_;
 }
 
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open(std::uint32_t number)
@@ -473,7 +481,8 @@ void TunedChannelStreams::remember_counts(std::size_t tuner, const StreamCounts&
 std::vector<ReceptionActivity> TunedChannelStreams::activity() const
 {
     const std::scoped_lock lock(mutex_);
-    std::vector<ReceptionActivity> activity(std::max(receptions_.size(), last_counts_.size()));
+    // A lease not yet opened holds a tuner.
+    std::vector<ReceptionActivity> activity((std::max)({receptions_.size(), last_counts_.size(), recordings_.tuner_span()}));
     for (std::size_t tuner = 0; tuner < activity.size(); ++tuner) {
         if (tuner < last_counts_.size()) { activity[tuner].counts = last_counts_[tuner]; }
         if (tuner < receptions_.size()) {
@@ -506,7 +515,14 @@ void TunedChannelStreams::release_recording(RecordingBook::Iterator found, Lease
 std::optional<TunedChannelStreams::Clock::time_point> TunedChannelStreams::read_clock() const noexcept
 {
     try { return now_(); }
-    catch (...) { return std::nullopt; }
+    catch (...) {
+        if (diagnostics_ && clock_warnings_.admit(Clock::now())) {
+            std::string cause = "unknown";
+            try { cause = HandledException().text(); } catch (...) { cause = "unreadable"; }
+            diagnostics_->warning("streams.clock_unavailable", "The clock of the leases could not be read: {}.", cause);
+        }
+        return std::nullopt;
+    }
 }
 
 void TunedChannelStreams::expire(std::optional<Clock::time_point> now, Notices& notices)
@@ -525,13 +541,14 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
         Notices notices(observer_);
+        // Taken with the deadline, as one snapshot.
+        const auto generation = generation_;
         const auto now = read_clock();
         expire(now, notices);
         const auto earliest = recordings_.earliest_deadline();
         lock.unlock();
         notices.flush();
         lock.lock();
-        const auto generation = generation_;
         const auto changed = [&] { return generation_ != generation; };
         if (earliest && now) {
             const auto wait = *earliest <= *now ? Clock::duration::zero() : (std::min)(*earliest, expires_after(*now)) - *now;

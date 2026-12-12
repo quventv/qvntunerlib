@@ -23,7 +23,7 @@ namespace qvn::application {
 enum class ProbeRefusal {
     /// @brief Every tuner is held by someone a probe may not take it from.
     tuner_busy,
-    /// @brief The thread of the probe could not be made.
+    /// @brief The thread of the probe could not be made, or the reception gave it no stream.
     thread_unavailable,
 };
 
@@ -37,6 +37,7 @@ public:
     /// @param carrier The carrier to receive.
     /// @return The index of the tuner the probe holds, or why it did not start; a call made on the thread of the probe is refused as busy,
     /// since the probe cannot wait for itself to end.
+    /// @pre The carrier is not null.
     [[nodiscard]] virtual std::expected<std::size_t, ProbeRefusal> start(std::shared_ptr<const domain::Multiplex> carrier) = 0;
 
     /// @brief Gives the tuner up and waits for the probe to end; does nothing when none runs.
@@ -70,7 +71,8 @@ struct SignalProbeTiming {
 /// @details The probe takes a tuner nobody holds, receives the carrier on it as a viewer would with no reader, and lets the reception
 /// publish the readings. A carrier that does not lock is tried again at a pace, and the readings say that the tuner does not lock.
 /// The probe gives the tuner up when anyone who asks for one revokes it, when it is stopped, and when nobody has read the signal
-/// for the idle time. One probe runs at a time; starting another replaces it.
+/// for the idle time. One probe runs at a time; starting another replaces it. A probe that is inside a tune when it is asked to give the
+/// tuner up leaves when the tune returns, which takes at most the time a tune takes; a taker that waits less is refused as busy.
 class SignalProbe final : public ProbeControl {
 public:
     /// @brief The paces of a probe.
@@ -109,7 +111,7 @@ public:
     [[nodiscard]] std::optional<std::size_t> tuner() const;
 
 private:
-    void run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier);
+    void run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier, std::unique_ptr<MultiplexStream> stream);
     void join_worker() noexcept;
     [[nodiscard]] bool on_worker_thread() const noexcept;
     [[nodiscard]] bool idle_for_too_long() const;

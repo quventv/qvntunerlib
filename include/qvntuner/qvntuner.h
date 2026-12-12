@@ -1165,10 +1165,12 @@ typedef struct qvn_ended_event {
 /// @brief The functions a subscription calls, one for each kind of event; a null one asks for none of that kind.
 /// @details The library calls them from a thread it owns, one thread for each subscription, so two calls of one subscription never
 /// overlap and arrive in the order of the queue. A function may be slow: the queue holds 64 events, and a subscription that falls
-/// behind receives `on_lagged` in their place, and the subscription ends with one call of `on_ended`. A function must not throw or jump out of the call; it may call any function of
+/// behind loses the events that overflow it and receives `on_lagged`, with the count lost, in their place; it goes on after that and
+/// is not ended. A function must not throw or jump out of the call; it may call any function of
 /// the interface on the session, with no lock of the library held, and may destroy its own subscription, which takes effect
-/// when it returns; it must not destroy the session, nor a server that serves it. `on_lagged` and `on_ended` are called whatever the
-/// others are, when they are set. `user` and the functions must outlive the subscription.
+/// when it returns; it must not destroy the session, nor a server that serves it. `on_lagged` and `on_ended` are called for every
+/// subscription that sets them, whatever kinds it asks for, but they do not make a subscription: at least one of the six functions of a
+/// kind must be set. `user` and the functions must outlive the subscription.
 typedef struct qvn_event_callbacks {
     /// @brief The `sizeof` this structure had when the caller compiled.
     uint32_t struct_size;
@@ -1188,9 +1190,9 @@ typedef struct qvn_event_callbacks {
     qvn_lease_event_function on_lease;
     /// @brief Called for a change of what holds a tuner.
     qvn_tuner_event_function on_tuner;
-    /// @brief Called for the count of events lost.
+    /// @brief Called with the count of events lost when the queue of the subscription overflowed; the subscription goes on.
     qvn_lagged_event_function on_lagged;
-    /// @brief Called once, last, when the session is destroyed.
+    /// @brief Called once, last, when the session is destroyed; a slow subscription is not ended by it.
     qvn_ended_event_function on_ended;
 } qvn_event_callbacks;
 
@@ -2064,9 +2066,12 @@ QVN_API void qvn_leases_destroy(qvn_leases* leases);
 /// @brief Connects callbacks to the events of a session.
 /// @details A session serves at most 64 subscriptions at once, those of the C++ and HTTP interfaces included.
 /// @param session The session.
-/// @param callbacks The functions to call; a null function asks for none of its kind. The structure is copied before the function returns.
+/// @param callbacks The functions to call; a null function asks for none of its kind, and at least one of the six functions of a kind must
+/// be set, since `on_lagged` and `on_ended` alone ask for no event. The structure is copied before the function returns.
 /// @param out Receives the subscription, or null on failure.
-/// @return `QVN_STATUS_OK`, `QVN_STATUS_INVALID_OPTION` when no function is set, `QVN_STATUS_EVENTS_BUSY`, or a failure of this boundary.
+/// @return `QVN_STATUS_OK`; `QVN_STATUS_INVALID_ARGUMENT` for a null pointer or a structure smaller than the first version, which names no
+/// subscription at all; `QVN_STATUS_INVALID_OPTION` when no function of a kind is set, which is a value of the structure out of range;
+/// `QVN_STATUS_EVENTS_BUSY`; or a failure of this boundary.
 [[nodiscard]] QVN_API qvn_status qvn_session_subscribe(qvn_session* session, const qvn_event_callbacks* callbacks, qvn_subscription** out);
 
 /// @brief Disconnects the callbacks and destroys the subscription.

@@ -205,3 +205,73 @@ TEST_CASE("Several changes at once come in the order scan, line-up, guide, tuner
     CHECK(std::holds_alternative<TunerEvent>(events[3]));
     CHECK(std::holds_alternative<DeviceEvent>(events[4]));
 }
+
+TEST_CASE("A scan that ends as another begins between two readings is told as ended, and the next as under way, in that order", "[activity]")
+{
+    auto before = quiet();
+    before.scan.running = true;
+    before.scan.generation = 3;
+    before.scan.asked = 5;
+    before.scan.total = 10;
+    before.scan.services = 2;
+    auto after = before;
+    after.scan.generation = 4;
+    const auto events = ActivityDiff::between(before, after);
+    REQUIRE(events.size() == 2);
+    REQUIRE(std::holds_alternative<ScanEvent>(events[0]));
+    REQUIRE(std::holds_alternative<ScanEvent>(events[1]));
+    const auto& old = std::get<ScanEvent>(events[0]);
+    const auto& next = std::get<ScanEvent>(events[1]);
+    CHECK(old.finished);
+    CHECK(old.asked == 5);
+    CHECK(old.services == 2);
+    CHECK_FALSE(next.finished);
+    CHECK(ActivityDiff::between(after, after).empty());
+}
+
+TEST_CASE("A scan that went on from one generation to the same one tells nothing more than its progress", "[activity]")
+{
+    auto before = quiet();
+    before.scan.running = true;
+    before.scan.generation = 3;
+    auto after = before;
+    after.scan.asked = 1;
+    const auto& event = only<ScanEvent>(ActivityDiff::between(before, after));
+    CHECK_FALSE(event.finished);
+}
+
+TEST_CASE("A generation taken by a start that was refused reads as an end with no outcome, which the generation alone cannot tell apart", "[activity]")
+{
+    auto before = quiet();
+    auto after = quiet();
+    after.scan.generation = 1;
+    const auto& event = only<ScanEvent>(ActivityDiff::between(before, after));
+    CHECK(event.finished);
+    CHECK(event.outcome == ScanOutcome::none);
+}
+
+TEST_CASE("A device that keeps its state and changes its connection is told as a change of state", "[activity]")
+{
+    auto before = quiet();
+    before.devices = std::vector<Device>{device(DeviceState::ready)};
+    auto after = before;
+    (*after.devices)[0].connection = DeviceConnection::network;
+    const auto& event = only<DeviceEvent>(ActivityDiff::between(before, after));
+    CHECK(event.change == DeviceChange::state);
+    CHECK(event.state == DeviceState::ready);
+    CHECK(event.ordinal == 0);
+}
+
+TEST_CASE("A list of devices that gets shorter tells nothing, and a refresh of the guide that began and ended between two readings tells no end", "[activity]")
+{
+    auto before = quiet();
+    before.devices = std::vector<Device>{device(DeviceState::ready), device(DeviceState::ready)};
+    auto after = quiet();
+    after.devices = std::vector<Device>{device(DeviceState::ready)};
+    CHECK(ActivityDiff::between(before, after).empty());
+
+    // A refresh has no generation: the limit the documents state.
+    auto idle = quiet();
+    idle.refresh.events = 7;
+    CHECK(ActivityDiff::between(idle, idle).empty());
+}

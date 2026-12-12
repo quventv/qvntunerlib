@@ -14,8 +14,10 @@
 #include "application/satip_frontend_factory.hpp"
 #include "application/steady_clock.hpp"
 #include "application/telemetry.hpp"
+#include "application/tuned_channel_streams.hpp"
 #include "application/tuner_backend.hpp"
 #include "application/wall_clock.hpp"
+#include "session/activity_watcher.hpp"
 #include "session/not_null.hpp"
 
 namespace qvn::session {
@@ -50,6 +52,12 @@ struct SessionDependencies {
     std::unique_ptr<application::LogoStorage> logo_storage{};
     /// @brief Counts the lines the log failed to write, for the health of the native interface; empty where they are not counted.
     std::function<std::uint64_t()> log_failures{};
+    /// @brief The paces at which the session is read for the events; a test shortens them so that no case waits for a real tick.
+    ActivityTiming activity_timing{};
+    /// @brief Reads the clock that decides when a lease nothing opens expires; empty reads the monotonic clock of the system.
+    std::function<std::chrono::steady_clock::time_point()> lease_now{};
+    /// @brief How long a lease nothing opens is kept; a test shortens it so that no case waits for a real minute.
+    std::chrono::steady_clock::duration lease_grace = application::TunedChannelStreams::default_lease_grace;
 };
 
 } // namespace qvn::session
