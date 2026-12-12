@@ -36,6 +36,7 @@ enum class DeviceStatus {
     case DeviceStatus::removed: return "removed";
     case DeviceStatus::error: return "error";
     }
+    // A value from outside the table reads as unknown.
     return "unknown";
 }
 
@@ -50,6 +51,7 @@ enum class DeviceStatus {
     case DeviceLink::pcie: return "pcie";
     case DeviceLink::unknown: return "unknown";
     }
+    // A value from outside the table reads as unknown.
     return "unknown";
 }
 
