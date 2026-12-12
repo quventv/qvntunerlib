@@ -46,26 +46,21 @@ Session::State::State(qvn::session::SessionDependencies dependencies, const Opti
       wall(std::move(dependencies.wall).take()),
       receptions(backend->reception({.events = events, .signal = signal, .time = network, .clock = *wall, .diagnostics = *diagnostics})),
       inventory(backend->inventory()),
-      guide(lineup, events),
-      rescan(numbering, std::ref(pause)),
-      scans(rescan, sharing, lineup, signal, *persistence, *telemetry, default_plan->groups(),
-          qvn::session::BackendTuners(*backend)),
-      streams(lineup, sharing, *receptions, *ids, viewer_backlog_bytes),
-      teletext(streams, teletext_pids, *clock, qvn::application::teletext::TeletextSessionLimits{}, teletext_reports, *diagnostics),
-      guide_refresh(carriers, guide_tuners, *receptions, events, *diagnostics, *clock,
-          qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}),
+      scanning(qvn::session::SessionScans::Sources{lineup, sharing, signal, *persistence, *telemetry, *default_plan, *backend, *receptions, events, *diagnostics,
+          *clock, qvn::application::GuideRefreshJob::Timing{.dwell = dependencies.guide_dwell}}),
+      streaming(qvn::session::SessionStreams::Sources{lineup, sharing, *receptions, *ids, *clock, *diagnostics}),
       log_failures(std::move(dependencies.log_failures)),
-      observation(qvn::session::SessionObservation::Sources{*inventory, sharing, signal, *receptions, streams, *clock}, diagnostics,
+      observation(qvn::session::SessionObservation::Sources{*inventory, sharing, signal, *receptions, streaming.streams, *clock}, diagnostics,
           [this](qvn::session::ActivityDepth depth) { return snapshot(depth); }),
-      roles{.guide = guide, .lineup = lineup, .scan_control = scans, .scan_plans = scans, .scan_status = scans, .channels = streams,
-          .recordings = streams, .multiplexes = streams, .signal = observation.probed, .inventory = *inventory, .probe = probe.get(),
-          .satip_frontends = satip_frontends.get(), .teletext = teletext, .logos = logos, .plans = *plans,
+      roles{.guide = scanning.guide, .lineup = lineup, .scan_control = scanning.scans, .scan_plans = scanning.scans, .scan_status = scanning.scans, .channels = streaming.streams,
+          .recordings = streaming.streams, .multiplexes = streaming.streams, .signal = observation.probed, .inventory = *inventory, .probe = probe.get(),
+          .satip_frontends = satip_frontends.get(), .teletext = streaming.teletext, .logos = logos, .plans = *plans,
           .carrier_plan = *default_plan, .backend = *backend, .diagnostics = diagnostics, .events = events, .network = network,
-          .wall = *wall, .clock = *clock, .guide_refresh = guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
+          .wall = *wall, .clock = *clock, .guide_refresh = scanning.guide_refresh, .log_failures = log_failures, .lock_wait = lock_wait,
           .device_views = observation.directory, .usage = observation.usage, .probes = observation.probes, .event_bus = observation.event_bus}
 {
-    streams.observe(observation.relay);
-    streams.log_to(diagnostics);
+    streaming.streams.observe(observation.relay);
+    streaming.streams.log_to(diagnostics);
     diagnostics->info("session.opened", "A session is open: {} tuners, {} channels restored.", backend->tuners(), lineup.snapshot().size());
 }
 
@@ -104,7 +99,7 @@ std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCar
 std::expected<void, Error> Session::State::start_scan(std::optional<ChosenPlan> chosen)
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("scan start", Error::scan_worker_unavailable, [&]() -> std::expected<void, Error> {
-        const auto started = chosen ? scans.start(std::move(chosen->plan), std::move(chosen->source)) : scans.start();
+        const auto started = chosen ? scanning.scans.start(std::move(chosen->plan), std::move(chosen->source)) : scanning.scans.start();
         if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
         return {};
     });
@@ -112,7 +107,7 @@ std::expected<void, Error> Session::State::start_scan(std::optional<ChosenPlan> 
 
 std::expected<qvn::application::teletext::TeletextLease, Error> Session::State::open_teletext(std::uint32_t channel)
 {
-    auto lease = teletext.acquire(channel);
+    auto lease = streaming.teletext.acquire(channel);
     if (!lease) { return std::unexpected(qvn::session::ErrorMapping().of(lease.error())); }
     return std::move(*lease);
 }
@@ -121,7 +116,7 @@ std::expected<void, Error> Session::State::start_guide_refresh()
 {
     return qvn::session::FaultBoundary(*diagnostics).refusing("guide refresh start", Error::guide_refresh_worker_unavailable, [&]() -> std::expected<void, Error> {
         diagnostics->debug("session.guide_refresh", "A refresh of the guide was asked.");
-        const auto started = guide_refresh.start();
+        const auto started = scanning.guide_refresh.start();
         if (!started) { return std::unexpected(qvn::session::ErrorMapping().of(started.error())); }
         return {};
     });
@@ -132,10 +127,10 @@ qvn::session::ActivitySnapshot Session::State::snapshot(qvn::session::ActivityDe
 {
     const qvn::session::ValueMapping mapping;
     qvn::session::ActivitySnapshot reading;
-    reading.scan = mapping.of(scans.status());
+    reading.scan = mapping.of(scanning.scans.status());
     reading.origin = mapping.of(lineup.origin());
     reading.channels = lineup.size();
-    reading.refresh = mapping.of(guide_refresh.status());
+    reading.refresh = mapping.of(scanning.guide_refresh.status());
     reading.tuners = observation.tuners();
     if (depth == qvn::session::ActivityDepth::with_devices) {
         if (auto devices = observation.devices()) { reading.devices = std::move(*devices); }
@@ -147,12 +142,10 @@ Session::State::~State()
 {
     // Readers stop first, then subscriptions end, while the session stands.
     observation.stop();
-    teletext_subscriptions.close();
+    streaming.end_subscriptions();
     diagnostics->info("session.closing", "A session is closing.");
-    scans.request_stop();
-    guide_refresh.request_stop();
-    pause.close();
-    registry->close_all();
+    scanning.stop();
+    streaming.close_streams();
 }
 
 } // namespace qvntuner

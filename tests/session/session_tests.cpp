@@ -7,6 +7,7 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -1165,4 +1166,40 @@ TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and not
     // No line names a carrier, which is no personal datum.
     CHECK(state->diagnostics->last_message("session.chosen_carriers").find("546000000") == std::string::npos);
     REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+}
+
+TEST_CASE("A session with a refresh, a lease, a stream and a subscription ends every part in order and tells its end once", "[session][facade][teardown]")
+{
+    class CountEnds final : public qvntuner::EventSink {
+    public:
+        void deliver(const qvntuner::Event& event) noexcept override
+        {
+            if (std::holds_alternative<qvntuner::EndedEvent>(event.body)) { ++ended; }
+            ++heard;
+        }
+        std::atomic<int> ended{0};
+        std::atomic<int> heard{0};
+    };
+    const auto state = new_state();
+    auto session = std::make_unique<Session>(make_session(state, three_channels()));
+    const auto sink = std::make_shared<CountEnds>();
+    auto subscription = session->subscribe(sink);
+    REQUIRE(subscription);
+    REQUIRE(session->start_guide_refresh());
+    auto lease = session->take_recording(3);
+    REQUIRE(lease);
+    auto stream = session->open_recording(*lease);
+    REQUIRE(stream);
+
+    const auto began = std::chrono::steady_clock::now();
+    session.reset();
+
+    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    CHECK(within_two_seconds([&] { return sink->ended.load() == 1; }));
+    const auto read = stream->read(10ms);
+    REQUIRE_FALSE(read);
+    CHECK(read.error() == qvntuner::StreamEnd::source_ended);
+    CHECK(lease->release().has_value());
+    CHECK_FALSE(subscription->active());
+    CHECK(sink->ended == 1);
 }

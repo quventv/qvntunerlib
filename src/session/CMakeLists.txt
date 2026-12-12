@@ -17,6 +17,8 @@ add_library(qvn_session STATIC
     teletext_events.cpp
     session_access.cpp
     session_observation.cpp
+    session_scans.cpp
+    session_streams.cpp
     session_state.cpp
     stream_registry.cpp
     subscription.cpp
