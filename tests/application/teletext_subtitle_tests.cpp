@@ -7,13 +7,13 @@
 #include "application/teletext/subtitle_extractor.hpp"
 #include "application/teletext/utf8_writer.hpp"
 #include "teletext_page_builder.hpp"
+#include "teletext_subtitle_pages.hpp"
 
 using namespace qvn;
 using namespace qvn::application::teletext;
+using qvn::testing::subtitle_page;
 
 namespace {
-
-const testing::TeletextPageBuilder build{};
 
 class Cues final : public TeletextCueSink {
 public:
@@ -21,25 +21,6 @@ public:
 
     std::vector<TeletextCue> cues;
 };
-
-using Rows = std::vector<std::pair<unsigned, std::string>>;
-
-/// @brief Makes a subtitle page whose rows hold boxed text from column 5.
-TeletextPage subtitle(std::optional<std::uint64_t> pts, const Rows& rows, std::uint8_t magazine = 8, std::uint8_t number = 0x88, bool erase = false)
-{
-    auto header = build.plain_header(magazine, number);
-    header.subtitle = true;
-    header.erase = erase;
-    TeletextPage page(header, pts);
-    for (const auto& [row, text] : rows) {
-        for (std::size_t at = 0; at < text.size(); ++at) {
-            auto& cell = page.at(row, 5 + at);
-            cell.character = static_cast<char32_t>(static_cast<unsigned char>(text[at]));
-            cell.boxed = true;
-        }
-    }
-    return page;
-}
 
 struct Rig {
     Rig() = default;
@@ -57,9 +38,9 @@ TEST_CASE("A subtitle page shows its boxed lines until a page that clears them",
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(90'000, {{20, "Hello"}, {21, "world"}}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "Hello"}, {21, "world"}}));
     CHECK(rig.sink.cues.empty());
-    rig.extractor.page(subtitle(270'000, {}));
+    rig.extractor.page(subtitle_page(270'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].start_pts == 90'000);
@@ -72,7 +53,7 @@ TEST_CASE("A subtitle page shows its boxed lines until a page that clears them",
 TEST_CASE("Text outside the box is not a subtitle and lines are trimmed and kept in order of rows", "[teletext][subtitle]")
 {
     Rig rig;
-    auto page = subtitle(0, {{22, "  second  "}, {18, "first  gap"}, {19, "     "}});
+    auto page = subtitle_page(0, {{22, "  second  "}, {18, "first  gap"}, {19, "     "}});
     page.at(22, 0).character = U'x';
     page.at(18, 30).character = U'y';
 
@@ -87,8 +68,8 @@ TEST_CASE("A page of another number or magazine is left alone", "[teletext][subt
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(0, {{20, "a"}}, 8, 0x89));
-    rig.extractor.page(subtitle(0, {{20, "a"}}, 7, 0x88));
+    rig.extractor.page(subtitle_page(0, {{20, "a"}}, 8, 0x89));
+    rig.extractor.page(subtitle_page(0, {{20, "a"}}, 7, 0x88));
     rig.extractor.flush();
 
     CHECK(rig.sink.cues.empty());
@@ -99,10 +80,10 @@ TEST_CASE("A page of another number or magazine is left alone", "[teletext][subt
 TEST_CASE("A page with no time stamp is counted and leaves the subtitle shown alone", "[teletext][subtitle]")
 {
     Rig rig;
-    rig.extractor.page(subtitle(0, {{20, "kept"}}));
+    rig.extractor.page(subtitle_page(0, {{20, "kept"}}));
 
-    rig.extractor.page(subtitle(std::nullopt, {{20, "lost"}}));
-    rig.extractor.page(subtitle(90'000, {}));
+    rig.extractor.page(subtitle_page(std::nullopt, {{20, "lost"}}));
+    rig.extractor.page(subtitle_page(90'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"kept"});
@@ -112,10 +93,10 @@ TEST_CASE("A page with no time stamp is counted and leaves the subtitle shown al
 TEST_CASE("A page with the text already shown and no time stamp is untimed, not a repeat", "[teletext][subtitle]")
 {
     Rig rig;
-    rig.extractor.page(subtitle(0, {{20, "kept"}}));
+    rig.extractor.page(subtitle_page(0, {{20, "kept"}}));
 
-    rig.extractor.page(subtitle(std::nullopt, {{20, "kept"}}));
-    rig.extractor.page(subtitle(90'000, {}));
+    rig.extractor.page(subtitle_page(std::nullopt, {{20, "kept"}}));
+    rig.extractor.page(subtitle_page(90'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1U);
     CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"kept"});
@@ -128,8 +109,8 @@ TEST_CASE("The next page ends the subtitle shown and starts its own, which the e
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(0, {{20, "one"}}));
-    rig.extractor.page(subtitle(180'000, {{20, "two"}}));
+    rig.extractor.page(subtitle_page(0, {{20, "one"}}));
+    rig.extractor.page(subtitle_page(180'000, {{20, "two"}}));
     rig.extractor.flush();
 
     REQUIRE(rig.sink.cues.size() == 2);
@@ -143,8 +124,8 @@ TEST_CASE("A subtitle no page ends within the longest time is cut to it", "[tele
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(0, {{20, "long"}}));
-    rig.extractor.page(subtitle(TeletextSubtitleExtractor::max_cue_ticks * 2, {}));
+    rig.extractor.page(subtitle_page(0, {{20, "long"}}));
+    rig.extractor.page(subtitle_page(TeletextSubtitleExtractor::max_cue_ticks * 2, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].duration_ticks == TeletextSubtitleExtractor::max_cue_ticks);
@@ -155,9 +136,9 @@ TEST_CASE("A page at the same instant as the one shown gives no cue of its own",
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(90'000, {{20, "gone"}}));
-    rig.extractor.page(subtitle(90'000, {{20, "shown"}}));
-    rig.extractor.page(subtitle(180'000, {}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "gone"}}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "shown"}}));
+    rig.extractor.page(subtitle_page(180'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].lines == std::vector<std::string>{"shown"});
@@ -169,8 +150,8 @@ TEST_CASE("The time stamp wraps at 33 bits without changing the duration", "[tel
     Rig rig;
     const std::uint64_t start = TeletextSubtitleExtractor::pts_range - 90'000;
 
-    rig.extractor.page(subtitle(start, {{20, "wrap"}}));
-    rig.extractor.page(subtitle(90'000, {}));
+    rig.extractor.page(subtitle_page(start, {{20, "wrap"}}));
+    rig.extractor.page(subtitle_page(90'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].start_pts == start);
@@ -180,7 +161,7 @@ TEST_CASE("The time stamp wraps at 33 bits without changing the duration", "[tel
 TEST_CASE("Concealed text and mosaics are spaces, the lower half of a double height character adds nothing and a mark is kept", "[teletext][subtitle]")
 {
     Rig rig;
-    auto page = subtitle(0, {{20, "a....b"}});
+    auto page = subtitle_page(0, {{20, "a....b"}});
     page.at(20, 6).concealed = true;
     page.at(20, 7).mosaic = true;
     page.at(20, 8).size = CellSize::double_height_lower;
@@ -201,7 +182,7 @@ TEST_CASE("A flush with nothing shown does nothing", "[teletext][subtitle]")
     Rig rig;
 
     rig.extractor.flush();
-    rig.extractor.page(subtitle(0, {{20, "x"}}));
+    rig.extractor.page(subtitle_page(0, {{20, "x"}}));
     rig.extractor.flush();
     rig.extractor.flush();
 
@@ -229,10 +210,10 @@ TEST_CASE("A retransmission of the same text keeps one cue until the page that c
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
-    rig.extractor.page(subtitle(180'000, {{20, "Hello"}}));
-    rig.extractor.page(subtitle(270'000, {{20, "Hello"}}));
-    rig.extractor.page(subtitle(450'000, {}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(180'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(270'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(450'000, {}));
 
     REQUIRE(rig.sink.cues.size() == 1);
     CHECK(rig.sink.cues[0].start_pts == 90'000);
@@ -245,9 +226,9 @@ TEST_CASE("A retransmission that asks for an erase, or changes the text, starts 
 {
     Rig rig;
 
-    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
-    rig.extractor.page(subtitle(180'000, {{20, "Hello"}}, 8, 0x88, true));
-    rig.extractor.page(subtitle(270'000, {{20, "World"}}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(180'000, {{20, "Hello"}}, 8, 0x88, true));
+    rig.extractor.page(subtitle_page(270'000, {{20, "World"}}));
     rig.extractor.flush();
 
     REQUIRE(rig.sink.cues.size() == 3);
@@ -262,11 +243,31 @@ TEST_CASE("A retransmission after the longest cue is a new cue", "[teletext][sub
     Rig rig;
     const std::uint64_t cap = TeletextSubtitleExtractor::max_cue_ticks;
 
-    rig.extractor.page(subtitle(90'000, {{20, "Hello"}}));
-    rig.extractor.page(subtitle(90'000 + cap, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(90'000, {{20, "Hello"}}));
+    rig.extractor.page(subtitle_page(90'000 + cap, {{20, "Hello"}}));
     rig.extractor.flush();
 
     REQUIRE(rig.sink.cues.size() == 2);
     CHECK(rig.sink.cues[0].duration_ticks == cap);
     CHECK(rig.stats.repeated_pages == 0);
+}
+
+TEST_CASE("A time stamp that goes back is a new subtitle and cuts the one shown to the longest cue, even for the same text", "[teletext][subtitle]")
+{
+    Rig rig;
+
+    rig.extractor.page(subtitle_page(900'000, {{20, "Hello"}}));
+    // One tick back reads as almost a whole turn.
+    rig.extractor.page(subtitle_page(899'999, {{20, "Hello"}}));
+
+    REQUIRE(rig.sink.cues.size() == 1);
+    CHECK(rig.sink.cues[0].start_pts == 900'000);
+    CHECK(rig.sink.cues[0].duration_ticks == TeletextSubtitleExtractor::max_cue_ticks);
+    CHECK(rig.stats.capped_cues == 1);
+    CHECK(rig.stats.repeated_pages == 0);
+
+    rig.extractor.flush();
+    REQUIRE(rig.sink.cues.size() == 2);
+    CHECK(rig.sink.cues[1].start_pts == 899'999);
+    CHECK(rig.sink.cues[1].lines == std::vector<std::string>{"Hello"});
 }
