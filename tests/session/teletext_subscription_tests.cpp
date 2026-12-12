@@ -36,7 +36,7 @@ constexpr std::uint32_t channel = 7;
 /// @brief The table of teletext sessions of a session, over scripted streams of a channel that carries teletext.
 class Table final {
 public:
-    Table() : sessions(streams, pids, steady, testing::TeletextSessionLimits{}, observer, diagnostics) {}
+    explicit Table(testing::TeletextSessionLimits limits = {}) : sessions(streams, pids, steady, limits, observer, diagnostics) {}
 
     testing::ScriptedStreams streams;
     testing::FixedPids pids;
@@ -382,4 +382,57 @@ TEST_CASE("Two threads that reserve the last place at once leave one with it and
         }
         CHECK(won.load() == 1);
     }
+}
+
+TEST_CASE("A subscription ends with the reason of the session of its channel: a stream cut off for being slow, a read that throws, a stream gone silent", "[session][teletext][subscription]")
+{
+    using Reason = qvntuner::TeletextEndReason;
+    enum class Cause { slow, throwing, silent };
+    struct Case {
+        Cause cause;
+        Reason expected;
+    };
+    for (const Case each : {Case{Cause::slow, Reason::too_slow}, Case{Cause::throwing, Reason::failed}, Case{Cause::silent, Reason::silent}}) {
+        INFO("cause " << static_cast<int>(each.cause));
+        Table table(each.cause == Cause::silent ? testing::limits(1000ms, 100ms) : testing::limits());
+        const auto sink = std::make_shared<Collector>();
+        const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+        if (each.cause == Cause::slow) { table.streams.state_of(channel)->end(testing::StreamEnd::too_slow); }
+        if (each.cause == Cause::throwing) { table.streams.state_of(channel)->fail_read = true; }
+
+        REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextEnded>(sink->events()).empty(); }, 10s));
+        const auto ended = bodies_of<qvntuner::TeletextEnded>(sink->events());
+        REQUIRE(ended.size() == 1);
+        CHECK(ended[0]->reason == each.expected);
+        CHECK_FALSE(subscription->active());
+    }
+}
+
+TEST_CASE("A page stored again replaces the one stored before it only for the same address and sub-code, and no other event replaces or is replaced", "[session][teletext][policy]")
+{
+    using Policy = session::TeletextEventPolicy;
+    const auto page = qvntuner::TeletextAddress::from_parts(1, 0x10).value();
+    const auto other = qvntuner::TeletextAddress::from_parts(1, 0x11).value();
+    const auto stored = [](qvntuner::TeletextAddress address, std::uint16_t subcode, std::uint64_t change) {
+        return TeletextEvent{0, qvntuner::TeletextPageStored{address, subcode, change}};
+    };
+
+    CHECK(Policy::replaces(stored(page, 0, 1), stored(page, 0, 2)));
+    CHECK_FALSE(Policy::replaces(stored(page, 0, 1), stored(page, 1, 2)));
+    CHECK_FALSE(Policy::replaces(stored(page, 0, 1), stored(other, 0, 2)));
+
+    const TeletextEvent cue{0, qvntuner::TeletextCueShown{0, 1, {"a"}}};
+    const TeletextEvent lost = Policy::missed(3, 9);
+    const TeletextEvent end = Policy::ended(10);
+    for (const TeletextEvent* kept : {&cue, &lost, &end}) {
+        CHECK_FALSE(Policy::replaces(*kept, stored(page, 0, 3)));
+        CHECK_FALSE(Policy::replaces(stored(page, 0, 3), *kept));
+        CHECK_FALSE(Policy::replaces(*kept, *kept));
+    }
+    CHECK(lost.sequence == 9);
+    CHECK(Policy::missed_count(lost) == 3);
+    CHECK_FALSE(Policy::missed_count(cue).has_value());
+    CHECK_FALSE(Policy::missed_count(stored(page, 0, 1)).has_value());
+    CHECK(end.sequence == 10);
+    CHECK(std::get<qvntuner::TeletextEnded>(end.body).reason == qvntuner::TeletextEndReason::stopped);
 }
