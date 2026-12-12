@@ -10,6 +10,7 @@
 
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/scratch_path.hpp"
 #include "adapters/usbhost/usbhost_probe.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "fake_bridge.hpp"
@@ -199,7 +200,8 @@ TEST_CASE("A bridge of another protocol version, an absent one and a removed dev
         CHECK(old_bridge.error() == application::TunerError::failed);
     }
     {
-        const adapters::UsbHostProbe absent((std::filesystem::temp_directory_path() / "qvn-no-probe-bridge.sock").string(), 10ms, diagnostics);
+        const qvn::testing::ScratchPath nothing("qvn-no-probe-bridge", ".sock");
+        const adapters::UsbHostProbe absent(nothing.path().string(), 10ms, diagnostics);
         const auto passport = absent.probe(application::TunerDevice{"x", "", {}}, 0);
         REQUIRE_FALSE(passport);
         CHECK(passport.error() == application::TunerError::gone);

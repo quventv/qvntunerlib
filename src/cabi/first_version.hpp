@@ -50,12 +50,6 @@ struct FirstVersion<qvn_teletext_cell> {
     static constexpr std::size_t size = 24;
 };
 
-/// @brief The size of `qvn_teletext_event` in the first version: the end of `missed`.
-template <>
-struct FirstVersion<qvn_teletext_event> {
-    static constexpr std::size_t size = 72;
-};
-
 /// @brief The size of `qvn_scan_status` in the first version: the end of `generation`.
 template <>
 struct FirstVersion<qvn_scan_status> {
@@ -181,7 +175,6 @@ static_assert(FirstVersion<qvn_channel>::size == end_after<qvn_channel>(offsetof
 static_assert(FirstVersion<qvn_teletext_entry>::size == end_after<qvn_teletext_entry>(offsetof(qvn_teletext_entry, reserved), sizeof(qvn_teletext_entry::reserved)));
 static_assert(FirstVersion<qvn_teletext_info>::size == end_after<qvn_teletext_info>(offsetof(qvn_teletext_info, pts), sizeof(qvn_teletext_info::pts)));
 static_assert(FirstVersion<qvn_teletext_cell>::size == end_after<qvn_teletext_cell>(offsetof(qvn_teletext_cell, flags), sizeof(qvn_teletext_cell::flags)));
-static_assert(FirstVersion<qvn_teletext_event>::size == end_after<qvn_teletext_event>(offsetof(qvn_teletext_event, missed), sizeof(qvn_teletext_event::missed)));
 static_assert(FirstVersion<qvn_scan_status>::size == end_after<qvn_scan_status>(offsetof(qvn_scan_status, generation), sizeof(qvn_scan_status::generation)));
 static_assert(FirstVersion<qvn_scan_band>::size == end_after<qvn_scan_band>(offsetof(qvn_scan_band, services), sizeof(qvn_scan_band::services)));
 static_assert(FirstVersion<qvn_channel_guide>::size == end_after<qvn_channel_guide>(offsetof(qvn_channel_guide, name), sizeof(qvn_channel_guide::name)));

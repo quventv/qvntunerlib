@@ -13,6 +13,7 @@
 #include "../support/eventually.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/scratch_path.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
@@ -38,9 +39,9 @@ TEST_CASE("An USB bridge refuses an unsupported carrier without opening a socket
 
 TEST_CASE("A bridge that is not running is reported absent without waiting for it")
 {
-    const auto path = std::filesystem::temp_directory_path() / "qvn-no-bridge.sock";
+    const testing::ScratchPath path("qvn-no-bridge", ".sock");
     testing::RecordingDiagnostics diagnostics;
-    adapters::UsbHostSession bridge(path.string(), 0, 10ms, diagnostics);
+    adapters::UsbHostSession bridge(path.path().string(), 0, 10ms, diagnostics);
     const auto asked = std::chrono::steady_clock::now();
     const auto inventory = bridge.device();
     const auto tuned = bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt));
@@ -736,7 +737,8 @@ TEST_CASE("The USB inventory lists the tuner a bridge describes, nothing for an 
     });
     const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
     const adapters::UsbHostBackend present(application::BackendRequest{diagnostics, peer.path(), 500ms});
-    const adapters::UsbHostBackend absent(application::BackendRequest{diagnostics, (std::filesystem::temp_directory_path() / "qvn-no-bridge-backend.sock").string(), 10ms});
+    const testing::ScratchPath nothing("qvn-no-bridge-backend", ".sock");
+    const adapters::UsbHostBackend absent(application::BackendRequest{diagnostics, nothing.path().string(), 10ms});
 
     const auto listed = present.inventory()->list();
     const auto refused = present.inventory()->list();
