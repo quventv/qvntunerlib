@@ -236,7 +236,8 @@ public:
 
     /// @brief Opens the archive over a storage and reads what it holds.
     /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; each
-    /// image it lists is read once to give the version of its logo.
+    /// image it lists is read once to give the version of its logo, so the opening reads at most `most_logos` images of `most_bytes` each, once,
+    /// and no later question reads any.
     /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
     /// needs a person and every fault of the storage at Warning; not null.
     /// @param clock The clock the cap of warnings is measured on; not null.
