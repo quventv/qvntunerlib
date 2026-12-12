@@ -251,14 +251,17 @@ TEST_CASE("A probe asked to start from its own thread is refused as busy and kee
     Rig rig;
     rig.reception.locks = true;
     std::atomic<bool> asked{false};
+    std::atomic<bool> answered{false};
     std::atomic<bool> refused{false};
     rig.reception.on_start = [&] {
         if (asked.exchange(true)) { return; }
         const auto again = rig.probe.start(rig.carrier);
         refused = !again.has_value() && again.error() == SignalProbe::Refusal::tuner_busy;
+        answered = true;
     };
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(qvn::testing::eventually([&] { return asked.load(); }));
+    // The answer comes after the first flag.
+    REQUIRE(qvn::testing::eventually([&] { return answered.load(); }));
     CHECK(refused.load());
     CHECK(rig.probe.tuner() == 0);
     rig.probe.stop();
