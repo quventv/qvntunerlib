@@ -4,6 +4,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-12
+
 ### Fixed
 - Wake the reader of the events of a session whenever a subscription is made, whoever made it: the stream of GET /events of a server subscribed to the bus directly and never woke it, so it answered with its greeting and keep-alives and no scan, line-up, device, guide or tuner event. The bus now tells one observer of every subscription it admits, which wakes the reader, and Session::subscribe no longer does it by itself.
 - Answer a read of the logo of a channel with `Cache-Control: no-cache` in place of `max-age=86400`: the address is the same for every version of the image, so a browser or a proxy kept the old one for a day after a replacement or a removal; the entity tag now decides at each use, and a read that holds the old tag gets the new image.
