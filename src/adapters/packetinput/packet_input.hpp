@@ -16,6 +16,7 @@
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/packetinput/packet_batch.hpp"
+#include "adapters/unmapped_carriers.hpp"
 #include "application/multiplex_decoding.hpp"
 #include "application/reception_watch.hpp"
 #include "application/reception_parts.hpp"
@@ -67,9 +68,9 @@ public:
     /// @brief Tells once, at Warning, how many carriers ended their window with services and no programme map, which is once for a scan of a plan.
     ~PacketInputTuner() override
     {
-        if (unmapped_carriers_ == 0) { return; }
+        if (unmapped_.carriers() == 0) { return; }
         diagnostics_->warning(packet_input_site, "{} carriers ended their window with services and the programme map of none ({} services in all).",
-            unmapped_carriers_, unmapped_services_);
+            unmapped_.carriers(), unmapped_.services());
     }
 
     PacketInputTuner(const PacketInputTuner&) = delete;
@@ -115,7 +116,7 @@ public:
             if (*state.error == application::TunerError::no_signal && !state.bytes.empty()) { application::NoServiceTable().warn(*diagnostics_); }
             return std::unexpected(*state.error);
         }
-        note_unmapped(state.services);
+        unmapped_.note(state.services.size(), mapped_in(state.services));
         return std::move(state.services);
     }
 private:
@@ -163,15 +164,6 @@ private:
     [[nodiscard]] static std::size_t mapped_in(const std::vector<application::ScannedService>& services) noexcept
     {
         return static_cast<std::size_t>(std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); }));
-    }
-
-    /// @brief Counts a carrier that ended with services and the programme map of none of them, which the tuner tells once when it ends.
-    /// @param services What the scan of the carrier found.
-    void note_unmapped(const std::vector<application::ScannedService>& services)
-    {
-        if (services.empty() || mapped_in(services) != 0) { return; }
-        ++unmapped_carriers_;
-        unmapped_services_ += services.size();
     }
 
     /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.
@@ -287,8 +279,7 @@ private:
     std::shared_ptr<const application::MultiplexDecoding> decoder_;
     PacketInputTiming timing_;
     bool tuned_ = false;
-    std::size_t unmapped_carriers_ = 0;
-    std::size_t unmapped_services_ = 0;
+    UnmappedCarriers unmapped_;
 };
 
 /// @brief Publishes transport packets and guide readings from one concrete transport.

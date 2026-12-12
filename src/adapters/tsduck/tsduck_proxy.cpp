@@ -16,6 +16,7 @@
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/tsduck/tsduck_topology_reading.hpp"
 #include "adapters/failure_log_level.hpp"
+#include "adapters/unmapped_carriers.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/native_bridge_library.hpp"
@@ -487,9 +488,9 @@ public:
     /// @brief Tells once, at Warning, the carriers whose whole read gave services and no programme map, which is once for a scan of a plan.
     ~TunerProxy() override
     {
-        if (unmapped_carriers_ == 0) { return; }
+        if (unmapped_.carriers() == 0) { return; }
         bridge().report([&](spdlog::logger& logger) {
-            SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map on {} carriers, {} services in all.", unmapped_carriers_, unmapped_services_);
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map on {} carriers, {} services in all.", unmapped_.carriers(), unmapped_.services());
         });
     }
 
@@ -516,9 +517,10 @@ public:
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
         if (!services) { report_refusal("service read", services.error()); return services; }
-        note_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        const auto attached = attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
             return bridge().describe_services(handle_.get(), context, callback);
-        }, [&] { return bridge().diagnostic(handle_.get()); }));
+        }, [&] { return bridge().diagnostic(handle_.get()); });
+        unmapped_.note(attached.described, attached.mapped);
         return services;
     }
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
@@ -543,14 +545,6 @@ public:
         return std::move(output.value);
     }
 private:
-    // Counts a carrier read with services and no programme map.
-    void note_unmapped(const Attached& attached) noexcept
-    {
-        if (attached.described == 0 || attached.mapped != 0) { return; }
-        ++unmapped_carriers_;
-        unmapped_services_ += attached.described;
-    }
-
     // A band scan expects silent carriers and its own cancellation.
     void report_refusal(std::string_view operation, TunerError reason) const noexcept
     {
@@ -575,8 +569,7 @@ private:
     }
 
     NativeHandle<qvn_td_tuner, &Bridge::tuner_destroy> handle_;
-    std::size_t unmapped_carriers_ = 0;
-    std::size_t unmapped_services_ = 0;
+    UnmappedCarriers unmapped_;
 };
 
 class InventoryProxy final : public DeviceInventory {

@@ -3,6 +3,7 @@
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/tsduck/tsduck_observed_tune.hpp"
+#include "adapters/boundary_guard.hpp"
 #include "adapters/bounded_diagnostic.hpp"
 #include "adapters/tsduck/tsduck_limits.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
@@ -20,11 +21,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <exception>
 #include <expected>
 #include <span>
 #include <vector>
@@ -282,22 +281,16 @@ template <FailureHolder Held, BridgeOperation F>
 int32_t call(Held& diagnostic, F&& operation) noexcept
 {
     diagnostic.clear();
-    try {
-        const auto result = operation();
-        if (result != QVN_TD_OK && diagnostic.view().empty()) {
-            diagnostic.set(status_text(result));
-        }
-        return result;
-    } catch (const std::invalid_argument& error) {
-        diagnostic.set(error.what());
-        return QVN_TD_INVALID_REQUEST;
-    } catch (const std::exception& error) {
-        diagnostic.set(error.what());
-        return QVN_TD_FAILED;
-    } catch (...) {
-        diagnostic.set("bridge.unknown_failure");
-        return QVN_TD_FAILED;
-    }
+    return adapters::guarded(adapters::BoundaryStatuses<int32_t>{QVN_TD_INVALID_REQUEST, QVN_TD_FAILED},
+        [&]() -> int32_t {
+            const auto result = operation();
+            if (result != QVN_TD_OK && diagnostic.view().empty()) { diagnostic.set(status_text(result)); }
+            return result;
+        },
+        [&](int32_t status, std::string_view text) noexcept {
+            diagnostic.set(text);
+            return status;
+        });
 }
 
 template <BridgeOperation F>
@@ -342,18 +335,16 @@ T* create(F&& operation) noexcept
 {
     // Nested call wrappers trigger an MSVC internal compiler error.
     create_error.clear();
-    try {
-        T* value = operation();
-        if (!value && create_error.view().empty()) { create_error.set("tuner.invalid_request"); }
-        return value;
-    } catch (const std::invalid_argument& error) {
-        create_error.set(error.what());
-    } catch (const std::exception& error) {
-        create_error.set(error.what());
-    } catch (...) {
-        create_error.set("bridge.unknown_failure");
-    }
-    return nullptr;
+    return adapters::guarded(adapters::BoundaryStatuses<T*>{nullptr, nullptr},
+        [&]() -> T* {
+            T* value = operation();
+            if (!value && create_error.view().empty()) { create_error.set("tuner.invalid_request"); }
+            return value;
+        },
+        [](T*, std::string_view text) noexcept -> T* {
+            create_error.set(text);
+            return nullptr;
+        });
 }
 
 int32_t status(application::TunerError error)
