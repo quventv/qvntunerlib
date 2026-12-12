@@ -24,21 +24,37 @@ struct TagEntry {
     domain::AudioCodec audio;
 };
 
+/// @brief Makes the row of a stream type that carries a picture.
+/// @param type The stream type.
+/// @param codec The codec the type names, or `unrecognised` when it names none.
+/// @return The row.
 constexpr TypeEntry video_type(std::uint8_t type, domain::VideoCodec codec = domain::VideoCodec::unrecognised) noexcept
 {
     return {type, ComponentClass::video, false, codec, domain::AudioCodec::unrecognised};
 }
 
+/// @brief Makes the row of a stream type that carries a sound.
+/// @param type The stream type.
+/// @param codec The codec the type names, or `unrecognised` when it names none.
+/// @return The row.
 constexpr TypeEntry audio_type(std::uint8_t type, domain::AudioCodec codec = domain::AudioCodec::unrecognised) noexcept
 {
     return {type, ComponentClass::audio, false, domain::VideoCodec::unrecognised, codec};
 }
 
+/// @brief Makes the row of a private stream type, whose class and codec its descriptors give.
+/// @param type The stream type.
+/// @return The row.
 constexpr TypeEntry private_type(std::uint8_t type) noexcept
 {
     return {type, StreamClassifier::unlisted, true, domain::VideoCodec::unrecognised, domain::AudioCodec::unrecognised};
 }
 
+/// @brief Makes the row of a descriptor tag.
+/// @param tag The tag.
+/// @param kind The class of the private stream the tag marks.
+/// @param codec The sound codec the tag names, or `unrecognised` when it names none.
+/// @return The row.
 constexpr TagEntry tag_of(std::uint8_t tag, ComponentClass kind, domain::AudioCodec codec = domain::AudioCodec::unrecognised) noexcept
 {
     return {tag, kind, codec};
@@ -92,6 +108,9 @@ static_assert(std::ranges::all_of(types,
 static_assert(std::ranges::all_of(tags, [](const TagEntry& entry) { return entry.audio == domain::AudioCodec::unrecognised || entry.kind == ComponentClass::audio; }),
     "A descriptor tag names a codec only when it classes a sound.");
 
+/// @brief Finds the row of a stream type.
+/// @param type The stream type.
+/// @return The row, or null when the table does not list the type.
 const TypeEntry* find_type(std::uint8_t type) noexcept
 {
     const auto found = std::ranges::lower_bound(types, type, {}, &TypeEntry::type);
