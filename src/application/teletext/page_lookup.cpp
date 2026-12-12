@@ -8,11 +8,11 @@ std::optional<TeletextPage> TeletextPageLookup::find(const TeletextPageCache& ca
     std::chrono::milliseconds wait, std::chrono::milliseconds patience) const
 {
     const auto lookup = [&] { return match == TeletextPageMatch::exact ? cache.find(wanted) : cache.latest(wanted.magazine, wanted.page); };
-    const auto deadline = std::chrono::steady_clock::now() + wait;
+    const auto deadline = clock_.now() + wait;
     auto sequence = cache.sequence();
     auto found = lookup();
     while (!found.has_value() && !cache.closed()) {
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock_.now());
         if (remaining <= std::chrono::milliseconds::zero()) { break; }
         // No patience means the rest of the wait.
         static_cast<void>(cache.wait_for_change(sequence, patience > std::chrono::milliseconds::zero() ? std::min(remaining, patience) : remaining));
