@@ -98,6 +98,7 @@ std::vector<std::uint8_t> whole_section(std::uint8_t table)
     for (int shift = 24; shift >= 0; shift -= 8) { section.push_back(static_cast<std::uint8_t>(sum >> shift)); }
     return section;
 }
+
 } // namespace
 
 TEST_CASE("A carrier that damages every packet writes one warning, the rest at debug level, and a whole section ends the run", "[psi][reader][logging]")

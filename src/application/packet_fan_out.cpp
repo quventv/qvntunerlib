@@ -16,9 +16,9 @@ std::expected<void, StreamEnd> PacketFanOut::Reader::read_into(std::vector<std::
 {
     std::unique_lock lock(mutex_);
     // Counted under the lock, before the wait.
-    waiting_.fetch_add(1);
+    ++waiting_;
     arrived_.wait_for(lock, wait, [this] { return !pending_.empty() || cut_off_ || ended_; });
-    waiting_.fetch_sub(1);
+    --waiting_;
     bytes.clear();
     if (cut_off_) {
         return std::unexpected(StreamEnd::too_slow);
@@ -117,7 +117,10 @@ std::size_t PacketFanOut::waiting() const
     const std::scoped_lock lock(mutex_);
     std::size_t waiting = 0;
     for (const std::weak_ptr<Reader>& held : readers_) {
-        if (const auto reader = held.lock()) { waiting += reader->waiting_.load(); }
+        if (const auto reader = held.lock()) {
+            const std::scoped_lock reader_lock(reader->mutex_);
+            waiting += reader->waiting_;
+        }
     }
     return waiting;
 }

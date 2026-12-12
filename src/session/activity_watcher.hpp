@@ -41,7 +41,8 @@ public:
     /// @param publisher Publishes an event.
     /// @param subscribers Counts the subscriptions; the watcher sleeps while it says none.
     /// @param diagnostics Takes the lines about the watcher; not null.
-    /// @param timing The paces.
+    /// @param timing The paces; `device_every` is at least one.
+    /// @pre `timing.device_every` is greater than zero.
     ActivityWatcher(Reader reader, Publisher publisher, Subscribers subscribers, std::shared_ptr<application::Diagnostics> diagnostics,
         ActivityTiming timing = ActivityTiming{});
 
@@ -61,9 +62,11 @@ public:
     /// @details For diagnostics and tests; it only grows, and it is stale as soon as it is returned. A reading is counted once the
     /// watcher holds its lock again, so a wake made after the count is seen is never lost.
     /// @return The readings made since the watcher started.
-    [[nodiscard]] std::size_t readings() const noexcept { return readings_.load(); }
+    [[nodiscard]] std::size_t readings() const noexcept { return readings_.load(std::memory_order_relaxed); }
 
 private:
+    /// @brief Reads the session and publishes what changed until a stop is requested.
+    /// @param stop The request to stop, which also ends a wait.
     void run(const std::stop_token& stop);
 
     Reader reader_;

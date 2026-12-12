@@ -29,7 +29,7 @@ public:
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
         if (fails_->load()) { return std::unexpected(application::TunerError::gone); }
-        return testing::bare_passport();
+        return qvn::testing::bare_passport();
     }
 
 private:

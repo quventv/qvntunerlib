@@ -224,9 +224,10 @@ protected:
 };
 
 /// @brief Applies the rules of the logos over a storage: what an image may be, how many are kept and what they are called.
-/// @details The version of a logo is computed when the archive opens, from the image each logo holds, and when a logo is set, and is
-/// kept until the logo changes, so a question about a logo reads nothing. A logo whose image could not be read at opening is read again
-/// when it is asked for. The storage is never touched while the mutex of the archive is held, which guards only the table of what is
+/// @details Opening the archive lists the storage and reads no image. The version of a logo is computed from its image the first time the
+/// logo is asked for, or when it is set, and is kept until the logo changes, so a later question about it reads nothing. A logo the
+/// storage listed and has lost is dropped by the first question about it, and takes a place of the catalogue until then; a failed read is
+/// retried by the next question. The storage is never touched while the mutex of the archive is held, which guards only the table of what is
 /// kept, so a slow read of one image delays no other question; setting and removing take turns on a second mutex, which keeps the
 /// count of logos and the order of writes exact.
 class LogoArchive final : public LogoCatalogue {
@@ -234,10 +235,9 @@ public:
     /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
     static constexpr unsigned warnings_per_minute = 5;
 
-    /// @brief Opens the archive over a storage and reads what it holds.
-    /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; each
-    /// image it lists is read once to give the version of its logo, so the opening reads at most `most_logos` images of `most_bytes` each, once,
-    /// and no later question reads any.
+    /// @brief Opens the archive over a storage and lists what it holds.
+    /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; no
+    /// image it lists is read here.
     /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
     /// needs a person and every fault of the storage at Warning; not null.
     /// @param clock The clock the cap of warnings is measured on; not null.
@@ -268,7 +268,7 @@ private:
     /// @return The holding, or nothing when the archive holds none.
     [[nodiscard]] std::optional<Held> held_for(const domain::ServiceIdentity& service) const;
 
-    /// @brief Fills the version of a holding from its image, which is read here.
+    /// @brief Fills the version of a holding from its image, which is read here, with no lock held.
     /// @param service The service.
     /// @param held The holding; its size and version are filled.
     /// @return Nothing, or the refusal of the storage.

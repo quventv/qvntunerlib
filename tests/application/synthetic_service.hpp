@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,6 +42,8 @@ struct Source {
         std::string language;
     };
     std::vector<Entry> components;
+    // Stream types that replace those the kinds give, by pid.
+    std::map<std::uint16_t, std::uint8_t> stream_types{};
 };
 
 inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
@@ -52,6 +55,12 @@ inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
 }
 
 inline std::uint8_t stream_type_of(const std::string& kind) { return kind == "video" ? 0x02 : kind == "audio" ? 0x04 : kind == "data" ? 0x0B : 0x06; }
+
+inline std::uint8_t stream_type_of(const Source& source, const Source::Entry& entry)
+{
+    const auto given = source.stream_types.find(entry.pid);
+    return given != source.stream_types.end() ? given->second : stream_type_of(entry.kind);
+}
 
 inline void packetise(std::vector<std::uint8_t>& out, std::uint16_t pid, const std::vector<std::uint8_t>& payload, std::uint8_t& counter)
 {
@@ -92,7 +101,7 @@ inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {
         static_cast<std::uint8_t>(source.clock), 0xF0, 0};
     for (const auto& entry : source.components) {
         const auto descriptors = descriptors_of(entry);
-        section.insert(section.end(), {stream_type_of(entry.kind), static_cast<std::uint8_t>(0xE0 | (entry.pid >> 8)), static_cast<std::uint8_t>(entry.pid),
+        section.insert(section.end(), {stream_type_of(source, entry), static_cast<std::uint8_t>(0xE0 | (entry.pid >> 8)), static_cast<std::uint8_t>(entry.pid),
             static_cast<std::uint8_t>(0xF0 | (descriptors.size() >> 8)), static_cast<std::uint8_t>(descriptors.size())});
         section.insert(section.end(), descriptors.begin(), descriptors.end());
     }

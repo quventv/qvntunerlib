@@ -5,6 +5,7 @@
 #include <span>
 #include <variant>
 #include <utility>
+#include <vector>
 
 #include "application/component_pick.hpp"
 #include "session/channel_stream_state.hpp"
@@ -21,15 +22,18 @@ using qvn::application::ComponentClass;
 /// @tparam Codec The kind of codec.
 template <class Codec>
 struct CodecRow {
+    /// @brief The stream type.
     std::uint8_t stream_type;
+    /// @brief The codec it names.
     Codec codec;
 };
 
 constexpr std::array<CodecRow<VideoCodec>, 5> video_rows{{{0x01, VideoCodec::mpeg2}, {0x02, VideoCodec::mpeg2}, {0x1B, VideoCodec::h264},
     {0x24, VideoCodec::hevc}, {0x33, VideoCodec::vvc}}};
 
-constexpr std::array<CodecRow<AudioCodec>, 10> audio_rows{{{0x03, AudioCodec::mpeg}, {0x04, AudioCodec::mpeg}, {0x0F, AudioCodec::aac},
-    {0x11, AudioCodec::aac}, {0x1C, AudioCodec::aac}, {0x81, AudioCodec::ac3}, {0x87, AudioCodec::eac3}, {0x82, AudioCodec::dts},
+// 0x1C is absent: it may carry ALS, SLS or DST.
+constexpr std::array<CodecRow<AudioCodec>, 9> audio_rows{{{0x03, AudioCodec::mpeg}, {0x04, AudioCodec::mpeg}, {0x0F, AudioCodec::aac},
+    {0x11, AudioCodec::aac}, {0x81, AudioCodec::ac3}, {0x87, AudioCodec::eac3}, {0x82, AudioCodec::dts},
     {0x85, AudioCodec::dts}, {0x86, AudioCodec::dts}}};
 
 /// @brief Names how a stream is coded from the stream type of the programme map.

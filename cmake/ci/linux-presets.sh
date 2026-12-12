@@ -17,8 +17,8 @@ qvn_preset_plan() {
     case "${1:-}" in
         gcc) preset_dir=build preset_build_type=Release preset_timeout=90 preset_divisor=1 preset_package=1 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4) ;;
         gcc-check) preset_cmake=gcc preset_dir=build-gcc-check preset_build_type=Release preset_timeout=90 preset_divisor=1 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=3) ;;
-        gcc-asan) preset_dir=build-gcc-asan preset_build_type= preset_timeout=300 preset_divisor=2 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4 -DQVN_SHARD_TIMEOUT=1800) ;;
-        gcc-tsan) preset_dir=build-gcc-tsan preset_build_type= preset_timeout=900 preset_divisor=4 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4 -DQVN_SHARD_TIMEOUT=5400) ;;
+        gcc-asan) preset_dir=build-gcc-asan preset_build_type= preset_timeout=300 preset_divisor=2 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4 -DQVN_SHARD_TIMEOUT=1800 -DQVN_CASE_TIMEOUT=300) ;;
+        gcc-tsan) preset_dir=build-gcc-tsan preset_build_type= preset_timeout=900 preset_divisor=4 preset_package=0 preset_coverage=0 preset_cmake_options=(-DQVN_TEST_SHARDS=4 -DQVN_SHARD_TIMEOUT=5400 -DQVN_CASE_TIMEOUT=900) ;;
         gcc-coverage)
             preset_stage=coverage preset_dir=build-gcc-coverage preset_build_type= preset_timeout=300 preset_divisor=1
             preset_package=0 preset_coverage=1 ;;

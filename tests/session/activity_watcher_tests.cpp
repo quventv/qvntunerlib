@@ -11,6 +11,7 @@
 #include "application/silent_diagnostics.hpp"
 #include "session/activity_watcher.hpp"
 #include "../support/eventually.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvntuner;
 using namespace std::chrono_literals;
@@ -69,6 +70,15 @@ std::unique_ptr<ActivityWatcher> watch(Scene& scene, ActivityTiming timing = Act
 }
 
 } // namespace
+
+TEST_CASE("A device interval of zero is a violated precondition, which no reading may divide by", "[activity][watcher][precondition]")
+{
+    const qvn::testing::PreconditionTrap trap;
+    Scene scene;
+
+    CHECK_THROWS_AS(watch(scene, ActivityTiming{2ms, 0}), qvn::testing::PreconditionViolation);
+    CHECK(scene.read_count() == 0);
+}
 
 TEST_CASE("With no subscription the watcher reads nothing, however often it is woken", "[activity][watcher]")
 {
