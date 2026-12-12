@@ -63,7 +63,7 @@ cmake --preset "$preset_cmake" -B "$build" ${build_type[@]+"${build_type[@]}"} $
     '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
 # The sanitizer options apply to the build too: a test is listed by running it.
 qvn_preset_environment "$preset"
-cmake --build "$build" --parallel "$jobs"
+cmake --build "$build" --parallel "$jobs" -- -k 0
 for target in ${preset_targets[@]+"${preset_targets[@]}"}; do
     cmake --build "$build" --target "$target"
 done

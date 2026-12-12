@@ -977,7 +977,7 @@ TEST_CASE("An event that no subscription can queue is an error line for each, th
     Flaky::explode = true;
     bus.publish(Flaky(2));
     Flaky::explode = false;
-    CHECK(diagnostics->count(application::DiagnosticLevel::error, "events.offer_fault") == 2);
+    CHECK(diagnostics->count(DiagnosticLevel::error, "events.offer_fault") == 2);
 
     bus.publish(Flaky(3));
     REQUIRE(first_receiver->wait_for_count(2));
