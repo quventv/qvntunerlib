@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <string>
@@ -460,7 +461,7 @@ TEST_CASE("The events of a window of the guide are a snapshot, and a window or a
     constexpr int64_t lowest = (std::numeric_limits<int64_t>::min)();
     constexpr int64_t highest = (std::numeric_limits<int64_t>::max)();
     using Span = std::pair<int64_t, int64_t>;
-    for (const auto [begin, end] : {Span{lowest, highest}, Span{lowest + 1, highest}, Span{lowest, 0}, Span{-1, highest}, Span{0, highest}}) {
+    for (const auto& [begin, end] : std::initializer_list<Span>{Span{lowest, highest}, Span{lowest + 1, highest}, Span{lowest, 0}, Span{-1, highest}, Span{0, highest}}) {
         INFO("from " << begin << " to " << end);
         events = reinterpret_cast<qvn_guide_events*>(1);
         CHECK(qvn_session_guide_window(session.get(), 3, begin, end, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
