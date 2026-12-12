@@ -257,7 +257,8 @@ TEST_CASE("A refresh of the guide that could not run carries the status of its r
     status.refusal = qvntuner::Error::guide_refresh_empty_lineup;
 
     const auto record = Records().of(status);
-    const auto clean = Records().of(qvntuner::GuideRefreshStatus{});
+    const qvntuner::GuideRefreshStatus none;
+    const auto clean = Records().of(none);
 
     CHECK(record.outcome == QVN_REFRESH_FAILED);
     CHECK(record.has_refusal == 1);
@@ -356,7 +357,8 @@ TEST_CASE("A device says which of its identifiers it knows, and a tuner which of
     CHECK(known.connection == QVN_CONNECTION_USB);
     CHECK(std::strcmp(known.detail, "bus 2") == 0);
 
-    const auto blank = Records().of(qvntuner::Device{});
+    const qvntuner::Device unnamed;
+    const auto blank = Records().of(unnamed);
     CHECK(blank.has_vendor_id == 0);
     CHECK(blank.has_product_id == 0);
     CHECK(blank.system_count == 0);
@@ -385,7 +387,8 @@ TEST_CASE("A device says which of its identifiers it knows, and a tuner which of
     CHECK(held.continuity_errors == 9);
     CHECK(held.reserved == 0);
 
-    const auto free = Records().of(qvntuner::TunerOccupancy{});
+    const qvntuner::TunerOccupancy idle;
+    const auto free = Records().of(idle);
     CHECK(free.has_device == 0);
     CHECK(free.has_channel == 0);
     CHECK(free.use == QVN_TUNER_FREE);
