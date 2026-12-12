@@ -330,6 +330,8 @@ TEST_CASE("A SAT>IP backend built with no multiplex decoder says so once and sti
     CHECK(backend.tuner(0) != nullptr);
 }
 
+// The bridge does not offer the keepalive interval.
+#if !defined(QVN_SATIP_THROUGH_BRIDGE)
 TEST_CASE("A server that states a session timeout is kept alive at half of it", "[satip][wire]")
 {
     testing::FakeSatIp server;
@@ -378,3 +380,4 @@ TEST_CASE("A server that states no session timeout is kept alive at the pace RFC
     session.stop();
     CHECK(session.keepalive() == 0s);
 }
+#endif
