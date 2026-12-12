@@ -75,6 +75,11 @@ public:
     /// @inheritdoc
     [[nodiscard]] std::vector<ReceptionActivity> activity() const override;
 
+    /// @brief Counts the opens that wait for a reception another open is starting.
+    /// @details Read under the lock, for diagnostics and tests; the count is stale as soon as it is returned.
+    /// @return The opens waiting now.
+    [[nodiscard]] std::size_t waiting() const;
+
     /// @inheritdoc
     [[nodiscard]] bool available() const noexcept override { return true; }
 
@@ -147,6 +152,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     std::size_t generation_ = 0;
+    std::size_t waiting_ = 0;
     std::vector<std::weak_ptr<Reception>> receptions_;
     std::vector<StreamCounts> last_counts_;
     std::atomic<StreamObserver*> observer_{nullptr};

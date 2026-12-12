@@ -50,6 +50,18 @@ namespace {
     return id;
 }
 
+/// @brief Counts a wait for as long as it lasts, whichever way the wait ends.
+class Counted final {
+public:
+    explicit Counted(std::size_t& count) noexcept : count_(count) { ++count_; }
+    ~Counted() { --count_; }
+    Counted(const Counted&) = delete;
+    Counted& operator=(const Counted&) = delete;
+
+private:
+    std::size_t& count_;
+};
+
 } // namespace
 
 /// @brief One physical reception, shared by holders of the same multiplex.
@@ -402,6 +414,12 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     return stream;
 }
 
+std::size_t TunedChannelStreams::waiting() const
+{
+    const std::scoped_lock lock(mutex_);
+    return waiting_;
+}
+
 std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError> TunedChannelStreams::receive(const domain::Multiplex& multiplex,
     std::size_t tuner, Notices& notices, std::unique_lock<std::mutex>& lock)
 {
@@ -413,6 +431,7 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     for (auto existing = receptions_[tuner].lock(); existing; existing = receptions_[tuner].lock()) {
         if (existing->phase == Reception::Phase::starting) {
             // Another viewer is starting it; wait, then look again.
+            const Counted counted(waiting_);
             changed_.wait(lock, [&] { return existing->phase != Reception::Phase::starting; });
             continue;
         }

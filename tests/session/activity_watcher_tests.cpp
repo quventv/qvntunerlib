@@ -205,3 +205,26 @@ TEST_CASE("Stopping a watcher twice is no error", "[activity][watcher]")
     CHECK(scene.read_count() == reads);
     CHECK(scene.questions() == questions);
 }
+
+TEST_CASE("A watcher whose period never ends reads once for each wake while someone listens, and publishes nothing for a quiet session", "[activity][watcher][wake]")
+{
+    Scene scene;
+    scene.subscribers = 1;
+    const auto watcher = watch(scene, ActivityTiming{std::chrono::hours(1), 3});
+    // The baseline is read at once; no period passes.
+    REQUIRE(qvn::testing::eventually([&] { return watcher->readings() == 1; }));
+
+    watcher->wake();
+    REQUIRE(qvn::testing::eventually([&] { return watcher->readings() == 2; }));
+
+    // With none listening a wake reads nothing.
+    scene.subscribers = 0;
+    const auto asked = scene.questions();
+    watcher->wake();
+    REQUIRE(qvn::testing::eventually([&] { return scene.questions() > asked; }));
+    scene.subscribers = 1;
+    watcher->wake();
+    REQUIRE(qvn::testing::eventually([&] { return watcher->readings() == 3; }));
+    CHECK(watcher->readings() == scene.read_count());
+    CHECK(scene.published_count() == 0);
+}

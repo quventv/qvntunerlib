@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -56,6 +57,12 @@ public:
     /// @brief Stops the watcher and waits for it; later calls do nothing.
     void stop() noexcept;
 
+    /// @brief Counts the readings of the session the watcher has made, those that failed included.
+    /// @details For diagnostics and tests; it only grows, and it is stale as soon as it is returned. A reading is counted once the
+    /// watcher holds its lock again, so a wake made after the count is seen is never lost.
+    /// @return The readings made since the watcher started.
+    [[nodiscard]] std::size_t readings() const noexcept { return readings_.load(); }
+
 private:
     void run(const std::stop_token& stop);
 
@@ -64,6 +71,7 @@ private:
     Subscribers subscribers_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
     ActivityTiming timing_;
+    std::atomic<std::size_t> readings_{0};
     std::mutex mutex_;
     std::condition_variable_any wake_;
     std::jthread worker_;

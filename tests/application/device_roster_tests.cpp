@@ -250,9 +250,9 @@ TEST_CASE("An identity tells two units that look alike apart wherever they are l
 {
     DeviceRoster roster;
     auto first = device("Stick");
-    first.identity = "usb:1-2:AAA";
+    first.identity = "usb:0bda:2838:SER1";
     auto second = device("Stick");
-    second.identity = "usb:1-3:BBB";
+    second.identity = "usb:0bda:2838:SER2";
     (void)roster.merge(std::vector<TunerDevice>{first, second});
     // Listed in the other order, identities keep positions.
     CHECK(roster.merge(std::vector<TunerDevice>{second, first}).empty());
@@ -269,9 +269,9 @@ TEST_CASE("A unit that is renamed is the same unit while its identity is the sam
 {
     DeviceRoster roster;
     auto before = device("Old name", "x");
-    before.identity = "usb:1-2:AAA";
+    before.identity = "usb:1-2";
     auto after = device("New name", "y");
-    after.identity = "usb:1-2:AAA";
+    after.identity = "usb:1-2";
     (void)roster.merge(std::vector<TunerDevice>{before});
     CHECK(roster.merge(std::vector<TunerDevice>{after}).empty());
     CHECK(roster.entries().size() == 1);
@@ -282,9 +282,40 @@ TEST_CASE("A listing with no identity falls back on the name, the detail and the
 {
     DeviceRoster roster;
     auto known = device("Stick");
-    known.identity = "usb:1-2:AAA";
+    known.identity = "usb:0bda:2838:SER1";
     (void)roster.merge(std::vector<TunerDevice>{known});
     CHECK(roster.merge(std::vector<TunerDevice>{device("Stick")}).empty());
     CHECK(roster.entries().size() == 1);
-    CHECK(roster.entries()[0].device.identity == "usb:1-2:AAA");
+    CHECK(roster.entries()[0].device.identity == "usb:0bda:2838:SER1");
+}
+
+TEST_CASE("Two units that report one identity keep a position each, in the order they were listed, and come back to it", "[roster][identity][duplicate]")
+{
+    DeviceRoster roster;
+    auto first = device("Stick A");
+    first.identity = "usb:0bda:2838:SER1";
+    auto second = device("Stick B");
+    second.identity = "usb:0bda:2838:SER1";
+
+    const auto both = roster.merge(std::vector<TunerDevice>{first, second});
+    REQUIRE(both.size() == 2);
+    CHECK(roster.entries().size() == 2);
+    CHECK(roster.ordinal_of(0) == 0);
+    CHECK(roster.ordinal_of(1) == 1);
+
+    // The one still listed takes the first place.
+    const auto alone = roster.merge(std::vector<TunerDevice>{second});
+    REQUIRE(alone.size() == 1);
+    CHECK(alone[0].change == DeviceRoster::Change::removed);
+    CHECK(alone[0].ordinal == 1);
+    CHECK(roster.ordinal_of(0) == 0);
+    CHECK(roster.entries()[0].device.name == "Stick B");
+    CHECK_FALSE(roster.entries()[1].present);
+
+    const auto back = roster.merge(std::vector<TunerDevice>{first, second});
+    REQUIRE(back.size() == 1);
+    CHECK(back[0].change == DeviceRoster::Change::added);
+    CHECK(back[0].ordinal == 1);
+    CHECK(roster.entries().size() == 2);
+    CHECK(names_of(roster.entries()) == std::vector<std::string>{"Stick A+", "Stick B+"});
 }

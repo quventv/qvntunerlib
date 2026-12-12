@@ -1,7 +1,6 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
-#include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -58,8 +57,6 @@ TEST_CASE("One subscriber closing leaves the others heard, and a subscriber afte
     CHECK(first->count(EventKind::scan) == heard_by_first);
 
     staying->cancel();
-    // Past one period of the watcher, so it sleeps again.
-    std::this_thread::sleep_for(400ms);
     const auto third = std::make_shared<qvn::testing::EventLog>();
     const auto late = session.subscribe(third);
     REQUIRE(late.has_value());
