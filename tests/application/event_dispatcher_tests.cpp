@@ -5,6 +5,7 @@
 #include <functional>
 #include <future>
 #include <latch>
+#include <new>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -285,15 +286,23 @@ TEST_CASE("Cancelling from another thread waits for the call under way, and no c
     REQUIRE(recorder->wait_entered());
     dispatcher.offer(fact(2));
     std::atomic<bool> cancelled{false};
+    // Numbered, to show the call ends before the cancel returns.
+    std::atomic<int> ticks{0};
+    std::atomic<int> ended_at{0};
+    std::atomic<int> returned_at{0};
+    recorder->on_event([&](const Probe&) { ended_at = ++ticks; });
+    std::atomic<bool> calling{false};
     std::thread canceller([&] {
+        calling = true;
         dispatcher.cancel();
+        returned_at = ++ticks;
         cancelled = true;
     });
-    std::this_thread::sleep_for(10ms);
-    CHECK_FALSE(cancelled.load());
+    REQUIRE(qvn::testing::eventually([&] { return calling.load(); }));
     recorder->release();
     canceller.join();
     CHECK(cancelled.load());
+    CHECK(returned_at.load() > ended_at.load());
     CHECK(recorder->events().size() == 1);
     CHECK_FALSE(dispatcher.active());
 }
@@ -570,4 +579,163 @@ TEST_CASE("Subscriptions made from many threads at once are each announced once"
     }
     CHECK(heard.load() == 16);
     CHECK(bus.subscriptions() == 16);
+}
+
+TEST_CASE("A queue full of facts and one progress takes a newer progress in the place of the old one without overflowing", "[events][queue]")
+{
+    ProbeQueue queue(4);
+    CHECK_FALSE(queue.offer(fact(1)));
+    CHECK_FALSE(queue.offer(fact(2)));
+    CHECK_FALSE(queue.offer(fact(3)));
+    CHECK_FALSE(queue.offer(progress(0, 1)));
+    CHECK(queue.size() == 4);
+    CHECK_FALSE(queue.offer(progress(0, 2)));
+    REQUIRE(queue.size() == 4);
+    const auto taken = drain(queue);
+    CHECK(taken.back().kind == Probe::Kind::progress);
+    CHECK(taken.back().value == 2);
+    CHECK(taken.back().sequence == 5);
+}
+
+namespace {
+
+// A policy whose marker can fail to be made.
+struct FailingMissedPolicy : ProbePolicy {
+    [[nodiscard]] static Probe missed(std::uint64_t count, std::uint64_t number)
+    {
+        if (fail) { throw std::bad_alloc(); }
+        return ProbePolicy::missed(count, number);
+    }
+    static inline bool fail = false;
+};
+
+} // namespace
+
+TEST_CASE("An overflow whose marker cannot be made leaves the queue as it was and takes no number", "[events][queue]")
+{
+    EventQueue<Probe, FailingMissedPolicy> queue(3);
+    CHECK_FALSE(queue.offer(fact(1)));
+    CHECK_FALSE(queue.offer(fact(2)));
+    CHECK_FALSE(queue.offer(fact(3)));
+    FailingMissedPolicy::fail = true;
+    CHECK_THROWS_AS(queue.offer(fact(4)), std::bad_alloc);
+    FailingMissedPolicy::fail = false;
+    REQUIRE(queue.size() == 3);
+    CHECK(queue.offer(fact(5)));
+    const auto taken = [&] {
+        std::vector<Probe> all;
+        while (auto event = queue.take()) { all.push_back(*event); }
+        return all;
+    }();
+    REQUIRE(taken.size() == 1);
+    CHECK(taken[0].kind == Probe::Kind::missed);
+    CHECK(taken[0].lost == 4);
+    // The failed offer took no number.
+    CHECK(taken[0].sequence == 5);
+}
+
+TEST_CASE("A subscription that falls behind again and again is told once a minute with its count, the first at once", "[events][dispatcher][logging]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    const auto recorder = std::make_shared<Recorder>();
+    recorder->hold();
+    ProbeDispatcher dispatcher(recorder, diagnostics, 2);
+    dispatcher.offer(fact(0));
+    REQUIRE(recorder->wait_entered());
+    for (int round = 0; round < 12; ++round) { dispatcher.offer(fact(round + 1)); }
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "events.lagged") == 1);
+    CHECK(diagnostics->last_message("events.lagged").find("1 time") != std::string::npos);
+    recorder->release();
+    dispatcher.end();
+    dispatcher.wait_until_finished();
+}
+
+TEST_CASE("The bus writes what it does at each level: a subscription at Debug, a refusal past the limit and a filter that throws at Warning", "[events][bus][logging]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ProbeBus bus(diagnostics, 1, 64);
+    const auto recorder = std::make_shared<Recorder>();
+    const auto kept = bus.subscribe(recorder, [](const Probe& event) -> bool {
+        if (event.value == 13) { throw std::runtime_error("filter"); }
+        return true;
+    });
+    REQUIRE(kept.has_value());
+    CHECK(diagnostics->count(DiagnosticLevel::debug, "events.subscribed") == 1);
+    CHECK_FALSE(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "events.limit") == 1);
+    bus.publish(fact(12));
+    bus.publish(fact(13));
+    bus.publish(fact(14));
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "events.filter_fault") == 1);
+    bus.close();
+    const auto events = recorder->events();
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].value == 12);
+    CHECK(events[1].value == 14);
+    CHECK(events[2].kind == Probe::Kind::ended);
+}
+
+TEST_CASE("A receiver that closes the bus from its own thread ends the others and the bus is still closed once", "[events][bus]")
+{
+    ProbeBus bus(quiet(), 8, 64);
+    const auto closing = std::make_shared<Recorder>();
+    const auto other = std::make_shared<Recorder>();
+    std::atomic<bool> closed{false};
+    closing->on_event([&](const Probe&) {
+        bus.close();
+        closed = true;
+    });
+    const auto first = bus.subscribe(closing, {});
+    const auto second = bus.subscribe(other, {});
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    bus.publish(fact(1));
+    REQUIRE(qvn::testing::eventually([&] { return closed.load(); }));
+    REQUIRE(other->wait_for_count(2));
+    CHECK(other->events().back().kind == Probe::Kind::ended);
+    CHECK_FALSE(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+}
+
+TEST_CASE("The last reference to a receiver dropped on the thread of the dispatcher destroys it there, once", "[events][dispatcher]")
+{
+    struct Counting final {
+        explicit Counting(std::atomic<int>& destroyed, std::atomic<std::thread::id>& where) : destroyed_(destroyed), where_(where) {}
+        ~Counting() { ++destroyed_; where_ = std::this_thread::get_id(); }
+        void deliver(const Probe&) noexcept {}
+        std::atomic<int>& destroyed_;
+        std::atomic<std::thread::id>& where_;
+    };
+    std::atomic<int> destroyed{0};
+    std::atomic<std::thread::id> where{};
+    {
+        auto receiver = std::make_shared<Counting>(destroyed, where);
+        EventDispatcher<Probe, ProbePolicy, Counting> dispatcher(receiver, quiet(), 8);
+        receiver.reset();
+        dispatcher.offer(fact(1));
+        dispatcher.end();
+        dispatcher.wait_until_finished();
+        REQUIRE(qvn::testing::eventually([&] { return destroyed.load() == 1; }));
+        CHECK(where.load() != std::this_thread::get_id());
+    }
+    CHECK(destroyed.load() == 1);
+}
+
+TEST_CASE("A cancel that races the end leaves one outcome: the receiver hears the end or nothing, and no call follows the cancel", "[events][dispatcher][race]")
+{
+    for (int round = 0; round < 200; ++round) {
+        const auto recorder = std::make_shared<Recorder>();
+        ProbeDispatcher dispatcher(recorder, quiet(), 8);
+        dispatcher.offer(fact(round));
+        std::latch go(2);
+        std::jthread ender([&] {
+            go.arrive_and_wait();
+            dispatcher.end();
+        });
+        go.arrive_and_wait();
+        dispatcher.cancel();
+        const auto heard = recorder->events().size();
+        ender.join();
+        CHECK(recorder->events().size() == heard);
+        CHECK(recorder->events().size() <= 2);
+    }
 }

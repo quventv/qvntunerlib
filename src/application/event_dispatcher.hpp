@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "application/diagnostics.hpp"
+#include "application/rate_window.hpp"
 
 namespace qvn::application {
 
@@ -65,19 +66,25 @@ public:
     /// @brief Accepts an event.
     /// @param event The event; its number is written into it.
     /// @return True when the queue overflowed and was emptied; false otherwise, also when the event was dropped for the end.
+    /// @exception std::bad_alloc The queue could not grow; no number is taken then, and an overflow leaves the queue as it was.
     bool offer(TEvent event)
     {
         if (ended_) { return false; }
-        Policy::stamp(event, next_++);
+        const std::uint64_t number = next_;
+        Policy::stamp(event, number);
         std::erase_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); });
         if (queue_.size() < capacity_) {
             queue_.push_back(std::move(event));
+            next_ = number + 1;
             return false;
         }
         std::uint64_t lost = 1;
         for (const TEvent& pending : queue_) { lost += Policy::missed_count(pending).value_or(1); }
-        queue_.clear();
-        queue_.push_back(Policy::missed(lost, next_++));
+        // Built first, then put in place of the first event.
+        TEvent missed = Policy::missed(lost, number + 1);
+        queue_.front() = std::move(missed);
+        queue_.erase(queue_.begin() + 1, queue_.end());
+        next_ = number + 2;
         return true;
     }
 
@@ -228,14 +235,18 @@ public:
     /// @exception std::bad_alloc The queue could not grow.
     void offer(TEvent event)
     {
-        bool overflowed = false;
+        std::uint64_t reported = 0;
         {
             const std::scoped_lock lock(core_->mutex);
             if (core_->cancelled) { return; }
-            overflowed = core_->queue.offer(std::move(event));
+            if (core_->queue.offer(std::move(event))) {
+                // The first is told at once, the rest are counted.
+                ++core_->emptied;
+                if (core_->lag_window.admit(RateWindow::Clock::now())) { reported = std::exchange(core_->emptied, 0); }
+            }
             core_->wake.notify_one();
         }
-        if (overflowed) { core_->diagnostics->warning("events.lagged", "A subscription fell behind and its queue was emptied."); }
+        if (reported != 0) { core_->diagnostics->warning("events.lagged", "A subscription fell behind {} time(s) and its queue was emptied.", reported); }
     }
 
     /// @brief Queues the end of the subscription behind what waits, once, and lets the thread finish after delivering it.
@@ -290,6 +301,9 @@ private:
         std::shared_ptr<Receiver> receiver;
         std::shared_ptr<Diagnostics> diagnostics;
         EventQueue<TEvent, Policy> queue;
+        // Guarded by the mutex, like the queue.
+        RateWindow lag_window{1, std::chrono::minutes(1)};
+        std::uint64_t emptied = 0;
         std::thread::id worker{};
         bool cancelled = false;
         bool finished = false;
