@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -15,6 +17,7 @@
 
 #include "application/event_dispatcher.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "../support/recording_diagnostics.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -466,4 +469,97 @@ TEST_CASE("A refused thread does not take a place of the bus, so the next subscr
     const auto served = bus.subscribe(std::make_shared<Recorder>(), {});
     CHECK(served.has_value());
     CHECK(bus.subscriptions() == 1);
+}
+
+TEST_CASE("The observer of the bus hears each subscription that was made and none that was refused", "[events][bus][observer]")
+{
+    std::atomic<int> heard{0};
+    std::atomic<int> attempts{0};
+    std::atomic<bool> refuse{false};
+    const ThreadLauncher flaky = [&](std::function<void()> body) -> std::thread {
+        ++attempts;
+        if (refuse.load()) { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); }
+        return launch_system_thread(std::move(body));
+    };
+    ProbeBus bus(quiet(), 2, 64, flaky, [&heard] { ++heard; });
+    const auto first = bus.subscribe(std::make_shared<Recorder>(), {});
+    const auto second = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(heard.load() == 2);
+    const auto full = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE_FALSE(full.has_value());
+    CHECK(heard.load() == 2);
+    (*first)->cancel();
+    refuse = true;
+    const auto unavailable = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE_FALSE(unavailable.has_value());
+    CHECK(unavailable.error() == SubscribeRefusal::unavailable);
+    CHECK(attempts.load() == 3);
+    CHECK(heard.load() == 2);
+    refuse = false;
+    const auto again = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE(again.has_value());
+    CHECK(heard.load() == 3);
+    bus.close();
+    const auto closed = bus.subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE_FALSE(closed.has_value());
+    CHECK(closed.error() == SubscribeRefusal::closed);
+    CHECK(heard.load() == 3);
+}
+
+TEST_CASE("The observer is called with no lock of the bus held, so it may ask the bus, publish and subscribe again", "[events][bus][observer]")
+{
+    std::optional<ProbeBus> bus;
+    std::atomic<std::size_t> counted{0};
+    std::atomic<int> depth{0};
+    std::atomic<int> calls{0};
+    std::shared_ptr<Recorder> inner;
+    bus.emplace(quiet(), 8, 64, launch_system_thread, [&] {
+        ++calls;
+        counted = bus->subscriptions();
+        bus->publish(fact(7));
+        if (depth.fetch_add(1) == 0) { static_cast<void>(bus->subscribe(inner, {})); }
+    });
+    inner = std::make_shared<Recorder>();
+    const auto outer = bus->subscribe(std::make_shared<Recorder>(), {});
+    REQUIRE(outer.has_value());
+    CHECK(calls.load() == 2);
+    CHECK(counted.load() == 2);
+    REQUIRE(inner->wait_for_count(1));
+    CHECK(inner->events().front().value == 7);
+}
+
+TEST_CASE("An observer that throws is logged, and the subscription it announced is served all the same", "[events][bus][observer]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ProbeBus bus(diagnostics, 8, 64, launch_system_thread, [] { throw std::runtime_error("observer"); });
+    const auto recorder = std::make_shared<Recorder>();
+    const auto subscription = bus.subscribe(recorder, {});
+    REQUIRE(subscription.has_value());
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "events.observer_fault") == 1);
+    bus.publish(fact(3));
+    REQUIRE(recorder->wait_for_count(1));
+    CHECK(recorder->events().front().value == 3);
+    CHECK(bus.subscriptions() == 1);
+}
+
+TEST_CASE("Subscriptions made from many threads at once are each announced once", "[events][bus][observer][race]")
+{
+    std::atomic<int> heard{0};
+    ProbeBus bus(quiet(), 64, 64, launch_system_thread, [&heard] { ++heard; });
+    std::vector<std::shared_ptr<ProbeBus::Dispatcher>> kept(16);
+    std::latch start(16);
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t each = 0; each < kept.size(); ++each) {
+            threads.emplace_back([&, each] {
+                start.arrive_and_wait();
+                auto made = bus.subscribe(std::make_shared<Recorder>(), {});
+                if (made) { kept[each] = *made; }
+            });
+        }
+    }
+    CHECK(heard.load() == 16);
+    CHECK(bus.subscriptions() == 16);
 }

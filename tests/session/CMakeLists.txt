@@ -8,6 +8,7 @@ qvn_add_tests(qvn_session_tests
         component_selection_tests.cpp
         device_identity_tests.cpp
         error_mapping_tests.cpp
+        event_wake_tests.cpp
         event_policy_tests.cpp
         fault_boundary_tests.cpp
         scan_pause_tests.cpp

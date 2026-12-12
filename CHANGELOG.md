@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Fixed
+- Wake the reader of the events of a session whenever a subscription is made, whoever made it: the stream of GET /events of a server subscribed to the bus directly and never woke it, so it answered with its greeting and keep-alives and no scan, line-up, device, guide or tuner event. The bus now tells one observer of every subscription it admits, which wakes the reader, and Session::subscribe no longer does it by itself.
+
 ## [1.1.1] - 2026-12-12
 
 ### Added

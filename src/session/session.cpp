@@ -435,7 +435,6 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
             }
             std::unreachable();
         }
-        state_->observation.watcher.wake();
         return SessionAccess().subscription_of(std::move(*made));
     });
 }

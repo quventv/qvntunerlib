@@ -50,7 +50,7 @@ public:
     /// @brief Stops the watcher and waits for it.
     ~ActivityWatcher();
 
-    /// @brief Wakes the watcher, which a subscription that was just made calls.
+    /// @brief Wakes the watcher, which the bus of the events calls when a subscription is made, whoever made it.
     void wake();
 
     /// @brief Stops the watcher and waits for it; later calls do nothing.

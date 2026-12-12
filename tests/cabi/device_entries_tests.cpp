@@ -1,7 +1,9 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -9,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/eventually.hpp"
+#include "../support/scan_rounds.hpp"
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
@@ -38,6 +41,41 @@ void on_lease(void* user, uint64_t, const qvn_lease_event* event)
 void on_ended(void* user, uint64_t, const qvn_ended_event*)
 {
     ++static_cast<Heard*>(user)->ended;
+}
+
+// The scans and line-ups heard, in order.
+struct Order {
+    void note(char kind)
+    {
+        const std::scoped_lock lock(mutex);
+        heard.push_back(kind);
+    }
+    [[nodiscard]] bool scan_then_lineup()
+    {
+        const std::scoped_lock lock(mutex);
+        const auto scan = heard.find('s');
+        return scan != std::string::npos && heard.find('l', scan) != std::string::npos;
+    }
+    [[nodiscard]] std::size_t scans()
+    {
+        const std::scoped_lock lock(mutex);
+        return static_cast<std::size_t>(std::ranges::count(heard, 's'));
+    }
+    std::mutex mutex;
+    std::string heard;
+};
+
+void on_scan_noted(void* user, uint64_t, const qvn_scan_event*) { static_cast<Order*>(user)->note('s'); }
+void on_lineup_noted(void* user, uint64_t, const qvn_lineup_event*) { static_cast<Order*>(user)->note('l'); }
+
+qvn_event_callbacks scans_and_lineups(Order& order)
+{
+    qvn_event_callbacks callbacks{};
+    callbacks.struct_size = sizeof callbacks;
+    callbacks.user = &order;
+    callbacks.on_scan = on_scan_noted;
+    callbacks.on_lineup = on_lineup_noted;
+    return callbacks;
 }
 
 } // namespace
@@ -222,4 +260,28 @@ TEST_CASE("The server starts on free ports over the session, refuses a port abov
     CHECK(qvn_server_start(session.get(), &options, &server) == QVN_STATUS_INVALID_OPTION);
     options.struct_size = 4;
     CHECK(qvn_server_start(session.get(), &options, &server) == QVN_STATUS_INVALID_ARGUMENT);
+}
+
+TEST_CASE("Two subscriptions of the C interface hear the scan and then the line-up of a session, and one destroyed leaves the other heard", "[cabi][events][wake]")
+{
+    const auto state = new_state();
+    qvn::testing::ScanRounds rounds(state);
+    const auto session = open_handle(state);
+    Order leaving;
+    Order staying;
+    auto leaving_callbacks = scans_and_lineups(leaving);
+    auto staying_callbacks = scans_and_lineups(staying);
+    qvn_subscription* first = nullptr;
+    qvn_subscription* second = nullptr;
+    REQUIRE(qvn_session_subscribe(session.get(), &leaving_callbacks, &first) == QVN_STATUS_OK);
+    REQUIRE(qvn_session_subscribe(session.get(), &staying_callbacks, &second) == QVN_STATUS_OK);
+    const auto start = [&] { REQUIRE(qvn_session_start_scan(session.get(), "one") == QVN_STATUS_OK); };
+    REQUIRE(rounds.until_heard(session->session, start, [&] { return leaving.scan_then_lineup() && staying.scan_then_lineup(); }));
+
+    qvn_subscription_destroy(first);
+    const auto left_with = leaving.scans();
+    const auto heard = staying.scans();
+    CHECK(rounds.until_heard(session->session, start, [&] { return staying.scans() > heard; }));
+    CHECK(leaving.scans() == left_with);
+    qvn_subscription_destroy(second);
 }

@@ -18,6 +18,7 @@
 #include "delivery/native_api_doubles.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "../support/eventually.hpp"
+#include "../support/scan_rounds.hpp"
 #include "fake_backend.hpp"
 #include "memory_logos.hpp"
 #include "settable_lineup.hpp"
@@ -66,7 +67,7 @@ public:
               const auto answer = client.Get(path, headers, [this](const char* data, std::size_t size) {
                   const std::scoped_lock lock(mutex_);
                   body_.append(data, size);
-                  return true;
+                  return !closing_.load();
               });
               const std::scoped_lock lock(mutex_);
               status_ = answer ? answer->status : 0;
@@ -79,6 +80,8 @@ public:
 
     [[nodiscard]] std::string body() const { const std::scoped_lock lock(mutex_); return body_; }
     [[nodiscard]] bool done() const { const std::scoped_lock lock(mutex_); return done_; }
+    // Ends the read at the next chunk.
+    void close() { closing_ = true; }
     [[nodiscard]] int status() const { const std::scoped_lock lock(mutex_); return status_; }
 
 private:
@@ -86,6 +89,7 @@ private:
     std::string body_;
     int status_ = 0;
     bool done_ = false;
+    std::atomic<bool> closing_{false};
     std::thread thread_;
 };
 
@@ -262,4 +266,47 @@ TEST_CASE("Closing the routes ends the streams that are open and refuses a new o
     const auto after = client.Get("/api/v1/events", bearer());
     REQUIRE(after);
     CHECK(after->status == 503);
+}
+
+namespace {
+
+std::size_t occurrences(const std::string& text, const std::string& part)
+{
+    std::size_t found = 0;
+    for (auto at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size())) { ++found; }
+    return found;
+}
+
+bool scan_then_lineup(const std::string& body)
+{
+    const auto scan = body.find("event: scan\n");
+    return scan != std::string::npos && body.find("event: lineup\n", scan) != std::string::npos;
+}
+
+} // namespace
+
+TEST_CASE("The streams of a running server hear the scan of their session and then its line-up, and one that closes leaves the other served", "[server][events][wake]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    testing::ScanRounds rounds(state);
+    auto session = testing::session_from(testing::dependencies_for(state));
+    auto server = std::make_optional(Server::start(session, loopback()).value());
+    const auto port = server->api_port();
+    Reader leaving(port, "/api/v1/events", bearer());
+    Reader staying(port, "/api/v1/events", bearer());
+    REQUIRE(qvn::testing::eventually([&] { return contains(leaving.body(), "event: open") && contains(staying.body(), "event: open"); }));
+    httplib::Client client("127.0.0.1", port);
+    const auto start = [&] {
+        const auto answer = client.Post("/api/v1/scan", bearer(), R"({"plan":"one"})", "application/json");
+        REQUIRE(answer);
+        REQUIRE(answer->status == 202);
+    };
+    REQUIRE(rounds.until_heard(session, start, [&] { return scan_then_lineup(leaving.body()) && scan_then_lineup(staying.body()); }));
+
+    leaving.close();
+    const auto heard = occurrences(staying.body(), "event: scan\n");
+    REQUIRE(rounds.until_heard(session, start, [&] { return occurrences(staying.body(), "event: scan\n") > heard && leaving.done(); }));
+    CHECK_FALSE(staying.done());
+    server.reset();
+    REQUIRE(qvn::testing::eventually([&] { return staying.done(); }));
 }

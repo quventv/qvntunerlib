@@ -358,14 +358,19 @@ public:
     /// `std::move_only_function` because the library of Apple clang does not have the latter; a filter is a small value that a copy
     /// does not cost.
     using Filter = std::function<bool(const TEvent&)>;
+    /// @brief Tells whoever produces the events that a subscription was made, so that it can start to produce them.
+    using Observer = std::function<void()>;
 
     /// @brief Makes a bus with no subscription.
     /// @param diagnostics Takes the lines about the bus; not null.
     /// @param limit The subscriptions served at once.
     /// @param capacity The events the queue of a subscription holds before it overflows.
     /// @param launcher Starts the thread of each subscription.
-    EventBus(std::shared_ptr<Diagnostics> diagnostics, std::size_t limit, std::size_t capacity, ThreadLauncher launcher = launch_system_thread)
-        : diagnostics_(std::move(diagnostics)), limit_(limit), capacity_(capacity), launcher_(std::move(launcher)) {}
+    /// @param subscribed Called after each subscription that was made, with no lock of the bus held; empty calls nothing. It is the one
+    /// place that learns of a subscription, whoever made it.
+    EventBus(std::shared_ptr<Diagnostics> diagnostics, std::size_t limit, std::size_t capacity, ThreadLauncher launcher = launch_system_thread,
+        Observer subscribed = {})
+        : diagnostics_(std::move(diagnostics)), limit_(limit), capacity_(capacity), launcher_(std::move(launcher)), subscribed_(std::move(subscribed)) {}
 
     EventBus(const EventBus&) = delete;
     EventBus& operator=(const EventBus&) = delete;
@@ -380,25 +385,9 @@ public:
     /// @exception std::bad_alloc The subscription could not be recorded.
     [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> subscribe(std::shared_ptr<Receiver> receiver, Filter filter)
     {
-        // Declared first: destroyed after the lock is released.
-        std::vector<std::shared_ptr<Dispatcher>> seen;
-        const std::scoped_lock lock(mutex_);
-        if (closed_) { return std::unexpected(SubscribeRefusal::closed); }
-        std::erase_if(entries_, [&seen](const Entry& entry) {
-            auto dispatcher = entry.dispatcher.lock();
-            const bool gone = !dispatcher || !dispatcher->active();
-            if (dispatcher) { seen.push_back(std::move(dispatcher)); }
-            return gone;
-        });
-        if (entries_.size() >= limit_) {
-            diagnostics_->warning("events.limit", "A subscription was refused: {} are served.", entries_.size());
-            return std::unexpected(SubscribeRefusal::full);
-        }
-        auto dispatcher = std::make_shared<Dispatcher>(std::move(receiver), diagnostics_, capacity_, launcher_);
-        if (!dispatcher->started()) { return std::unexpected(SubscribeRefusal::unavailable); }
-        entries_.push_back(Entry{dispatcher, std::move(filter)});
-        diagnostics_->debug("events.subscribed", "A subscription was made; {} are served.", entries_.size());
-        return dispatcher;
+        auto made = admit(std::move(receiver), std::move(filter));
+        if (made) { announce(); }
+        return made;
     }
 
     /// @brief Offers an event to the subscriptions that take it.
@@ -462,6 +451,44 @@ private:
         Filter filter;
     };
 
+    /// @brief Records a subscription under the lock of the bus.
+    /// @param receiver Where the events go.
+    /// @param filter Which events it takes; empty takes all.
+    /// @return The dispatcher, or why the subscription was refused.
+    [[nodiscard]] std::expected<std::shared_ptr<Dispatcher>, SubscribeRefusal> admit(std::shared_ptr<Receiver> receiver, Filter filter)
+    {
+        // Declared first: destroyed after the lock is released.
+        std::vector<std::shared_ptr<Dispatcher>> seen;
+        const std::scoped_lock lock(mutex_);
+        if (closed_) { return std::unexpected(SubscribeRefusal::closed); }
+        std::erase_if(entries_, [&seen](const Entry& entry) {
+            auto dispatcher = entry.dispatcher.lock();
+            const bool gone = !dispatcher || !dispatcher->active();
+            if (dispatcher) { seen.push_back(std::move(dispatcher)); }
+            return gone;
+        });
+        if (entries_.size() >= limit_) {
+            diagnostics_->warning("events.limit", "A subscription was refused: {} are served.", entries_.size());
+            return std::unexpected(SubscribeRefusal::full);
+        }
+        auto dispatcher = std::make_shared<Dispatcher>(std::move(receiver), diagnostics_, capacity_, launcher_);
+        if (!dispatcher->started()) { return std::unexpected(SubscribeRefusal::unavailable); }
+        entries_.push_back(Entry{dispatcher, std::move(filter)});
+        diagnostics_->debug("events.subscribed", "A subscription was made; {} are served.", entries_.size());
+        return dispatcher;
+    }
+
+    /// @brief Tells the observer that a subscription was made; a fault of the observer is logged and goes no further.
+    void announce() noexcept
+    {
+        if (!subscribed_) { return; }
+        try {
+            subscribed_();
+        } catch (...) {
+            diagnostics_->warning("events.observer_fault", "The observer of the subscriptions threw.");
+        }
+    }
+
     /// @brief Tells whether a subscription takes an event; a filter that throws skips that subscription for that event alone.
     [[nodiscard]] bool takes(const Entry& entry, const TEvent& event) const noexcept
     {
@@ -478,6 +505,7 @@ private:
     std::size_t limit_;
     std::size_t capacity_;
     ThreadLauncher launcher_;
+    Observer subscribed_;
     std::vector<Entry> entries_;
     bool closed_ = false;
 };
