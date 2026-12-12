@@ -31,6 +31,7 @@ qvn_add_tests(qvn_application_tests
         guide_refresh_job_tests.cpp
         guide_refresh_sources_tests.cpp
         guide_store_tests.cpp
+        guide_window_tests.cpp
         lineup_assembler_tests.cpp
         lineup_origin_tests.cpp
         listener_lifecycle_tests.cpp

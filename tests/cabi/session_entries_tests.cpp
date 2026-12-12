@@ -2,9 +2,11 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -453,6 +455,20 @@ TEST_CASE("The events of a window of the guide are a snapshot, and a window or a
     CHECK(qvn_session_guide_window(session.get(), 3, from, from + 14 * 86400 + 1, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
     CHECK(qvn_session_guide_window(session.get(), 999, from, from + 60, &events) == QVN_STATUS_UNKNOWN_CHANNEL);
     CHECK(qvn_session_guide_window(session.get(), 3, from, from + 14 * 86400, &events) == QVN_STATUS_OK);
+    qvn_guide_events_destroy(events);
+    constexpr int64_t lowest = (std::numeric_limits<int64_t>::min)();
+    constexpr int64_t highest = (std::numeric_limits<int64_t>::max)();
+    using Span = std::pair<int64_t, int64_t>;
+    for (const auto [begin, end] : {Span{lowest, highest}, Span{lowest + 1, highest}, Span{lowest, 0}, Span{-1, highest}, Span{0, highest}}) {
+        INFO("from " << begin << " to " << end);
+        events = reinterpret_cast<qvn_guide_events*>(1);
+        CHECK(qvn_session_guide_window(session.get(), 3, begin, end, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+        CHECK(events == nullptr);
+    }
+    CHECK(qvn_session_guide_window(session.get(), 3, highest, lowest, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    CHECK(qvn_session_guide_window(session.get(), 3, highest, highest, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    REQUIRE(qvn_session_guide_window(session.get(), 3, highest - 1, highest, &events) == QVN_STATUS_OK);
+    CHECK(qvn_guide_events_count(events) == 0);
     qvn_guide_events_destroy(events);
     CHECK(qvn_session_guide_window(nullptr, 3, from, from + 60, &events) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_session_guide_window(session.get(), 3, from, from + 60, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
