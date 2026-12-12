@@ -69,28 +69,28 @@ TEST_CASE("The shared native carrier wire refuses incompatible delivery fields",
 {
     using namespace qvn;
     const qvn_native_carrier terrestrial{546000000, 8000000, 0, QVN_NATIVE_TERRESTRIAL, 7, 0, 1};
-    CHECK(adapters::carrier_from_wire(terrestrial)->frequency().hertz() == 546000000);
+    CHECK((*adapters::carrier_from_wire(terrestrial))->frequency().hertz() == 546000000);
     auto invalid = terrestrial;
     invalid.second_generation = 0;
-    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    CHECK_FALSE(adapters::carrier_from_wire(invalid));
     invalid = terrestrial;
     invalid.symbol_rate = 6900000;
-    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    CHECK_FALSE(adapters::carrier_from_wire(invalid));
     const qvn_native_carrier cable{546000000, 0, 6900000, QVN_NATIVE_CABLE, -1, 0, 0};
     CHECK(adapters::carrier_from_wire(cable));
     invalid = cable;
     invalid.plp = 0;
-    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    CHECK_FALSE(adapters::carrier_from_wire(invalid));
     const qvn_native_carrier satellite{11700000000, 0, 27500000, QVN_NATIVE_SATELLITE, -1, QVN_NATIVE_VERTICAL, 1};
     CHECK(adapters::carrier_from_wire(satellite));
     invalid = satellite;
     invalid.bandwidth = 8000000;
-    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    CHECK_FALSE(adapters::carrier_from_wire(invalid));
     const qvn_native_carrier atsc{546000000, 0, 0, QVN_NATIVE_ATSC, -1, 0, 0};
     CHECK(adapters::carrier_from_wire(atsc));
     invalid = atsc;
     invalid.second_generation = 1;
-    CHECK_THROWS_AS(adapters::carrier_from_wire(invalid), std::invalid_argument);
+    CHECK_FALSE(adapters::carrier_from_wire(invalid));
 }
 
 TEST_CASE("Native signal conversion never substitutes lock or an invented percentage for invalid readings", "[adapters][status]")

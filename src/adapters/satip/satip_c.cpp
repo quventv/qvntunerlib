@@ -237,7 +237,9 @@ int32_t QVN_SI_CALL qvn_si_client_start(qvn_si_client* client, const qvn_native_
     if (!client) { return create_error.fail(QVN_SI_FAILED, "bridge.invalid_handle"); }
     return client->error.call([&] {
         if (!carrier) { return client->error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request"); }
-        const auto result = client->session.start(*carrier_from_wire(*carrier));
+        const auto tuning = carrier_from_wire(*carrier);
+        if (!tuning) { return client->error.fail(QVN_SI_INVALID_REQUEST, code_of(tuning.error())); }
+        const auto result = client->session.start(**tuning);
         return result ? static_cast<std::int32_t>(QVN_SI_OK)
             : client->error.fail(SatIpStatus().write(result.error()), qvn::application::code_of(result.error()));
     });

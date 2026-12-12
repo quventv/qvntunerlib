@@ -468,8 +468,11 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
     auto& output = *static_cast<CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>>*>(context);
     if (output.failed) { return; }
     if (!carrier) { output.failed = true; return; }
-    try { output.value.push_back(carrier_from_wire(*carrier)); }
-    catch (...) { output.failed = true; }
+    try {
+        auto read = carrier_from_wire(*carrier);
+        if (read) { output.value.push_back(std::move(*read)); }
+        else { output.failed = true; }
+    } catch (...) { output.failed = true; }
 }
 class TunerProxy final : public Tuner, public CarrierDiscovery {
 public:

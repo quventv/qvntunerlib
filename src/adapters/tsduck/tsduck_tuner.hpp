@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "adapters/native_bridge_wire.h"
 #include "application/diagnostics.hpp"
 #include "application/tuner.hpp"
 
@@ -48,6 +49,11 @@ public:
     [[nodiscard]] const std::string& last_failure() const noexcept;
 
 private:
+    /// @brief Takes the carrier the fields describe as the one in use.
+    /// @param wire The fields.
+    /// @return Nothing, or `failed` when they describe none, which is told to the diagnostics.
+    [[nodiscard]] std::expected<void, application::TunerError> take_carrier(const qvn_native_carrier& wire);
+
     std::shared_ptr<const TsduckPlatform> platform_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
     std::unique_ptr<TsduckSession> session_;
