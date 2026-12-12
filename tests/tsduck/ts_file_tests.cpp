@@ -30,6 +30,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 using namespace std::chrono_literals;
+using qvn::adapters::RecordingPace;
 using qvn::adapters::TsFileMultiplexStream;
 using qvn::adapters::TsFileTuner;
 using qvn::application::TunerError;
@@ -292,10 +293,10 @@ TEST_CASE("A recording whose packets carry no service table says so once, and a 
 TEST_CASE("The pace comes from two clock references of one stream, else the fallback", "[tsduck][file]")
 {
     // 100 packets in 2,700,000 ticks, a tenth of a second.
-    CHECK(TsFileMultiplexStream::pace_of(clocked(2'700'000, 100)) == 100u * 188 * 8 * 10);
-    CHECK(TsFileMultiplexStream::pace_of(clocked(1, 100)) == TsFileMultiplexStream::fallback_bits_per_second);
-    CHECK(TsFileMultiplexStream::pace_of(clocked(0, 100)) == TsFileMultiplexStream::fallback_bits_per_second);
-    CHECK(TsFileMultiplexStream::pace_of({}) == TsFileMultiplexStream::fallback_bits_per_second);
+    CHECK(RecordingPace().bits_per_second(clocked(2'700'000, 100)) == 100u * 188 * 8 * 10);
+    CHECK(RecordingPace().bits_per_second(clocked(1, 100)) == RecordingPace::fallback_bits_per_second);
+    CHECK(RecordingPace().bits_per_second(clocked(0, 100)) == RecordingPace::fallback_bits_per_second);
+    CHECK(RecordingPace().bits_per_second({}) == RecordingPace::fallback_bits_per_second);
 }
 
 TEST_CASE("A single recording backend refuses an out-of-range reception index", "[tsduck][file]")

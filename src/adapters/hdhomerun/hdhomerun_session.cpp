@@ -161,7 +161,7 @@ std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()
     return HdHomeRunSignal().read(status.lock_supported && status.lock_str[0] != '\0', reported ? std::string_view(reported) : std::string_view{});
 }
 
-std::expected<std::size_t, TunerError> HdHomeRunSession::count(const std::string& source)
+std::expected<std::size_t, TunerError> HdHomeRunDiscovery::tuners(const std::string& source) const
 {
     const SocketRuntime runtime;
     if (!runtime.ready()) {

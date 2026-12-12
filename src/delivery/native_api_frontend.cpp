@@ -14,7 +14,6 @@
 #include "delivery/json_reply.hpp"
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
-#include "delivery/logo_routes.hpp"
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/scan_request_documents.hpp"
@@ -74,8 +73,6 @@ struct ChosenPlan {
     std::shared_ptr<const application::CarrierPlan> plan;
     application::ScanSource source;
 };
-
-static_assert(application::LogoKinds::most_bytes < HttpDeliveryFrontend::largest_request, "a logo must fit the largest request");
 
 /// @brief Why a request named no plan.
 struct PlanRefusal {
@@ -184,14 +181,19 @@ std::string_view NativeApiFrontend::log_route(const httplib::Request& request) c
 
 std::size_t NativeApiFrontend::body_limit(const httplib::Request& request) const noexcept
 {
-    return LogoRoutes::uploads_image(request) ? application::LogoKinds::most_bytes : HttpDeliveryFrontend::body_limit(request);
+    for (const auto& group : groups_) {
+        if (const auto limit = group->body_limit(request)) { return *limit; }
+    }
+    return HttpDeliveryFrontend::body_limit(request);
 }
 
 void NativeApiFrontend::refuse_oversized(const httplib::Request& request, httplib::Response& response) const
 {
-    if (LogoRoutes::uploads_image(request)) {
-        LogoRoutes::refuse_oversized(response);
-        return;
+    for (const auto& group : groups_) {
+        if (group->body_limit(request)) {
+            group->refuse_oversized(response);
+            return;
+        }
     }
     HttpDeliveryFrontend::refuse_oversized(request, response);
 }

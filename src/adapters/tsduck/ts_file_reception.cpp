@@ -33,7 +33,7 @@ std::uint64_t sampled_pace(std::ifstream& file)
 {
     std::vector<std::uint8_t> sample(pace_sample * ts::PKT_SIZE);
     file.read(reinterpret_cast<char*>(sample.data()), static_cast<std::streamsize>(sample.size()));
-    const std::uint64_t pace = TsFileMultiplexStream::pace_of({sample.data(), static_cast<std::size_t>(file.gcount())});
+    const std::uint64_t pace = RecordingPace().bits_per_second({sample.data(), static_cast<std::size_t>(file.gcount())});
     file.clear();
     file.seekg(0);
     return pace;
@@ -57,7 +57,7 @@ TsFileMultiplexStream::~TsFileMultiplexStream()
     stop();
 }
 
-std::uint64_t TsFileMultiplexStream::pace_of(std::span<const std::uint8_t> packets)
+std::uint64_t RecordingPace::bits_per_second(std::span<const std::uint8_t> packets) const
 {
     std::map<ts::PID, std::pair<std::uint64_t, std::size_t>> first;
     const auto complete = std::min(packets.size() / ts::PKT_SIZE, pace_sample);
