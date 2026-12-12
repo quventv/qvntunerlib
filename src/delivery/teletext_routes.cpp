@@ -254,7 +254,7 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
 {
     const auto match = request.matches[3].matched ? application::teletext::TeletextPageMatch::exact : application::teletext::TeletextPageMatch::latest;
     const std::optional<std::uint16_t> subcode = match == application::teletext::TeletextPageMatch::exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>() : std::optional<std::uint16_t>(0);
-    const auto wanted = subcode.has_value() ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
+    const auto wanted = subcode.has_value() && *subcode <= application::teletext::TeletextPageKey::last_subcode ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
     if (!wanted.has_value()) { return refuse_page(response); }
     const auto admitted = admit(request, response);
     if (!admitted.has_value()) { return; }

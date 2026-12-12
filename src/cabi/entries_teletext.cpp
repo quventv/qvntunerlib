@@ -47,9 +47,6 @@ std::optional<qvntuner::TeletextAddress> address_of(uint32_t number) noexcept
     return qvntuner::TeletextAddress::from_parts(static_cast<std::uint8_t>(number >> 8), static_cast<std::uint8_t>(number & 0xFF));
 }
 
-/// @brief The last sub-code a page can carry.
-constexpr uint32_t last_subcode = QVN_TELETEXT_LAST_SUBCODE;
-
 // The grid of the header is the page grid.
 static_assert(QVN_TELETEXT_ROWS == qvntuner::TeletextPage::rows);
 static_assert(QVN_TELETEXT_COLUMNS == qvntuner::TeletextPage::columns);
@@ -109,9 +106,10 @@ qvn_status qvn_session_teletext_page(qvn_session* session, uint32_t channel, uin
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
     const auto page = address_of(address);
-    if (!page || (has_subcode != 0 && subcode > last_subcode)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    if (!page) { return QVN_STATUS_INVALID_ARGUMENT; }
     return Boundary(session->log.get()).run("teletext page", [&]() -> qvn_status {
-        const std::optional<std::uint16_t> chosen = has_subcode != 0 ? std::optional<std::uint16_t>(static_cast<std::uint16_t>(subcode)) : std::nullopt;
+        // Too wide for 16 bits is past the last anyway.
+        const std::optional<std::uint16_t> chosen = has_subcode != 0 ? std::optional<std::uint16_t>(static_cast<std::uint16_t>((std::min)(subcode, uint32_t{0xFFFF}))) : std::nullopt;
         auto found = session->session.teletext_page(channel, *page, chosen, wait_of(wait_ms));
         if (!found) { return Statuses().of(found.error()); }
         HandOver().give(out, std::make_unique<qvn_teletext_page>(qvn_teletext_page{std::move(*found)}));

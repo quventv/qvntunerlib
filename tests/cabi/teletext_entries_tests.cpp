@@ -347,4 +347,4 @@ TEST_CASE("Each colour and each flag of a cell is the constant of the header, wh
 
 // The header states the wait the library allows.
 static_assert(QVN_TELETEXT_LONGEST_WAIT_MS == qvn::application::teletext::TeletextPageLookup::longest_wait.count());
-static_assert(QVN_TELETEXT_LAST_SUBCODE == 0x3F7F);
+static_assert(QVN_TELETEXT_LAST_SUBCODE == qvn::application::teletext::TeletextPageKey::last_subcode);

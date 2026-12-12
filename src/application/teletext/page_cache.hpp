@@ -21,6 +21,13 @@ namespace qvn::application::teletext {
 
 /// @brief Names one transmission of a page: its magazine, its page number and its sub-code.
 struct TeletextPageKey {
+    /// @brief The first magazine.
+    static constexpr std::uint8_t first_magazine = 1;
+    /// @brief The last magazine.
+    static constexpr std::uint8_t last_magazine = 8;
+    /// @brief The last sub-code a page can carry.
+    static constexpr std::uint16_t last_subcode = 0x3F7F;
+
     /// @brief The magazine, 1 to 8.
     std::uint8_t magazine;
     /// @brief The page number, 0x00 to 0xFE.
@@ -77,7 +84,8 @@ public:
     explicit TeletextPageCache(Diagnostics& diagnostics) noexcept : diagnostics_(diagnostics) {}
 
     /// @brief Stores a page.
-    /// @param stored The page.
+    /// @param stored The page; one of a magazine outside 1 to 8 or of a sub-code past the last is left out and written at Debug, so that
+    /// no key of a change names a page that cannot be.
     void page(const TeletextPage& stored) override;
 
     /// @brief Tells whether the cache holds no page.

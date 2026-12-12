@@ -7,6 +7,11 @@ namespace qvn::application::teletext {
 void TeletextPageCache::page(const TeletextPage& stored)
 {
     const TeletextPageKey key{stored.header().magazine, stored.header().page, stored.header().subcode};
+    if (key.magazine < TeletextPageKey::first_magazine || key.magazine > TeletextPageKey::last_magazine || key.subcode > TeletextPageKey::last_subcode) {
+        diagnostics_.debug("teletext.cache_refused", "A page of magazine {} and sub-code {:04x} is no page and was left out.", static_cast<unsigned>(key.magazine),
+            static_cast<unsigned>(key.subcode));
+        return;
+    }
     const auto snapshot = std::make_shared<const TeletextPage>(stored);
     {
         const std::scoped_lock lock(mutex_);

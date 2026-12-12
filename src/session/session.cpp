@@ -139,12 +139,13 @@ std::expected<TeletextPage, Error> Session::teletext_page(std::uint32_t channel,
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("teletext page", Error::tuner_failed, [&]() -> std::expected<TeletextPage, Error> {
-        // Page FF is the filler; no channel holds it.
-        if (address.page() == TeletextAddress::last_page) { return std::unexpected(Error::teletext_page_unknown); }
-        auto lease = state_->open_teletext(channel);
-        if (!lease) { return std::unexpected(lease.error()); }
+        using qvn::application::teletext::TeletextPageKey;
         using qvn::application::teletext::TeletextPageLookup;
         using qvn::application::teletext::TeletextPageMatch;
+        // Neither page FF nor a sub-code past the last exists.
+        if (address.page() == TeletextAddress::last_page || (subcode && *subcode > TeletextPageKey::last_subcode)) { return std::unexpected(Error::teletext_page_unknown); }
+        auto lease = state_->open_teletext(channel);
+        if (!lease) { return std::unexpected(lease.error()); }
         const qvn::application::teletext::TeletextPageKey wanted{address.magazine(), address.page(), subcode.value_or(0)};
         const auto asked = std::clamp(wait, std::chrono::milliseconds::zero(), TeletextPageLookup::longest_wait);
         const auto found = TeletextPageLookup().find((*lease)->cache(), wanted, subcode ? TeletextPageMatch::exact : TeletextPageMatch::latest, asked,

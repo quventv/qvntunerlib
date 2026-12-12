@@ -498,7 +498,15 @@ TEST_CASE("The index and the pages of a teletext channel are read through a sess
         CHECK(qvn_session_teletext_page(session.get(), 21, address, 0, 0, 0, &page) == QVN_STATUS_INVALID_ARGUMENT);
         CHECK(page == nullptr);
     }
-    CHECK(qvn_session_teletext_page(session.get(), 21, 0x110, 1, 0x3F80, 0, &page) == QVN_STATUS_INVALID_ARGUMENT);
+    // None is a page, even one too wide to cut.
+    for (const std::uint32_t subcode : {0x3F80U, 0x4000U, 0xFFFFU, 0x10000U, 0x13F7FU, 0xFFFFFFFFU}) {
+        INFO("sub-code " << subcode);
+        page = reinterpret_cast<qvn_teletext_page*>(1);
+        CHECK(qvn_session_teletext_page(session.get(), 99, 0x110, 1, subcode, 0, &page) == QVN_STATUS_TELETEXT_PAGE_UNKNOWN);
+        CHECK(page == nullptr);
+    }
+    CHECK(qvn_session_teletext_page(session.get(), 99, 0x110, 1, 0x3F7F, 0, &page) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(qvn_session_teletext_page(session.get(), 99, 0x110, 0, 0xFFFFFFFFU, 0, &page) == QVN_STATUS_UNKNOWN_CHANNEL);
     CHECK(qvn_session_teletext_page(session.get(), 99, 0x110, 0, 0, 0, &page) == QVN_STATUS_UNKNOWN_CHANNEL);
     CHECK(qvn_session_teletext_page(session.get(), 30, 0x110, 0, 0, 0, &page) == QVN_STATUS_TELETEXT_ABSENT);
 
@@ -569,6 +577,7 @@ TEST_CASE("A subscription to the pages of a channel hears each page stored, stop
     const auto state = new_state();
     const auto session = open_with(state, {teletext_channel(21, 1, 0x120), restored_channel(30, 9, 546'000'000)});
     Heard heard;
+    Heard live;
     qvn_teletext_subscription* subscription = reinterpret_cast<qvn_teletext_subscription*>(1);
 
     CHECK(qvn_session_teletext_subscribe(nullptr, 21, QVN_TELETEXT_FEED_PAGES, 0, &Heard::keep, &heard, &subscription) == QVN_STATUS_INVALID_ARGUMENT);
@@ -586,6 +595,8 @@ TEST_CASE("A subscription to the pages of a channel hears each page stored, stop
     CHECK(subscription == nullptr);
     CHECK(heard.count() == 0);
 
+    // The control proves later pages were published.
+    const auto control = subscribe(session.get(), 21, QVN_TELETEXT_FEED_PAGES, 0, live);
     {
         const auto first = subscribe(session.get(), 21, QVN_TELETEXT_FEED_PAGES, 0, heard);
         send(state, qvn::testing::service_stream(0x120));
@@ -598,18 +609,11 @@ TEST_CASE("A subscription to the pages of a channel hears each page stored, stop
         for (std::size_t at = 1; at < heard.events.size(); ++at) { CHECK(heard.events[at].event_sequence > heard.events[at - 1].event_sequence); }
     }
     // A destroyed subscription hears nothing more.
+    REQUIRE(live.wait_for([](const Heard::Event& event) { return event.kind == QVN_TELETEXT_EVENT_PAGE_STORED; }));
     const auto kept = heard.count();
-    qvn_teletext_index* index = nullptr;
-    REQUIRE(qvn_session_teletext_index(session.get(), 21, 0, &index) == QVN_STATUS_OK);
-    const auto before = qvn_teletext_index_sequence(index);
-    qvn_teletext_index_destroy(index);
+    const auto live_before = live.count();
     send(state, qvn::testing::service_stream(0x120));
-    REQUIRE(until([&] {
-        qvn_teletext_index* now = nullptr;
-        const bool grown = qvn_session_teletext_index(session.get(), 21, 0, &now) == QVN_STATUS_OK && qvn_teletext_index_sequence(now) > before;
-        qvn_teletext_index_destroy(now);
-        return grown;
-    }));
+    REQUIRE(until([&] { return live.count() > live_before; }));
     CHECK(heard.count() == kept);
     qvn_teletext_subscription_destroy(nullptr);
 }
@@ -641,7 +645,7 @@ TEST_CASE("A subscription to the subtitles of a page hears the cue, and the end 
     REQUIRE(heard.wait_for([](const Heard::Event& event) { return event.kind == QVN_TELETEXT_EVENT_ENDED; }));
     const std::scoped_lock lock(heard.mutex);
     CHECK(heard.events.back().kind == QVN_TELETEXT_EVENT_ENDED);
-    CHECK((heard.events.back().end_reason == QVN_TELETEXT_END_STOPPED || heard.events.back().end_reason == QVN_TELETEXT_END_SOURCE_ENDED));
+    CHECK(heard.events.back().end_reason == QVN_TELETEXT_END_STOPPED);
     std::size_t ended = 0;
     for (const auto& event : heard.events) { ended += event.kind == QVN_TELETEXT_EVENT_ENDED ? 1U : 0U; }
     CHECK(ended == 1);
