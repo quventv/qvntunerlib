@@ -784,7 +784,8 @@ TEST_CASE("A receiver that closes the bus from its own thread ends the others an
     const auto closing = std::make_shared<Recorder>();
     const auto other = std::make_shared<Recorder>();
     std::atomic<bool> closed{false};
-    closing->on_event([&](const Probe&) {
+    closing->on_event([&](const Probe& probe) {
+        if (probe.kind != Probe::Kind::fact || probe.value != 2) { return; }
         bus.close();
         closed = true;
     });
@@ -793,9 +794,14 @@ TEST_CASE("A receiver that closes the bus from its own thread ends the others an
     REQUIRE(first.has_value());
     REQUIRE(second.has_value());
     bus.publish(fact(1));
+    REQUIRE(other->wait_for_count(1));
+    // A publication that meets the close may reach the others or not.
+    bus.publish(fact(2));
     REQUIRE(qvn::testing::eventually([&] { return closed.load(); }));
-    REQUIRE(other->wait_for_count(2));
-    CHECK(other->events().back().kind == Probe::Kind::ended);
+    REQUIRE(qvn::testing::eventually([&] { return other->events().back().kind == Probe::Kind::ended; }));
+    const auto events = other->events();
+    CHECK(events.front().value == 1);
+    CHECK(events.size() <= 3);
     CHECK_FALSE(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
 }
 
