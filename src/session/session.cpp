@@ -433,6 +433,7 @@ std::expected<Subscription, Error> Session::subscribe(std::shared_ptr<EventSink>
             switch (made.error()) {
             case qvn::application::SubscribeRefusal::full:
             case qvn::application::SubscribeRefusal::closed: return std::unexpected(Error::events_busy);
+            // HTTP answers this 503 tuner.failed.
             case qvn::application::SubscribeRefusal::unavailable: return std::unexpected(Error::tuner_failed);
             }
             std::unreachable();

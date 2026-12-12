@@ -17,9 +17,9 @@ void scan_events(const ActivitySnapshot& before, const ActivitySnapshot& after, 
         events.emplace_back(ScanEvent{true, now.asked, now.total, now.services, now.outcome});
         return;
     }
-    // A scan that ended as another began, between two readings.
+    // A scan ended as another began.
     const bool restarted = now.running && was.running && now.generation > was.generation;
-    if (restarted) { events.emplace_back(ScanEvent{true, was.asked, was.total, was.services, was.outcome}); }
+    if (restarted) { events.emplace_back(ScanEvent{true, was.asked, was.total, was.services, now.outcome}); }
     const bool moved = restarted || now.running != was.running || now.asked != was.asked || now.total != was.total || now.services != was.services;
     if (now.running && moved) { events.emplace_back(ScanEvent{false, now.asked, now.total, now.services, ScanOutcome::none}); }
 }

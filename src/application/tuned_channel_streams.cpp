@@ -97,7 +97,7 @@ public:
 /// and may call the library.
 class TunedChannelStreams::Notices final {
 public:
-    explicit Notices(StreamObserver* observer) noexcept : observer_(observer) {}
+    explicit Notices(TunedChannelStreams& owner) noexcept : owner_(owner) {}
     Notices(const Notices&) = delete;
     Notices& operator=(const Notices&) = delete;
     ~Notices() { flush(); }
@@ -113,18 +113,39 @@ public:
     {
         auto pending = std::move(pending_);
         pending_.clear();
-        if (observer_ == nullptr) { return; }
-        for (const auto& notice : pending) { notice(*observer_); }
+        if (pending.empty()) { return; }
+        // Counted before the observer is read.
+        const Telling telling(owner_);
+        StreamObserver* const observer = owner_.observer_.load();
+        if (observer == nullptr) { return; }
+        for (const auto& notice : pending) { notice(*observer); }
     }
 
 private:
     template <class Notice>
     void add(Notice notice)
     {
-        if (observer_ != nullptr) { pending_.emplace_back(std::move(notice)); }
+        if (owner_.observer_.load() != nullptr) { pending_.emplace_back(std::move(notice)); }
     }
 
-    StreamObserver* observer_;
+    /// @brief Counts one call of the observer in progress, and wakes `retire` when the last one ends.
+    class Telling final {
+    public:
+        explicit Telling(TunedChannelStreams& owner) noexcept : owner_(owner) { ++owner_.telling_; }
+        ~Telling()
+        {
+            if (--owner_.telling_ != 0) { return; }
+            { const std::scoped_lock lock(owner_.telling_mutex_); }
+            owner_.told_.notify_all();
+        }
+        Telling(const Telling&) = delete;
+        Telling& operator=(const Telling&) = delete;
+
+    private:
+        TunedChannelStreams& owner_;
+    };
+
+    TunedChannelStreams& owner_;
     std::vector<std::function<void(StreamObserver&)>> pending_;
 };
 
@@ -243,9 +264,11 @@ TunedChannelStreams::~TunedChannelStreams() { retire(); }
 
 void TunedChannelStreams::retire() noexcept
 {
-    observer_.store(nullptr, std::memory_order_release);
+    observer_.store(nullptr);
     reaper_.request_stop();
     if (reaper_.joinable()) { reaper_.join(); }
+    std::unique_lock lock(telling_mutex_);
+    told_.wait(lock, [this] { return telling_.load() == 0; });
 }
 
 TunedChannelStreams::Clock::time_point TunedChannelStreams::expires_after(Clock::time_point now) const noexcept
@@ -266,7 +289,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
 
-    Notices notices(observer_);
+    Notices notices(*this);
     std::unique_lock lock(mutex_);
     expire(read_clock(), notices);
     auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(*channel->carrier));
@@ -289,7 +312,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
 
 std::expected<MultiplexView, ChannelOpenError> TunedChannelStreams::open_multiplex(const domain::Multiplex& multiplex)
 {
-    Notices notices(observer_);
+    Notices notices(*this);
     std::unique_lock lock(mutex_);
     expire(read_clock(), notices);
     auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(multiplex));
@@ -310,7 +333,7 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
     if (!channel) {
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
-    Notices notices(observer_);
+    Notices notices(*this);
     const std::scoped_lock lock(mutex_);
     const auto now = read_clock();
     expire(now, notices);
@@ -339,7 +362,7 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
 
 std::expected<void, ChannelOpenError> TunedChannelStreams::release(std::string_view id)
 {
-    Notices notices(observer_);
+    Notices notices(*this);
     const std::scoped_lock lock(mutex_);
     expire(read_clock(), notices);
     const auto found = recordings_.find(id);
@@ -353,7 +376,7 @@ std::expected<void, ChannelOpenError> TunedChannelStreams::release(std::string_v
 
 std::vector<RecordingLease> TunedChannelStreams::list()
 {
-    Notices notices(observer_);
+    Notices notices(*this);
     const std::scoped_lock lock(mutex_);
     expire(read_clock(), notices);
     return recordings_.list();
@@ -367,7 +390,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
 std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open_selected(std::uint32_t number, std::string_view id,
     const ComponentPicks& picks)
 {
-    Notices notices(observer_);
+    Notices notices(*this);
     std::unique_lock lock(mutex_);
     expire(read_clock(), notices);
     const auto found = recordings_.find(id);
@@ -541,7 +564,7 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
 {
     std::unique_lock lock(mutex_);
     while (!stop.stop_requested()) {
-        Notices notices(observer_);
+        Notices notices(*this);
         // Taken with the deadline, as one snapshot.
         const auto generation = generation_;
         const auto now = read_clock();
