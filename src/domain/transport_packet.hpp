@@ -43,6 +43,18 @@ enum class AdaptationControl : std::uint8_t {
 /// @brief The number of bytes of the header of a transport packet.
 inline constexpr std::size_t transport_header_size = 4;
 
+/// @brief The bits of the first of the two bytes of a packet identifier field that belong to the identifier; the three above are flags or reserved.
+inline constexpr std::uint8_t pid_high_mask = 0x1F;
+
+/// @brief The bits of the last header byte that count the packets of one identifier that carry a payload; the counter wraps at sixteen.
+inline constexpr std::uint8_t continuity_counter_mask = 0x0F;
+
+/// @brief The flag of the adaptation field that says the clock or the counter breaks here.
+inline constexpr std::uint8_t adaptation_discontinuity_flag = 0x80;
+
+/// @brief The flag of the adaptation field that says it carries a program clock reference.
+inline constexpr std::uint8_t adaptation_pcr_flag = 0x10;
+
 /// @brief The four-byte header of a transport packet, read once.
 /// @details The header is read, never checked beyond the sync byte: a packet with a transport error or a reserved
 /// adaptation control still has a header, and what to do with it is the choice of the reader. Where the payload starts is
@@ -79,7 +91,7 @@ public:
 
     /// @brief Gets the counter of the packets of this identifier that carry a payload.
     /// @return A number from 0 to 15.
-    [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & counter_mask; }
+    [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & continuity_counter_mask; }
 
     /// @brief Tells whether the packet has an adaptation field.
     [[nodiscard]] bool has_adaptation_field() const noexcept
@@ -93,6 +105,14 @@ public:
     {
         const auto control = adaptation_control();
         return control == AdaptationControl::payload_only || control == AdaptationControl::adaptation_and_payload;
+    }
+
+    /// @brief Tells whether the adaptation field says the counter or the clock breaks in this packet.
+    /// @param packet The same packet the header was read from.
+    /// @return True when the packet has an adaptation field of at least one byte and its discontinuity flag is set.
+    [[nodiscard]] bool announces_discontinuity(std::span<const std::uint8_t, transport_packet_size> packet) const noexcept
+    {
+        return has_adaptation_field() && packet[transport_header_size] > 0 && (packet[transport_header_size + 1] & adaptation_discontinuity_flag) != 0;
     }
 
     /// @brief Finds where the payload starts.
@@ -112,9 +132,7 @@ private:
     static constexpr std::uint8_t error_flag = 0x80;
     static constexpr std::uint8_t unit_start_flag = 0x40;
     static constexpr std::uint8_t priority_flag = 0x20;
-    static constexpr std::uint8_t pid_high_mask = 0x1F;
     static constexpr std::uint8_t two_bits = 0x03;
-    static constexpr std::uint8_t counter_mask = 0x0F;
     static constexpr unsigned scrambling_shift = 6;
     static constexpr unsigned adaptation_shift = 4;
     static constexpr std::size_t adaptation_length_size = 1;

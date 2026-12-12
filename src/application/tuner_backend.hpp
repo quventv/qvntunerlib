@@ -28,7 +28,7 @@ struct BackendRequest {
     /// @param wait The longest wait for a tuner to lock.
     /// @param decoder Packet table decoder, if available.
     /// @param stream_outcomes Receives stream outcomes when the host supplies a diagnostic sink.
-    explicit BackendRequest(std::shared_ptr<Diagnostics> port, std::string origin = {}, std::chrono::milliseconds wait = std::chrono::milliseconds{8000},
+    explicit BackendRequest(std::shared_ptr<Diagnostics> port, std::string origin = {}, std::chrono::milliseconds wait = default_lock_wait,
         std::shared_ptr<const MultiplexDecoding> decoder = {}, std::shared_ptr<StreamDiagnostic> stream_outcomes = {})
         : source(std::move(origin)), lock_wait(wait), decoding(std::move(decoder)), stream_diagnostic(std::move(stream_outcomes)),
           diagnostics(std::move(port))

@@ -1,9 +1,9 @@
 #include "application/guide_assembler.hpp"
+#include "application/service_identity_text.hpp"
 #include "application/xml_text.hpp"
 #include "domain/event_vocabulary.hpp"
 
 #include <algorithm>
-#include <array>
 #include <format>
 #include <map>
 #include <string>
@@ -20,7 +20,7 @@ using EventKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::ui
 
 std::string channel_of(const GuideEvent& event)
 {
-    return std::format("{}.{}.{}", event.original_network, event.transport_stream, event.service.value());
+    return ServiceIdentityText::to_text(event.identity());
 }
 
 std::string instant(std::chrono::sys_seconds time)
@@ -56,12 +56,8 @@ std::string programme(const GuideEvent& event, std::string_view channel)
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
     }
     const domain::EventVocabulary words;
-    std::array<bool, 16> named{};
-    for (const auto& nibble : event.details.content) {
-        const auto genre = words.genre(nibble.level1);
-        if (genre && !std::exchange(named[nibble.level1], true)) {
-            written += std::format("    <category>{}</category>\n", XmlText().escaped(*genre));
-        }
+    for (const auto genre : words.genres_of(event.details.content)) {
+        written += std::format("    <category>{}</category>\n", XmlText().escaped(genre));
     }
     if (!event.details.episode_crid.empty()) {
         written += std::format("    <episode-num system=\"crid\">{}</episode-num>\n", XmlText().escaped(event.details.episode_crid));
@@ -69,10 +65,8 @@ std::string programme(const GuideEvent& event, std::string_view channel)
     if (!event.details.series_crid.empty()) {
         written += std::format("    <episode-num system=\"crid-series\">{}</episode-num>\n", XmlText().escaped(event.details.series_crid));
     }
-    for (const auto& rating : event.details.ratings) {
-        if (const auto age = words.minimum_age(rating.rating)) {
-            written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(rating.country.view()), *age);
-        }
+    for (const auto& [country, age] : words.ages_of(event.details.ratings)) {
+        written += std::format("    <rating system=\"DVB-{}\">\n      <value>{}+</value>\n    </rating>\n", XmlText().escaped(country), age);
     }
     written += "  </programme>\n";
     return written;
@@ -83,6 +77,22 @@ constexpr std::string_view opening = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 /// @brief Validates the calendar range of every positive event.
 /// @param events The events to validate.
 /// @return Nothing when valid, or the refusal.
+using ServiceKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>;
+using ListedChannels = std::map<ServiceKey, const GuideChannel*>;
+
+/// Writes the element of each listed service once, in order, and gives back the services it wrote.
+ListedChannels write_channels(std::span<const GuideChannel> channels, std::string& document)
+{
+    ListedChannels listed;
+    for (const GuideChannel& channel : channels) {
+        if (listed.try_emplace(ServiceKey(channel.original_network, channel.transport_stream, channel.service.value()), &channel).second) {
+            document += std::format("  <channel id=\"{}\">\n    <display-name>{}</display-name>\n  </channel>\n", channel.number,
+                XmlText().escaped(channel.name));
+        }
+    }
+    return listed;
+}
+
 std::expected<void, GuideAssemblyError> validate(std::span<const GuideEvent> events)
 {
     for (const auto& event : events) {
@@ -130,18 +140,19 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
     return document;
 }
 
+std::string GuideAssembler::channels_only(std::span<const GuideChannel> channels) const
+{
+    std::string document(opening);
+    static_cast<void>(write_channels(channels, document));
+    document += "</tv>\n";
+    return document;
+}
+
 std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::span<const GuideEvent> events, std::span<const GuideChannel> channels) const
 {
     if (const auto checked = validate(events); !checked) { return std::unexpected(checked.error()); }
-    using ServiceKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>;
-    std::map<ServiceKey, const GuideChannel*> listed;
     std::string document(opening);
-    for (const GuideChannel& channel : channels) {
-        if (listed.try_emplace(ServiceKey(channel.original_network, channel.transport_stream, channel.service.value()), &channel).second) {
-            document += std::format("  <channel id=\"{}\">\n    <display-name>{}</display-name>\n  </channel>\n", channel.number,
-                XmlText().escaped(channel.name));
-        }
-    }
+    const auto listed = write_channels(channels, document);
 
     std::vector<std::pair<const GuideChannel*, const GuideEvent*>> ordered;
     for (const GuideEvent* event : announced(events)) {

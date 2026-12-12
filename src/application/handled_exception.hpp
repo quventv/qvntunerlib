@@ -1,10 +1,11 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <exception>
 #include <string>
 #include <string_view>
+
+#include "application/utf8_prefix.hpp"
 
 namespace qvn::application {
 
@@ -21,11 +22,7 @@ public:
     [[nodiscard]] std::string of(std::string_view said) const
     {
         if (said.find_first_of("/\\") != std::string_view::npos) { return "withheld"; }
-        std::size_t length = (std::min)(said.size(), longest);
-        if (length < said.size()) {
-            while (length != 0 && (static_cast<unsigned char>(said[length]) & 0xc0u) == 0x80u) { --length; }
-        }
-        return std::string(said.substr(0, length));
+        return std::string(Utf8Prefix(said, longest).view());
     }
 };
 

@@ -12,6 +12,9 @@ constexpr std::uint8_t stuffing_byte = 0xFF;
 constexpr std::size_t least_length = 9;
 constexpr std::uint8_t syntax_indicator = 0x80;
 constexpr std::uint8_t current_indicator = 0x01;
+constexpr std::size_t length_prefix_size = 3;
+constexpr std::uint8_t length_high_mask = 0x0F;
+constexpr std::size_t current_offset = 5;
 
 } // namespace
 
@@ -48,7 +51,7 @@ std::size_t PsiSectionReader::feed(Packet packet)
     const auto counter = header->continuity_counter();
     if (last_counter_) {
         if (counter == *last_counter_) { return 0; }
-        if (counter != ((*last_counter_ + 1) & 0x0F) && !pending_.empty()) {
+        if (counter != ((*last_counter_ + 1) & domain::continuity_counter_mask) && !pending_.empty()) {
             refuse("psi.continuity", "A packet of the {} was lost and the section in progress was dropped.", name_);
             pending_.clear();
         }
@@ -84,19 +87,19 @@ void PsiSectionReader::extract()
             pending_.clear();
             return;
         }
-        if (pending_.size() < 3) { return; }
-        const std::size_t length = (static_cast<std::size_t>(pending_[1] & 0x0F) << 8) | pending_[2];
+        if (pending_.size() < length_prefix_size) { return; }
+        const std::size_t length = (static_cast<std::size_t>(pending_[1] & length_high_mask) << 8) | pending_[2];
         if (pending_[0] != table_id_ || (pending_[1] & syntax_indicator) == 0 || length < least_length || length > most_length) {
             refuse("psi.malformed", "A section of the {} with table {} and length {} was dropped.", name_, pending_[0], length);
             pending_.clear();
             return;
         }
-        const std::size_t total = 3 + length;
+        const std::size_t total = length_prefix_size + length;
         if (pending_.size() < total) { return; }
         const std::span<const std::uint8_t> whole(pending_.data(), total);
         if (Crc32Mpeg().of(whole) != 0) {
             refuse("psi.checksum", "A section of the {} of {} bytes failed its checksum and was dropped.", name_, total);
-        } else if ((whole[5] & current_indicator) == 0) {
+        } else if ((whole[current_offset] & current_indicator) == 0) {
             diagnostics_->trace("psi.next", "A section of the {} that is not yet current was set aside.", name_);
         } else {
             if (damaged_) {

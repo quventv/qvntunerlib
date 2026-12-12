@@ -49,9 +49,7 @@ std::string LineupGuide::build(const std::vector<NumberedService>& lineup) const
     if (std::erase_if(events, invalid) != 0) { events_.report_invalid(); }
     auto document = assembler.assemble(events, channels);
     if (document) { return std::move(*document); }
-    auto channels_only = assembler.assemble({}, channels);
-    return channels_only ? std::move(*channels_only) :
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n</tv>\n";
+    return assembler.channels_only(channels);
 }
 
 } // namespace qvn::application

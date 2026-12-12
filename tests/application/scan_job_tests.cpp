@@ -17,6 +17,7 @@
 #include "application/carrier_grammar.hpp"
 #include "application/scan_job.hpp"
 #include "application/signal_board.hpp"
+#include "../support/eventually.hpp"
 #include "refusal.hpp"
 
 using namespace qvn::application;
@@ -54,6 +55,7 @@ struct Script {
     bool hold_final_read = false;
     std::binary_semaphore final_reading{0};
     std::binary_semaphore may_read{0};
+    bool no_tuner = false;
     bool hold_close = false;
     std::binary_semaphore closing{0};
     std::binary_semaphore may_close{0};
@@ -179,14 +181,16 @@ struct Fixture {
     explicit Fixture(std::vector<std::shared_ptr<const qvn::domain::Multiplex>> carriers = two_carriers(),
         ScanJob::Clock clock = std::chrono::steady_clock::now, std::uint64_t initial_generation = 0)
         : persistence(initial_generation), job(use_case, sharing, lineup, signals, persistence, telemetry, std::move(carriers),
-            [this](std::size_t) { return std::make_unique<ScriptedTuner>(script); }, std::move(clock)) {}
+            [this](std::size_t) -> std::unique_ptr<Tuner> {
+                if (script.no_tuner) { return nullptr; }
+                return std::make_unique<ScriptedTuner>(script);
+            }, std::move(clock)) {}
 
     /// @brief Waits for the scan to finish.
     /// @return The final scan status.
     ScanStatus ended()
     {
-        const auto deadline = std::chrono::steady_clock::now() + 3s;
-        while (job.status().running && std::chrono::steady_clock::now() < deadline) { std::this_thread::yield(); }
+        static_cast<void>(qvn::testing::eventually([this] { return !job.status().running; }, 3s));
         const auto status = job.status();
         REQUIRE_FALSE(status.running);
         return status;
@@ -813,6 +817,22 @@ TEST_CASE("A scan that throws tells telemetry what was thrown, and a thrown non-
 
     CHECK(failure_of("driver left the bus") == "Scan reception failed: driver left the bus");
     CHECK(failure_of(std::nullopt) == "Scan reception failed: unknown");
+}
+
+TEST_CASE("A factory that gives no tuner ends the scan as interrupted, says so once and frees the tuner", "[application][scan][job]")
+{
+    Fixture fixture;
+    fixture.script.no_tuner = true;
+
+    REQUIRE(fixture.job.start());
+
+    CHECK(fixture.ended().outcome == ScanOutcome::interrupted);
+    REQUIRE(fixture.telemetry.notices.size() == 1);
+    CHECK(fixture.telemetry.notices.front().level == TelemetryLevel::error);
+    CHECK(fixture.telemetry.notices.front().site == "scan.receive");
+    CHECK(fixture.telemetry.notices.front().message == "Scan reception failed: Missing tuner");
+    CHECK(fixture.script.tunes == 0);
+    CHECK(fixture.sharing.lease<ViewerClaim>(key(498'000'000)));
 }
 
 TEST_CASE("An unavailable checkpoint clock refuses the start without reserving the tuner indefinitely", "[application][scan][job]")

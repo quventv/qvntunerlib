@@ -152,11 +152,7 @@ public:
     template <SharedClaim Claim>
     [[nodiscard]] std::expected<Lease<Claim>, LeaseError> lease(const MultiplexKey& multiplex)
     {
-        auto share = take(multiplex, Claim::requester);
-        if (!share) {
-            return std::unexpected(share.error());
-        }
-        return Lease<Claim>(*this, std::move(*share));
+        return wrapped<Claim>(take(multiplex, Claim::requester));
     }
 
     /// @brief Determines whether a viewer or recording is the last holder of its tuner.
@@ -209,11 +205,7 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<ScanClaim>, LeaseError> reserve()
     {
-        auto share = take_whole(ScanClaim::requester);
-        if (!share) {
-            return std::unexpected(share.error());
-        }
-        return Lease<ScanClaim>(*this, std::move(*share));
+        return wrapped<ScanClaim>(take_whole(ScanClaim::requester));
     }
 
     /// @brief Takes a tuner nobody holds, to read the guide of the carriers one after another.
@@ -222,11 +214,7 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<RefreshClaim>, LeaseError> reserve_for_refresh()
     {
-        auto share = take_whole(RefreshClaim::requester);
-        if (!share) {
-            return std::unexpected(share.error());
-        }
-        return Lease<RefreshClaim>(*this, std::move(*share));
+        return wrapped<RefreshClaim>(take_whole(RefreshClaim::requester));
     }
 
     /// @brief Takes a tuner nobody holds, to probe the signal on.
@@ -235,11 +223,7 @@ public:
     /// @return The lease, or `LeaseError::tuner_busy` when every tuner is held.
     [[nodiscard]] std::expected<Lease<ProbeClaim>, LeaseError> reserve_for_probe()
     {
-        auto share = take_whole(ProbeClaim::requester);
-        if (!share) {
-            return std::unexpected(share.error());
-        }
-        return Lease<ProbeClaim>(*this, std::move(*share));
+        return wrapped<ProbeClaim>(take_whole(ProbeClaim::requester));
     }
 
 private:
@@ -295,6 +279,17 @@ private:
     /// @param requester What the share is taken for.
     /// @return The share, or `LeaseError::tuner_busy` when no tuner is free or may be taken, or the holder did not let go in time.
     std::expected<std::shared_ptr<TunerShare>, LeaseError> take(const MultiplexKey& multiplex, Requester requester);
+
+    /// @brief Makes the lease of a share that was taken, or passes the refusal on.
+    /// @tparam Claim What the lease is for.
+    /// @param share The share or the refusal of the take.
+    /// @return The lease, or the refusal.
+    template <LeaseClaim Claim>
+    [[nodiscard]] std::expected<Lease<Claim>, LeaseError> wrapped(std::expected<std::shared_ptr<TunerShare>, LeaseError> share)
+    {
+        if (!share) { return std::unexpected(share.error()); }
+        return Lease<Claim>(*this, std::move(*share));
+    }
 
     /// @brief Takes a whole tuner that nobody holds.
     /// @param purpose What the reservation is for.

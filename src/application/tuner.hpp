@@ -70,6 +70,7 @@ enum class TunerError {
 {
     constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed,
         TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+    static_assert(all.size() == static_cast<std::size_t>(TunerError::cancelled) + 1, "A failure was added: list it here, and keep `cancelled` last.");
     for (const TunerError each : all) {
         if (code_of(each) == code) { return each; }
     }

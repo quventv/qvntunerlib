@@ -1,7 +1,9 @@
 #include "application/component_pick.hpp"
+#include "domain/letter_code.hpp"
 
 #include <charconv>
 #include <format>
+#include <limits>
 #include <utility>
 
 namespace qvn::application {
@@ -25,7 +27,7 @@ bool declares_language(ComponentClass kind) noexcept
 
 bool is_language(std::string_view text) noexcept
 {
-    return text.size() == 3 && std::ranges::all_of(text, [](char letter) { return letter >= 'a' && letter <= 'z'; });
+    return !text.empty() && domain::LanguageCode::from(text).has_value();
 }
 
 std::optional<ComponentClass> class_named(std::string_view name) noexcept
@@ -56,7 +58,7 @@ std::optional<ComponentPick> pick_from(std::string_view entry)
     ComponentPick pick;
     if (const auto at = entry.find('@'); at != std::string_view::npos) {
         const auto pid = pid_from(entry.substr(at + 1));
-        if (!pid || *pid > 0xFFFF) { return std::nullopt; }
+        if (!pid || *pid > (std::numeric_limits<std::uint16_t>::max)()) { return std::nullopt; }
         pick.pid = static_cast<std::uint16_t>(*pid);
         entry = entry.substr(0, at);
     }

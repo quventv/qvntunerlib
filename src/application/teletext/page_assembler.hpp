@@ -14,6 +14,9 @@
 namespace qvn::application::teletext {
 
 /// @brief The packet number of a page header, X/0.
+inline constexpr std::size_t magazine_count = 8;
+
+/// @brief The packet row of a page header.
 inline constexpr std::size_t packet_header = 0;
 /// @brief The first and last packet numbers of the rows of text, X/1 to X/24.
 inline constexpr std::size_t packet_first_text = 1;
@@ -144,7 +147,7 @@ private:
     Hamming84 nibbles_;
     Hamming2418 triplets_;
     TeletextPageRenderer renderer_;
-    std::array<Magazine, 8> magazines_{};
+    std::array<Magazine, magazine_count> magazines_{};
 };
 
 } // namespace qvn::application::teletext

@@ -66,6 +66,7 @@ qvn_add_tests(qvn_application_tests
         recency_index_tests.cpp
         use_count_tests.cpp
         text_encoding_tests.cpp
+        utf8_prefix_tests.cpp
         scan_control_tests.cpp
         scan_job_tests.cpp
         scan_use_case_tests.cpp

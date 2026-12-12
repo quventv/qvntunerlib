@@ -8,6 +8,7 @@
 #include "application/handled_exception.hpp"
 #include "application/lineup_assembler.hpp"
 #include "application/scan_signal_observer.hpp"
+#include "application/utf8_prefix.hpp"
 
 namespace qvn::application {
 namespace {
@@ -201,13 +202,9 @@ void ScanJob::publish_progress(const ScanProgress& step)
     }
     for (std::size_t at = status_.services; at < step.services && status_.preview.size() < max_preview_names; ++at) {
         const auto& name = checkpoint_.found[at].name;
-        std::size_t length = (std::min)(name.size(), max_preview_name_bytes);
-        if (length < name.size()) {
-            while (length != 0 && (static_cast<unsigned char>(name[length]) & 0xc0u) == 0x80u) { --length; }
-        }
-        const auto bounded = name.substr(0, length);
+        const auto bounded = Utf8Prefix(name, max_preview_name_bytes).view();
         if (!bounded.empty() && std::ranges::find(status_.preview, bounded) == status_.preview.end()) {
-            status_.preview.push_back(bounded);
+            status_.preview.emplace_back(bounded);
         }
     }
     status_.asked = step.asked;
@@ -239,7 +236,11 @@ ScanJob::Checkpoint ScanJob::receive(const std::stop_token& stop, const Lease<Sc
     GenerationSignalObserver observer(publication, lease, stop);
     try {
         const std::unique_ptr<Tuner> tuner = tuners_(lease.tuner());
-        if (!tuner) { throw std::runtime_error("Missing tuner"); }
+        if (!tuner) {
+            report.interrupted = true;
+            report_condition(TelemetryLevel::error, "scan.receive", "Scan reception failed: Missing tuner");
+            return Checkpoint::invalid;
+        }
         report = scan_.scan_groups(*tuner, groups_, checkpoint_, [this](const ScanProgress& step) { publish_progress(step); },
             [&stop, &lease] { return stop.stop_requested() || lease.revoked(); }, &observer);
         report.interrupted = report.interrupted || stop.stop_requested() || lease.revoked();

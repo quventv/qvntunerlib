@@ -23,11 +23,16 @@ struct Directive {
     DirectiveReader read;
 };
 
+/// The hexadecimal digits of a vendor or a product identifier.
+constexpr std::size_t identifier_digits = 4;
+/// The length of `vendor:product`.
+constexpr std::size_t identifier_pair_length = 2 * identifier_digits + 1;
+
 std::optional<std::pair<std::uint16_t, std::uint16_t>> identifiers_of(std::string_view word)
 {
-    if (word.size() != 9 || word[4] != ':') { return std::nullopt; }
-    const auto vendor = HexText(word.substr(0, 4)).as<std::uint16_t>();
-    const auto product = HexText(word.substr(5, 4)).as<std::uint16_t>();
+    if (word.size() != identifier_pair_length || word[identifier_digits] != ':') { return std::nullopt; }
+    const auto vendor = HexText(word.substr(0, identifier_digits)).as<std::uint16_t>();
+    const auto product = HexText(word.substr(identifier_digits + 1, identifier_digits)).as<std::uint16_t>();
     if (!vendor.has_value() || !product.has_value()) { return std::nullopt; }
     return std::pair{*vendor, *product};
 }

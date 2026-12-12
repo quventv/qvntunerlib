@@ -8,13 +8,6 @@
 
 namespace qvn::application {
 
-namespace {
-
-// The probe has no reader, so its fan-out keeps nothing.
-constexpr std::size_t no_reader_capacity = 0;
-
-} // namespace
-
 SignalProbe::SignalProbe(MultiplexSharing& sharing, ReceptionFactory& reception, SignalBoard& signal, Diagnostics& diagnostics,
     const SteadyClock& clock, Timing timing)
     : sharing_(sharing), reception_(reception), signal_(signal), diagnostics_(diagnostics), clock_(clock), timing_(timing) {}
@@ -37,7 +30,7 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
     }
     const std::size_t tuner = lease->tuner();
     // Made here, so that no stream is a refusal.
-    auto packets = std::make_shared<PacketFanOut>(no_reader_capacity);
+    auto packets = std::make_shared<PacketFanOut>(PacketFanOut::no_reader_capacity);
     auto stream = reception_.stream(tuner, *packets);
     if (!stream) {
         diagnostics_.warning("probe.stream", "A probe got no stream from the reception.");

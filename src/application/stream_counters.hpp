@@ -7,6 +7,7 @@
 #include <span>
 
 #include "application/transport_aligner.hpp"
+#include "domain/packet_id.hpp"
 #include "domain/transport_packet.hpp"
 
 namespace qvn::application {
@@ -45,12 +46,12 @@ public:
 private:
     static constexpr std::uint8_t seen_bit = 0x80;
     static constexpr std::uint8_t repeated_bit = 0x40;
-    static constexpr std::uint8_t counter_mask = 0x0F;
-    static constexpr std::size_t identifiers = std::size_t{1} << 13;
+    static constexpr std::size_t identifiers = domain::PacketId::limit;
 
     void check_packet(std::span<const std::uint8_t> packet)
     {
-        const auto header = domain::TransportPacketHeader::parse(std::span<const std::uint8_t, domain::transport_packet_size>(packet));
+        const std::span<const std::uint8_t, domain::transport_packet_size> whole(packet);
+        const auto header = domain::TransportPacketHeader::parse(whole);
         if (!header || header->transport_error() || !header->has_payload() || header->pid() == domain::null_packet_pid) { return; }
         std::uint8_t& state = states_[header->pid()];
         const std::uint8_t counter = header->continuity_counter();
@@ -58,8 +59,8 @@ private:
             state = static_cast<std::uint8_t>(seen_bit | counter);
             return;
         }
-        const std::uint8_t last = state & counter_mask;
-        if (announces_discontinuity(*header, packet)) {
+        const std::uint8_t last = state & domain::continuity_counter_mask;
+        if (header->announces_discontinuity(whole)) {
             state = static_cast<std::uint8_t>(seen_bit | counter);
             return;
         }
@@ -68,15 +69,8 @@ private:
             state |= repeated_bit;
             return;
         }
-        if (counter != ((last + 1) & counter_mask)) { errors_.fetch_add(1, std::memory_order_relaxed); }
+        if (counter != ((last + 1) & domain::continuity_counter_mask)) { errors_.fetch_add(1, std::memory_order_relaxed); }
         state = static_cast<std::uint8_t>(seen_bit | counter);
-    }
-
-    [[nodiscard]] static bool announces_discontinuity(const domain::TransportPacketHeader& header, std::span<const std::uint8_t> packet) noexcept
-    {
-        constexpr std::size_t length_at = domain::transport_header_size;
-        constexpr std::size_t flags_at = domain::transport_header_size + 1;
-        return header.has_adaptation_field() && packet[length_at] > 0 && (packet[flags_at] & 0x80) != 0;
     }
 
     TransportAligner aligner_;

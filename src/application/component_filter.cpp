@@ -98,7 +98,7 @@ void ComponentFilter::read_programmes(Packet packet)
         for (std::size_t at = programme_entries_offset; at + programme_entry_size <= section.size() - checksum_size; at += programme_entry_size) {
             const auto program = static_cast<std::uint16_t>((section[at] << 8) | section[at + 1]);
             if (program == 0) { continue; }
-            const auto pid = static_cast<std::uint16_t>(((section[at + 2] & 0x1F) << 8) | section[at + 3]);
+            const auto pid = static_cast<std::uint16_t>(((section[at + 2] & domain::pid_high_mask) << 8) | section[at + 3]);
             if (map_pid_ != pid) {
                 if (map_pid_) { diagnostics_->info("component_filter.map_moved", "The programme map moved to identifier {}.", pid); }
                 forget_map();

@@ -3,15 +3,19 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "domain/packet_id.hpp"
+
 namespace qvn::application::teletext {
 
 namespace {
 
-constexpr std::uint16_t pid_mask = 0x1FFF;
 constexpr std::uint8_t private_stream_1 = 0xBD;
 constexpr std::size_t pes_prefix_size = 6;
 constexpr std::size_t pes_fixed_header_size = 9;
 constexpr std::size_t pts_size = 5;
+constexpr std::uint8_t marker_mask = 0xC0;
+constexpr std::uint8_t marker_bits = 0x80;
+constexpr std::uint8_t pts_flag = 0x80;
 
 /// @brief Reads a presentation time stamp of 33 bits from its five bytes (ISO/IEC 13818-1, clause 2.4.3.7).
 /// @param bytes The five bytes: marker 0010 (0011 when a decoding time stamp follows), bits 32 to 30, a marker bit, bits 29 to 15, a marker bit, bits 14 to 0, a marker bit.
@@ -30,7 +34,7 @@ std::optional<std::uint64_t> read_pts(std::span<const std::uint8_t> bytes) noexc
 TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink, TeletextReadStats& stats)
     : pid_(pid), stats_(stats), units_(sink, stats)
 {
-    if (pid > pid_mask) { throw std::invalid_argument("teletext PID"); }
+    if (pid >= domain::PacketId::limit) { throw std::invalid_argument("teletext PID"); }
 }
 
 void TeletextPesReader::feed(std::span<const std::uint8_t> packet)
@@ -95,10 +99,10 @@ std::optional<std::size_t> TeletextPesReader::payload_offset(const domain::Trans
 bool TeletextPesReader::continues(const domain::TransportPacketHeader& header, std::span<const std::uint8_t, domain::transport_packet_size> packet)
 {
     const std::uint8_t counter = header.continuity_counter();
-    const bool announced = header.has_adaptation_field() && packet[domain::transport_header_size] > 0 && (packet[domain::transport_header_size + 1] & 0x80U) != 0;
+    const bool announced = header.announces_discontinuity(packet);
     if (last_counter_.has_value() && !announced) {
         if (counter == *last_counter_) { return false; }
-        if (counter != ((*last_counter_ + 1U) & 0x0FU)) {
+        if (counter != ((*last_counter_ + 1U) & domain::continuity_counter_mask)) {
             ++stats_.continuity_gaps;
             drop();
         }
@@ -149,7 +153,7 @@ void TeletextPesReader::drop() noexcept
 void TeletextPesReader::process(std::span<const std::uint8_t> pes)
 {
     if (pes.size() < pes_fixed_header_size || pes[0] != 0 || pes[1] != 0 || pes[2] != 1 || pes[3] != private_stream_1 ||
-        (pes[6] & 0xC0U) != 0x80) {
+        (pes[6] & marker_mask) != marker_bits) {
         ++stats_.rejected_pes_packets;
         return;
     }
@@ -161,7 +165,7 @@ void TeletextPesReader::process(std::span<const std::uint8_t> pes)
         return;
     }
     std::optional<std::uint64_t> pts;
-    if ((pes[7] & 0x80U) != 0 && pes[8] >= pts_size) { pts = read_pts(pes.subspan(pes_fixed_header_size)); }
+    if ((pes[7] & pts_flag) != 0 && pes[8] >= pts_size) { pts = read_pts(pes.subspan(pes_fixed_header_size)); }
     ++stats_.pes_packets;
     units_.read(pes.subspan(data_at), pts);
 }

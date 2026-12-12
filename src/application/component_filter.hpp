@@ -13,6 +13,7 @@
 #include "application/programme_map.hpp"
 #include "application/psi_section_reader.hpp"
 #include "application/reception.hpp"
+#include "domain/packet_id.hpp"
 
 namespace qvn::application {
 
@@ -64,7 +65,7 @@ private:
     std::vector<std::uint8_t> staged_;
     ProgrammeMap map_;
     std::vector<ComponentEntry> selected_;
-    std::bitset<8192> passing_;
+    std::bitset<domain::PacketId::limit> passing_;
     std::optional<std::uint16_t> map_pid_;
     std::optional<std::uint16_t> clock_pid_;
     bool map_known_ = false;

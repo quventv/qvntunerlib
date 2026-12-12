@@ -101,10 +101,11 @@ ScanUseCase::GroupOutcome ScanUseCase::scan_group(Tuner& tuner, const CarrierDis
 {
     GroupOutcome outcome;
     MultiplexKeyReader reader;
+    const auto stopped = [&stop] { return stop && stop(); };
     for (const auto& candidate : group.candidates()) {
-        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        if (stopped()) { outcome.halted = TunerError::cancelled; break; }
         const auto locked = tune(tuner, *candidate, stop, observer);
-        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        if (stopped()) { outcome.halted = TunerError::cancelled; break; }
         if (!locked) {
             if (locked.error() == TunerError::cancelled) { outcome.halted = TunerError::cancelled; break; }
             outcome.issue = ScanIssue{reader.read(*candidate), locked.error()};
@@ -112,7 +113,7 @@ ScanUseCase::GroupOutcome ScanUseCase::scan_group(Tuner& tuner, const CarrierDis
             continue;
         }
         auto services = tuner.read_services();
-        if (stop && stop()) { outcome.halted = TunerError::cancelled; break; }
+        if (stopped()) { outcome.halted = TunerError::cancelled; break; }
         if (!services && (services.error() == TunerError::cancelled || services.error() == TunerError::gone)) {
             outcome.halted = services.error();
             if (*outcome.halted == TunerError::gone) { outcome.issue = ScanIssue{reader.read(*candidate), *outcome.halted}; }
@@ -144,8 +145,9 @@ ScanReport ScanUseCase::scan_groups(Tuner& tuner, std::vector<CarrierAlternative
     const auto* discovery = dynamic_cast<const CarrierDiscovery*>(&tuner);
     auto known = known_carriers(groups, checkpoint);
     std::optional<TunerError> halted;
+    const auto stopped = [&stop] { return stop && stop(); };
     while (checkpoint.next_group < groups.size()) {
-        if (stop && stop()) { halted = TunerError::cancelled; break; }
+        if (stopped()) { halted = TunerError::cancelled; break; }
         auto outcome = scan_group(tuner, discovery, groups[checkpoint.next_group], checkpoint, known, stop, observer);
         halted = outcome.halted;
         if (halted) {

@@ -11,15 +11,6 @@
 
 namespace qvn::application {
 
-namespace {
-
-/// @brief The capacity of the fan-out a refresh gives its stream: nobody subscribes, as the events reach the guide through
-/// the reader the stream owns, so the fan-out holds nothing and the figure is never reached.
-constexpr std::size_t no_reader_capacity = 0;
-
-
-} // namespace
-
 GuideRefreshJob::GuideRefreshJob(const CarrierSource& carriers, GuideTunerSource& tuners, ReceptionFactory& reception, const GuideStore& store,
     Diagnostics& diagnostics, const SteadyClock& clock)
     : GuideRefreshJob(carriers, tuners, reception, store, diagnostics, clock, Timing{})
@@ -135,7 +126,7 @@ std::expected<std::unique_ptr<GuideTunerLease>, GuideRefreshJob::NoTuner> GuideR
 GuideRefreshJob::Visit GuideRefreshJob::read(const std::stop_token& stop, const domain::Multiplex& carrier, const GuideTunerLease& lease)
 {
     try {
-        PacketFanOut packets(no_reader_capacity);
+        PacketFanOut packets(PacketFanOut::no_reader_capacity);
         const auto stream = reception_.stream(lease.tuner(), packets);
         if (const auto started = stream->start(carrier); !started) {
             diagnostics_.debug("guide.refresh_lock", "A carrier did not lock: {}.", code_of(started.error()));

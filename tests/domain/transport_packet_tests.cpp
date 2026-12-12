@@ -140,3 +140,28 @@ TEST_CASE("A reserved adaptation control has neither a field nor a payload", "[d
     CHECK_FALSE(header.has_payload());
     CHECK_FALSE(header.payload_offset(packet).has_value());
 }
+
+TEST_CASE("A discontinuity is announced only by the flag of an adaptation field that has a flags byte", "[domain][transport]")
+{
+    auto packet = packet_of(0, 0, 0x30);
+    packet[4] = 7;
+    packet[5] = 0x80;
+    CHECK(TransportPacketHeader::parse(packet)->announces_discontinuity(packet));
+
+    packet[5] = 0x7F;
+    CHECK_FALSE(TransportPacketHeader::parse(packet)->announces_discontinuity(packet));
+
+    packet[4] = 0;
+    packet[5] = 0x80;
+    CHECK_FALSE(TransportPacketHeader::parse(packet)->announces_discontinuity(packet));
+
+    auto payload_only = packet_of(0, 0, 0x10);
+    payload_only[4] = 7;
+    payload_only[5] = 0x80;
+    CHECK_FALSE(TransportPacketHeader::parse(payload_only)->announces_discontinuity(payload_only));
+
+    auto field_only = packet_of(0, 0, 0x20);
+    field_only[4] = 183;
+    field_only[5] = 0x80;
+    CHECK(TransportPacketHeader::parse(field_only)->announces_discontinuity(field_only));
+}

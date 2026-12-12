@@ -238,3 +238,19 @@ TEST_CASE("An event with no details is written as before", "[application][guide]
     CHECK(count(guide, "<rating ") == 0);
     CHECK_THAT(guide, ContainsSubstring("<title>T</title>\n    <desc>D</desc>\n  </programme>"));
 }
+
+TEST_CASE("A guide of channels alone lists each service once and equals the guide of no events", "[application][guide]")
+{
+    const std::vector<GuideChannel> channels{{8572, 203, ServiceId(1551), 1, "Uno <HD>"}, {8572, 203, ServiceId(1552), 2, "Due"},
+        {8572, 203, ServiceId(1551), 9, "Uno again"}};
+
+    const auto document = GuideAssembler().channels_only(channels);
+
+    CHECK(document == GuideAssembler().assemble({}, channels).value());
+    CHECK(count(document, "<channel id=") == 2);
+    CHECK_THAT(document, ContainsSubstring("<channel id=\"1\">\n    <display-name>Uno &lt;HD&gt;</display-name>"));
+    CHECK_FALSE(document.contains("Uno again"));
+    CHECK(count(document, "<programme") == 0);
+    CHECK(document.ends_with("</tv>\n"));
+    CHECK(GuideAssembler().channels_only({}).ends_with("<tv generator-info-name=\"qvntuner\">\n</tv>\n"));
+}

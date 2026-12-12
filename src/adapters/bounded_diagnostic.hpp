@@ -7,6 +7,8 @@
 #include <mutex>
 #include <string_view>
 
+#include "application/utf8_prefix.hpp"
+
 namespace qvn::adapters {
 
 /// @brief Locks nothing, for a diagnostic one thread owns; without a destructor it stays usable while a process exits.
@@ -30,12 +32,7 @@ public:
     void set(std::string_view text) noexcept
     {
         const std::scoped_lock lock(mutex_);
-        size_ = (std::min)(bytes_.size(), text.size());
-        if (size_ < text.size()) {
-            while (size_ != 0 && (static_cast<unsigned char>(text[size_]) & 0xc0u) == 0x80u) {
-                --size_;
-            }
-        }
+        size_ = application::Utf8Prefix(text, bytes_.size()).view().size();
         if (size_ != 0) {
             std::copy_n(text.data(), size_, bytes_.data());
         }

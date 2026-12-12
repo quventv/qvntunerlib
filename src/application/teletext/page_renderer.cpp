@@ -9,6 +9,8 @@ namespace {
 constexpr std::size_t header_text_column = 8;
 constexpr std::uint8_t space_code = 0x20;
 constexpr std::uint8_t at_sign_code = 0x2A;
+constexpr std::uint8_t mosaic_bit = 0x20;
+constexpr std::size_t triplet_bytes = 3;
 constexpr std::size_t last_row = TeletextPage::rows - 1;
 
 /// @brief The spacing attributes of EN 300 706 table 26, each with the code it is sent as.
@@ -111,7 +113,7 @@ private:
     /// @brief Gives the character of a code that is not a control.
     void show_character(std::uint8_t code, TeletextCell& cell)
     {
-        if (current_.mosaic && (code & 0x20U) != 0) {
+        if (current_.mosaic && (code & mosaic_bit) != 0) {
             cell.character = sets_.mosaic(code);
             cell.mosaic = true;
             cell.separated = current_.separated;
@@ -199,6 +201,12 @@ enum class EnhancementFlow { continues, ends };
 /// @brief The modes and addresses of a triplet of packet X/26 (EN 300 706 clause 12.3) that this decoder acts on.
 struct Triplet {
     /// @brief The first address that names a row group and not a column.
+    static constexpr unsigned address_width = 6;
+    static constexpr unsigned mode_width = 5;
+    static constexpr unsigned data_width = 7;
+    static constexpr unsigned address_mask = (1U << address_width) - 1U;
+    static constexpr unsigned mode_mask = (1U << mode_width) - 1U;
+    static constexpr unsigned data_mask = (1U << data_width) - 1U;
     static constexpr unsigned first_row_address = 40;
     /// @brief The address that belongs to no row or column, used with the modes below.
     static constexpr unsigned no_address = 63;
@@ -231,7 +239,8 @@ public:
     /// @return Whether the enhancement data goes on or ends with this triplet.
     [[nodiscard]] EnhancementFlow apply(std::uint32_t decoded)
     {
-        const Triplet triplet{decoded & 0x3FU, (decoded >> 6) & 0x1FU, static_cast<std::uint8_t>((decoded >> 11) & 0x7FU)};
+        const Triplet triplet{decoded & Triplet::address_mask, (decoded >> Triplet::address_width) & Triplet::mode_mask,
+            static_cast<std::uint8_t>((decoded >> (Triplet::address_width + Triplet::mode_width)) & Triplet::data_mask)};
         if (triplet.address >= Triplet::first_row_address) { return command(triplet); }
         place(triplet);
         return EnhancementFlow::continues;
@@ -350,7 +359,7 @@ void TeletextPageRenderer::enhance(const TeletextPageContent& content, TeletextP
     for (const auto& packet : content.enhancements) {
         if (!packet.has_value()) { return; }
         const TeletextRow& row = *packet;
-        for (std::size_t at = 1; at + 3 <= row.size(); at += 3) {
+        for (std::size_t at = 1; at + triplet_bytes <= row.size(); at += triplet_bytes) {
             const std::uint32_t word = row[at] | (std::uint32_t{row[at + 1]} << 8) | (std::uint32_t{row[at + 2]} << 16);
             const auto triplet = triplets_.decode(word);
             if (!triplet.has_value()) {

@@ -67,6 +67,13 @@ public:
 };
 
 /// @brief Tells whether a terrestrial width exists in a generation.
+/// The channel width a terrestrial carrier takes when the text names none.
+constexpr std::uint32_t default_bandwidth_hertz = 8'000'000;
+/// The most bytes of a carrier text.
+constexpr std::size_t longest_text = 128;
+/// The most fields of a carrier text: the kind, the frequency and up to three more.
+constexpr std::size_t most_fields = 5;
+
 bool bandwidth_supported(std::uint32_t hertz, bool second)
 {
     constexpr std::array first_generation{5'000'000u, 6'000'000u, 7'000'000u, 8'000'000u};
@@ -85,7 +92,7 @@ public:
         domain::Frequency carrier, std::span<const std::string_view> fields) const override
     {
         if (fields.size() > 4) { return std::unexpected(CarrierError::syntax); }
-        std::uint32_t bandwidth = 8'000'000;
+        std::uint32_t bandwidth = default_bandwidth_hertz;
         if (fields.size() >= 3) {
             const auto parsed = integer<std::uint32_t>(fields[2]);
             if (!parsed) { return std::unexpected(parsed.error()); }
@@ -201,16 +208,16 @@ std::string CarrierGrammar::text() const
 
 std::expected<CarrierGrammar, CarrierError> CarrierGrammar::parse(std::string_view text)
 {
-    if (text.empty() || text.size() > 128) {
+    if (text.empty() || text.size() > longest_text) {
         return std::unexpected(CarrierError::syntax);
     }
     if (text.find(':') == std::string_view::npos) {
         const auto carrier = frequency(text);
         if (!carrier) { return std::unexpected(carrier.error()); }
-        return CarrierGrammar(std::make_shared<domain::TerrestrialMultiplex>(*carrier, 8'000'000, std::nullopt));
+        return CarrierGrammar(std::make_shared<domain::TerrestrialMultiplex>(*carrier, default_bandwidth_hertz, std::nullopt));
     }
 
-    std::array<std::string_view, 5> fields{};
+    std::array<std::string_view, most_fields> fields{};
     std::size_t count = 0;
     for (;;) {
         if (count == fields.size()) { return std::unexpected(CarrierError::syntax); }

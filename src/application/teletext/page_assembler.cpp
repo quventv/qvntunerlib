@@ -13,6 +13,8 @@ constexpr std::uint8_t filler_page = 0xFF;
 constexpr std::size_t header_bytes = 8;
 constexpr unsigned basic_page_function = 0;
 constexpr unsigned odd_parity_coding = 0;
+constexpr std::uint8_t primary_designation_code = 0;
+constexpr std::uint8_t fallback_designation_code = 4;
 
 /// @brief Reads the character set designation from the first triplet of a designation packet: bits 8 to 14.
 /// @param triplet The first triplet.
@@ -140,7 +142,7 @@ void TeletextPageAssembler::page_designation(const TeletextPacket& packet, Magaz
         building.text = false;
         return;
     }
-    (read->code == 0 ? building.page_designation : building.page_designation_fallback) = designated_sets(read->triplet);
+    (read->code == primary_designation_code ? building.page_designation : building.page_designation_fallback) = designated_sets(read->triplet);
 }
 
 void TeletextPageAssembler::magazine_designation(const TeletextPacket& packet, Magazine& magazine)
@@ -151,7 +153,7 @@ void TeletextPageAssembler::magazine_designation(const TeletextPacket& packet, M
         ++assembly_.ignored_packets;
         return;
     }
-    (read->code == 0 ? magazine.designation : magazine.designation_fallback) = designated_sets(read->triplet);
+    (read->code == primary_designation_code ? magazine.designation : magazine.designation_fallback) = designated_sets(read->triplet);
 }
 
 void TeletextPageAssembler::note_orphan(const TeletextPacket& packet)
@@ -168,7 +170,7 @@ std::optional<TeletextPageAssembler::Designation> TeletextPageAssembler::read_de
         ++assembly_.unreadable_enhancements;
         return std::nullopt;
     }
-    if (*code != 0 && *code != 4) {
+    if (*code != primary_designation_code && *code != fallback_designation_code) {
         ++assembly_.ignored_packets;
         return std::nullopt;
     }

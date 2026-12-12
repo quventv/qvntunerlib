@@ -78,6 +78,9 @@ public:
         bool ended_ = false;
     };
 
+    /// @brief The capacity of a fan-out whose readers keep nothing, as one that only counts what passes.
+    static constexpr std::size_t no_reader_capacity = 0;
+
     /// @brief Makes a fan-out.
     /// @param reader_capacity The bytes a reader may leave unread before it is cut off.
     explicit PacketFanOut(std::size_t reader_capacity);

@@ -85,6 +85,11 @@ public:
     /// @return XMLTV or a time-overflow refusal. Channel IDs are their numbers.
     /// Programmes follow the other overload's rules; events without a channel are omitted.
     [[nodiscard]] std::expected<std::string, GuideAssemblyError> assemble(std::span<const GuideEvent> events, std::span<const GuideChannel> channels) const;
+
+    /// @brief Assembles a guide that lists the channels and no programme.
+    /// @param channels Output order; the first channel for each service wins.
+    /// @return XMLTV. It cannot be refused, since no event is checked.
+    [[nodiscard]] std::string channels_only(std::span<const GuideChannel> channels) const;
 };
 
 } // namespace qvn::application
