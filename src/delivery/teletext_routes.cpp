@@ -254,13 +254,19 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
 {
     const auto match = request.matches[3].matched ? application::teletext::TeletextPageMatch::exact : application::teletext::TeletextPageMatch::latest;
     const std::optional<std::uint16_t> subcode = match == application::teletext::TeletextPageMatch::exact ? application::HexText(request.matches[3].str()).as<std::uint16_t>() : std::optional<std::uint16_t>(0);
-    const auto wanted = subcode.has_value() ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
-    if (!wanted.has_value()) { return refuse_page(response); }
+    const auto wanted = subcode.has_value() && *subcode <= application::teletext::TeletextPageKey::last_subcode ? page_of(request.matches[2].str(), *subcode) : std::nullopt;
+    if (!wanted.has_value()) { return page_unknown(response); }
     const auto admitted = admit(request, response);
     if (!admitted.has_value()) { return; }
     const auto found = application::teletext::TeletextPageLookup().find(admitted->lease->cache(), *wanted, match, admitted->wait.duration(), times_.keep_alive);
-    if (!found.has_value()) { return refuse_page(response); }
+    if (!found.has_value()) { return page_unknown(response); }
     JsonReply(response).document(*rendered_.page(*found));
+}
+
+void TeletextRoutes::page_unknown(httplib::Response& response) const
+{
+    diagnostics_->debug("teletext.page_unknown", "A request for a page that is not there was refused.");
+    refuse_page(response);
 }
 
 void TeletextRoutes::events(const httplib::Request& request, httplib::Response& response) const
@@ -273,7 +279,7 @@ void TeletextRoutes::events(const httplib::Request& request, httplib::Response& 
 void TeletextRoutes::subtitles(const httplib::Request& request, httplib::Response& response) const
 {
     const auto wanted = page_of(request.matches[2].str(), 0);
-    if (!wanted.has_value()) { return refuse_page(response); }
+    if (!wanted.has_value()) { return page_unknown(response); }
     open_stream(request, response, [this, wanted](const application::teletext::TeletextPageCache& cache) {
         return std::make_unique<TeletextSubtitleFeed>(cache, wanted->magazine, wanted->page, sessions_.clock(), times_.keep_alive);
     });

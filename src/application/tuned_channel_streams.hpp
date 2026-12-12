@@ -51,7 +51,7 @@ public:
     /// @param viewer_backlog The bytes a reader may leave unread before it is cut off.
     /// @param now The clock that decides whether a claim without a reader expired. An unavailable clock refuses new claims and retires inactive ones.
     /// @param lease_grace How long a claim without a reader is kept; a test shortens it so that no case waits for a real minute.
-    /// @exception std::invalid_argument `now` is empty, or `lease_grace` is not positive.
+    /// @pre `now` is not empty and `lease_grace` is positive; a violation ends the process through the contract handler.
     TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory, RecordingLeaseIds& ids, std::size_t viewer_backlog,
         Now now = Clock::now, Clock::duration lease_grace = default_lease_grace);
 

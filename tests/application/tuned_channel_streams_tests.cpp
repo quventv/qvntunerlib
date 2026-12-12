@@ -18,6 +18,7 @@
 #include <future>
 #include "../support/eventually.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
 
 #include "allocation_counter.hpp"
@@ -1271,15 +1272,16 @@ TEST_CASE("The reaper asks again for a clock it could not read after the grace o
     CHECK(TunedChannelStreams::default_clock_retry == 1s);
 }
 
-TEST_CASE("An opener with no clock or a lease grace that is not positive is refused", "[application][recordings]")
+TEST_CASE("An opener with no clock or a lease grace that is not positive is a violated precondition", "[application][recordings][precondition]")
 {
+    const qvn::testing::PreconditionTrap trap;
     Lineup lineup;
     MultiplexSharing sharing(1, 200ms);
     Tuners tuners;
     FakeFactory factory{tuners};
     SequenceIds ids;
-    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Clock::now, 0ms), std::invalid_argument);
-    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Now{}, 20ms), std::invalid_argument);
+    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Clock::now, 0ms), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(TunedChannelStreams(lineup, sharing, factory, ids, 1024, TunedChannelStreams::Now{}, 20ms), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("A retired opener tells no observer, expires nothing by itself and may be retired again", "[application][recordings][reaper]")

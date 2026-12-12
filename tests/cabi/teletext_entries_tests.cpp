@@ -202,7 +202,7 @@ TEST_CASE("An index lists its pages with the sub-codes of each and refuses what 
     REQUIRE(qvn_teletext_index_subcode(&index, 0, 2, &subcode) == QVN_STATUS_OK);
     CHECK(subcode == 0x3F7F);
     // A refusal leaves zero behind.
-    for (const auto [page, position] : {std::pair<std::uint64_t, std::uint64_t>{0, 3}, {1, 0}, {2, 0}}) {
+    for (const auto& [page, position] : {std::pair<std::uint64_t, std::uint64_t>{0, 3}, {1, 0}, {2, 0}}) {
         subcode = 0x1234;
         CHECK(qvn_teletext_index_subcode(&index, page, position, &subcode) == QVN_STATUS_INVALID_ARGUMENT);
         CHECK(subcode == 0);
@@ -347,4 +347,4 @@ TEST_CASE("Each colour and each flag of a cell is the constant of the header, wh
 
 // The header states the wait the library allows.
 static_assert(QVN_TELETEXT_LONGEST_WAIT_MS == qvn::application::teletext::TeletextPageLookup::longest_wait.count());
-static_assert(QVN_TELETEXT_LAST_SUBCODE == 0x3F7F);
+static_assert(QVN_TELETEXT_LAST_SUBCODE == qvn::application::teletext::TeletextPageKey::last_subcode);

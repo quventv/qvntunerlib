@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "../support/present.hpp"
@@ -316,6 +317,27 @@ TEST_CASE("A page evicted from a full cache is written at Debug and a cache that
     cache.close();
     cache.close();
     CHECK(diagnostics.count(application::DiagnosticLevel::debug, "teletext.cache") == 2);
+}
+
+TEST_CASE("A page of a magazine outside 1 to 8 or of a sub-code past the last is left out and warned of, and the edges are pages", "[teletext][cache][diagnostics]")
+{
+    testing::RecordingDiagnostics diagnostics;
+    TeletextPageCache cache(diagnostics);
+
+    for (const auto& [magazine, subcode] : {std::pair<std::uint8_t, std::uint16_t>{0, 0}, {9, 0}, {255, 0}, {1, 0x3F80}, {8, 0xFFFF}}) {
+        cache.page(page_of(magazine, 0x10, subcode));
+    }
+
+    CHECK(cache.empty());
+    CHECK(cache.sequence() == 0);
+    CHECK(cache.changes_after(0).changes.empty());
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "teletext.cache_refused") == 5);
+
+    cache.page(page_of(1, 0x10, 0));
+    cache.page(page_of(8, 0xFE, TeletextPageKey::last_subcode));
+    CHECK(cache.sequence() == 2);
+    CHECK(cache.keys().size() == 2);
+    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "teletext.cache_refused") == 5);
 }
 
 TEST_CASE("Releasing a cache closes it and gives its pages back", "[teletext][cache]")

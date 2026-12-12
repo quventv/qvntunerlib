@@ -14,7 +14,8 @@ std::optional<TeletextPage> TeletextPageLookup::find(const TeletextPageCache& ca
     while (!found.has_value() && !cache.closed()) {
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
         if (remaining <= std::chrono::milliseconds::zero()) { break; }
-        static_cast<void>(cache.wait_for_change(sequence, std::min(remaining, patience)));
+        // No patience means the rest of the wait.
+        static_cast<void>(cache.wait_for_change(sequence, patience > std::chrono::milliseconds::zero() ? std::min(remaining, patience) : remaining));
         sequence = cache.sequence();
         found = lookup();
     }

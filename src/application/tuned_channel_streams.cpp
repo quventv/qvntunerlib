@@ -11,11 +11,26 @@
 #include <variant>
 
 #include "application/handled_exception.hpp"
+#include "domain/contract.hpp"
 
 
 namespace qvn::application {
 
 namespace {
+
+/// @brief Passes the clock of the leases on, which must exist.
+TunedChannelStreams::Now clock_required(TunedChannelStreams::Now now)
+{
+    QVN_EXPECTS(now != nullptr);
+    return now;
+}
+
+/// @brief Passes the lease grace on, which must be positive.
+TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::duration grace)
+{
+    QVN_EXPECTS(grace > TunedChannelStreams::Clock::duration::zero());
+    return grace;
+}
 
 [[nodiscard]] constexpr ChannelOpenError refusal_of(TunerError error) noexcept
 {
@@ -254,9 +269,8 @@ private:
 
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
     RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now, Clock::duration lease_grace)
-    : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(now ? std::move(now) : throw std::invalid_argument("Missing lease clock")),
-      grace_(lease_grace > Clock::duration::zero() ? lease_grace : throw std::invalid_argument("Lease grace")),
-      clock_retry_((std::min)(grace_, default_clock_retry)),
+    : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(clock_required(std::move(now))),
+      grace_(grace_positive(lease_grace)), clock_retry_((std::min)(grace_, default_clock_retry)),
       reaper_([this](const std::stop_token& stop) { reap(stop); })
 {
 }
