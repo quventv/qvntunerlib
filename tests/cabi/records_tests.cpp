@@ -310,6 +310,11 @@ TEST_CASE("A plan keeps its counts, clamps a count that does not fit and borrows
     CHECK(clamped.estimated_seconds == 0);
 }
 
+// GCC 16 wrongly reads this copied version as uninitialized.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 TEST_CASE("A logo gives its format, its media type and the bytes it borrows", "[cabi][records][logo]")
 {
     const std::array<qvntuner::LogoFormat, 3> formats{qvntuner::LogoFormat::png, qvntuner::LogoFormat::jpeg, qvntuner::LogoFormat::webp};
@@ -327,6 +332,9 @@ TEST_CASE("A logo gives its format, its media type and the bytes it borrows", "[
         CHECK(record.bytes == logo.bytes.data());
     }
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 TEST_CASE("A device says which of its identifiers it knows, and a tuner which of its places", "[cabi][records][devices]")
 {
