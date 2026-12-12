@@ -84,9 +84,14 @@ TEST_CASE("Every route the native interface document describes is mounted by a s
         const auto answer = method == "GET" ? client.Get(path) : method == "POST" ? client.Post(path, "", "application/json")
             : method == "PUT" ? client.Put(path, "", "application/octet-stream") : client.Delete(path);
         REQUIRE(answer);
-        // An unmounted route answers 404 and no body.
-        CHECK((answer->status != 404 || !answer->body.empty()));
+        // A mounted route that finds nothing names why.
+        CHECK((answer->status != 404 || answer->body.starts_with(R"({"code":")")));
     }
+    httplib::Client unmounted("127.0.0.1", server->api_port());
+    const auto missing = unmounted.Get("/api/v1/not-a-route");
+    REQUIRE(missing);
+    CHECK(missing->status == 404);
+    CHECK(missing->body.empty());
 }
 
 TEST_CASE("The routes of the line-up, the guide, the devices and the teletext are the ones the document names", "[server][composition]")
