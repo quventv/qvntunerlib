@@ -900,3 +900,168 @@ TEST_CASE("An event that cannot be placed leaves the events it would replace, an
     // The failed offer took no number.
     CHECK(queue.take()->sequence == 3);
 }
+
+TEST_CASE("An end that cannot be queued leaves the queue as it was, not ended and with no number taken", "[events][queue]")
+{
+    EventQueue<Flaky, FlakyPolicy> queue(3);
+    CHECK_FALSE(queue.offer(Flaky(1)));
+    Flaky::explode = true;
+    CHECK_THROWS_AS(queue.end(), std::bad_alloc);
+    Flaky::explode = false;
+
+    CHECK_FALSE(queue.ended());
+    CHECK_FALSE(queue.offer(Flaky(2)));
+    REQUIRE(queue.end());
+    CHECK(queue.ended());
+    CHECK_FALSE(queue.end());
+    CHECK_FALSE(queue.offer(Flaky(3)));
+    const auto first = queue.take();
+    const auto second = queue.take();
+    const auto last = queue.take();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    REQUIRE(last.has_value());
+    CHECK(first->sequence == 1);
+    CHECK(second->sequence == 2);
+    // The failed end took no number.
+    CHECK(last->sequence == 3);
+    CHECK_FALSE(queue.take().has_value());
+}
+
+namespace {
+
+// Keeps the numbers of the flaky events it hears.
+class FlakyReceiver final {
+public:
+    void deliver(const Flaky& event) noexcept
+    {
+        const std::scoped_lock lock(mutex_);
+        numbers_.push_back(event.sequence);
+        changed_.notify_all();
+    }
+
+    bool wait_for_count(std::size_t count)
+    {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, 10s, [&] { return numbers_.size() >= count; });
+    }
+
+    [[nodiscard]] std::vector<std::uint64_t> numbers() const
+    {
+        const std::scoped_lock lock(mutex_);
+        return numbers_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::condition_variable changed_;
+    std::vector<std::uint64_t> numbers_;
+};
+
+} // namespace
+
+TEST_CASE("An event that no subscription can queue is an error line for each, the bus goes on, and no number is taken", "[events][bus]")
+{
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    EventBus<Flaky, FlakyPolicy, FlakyReceiver> bus(diagnostics, 4, 8);
+    const auto first_receiver = std::make_shared<FlakyReceiver>();
+    const auto second_receiver = std::make_shared<FlakyReceiver>();
+    const auto first = bus.subscribe(first_receiver, {});
+    const auto second = bus.subscribe(second_receiver, {});
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    bus.publish(Flaky(1));
+    REQUIRE(first_receiver->wait_for_count(1));
+    REQUIRE(second_receiver->wait_for_count(1));
+
+    Flaky::explode = true;
+    bus.publish(Flaky(2));
+    Flaky::explode = false;
+    CHECK(diagnostics->count(application::DiagnosticLevel::error, "events.offer_fault") == 2);
+
+    bus.publish(Flaky(3));
+    REQUIRE(first_receiver->wait_for_count(2));
+    REQUIRE(second_receiver->wait_for_count(2));
+    // The failed publish took no number.
+    CHECK(first_receiver->numbers() == std::vector<std::uint64_t>{1, 2});
+    CHECK(second_receiver->numbers() == std::vector<std::uint64_t>{1, 2});
+    CHECK(bus.subscriptions() == 2);
+}
+
+TEST_CASE("A bus closed while a subscription is full and slow delivers the count of what was lost and then the end, with numbers that agree", "[events][bus][race]")
+{
+    ProbeBus bus(quiet(), 4, 3);
+    const auto recorder = std::make_shared<Recorder>();
+    recorder->hold();
+    const auto subscription = bus.subscribe(recorder, {});
+    REQUIRE(subscription.has_value());
+    bus.publish(fact(1));
+    REQUIRE(recorder->wait_entered());
+    for (int value = 2; value <= 7; ++value) { bus.publish(fact(value)); }
+    std::atomic<bool> closing{false};
+    std::jthread closer;
+    // Frees the receiver before the closer is joined.
+    struct Release {
+        Recorder& recorder;
+        ~Release() { recorder.release(); }
+    } const release{*recorder};
+    closer = std::jthread([&] {
+        closing = true;
+        bus.close();
+    });
+    REQUIRE(qvn::testing::eventually([&] { return closing.load(); }));
+    recorder->release();
+    closer.join();
+
+    const auto events = recorder->events();
+    REQUIRE(events.size() == 5);
+    CHECK(events[0].value == 1);
+    CHECK(events[0].sequence == 1);
+    CHECK(events[1].kind == Probe::Kind::missed);
+    CHECK(events[1].lost == 4);
+    CHECK(events[1].sequence == 6);
+    // The gap between numbers is the count told.
+    CHECK(events[1].sequence - events[0].sequence - 1 == events[1].lost);
+    CHECK(events[2].value == 6);
+    CHECK(events[2].sequence == 7);
+    CHECK(events[3].value == 7);
+    CHECK(events[3].sequence == 8);
+    CHECK(events[4].kind == Probe::Kind::ended);
+    CHECK(events[4].sequence == 9);
+}
+
+TEST_CASE("Subscriptions made and cancelled by many threads at once never exceed the limit and each gives its place back", "[events][bus][race]")
+{
+    constexpr std::size_t limit = 4;
+    constexpr int workers = 6;
+    constexpr int rounds = 100;
+    ProbeBus bus(quiet(), limit, 8);
+    std::atomic<int> admitted{0};
+    std::atomic<int> refused{0};
+    std::atomic<int> above{0};
+    {
+        std::vector<std::jthread> threads;
+        for (int worker = 0; worker < workers; ++worker) {
+            threads.emplace_back([&] {
+                for (int round = 0; round < rounds; ++round) {
+                    const auto made = bus.subscribe(std::make_shared<Recorder>(), {});
+                    if (!made) {
+                        ++refused;
+                        continue;
+                    }
+                    ++admitted;
+                    bus.publish(fact(round));
+                    if (bus.subscriptions() > limit) { ++above; }
+                    if (round % 2 == 0) { (*made)->cancel(); }
+                }
+            });
+        }
+    }
+
+    CHECK(above.load() == 0);
+    CHECK(admitted.load() + refused.load() == workers * rounds);
+    CHECK(admitted.load() > 0);
+    CHECK(bus.subscriptions() == 0);
+    // A place is free again.
+    CHECK(bus.subscribe(std::make_shared<Recorder>(), {}).has_value());
+}

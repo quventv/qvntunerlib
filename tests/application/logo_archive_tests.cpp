@@ -98,7 +98,8 @@ public:
     std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner_.list(); }
     std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& service, LogoKind kind) const override
     {
-        if (armed_ && service == gated_) {
+        // Only the first read waits.
+        if (service == gated_ && armed_.exchange(false)) {
             entered_.set_value();
             static_cast<void>(released_.wait_for(std::chrono::seconds(10)));
         }
@@ -309,7 +310,9 @@ TEST_CASE("A file that vanished under the archive is dropped from it and the sto
     flaky->vanished = false;
     flaky->read_fails = true;
     CHECK(archive.get(service(2)).error() == LogoError::storage);
-    // The archive keeps what it knows when the storage fails.
+    // Never read, it has no version while reads fail.
+    CHECK_FALSE(archive.info(service(2)).has_value());
+    flaky->read_fails = false;
     CHECK(archive.info(service(2)).has_value());
     CHECK(archive.remove(service(2)).has_value());
 }
@@ -531,6 +534,116 @@ TEST_CASE("The version is that of the image the storage holds when it is first a
     CHECK(grown->info.size == 60);
     CHECK(grown->info.version == version_longer);
     CHECK(archive.info(service(1))->version == version_longer);
+}
+
+TEST_CASE("A logo replaced behind the archive by an image of the same size gets the version of the new image at the next read, and a Debug line says so", "[logo]")
+{
+    auto storage = std::make_unique<CountingStorage>();
+    auto* counting = storage.get();
+    const auto before = png(40);
+    auto after = before;
+    after.back() ^= std::byte{0x01};
+    REQUIRE(counting->inner.write(service(1), LogoKind::png, before).has_value());
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::debug);
+    application::LogoArchive archive(std::move(storage), diagnostics);
+    application::LogoArchive scratch(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
+    const auto version_before = scratch.set(service(1), before)->version;
+    const auto version_after = scratch.set(service(1), after)->version;
+    REQUIRE(version_before != version_after);
+    REQUIRE(archive.get(service(1))->info.version == version_before);
+
+    REQUIRE(counting->inner.write(service(1), LogoKind::png, after).has_value());
+    const auto read = archive.get(service(1));
+
+    REQUIRE(read.has_value());
+    CHECK(read->bytes == after);
+    CHECK(read->info.version == version_after);
+    CHECK(archive.info(service(1))->version == version_after);
+    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "logo.version_retaken") == 1);
+}
+
+TEST_CASE("A read made while the logo is replaced by an image of the same size never gives the version of one image with the bytes of the other", "[logo][concurrency]")
+{
+    const auto first = png(100);
+    auto second = first;
+    second.back() ^= std::byte{0x01};
+    application::LogoArchive scratch(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
+    const auto version_first = scratch.set(service(1), first)->version;
+    const auto version_second = scratch.set(service(1), second)->version;
+    REQUIRE(version_first != version_second);
+    application::LogoArchive archive(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
+    REQUIRE(archive.set(service(1), first).has_value());
+    std::atomic<bool> stop{false};
+    std::atomic<int> torn{0};
+    std::atomic<int> reads{0};
+
+    {
+        std::vector<std::jthread> threads;
+        for (int reader = 0; reader < 3; ++reader) {
+            threads.emplace_back([&] {
+                while (!stop) {
+                    const auto held = archive.get(service(1));
+                    if (!held) { ++torn; continue; }
+                    const auto& expected = held->bytes == first ? version_first : version_second;
+                    if (held->info.version != expected || (held->bytes != first && held->bytes != second)) { ++torn; }
+                    ++reads;
+                }
+            });
+        }
+        threads.emplace_back([&] {
+            while (reads.load() < 10) { std::this_thread::yield(); }
+            for (int round = 0; round < 400; ++round) {
+                if (!archive.set(service(1), round % 2 == 0 ? second : first)) { ++torn; }
+            }
+            stop = true;
+        });
+    }
+
+    CHECK(reads >= 10);
+    CHECK(torn == 0);
+}
+
+TEST_CASE("A read that meets the replacement of its logo by another format finds the new logo, not an absence", "[logo][concurrency]")
+{
+    auto storage = std::make_unique<GatedStorage>(service(1));
+    auto* gated = storage.get();
+    const auto first = png(40);
+    REQUIRE(gated->inner_.write(service(1), LogoKind::png, first).has_value());
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    auto entered = gated->arm();
+    auto slow = std::async(std::launch::async, [&] { return archive.get(service(1)); });
+    REQUIRE(entered.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+
+    const auto second = jpeg(60);
+    REQUIRE(archive.set(service(1), second).has_value());
+    gated->let_go();
+    const auto read = slow.get();
+
+    REQUIRE(read.has_value());
+    CHECK(read->info.kind == LogoKind::jpeg);
+    CHECK(read->bytes == second);
+    CHECK(archive.info(service(1))->kind == LogoKind::jpeg);
+}
+
+TEST_CASE("A read of a logo that was removed while its image was read is an absence and leaves no holding", "[logo][concurrency]")
+{
+    auto storage = std::make_unique<GatedStorage>(service(1));
+    auto* gated = storage.get();
+    const auto first = png(40);
+    REQUIRE(gated->inner_.write(service(1), LogoKind::png, first).has_value());
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    auto entered = gated->arm();
+    auto slow = std::async(std::launch::async, [&] { return archive.get(service(1)); });
+    REQUIRE(entered.wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+
+    REQUIRE(archive.remove(service(1)).has_value());
+    gated->let_go();
+    const auto read = slow.get();
+
+    REQUIRE_FALSE(read.has_value());
+    CHECK(read.error() == LogoError::absent);
+    CHECK_FALSE(archive.info(service(1)).has_value());
 }
 
 TEST_CASE("A storage that fails again and again is warned of five times a minute, and the rest are held back", "[logo][logging]")

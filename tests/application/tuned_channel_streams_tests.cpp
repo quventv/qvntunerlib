@@ -1152,6 +1152,52 @@ TEST_CASE("Retiring the opener waits for a call of the observer that is already 
     CHECK(observer.finished.load());
 }
 
+namespace {
+
+// Counts the leases it hears expire.
+class ExpiryCounter final : public StreamObserver {
+public:
+    void lease_taken(const RecordingLease&) noexcept override {}
+    void lease_released(const RecordingLease&) noexcept override {}
+    void lease_expired(const RecordingLease&) noexcept override { ++expired; }
+    void reception_started(std::size_t) noexcept override {}
+    void reception_failed(std::size_t, TunerError) noexcept override {}
+
+    std::atomic<int> expired{0};
+};
+
+} // namespace
+
+TEST_CASE("A lease clock that fails at the deadline is read again by the reaper, which expires the lease once it answers", "[application][recordings][reaper][race]")
+{
+    std::atomic<long> milliseconds{0};
+    std::atomic<bool> failed{false};
+    std::atomic<int> failures{0};
+    Rig rig(1, 1024, [&] {
+        const auto value = milliseconds.load();
+        if (failed.load()) {
+            ++failures;
+            throw std::runtime_error("Clock unavailable");
+        }
+        return TunedChannelStreams::Clock::time_point(std::chrono::milliseconds(value));
+    }, 20ms);
+    ExpiryCounter observer;
+    rig.streams.observe(observer);
+    REQUIRE(rig.streams.take(1).has_value());
+
+    failed = true;
+    milliseconds = 10'000;
+    REQUIRE(qvn::testing::eventually([&] { return failures.load() >= 3; }));
+    CHECK(observer.expired.load() == 0);
+    failed = false;
+
+    CHECK(qvn::testing::eventually([&] { return observer.expired.load() == 1; }));
+    CHECK(rig.streams.list().empty());
+    CHECK(rig.sharing.reserve().has_value());
+    // The observer goes out of scope before the opener does.
+    rig.streams.retire();
+}
+
 TEST_CASE("An opener with no clock or a lease grace that is not positive is refused", "[application][recordings]")
 {
     Lineup lineup;

@@ -1,9 +1,12 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <functional>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -25,6 +28,7 @@ namespace {
 struct Scene {
     ActivitySnapshot read(qvn::session::ActivityDepth depth)
     {
+        if (during_read) { during_read(); }
         const bool with_devices = depth == qvn::session::ActivityDepth::with_devices;
         const std::scoped_lock lock(mutex);
         ++reads;
@@ -52,6 +56,8 @@ struct Scene {
     std::size_t published_count() const { const std::scoped_lock lock(mutex); return published.size(); }
     void set(const std::function<void(ActivitySnapshot&)>& change) { const std::scoped_lock lock(mutex); change(current); }
 
+    // Runs first in a reading; set before the watcher starts.
+    std::function<void()> during_read;
     mutable std::mutex mutex;
     ActivitySnapshot current;
     std::vector<EventBody> published;
@@ -237,4 +243,101 @@ TEST_CASE("A watcher whose period never ends reads once for each wake while some
     REQUIRE(qvn::testing::eventually([&] { return watcher->readings() == 3; }));
     CHECK(watcher->readings() == scene.read_count());
     CHECK(scene.published_count() == 0);
+}
+
+namespace {
+
+// Holds a reading until the case lets it go.
+struct Gate {
+    std::latch opened{1};
+    std::atomic<bool> released{false};
+
+    void release()
+    {
+        if (!released.exchange(true)) { opened.count_down(); }
+    }
+};
+
+// Frees the gate before the watcher is joined.
+struct Releaser {
+    Gate& gate;
+    ~Releaser() { gate.release(); }
+};
+
+} // namespace
+
+TEST_CASE("A wake that arrives while the session is being read is not lost, though the period never ends", "[activity][watcher][wake][race]")
+{
+    Scene scene;
+    scene.subscribers = 1;
+    Gate gate;
+    std::latch inside{1};
+    std::atomic<bool> first{true};
+    scene.during_read = [&] {
+        if (first.exchange(false)) {
+            inside.count_down();
+            gate.opened.wait();
+        }
+    };
+    const auto watcher = watch(scene, ActivityTiming{std::chrono::hours(1), 3});
+    const Releaser releaser{gate};
+    REQUIRE(qvn::testing::eventually([&] { return inside.try_wait(); }));
+
+    watcher->wake();
+    gate.release();
+
+    CHECK(qvn::testing::eventually([&] { return watcher->readings() == 2; }));
+    CHECK(scene.published_count() == 0);
+}
+
+TEST_CASE("Destroying the watcher while the session is being read waits for the reading to return", "[activity][watcher][race]")
+{
+    Scene scene;
+    scene.subscribers = 1;
+    Gate gate;
+    std::latch inside{1};
+    std::atomic<bool> first{true};
+    std::atomic<bool> returned{false};
+    scene.during_read = [&] {
+        if (first.exchange(false)) {
+            inside.count_down();
+            gate.opened.wait();
+            returned = true;
+        }
+    };
+    auto watcher = watch(scene, ActivityTiming{std::chrono::hours(1), 3});
+    std::atomic<bool> read_had_returned{false};
+    std::atomic<bool> destroying_started{false};
+    std::jthread destroying;
+    const Releaser releaser{gate};
+    REQUIRE(qvn::testing::eventually([&] { return inside.try_wait(); }));
+
+    destroying = std::jthread([&] {
+        destroying_started = true;
+        watcher.reset();
+        read_had_returned = returned.load();
+    });
+    REQUIRE(qvn::testing::eventually([&] { return destroying_started.load(); }));
+    gate.release();
+    destroying.join();
+
+    CHECK(read_had_returned.load());
+    CHECK(watcher == nullptr);
+}
+
+TEST_CASE("A first reading that fails leaves no baseline, so the first one that works publishes nothing and the next change is published", "[activity][watcher]")
+{
+    Scene scene;
+    scene.subscribers = 1;
+    scene.throw_next = true;
+    scene.set([](ActivitySnapshot& snapshot) { snapshot.channels = 5; });
+    const auto watcher = watch(scene);
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 4; }));
+    CHECK(scene.published_count() == 0);
+
+    scene.set([](ActivitySnapshot& snapshot) { snapshot.channels = 6; });
+    REQUIRE(qvn::testing::eventually([&] { return scene.published_count() == 1; }));
+    const std::scoped_lock lock(scene.mutex);
+    REQUIRE(std::holds_alternative<LineupEvent>(scene.published.front()));
+    CHECK(std::get<LineupEvent>(scene.published.front()).channels == 6);
 }

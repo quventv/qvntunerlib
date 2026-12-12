@@ -595,6 +595,9 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
         if (earliest && now) {
             const auto wait = *earliest <= *now ? Clock::duration::zero() : (std::min)(*earliest, expires_after(*now)) - *now;
             changed_.wait_for(lock, stop, wait, changed);
+        } else if (earliest) {
+            // The clock failed: read it again after a grace.
+            changed_.wait_for(lock, stop, grace_, changed);
         } else {
             changed_.wait(lock, stop, changed);
         }

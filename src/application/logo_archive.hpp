@@ -235,6 +235,9 @@ public:
     /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
     static constexpr unsigned warnings_per_minute = 5;
 
+    /// @brief The most times a read asks again because the logo was replaced while its image was read.
+    static constexpr unsigned most_reads = 3;
+
     /// @brief Opens the archive over a storage and lists what it holds.
     /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; no
     /// image it lists is read here.
@@ -282,7 +285,14 @@ private:
     /// @brief Drops a holding the storage no longer has, unless the service now holds something else.
     /// @param service The service.
     /// @param seen The holding that was found missing.
-    void drop(const domain::ServiceIdentity& service, const Held& seen) const;
+    /// @return True when the holding was dropped; false when the service holds another one now, or none.
+    bool drop(const domain::ServiceIdentity& service, const Held& seen) const;
+
+    /// @brief Reads the image of a holding, and takes its version again when the image is not the one the holding was versioned from.
+    /// @param service The service.
+    /// @param seen The holding the question was made on.
+    /// @return The logo or the refusal; nothing when the holding was replaced while the image was read, which asks again.
+    [[nodiscard]] std::optional<std::expected<StoredLogo, LogoError>> read_held(const domain::ServiceIdentity& service, Held seen) const;
 
     /// @brief Writes a warning unless the archive already wrote `warnings_per_minute` of them in the minute, and says how many it held back.
     /// @param site The constant that names where the line arose.
