@@ -19,6 +19,7 @@
 #include "application/signal_board.hpp"
 #include "../support/eventually.hpp"
 #include "refusal.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -910,8 +911,9 @@ TEST_CASE("A null plan or a plan without a group is refused before anything star
 {
     Fixture fixture;
 
-    CHECK_THROWS_AS(fixture.job.start(nullptr), std::invalid_argument);
-    CHECK_THROWS_AS(fixture.job.start(explicit_plan({})), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(fixture.job.start(nullptr), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(fixture.job.start(explicit_plan({})), qvn::testing::PreconditionViolation);
     CHECK_FALSE(fixture.job.status().running);
     CHECK(fixture.job.status().generation == 0);
     CHECK(fixture.script.tunes == 0);

@@ -26,7 +26,7 @@ public:
     /// @param pid The PID, 13 bits.
     /// @param sink Takes the packets; it must outlive the reader.
     /// @param stats Counts what was read; it must outlive the reader.
-    /// @exception std::invalid_argument The PID does not fit 13 bits.
+    /// @details Precondition: the PID fits 13 bits.
     TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink, TeletextReadStats& stats);
 
     /// @brief Takes in one transport packet.

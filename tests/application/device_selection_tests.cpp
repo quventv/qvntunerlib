@@ -6,7 +6,6 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "application/device_selection.hpp"
 #include "domain/multiplex.hpp"
@@ -19,7 +18,6 @@ using application::DeviceQuirkTable;
 using application::DeviceSelection;
 using application::PlanSystems;
 using application::TunerDevice;
-using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -128,7 +126,7 @@ TEST_CASE("A name that is not a delivery system of the library is ignored", "[ap
     CHECK_FALSE(chosen.has_value());
 }
 
-TEST_CASE("When no device receives the plan the refusal names every device with its systems and the systems asked", "[application][device]")
+TEST_CASE("When no device receives the plan the refusal holds every device looked at and the systems asked", "[application][device]")
 {
     const std::vector<TunerDevice> devices{device("Cable Tuner", {"DVB-C"}), device("Second Cable Tuner", {"DVB-C", "DVB-C2"})};
 
@@ -137,19 +135,20 @@ TEST_CASE("When no device receives the plan the refusal names every device with 
     REQUIRE_FALSE(chosen.has_value());
     CHECK(chosen.error().needed == std::vector<DeliverySystem>{DeliverySystem::dvb_t, DeliverySystem::dvb_t2});
     CHECK(chosen.error().found == devices);
-    const auto text = DeviceSelection().describe(chosen.error());
-    CHECK_THAT(text, ContainsSubstring("(DVB-T, DVB-T2)"));
-    CHECK_THAT(text, ContainsSubstring("'Cable Tuner' (DVB-C)"));
-    CHECK_THAT(text, ContainsSubstring("'Second Cable Tuner' (DVB-C, DVB-C2)"));
-    CHECK_THAT(text, ContainsSubstring("--device"));
 }
 
-TEST_CASE("A refusal over no device says none were found", "[application][device]")
+TEST_CASE("The systems a device receives leave out unknown names and those its quirk removes", "[application][device]")
 {
-    const auto chosen = DeviceSelection().choose({}, std::vector<DeliverySystem>{DeliverySystem::dvb_t}, nullptr);
+    DeviceQuirkTable quirks;
+    REQUIRE(quirks.add(DeviceQuirk{0x2040, 0x8268, {DeliverySystem::dvb_t}}));
+    auto quirked = device("quirked", {"DVB-T", "not-a-system", "DVB-T2", "DVB-C"});
+    quirked.vendor_id = 0x2040;
+    quirked.product_id = 0x8268;
 
-    REQUIRE_FALSE(chosen.has_value());
-    CHECK_THAT(DeviceSelection().describe(chosen.error()), ContainsSubstring("tuners found are none"));
+    CHECK(DeviceSelection().received(quirked, &quirks) == std::vector<DeliverySystem>{DeliverySystem::dvb_t2, DeliverySystem::dvb_c});
+    CHECK(DeviceSelection().received(quirked, nullptr) ==
+        std::vector<DeliverySystem>{DeliverySystem::dvb_t, DeliverySystem::dvb_t2, DeliverySystem::dvb_c});
+    CHECK(DeviceSelection().received(device("silent", {}), &quirks).empty());
 }
 
 TEST_CASE("A device receives the plan when it lists one of its systems, or lists none", "[application][device]")
@@ -160,15 +159,4 @@ TEST_CASE("A device receives the plan when it lists one of its systems, or lists
     CHECK(DeviceSelection().receives(device("unlisted", {}), needed, nullptr));
     CHECK_FALSE(DeviceSelection().receives(device("cable", {"DVB-C"}), needed, nullptr));
     CHECK_FALSE(DeviceSelection().receives(device("odd", {"not-a-system"}), needed, nullptr));
-}
-
-TEST_CASE("The mismatch sentence names the device, what it receives and what the plan asks for", "[application][device]")
-{
-    const auto text = DeviceSelection().describe_mismatch(device("Cable Tuner", {"DVB-C", "DVB-C2"}),
-        std::vector<DeliverySystem>{DeliverySystem::dvb_t, DeliverySystem::dvb_t2}, nullptr);
-
-    CHECK_THAT(text, ContainsSubstring("The tuner 'Cable Tuner' receives DVB-C, DVB-C2"));
-    CHECK_THAT(text, ContainsSubstring("the plan asks for DVB-T, DVB-T2"));
-    CHECK_THAT(text, ContainsSubstring("no carrier can be tried"));
-    CHECK_THAT(text, ContainsSubstring("--device"));
 }

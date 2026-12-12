@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "domain/multiplex.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application {
 
@@ -16,19 +17,15 @@ namespace qvn::application {
 class CarrierAlternatives final {
 public:
     /// @brief Initializes a group with a first candidate and any fallback candidates.
-    /// @exception std::invalid_argument Any candidate is null or names a different frequency.
+    /// @details Precondition: no candidate is null and all name one frequency.
     explicit CarrierAlternatives(std::shared_ptr<const domain::Multiplex> first,
         std::vector<std::shared_ptr<const domain::Multiplex>> rest = {})
         : candidates_{std::move(first)}
     {
         candidates_.insert(candidates_.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
-        if (std::ranges::any_of(candidates_, [](const auto& each) { return !each; })) {
-            throw std::invalid_argument("Carrier candidate is null");
-        }
+        QVN_EXPECTS(std::ranges::none_of(candidates_, [](const auto& each) { return !each; }));
         const auto frequency = candidates_.front()->frequency();
-        if (std::ranges::any_of(candidates_, [frequency](const auto& each) { return each->frequency() != frequency; })) {
-            throw std::invalid_argument("Carrier alternatives have different frequencies");
-        }
+        QVN_EXPECTS(std::ranges::all_of(candidates_, [frequency](const auto& each) { return each->frequency() == frequency; }));
     }
 
     /// @brief Gets the candidates, in the order of tuning preference.

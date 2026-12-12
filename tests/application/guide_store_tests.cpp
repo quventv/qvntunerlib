@@ -336,6 +336,31 @@ TEST_CASE("A store visits each event once, and a source that only lists its even
     CHECK(seen == std::vector<std::uint16_t>{7, 8});
 }
 
+TEST_CASE("A visitor of the store may call back into it, and reads what the store held when the visit began", "[application][guide][store]")
+{
+    qvn::testing::RecordingTelemetry telemetry;
+    GuideStore store(8, telemetry);
+    REQUIRE(store.put(event(1, 7, noon, 1h, "first"), noon) == GuidePutResult::stored);
+    REQUIRE(store.put(event(1, 8, noon + 1h, 1h, "second"), noon) == GuidePutResult::stored);
+    std::vector<std::string> titles;
+
+    store.visit([&](const GuideEvent& each) {
+        static_cast<void>(store.put(event(1, 8, noon + 1h, 1h, "replaced"), noon));
+        static_cast<void>(store.put(event(1, 9, noon + 2h, 1h, "added"), noon));
+        titles.push_back(each.title);
+    });
+
+    CHECK(titles == std::vector<std::string>{"first", "second"});
+    CHECK(store.size() == 3);
+
+    titles.clear();
+    store.visit_service({8572, 203, ServiceId(1)}, [&](const GuideEvent& each) {
+        static_cast<void>(store.put(event(1, 10, noon + 3h, 1h, "later"), noon));
+        titles.push_back(each.title + " of " + std::to_string(store.size()));
+    });
+
+    CHECK(titles == std::vector<std::string>{"first of 4", "replaced of 4", "added of 4"});
+}
 TEST_CASE("The channels on the air read from a store are those read from a copy of its events", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;

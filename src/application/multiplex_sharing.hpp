@@ -18,6 +18,7 @@
 #include "application/multiplex_key.hpp"
 #include "application/requester.hpp"
 #include "domain/plp.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application {
 
@@ -112,10 +113,10 @@ public:
 
     /// @brief Gets the tuner the share is on.
     /// @return The zero-based index of the tuner.
-    /// @exception std::logic_error The lease was moved or released.
+    /// @details Precondition: the lease was neither moved nor released.
     [[nodiscard]] std::size_t tuner() const
     {
-        if (!share_) { throw std::logic_error("Lease has no tuner"); }
+        QVN_EXPECTS(share_ != nullptr);
         return share_->tuner;
     }
 

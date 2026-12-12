@@ -12,6 +12,7 @@
 #include "domain/letter_code.hpp"
 #include "domain/packet_id.hpp"
 #include "domain/teletext_page.hpp"
+#include "domain/visitation.hpp"
 
 namespace qvn::domain {
 
@@ -110,73 +111,22 @@ inline constexpr std::array every_teletext_purpose{TeletextPurpose::initial, Tel
     TeletextPurpose::schedule, TeletextPurpose::hearing_impaired_subtitles};
 static_assert(every_teletext_purpose.size() == static_cast<std::size_t>(TeletextPurpose::hearing_impaired_subtitles) + 1);
 
+/// @brief The kinds of component, one per kind of stream.
+using ServiceComponentKinds = KindList<VideoComponent, AudioComponent, SubtitleComponent, TeletextComponent, DataComponent>;
+
 /// @brief Answers one question about a component, once per kind of stream.
 /// @tparam Result The type of the answer: a value, never `void` or a reference.
 template <std::movable Result>
-class ServiceComponentVisitor {
-public:
-    virtual ~ServiceComponentVisitor() = default;
-
-    /// @brief Answers for a video component.
-    /// @param component The component.
-    /// @return The answer.
-    virtual Result visit(const VideoComponent& component) = 0;
-
-    /// @brief Answers for an audio component.
-    /// @param component The component.
-    /// @return The answer.
-    virtual Result visit(const AudioComponent& component) = 0;
-
-    /// @brief Answers for a subtitle component.
-    /// @param component The component.
-    /// @return The answer.
-    virtual Result visit(const SubtitleComponent& component) = 0;
-
-    /// @brief Answers for a teletext component.
-    /// @param component The component.
-    /// @return The answer.
-    virtual Result visit(const TeletextComponent& component) = 0;
-
-    /// @brief Answers for a component that is none of the above.
-    /// @param component The component.
-    /// @return The answer.
-    virtual Result visit(const DataComponent& component) = 0;
-};
+using ServiceComponentVisitor = Visitor<Result, ServiceComponentKinds>;
 
 /// @brief Represents one elementary stream of a service as its programme map announces it.
-class ServiceComponent {
+class ServiceComponent : public Visitable<ServiceComponentKinds> {
 public:
-    virtual ~ServiceComponent() = default;
-
     /// @brief Gets the packet identifier the stream travels on.
     /// @return The identifier, below 0x2000.
     [[nodiscard]] std::uint16_t pid() const noexcept { return pid_.value(); }
 
-    /// @brief Hands the component to the visitor's member for its kind.
-    /// @tparam Result The type of the answer.
-    /// @param visitor The visitor.
-    /// @return The visitor's answer.
-    /// @exception std::logic_error A component implementation did not dispatch.
-    template <std::movable Result>
-    [[nodiscard]] Result accept(ServiceComponentVisitor<Result>& visitor) const
-    {
-        const Dispatch<Result> dispatch{visitor};
-        dispatch_to(dispatch);
-        if (!dispatch.result) { throw std::logic_error("Service component visitor was not dispatched"); }
-        return std::move(*dispatch.result);
-    }
-
 protected:
-    /// @brief Carries a typed visitor through the untyped virtual call.
-    struct DispatchBase {
-        virtual ~DispatchBase() = default;
-        virtual void on(const VideoComponent& component) const = 0;
-        virtual void on(const AudioComponent& component) const = 0;
-        virtual void on(const SubtitleComponent& component) const = 0;
-        virtual void on(const TeletextComponent& component) const = 0;
-        virtual void on(const DataComponent& component) const = 0;
-    };
-
     /// @brief Makes a component on a packet identifier.
     /// @param pid The packet identifier.
     explicit ServiceComponent(PacketId pid) noexcept : pid_(pid) {}
@@ -184,25 +134,7 @@ protected:
     ServiceComponent(const ServiceComponent&) = default;
     ServiceComponent& operator=(const ServiceComponent&) = default;
 
-    /// @brief Calls the dispatch member for the component's own kind.
-    /// @param dispatch The dispatch to call.
-    virtual void dispatch_to(const DispatchBase& dispatch) const = 0;
-
 private:
-    template <std::movable Result>
-    struct Dispatch final : DispatchBase {
-        explicit Dispatch(ServiceComponentVisitor<Result>& target) noexcept : visitor(target) {}
-
-        void on(const VideoComponent& component) const override { result.emplace(visitor.visit(component)); }
-        void on(const AudioComponent& component) const override { result.emplace(visitor.visit(component)); }
-        void on(const SubtitleComponent& component) const override { result.emplace(visitor.visit(component)); }
-        void on(const TeletextComponent& component) const override { result.emplace(visitor.visit(component)); }
-        void on(const DataComponent& component) const override { result.emplace(visitor.visit(component)); }
-
-        ServiceComponentVisitor<Result>& visitor;
-        mutable std::optional<Result> result;
-    };
-
     PacketId pid_;
 };
 

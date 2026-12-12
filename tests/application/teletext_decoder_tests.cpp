@@ -12,6 +12,7 @@
 #include "application/teletext/teletext_decoder.hpp"
 #include "application/transport_aligner.hpp"
 #include "teletext_service_stream.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using namespace qvn::application::teletext;
@@ -243,7 +244,8 @@ TEST_CASE("Packets of another PID and bytes that start no packet are counted and
 TEST_CASE("A decoder refuses a PID of more than 13 bits", "[teletext][decoder]")
 {
     testing::RecordingDiagnostics diagnostics;
-    CHECK_THROWS_AS(TeletextDecoder(0x2000, diagnostics), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(TeletextDecoder(0x2000, diagnostics), qvn::testing::PreconditionViolation);
     CHECK_NOTHROW(TeletextDecoder(0x1FFF, diagnostics));
 }
 

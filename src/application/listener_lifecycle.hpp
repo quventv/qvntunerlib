@@ -54,7 +54,7 @@ public:
 protected:
     /// @brief Makes a frontend that writes its lines to a diagnostics port.
     /// @param diagnostics The port of the host.
-    /// @exception std::invalid_argument The port is null.
+    /// @details Precondition: the port is not null.
     explicit ListenerLifecycle(std::shared_ptr<Diagnostics> diagnostics);
 
     /// @brief Gets the name the frontend is logged by.

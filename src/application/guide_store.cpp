@@ -19,8 +19,8 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
     std::unique_lock lock(mutex_);
     const auto kept = events_.find(key);
     if (kept != events_.end()) {
-        if (kept->second == event) { return GuidePutResult::stored; }
-        kept->second = std::move(event);
+        if (*kept->second == event) { return GuidePutResult::stored; }
+        kept->second = std::make_shared<const GuideEvent>(std::move(event));
         revision_.fetch_add(1, std::memory_order_release);
         return GuidePutResult::stored;
     }
@@ -35,7 +35,7 @@ GuidePutResult GuideStore::put(GuideEvent event, std::chrono::sys_seconds now)
         }
         return GuidePutResult::capacity_full;
     }
-    events_.emplace(key, std::move(event));
+    events_.emplace(key, std::make_shared<const GuideEvent>(std::move(event)));
     revision_.fetch_add(1, std::memory_order_release);
     return GuidePutResult::stored;
 }
@@ -57,28 +57,37 @@ std::vector<GuideEvent> GuideStore::events() const
     std::vector<GuideEvent> copy;
     copy.reserve(events_.size());
     for (const auto& [key, event] : events_) {
-        copy.push_back(event);
+        copy.push_back(*event);
     }
     return copy;
 }
 
 void GuideStore::visit(const std::function<void(const GuideEvent&)>& each) const
 {
-    const std::scoped_lock lock(mutex_);
-    for (const auto& [key, event] : events_) { each(event); }
+    Held held;
+    {
+        const std::scoped_lock lock(mutex_);
+        held.reserve(events_.size());
+        for (const auto& [key, event] : events_) { held.push_back(event); }
+    }
+    for (const auto& event : held) { each(*event); }
 }
 
 void GuideStore::visit_service(const domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const
 {
-    const std::scoped_lock lock(mutex_);
     const auto network = service.original_network;
     const auto stream = service.transport_stream;
     const auto number = service.service.value();
-    for (auto at = events_.lower_bound(Key(network, stream, number, 0)); at != events_.end(); ++at) {
-        const auto& [key, event] = *at;
-        if (std::get<0>(key) != network || std::get<1>(key) != stream || std::get<2>(key) != number) { break; }
-        each(event);
+    Held held;
+    {
+        const std::scoped_lock lock(mutex_);
+        for (auto at = events_.lower_bound(Key(network, stream, number, 0)); at != events_.end(); ++at) {
+            const auto& [key, event] = *at;
+            if (std::get<0>(key) != network || std::get<1>(key) != stream || std::get<2>(key) != number) { break; }
+            held.push_back(event);
+        }
     }
+    for (const auto& event : held) { each(*event); }
 }
 
 std::size_t GuideStore::size() const
@@ -95,7 +104,7 @@ void GuideStore::sweep(std::chrono::sys_seconds now)
         return;
     }
     swept_ = now;
-    std::erase_if(events_, [now](const auto& entry) { return entry.second.starts + entry.second.lasts <= now; });
+    std::erase_if(events_, [now](const auto& entry) { return entry.second->starts + entry.second->lasts <= now; });
 }
 
 } // namespace qvn::application

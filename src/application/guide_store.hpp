@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <tuple>
@@ -42,7 +43,8 @@ public:
     /// @return A copy of the events.
     [[nodiscard]] virtual std::vector<GuideEvent> events() const = 0;
     /// @brief Reads each event in turn, so that a reader that keeps a few of them does not copy the lot.
-    /// @details The source may hold a lock while it calls `each`, which must not call back into the source. The default reads a copy.
+    /// @details The source holds no lock while it calls `each`, which may call back into it: what is read is what the source held
+    /// when the read began. The default reads a copy.
     /// @param each Takes each event.
     virtual void visit(const std::function<void(const GuideEvent&)>& each) const
     {
@@ -50,7 +52,7 @@ public:
     }
     /// @brief Reads the events of one service in turn, so that a reader of one channel does not walk the events of every other.
     /// @details The default walks every event and keeps the ones of the service; a source that keeps its events by service reads
-    /// only those. The source may hold a lock while it calls `each`, which must not call back into the source.
+    /// only those. As with `visit`, no lock is held while `each` runs.
     /// @param service The service whose events are read.
     /// @param each Takes each event of the service, in no order a caller may rely on.
     virtual void visit_service(const domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const
@@ -124,6 +126,8 @@ public:
 
 private:
     using Key = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t, std::uint16_t>;
+    /// @brief The events a read holds after the lock is left; an event is never changed, only replaced.
+    using Held = std::vector<std::shared_ptr<const GuideEvent>>;
 
     // Sweeps the full store at most once per forward minute.
     void sweep(std::chrono::sys_seconds now);
@@ -139,7 +143,7 @@ private:
     std::atomic<std::uint64_t> capacity_refusals_{0};
     mutable std::mutex mutex_;
     std::atomic<std::uint64_t> revision_{0};
-    std::map<Key, GuideEvent> events_;
+    std::map<Key, std::shared_ptr<const GuideEvent>> events_;
     std::optional<std::chrono::sys_seconds> swept_;
 };
 

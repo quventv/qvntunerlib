@@ -33,7 +33,7 @@ public:
     /// @brief Makes a decoder.
     /// @param pid The PID of the teletext of the service, 13 bits.
     /// @param diagnostics Takes the lines the decoder and its parts write; it must outlive the decoder.
-    /// @exception std::invalid_argument The PID does not fit 13 bits.
+    /// @details Precondition: the PID fits 13 bits.
     TeletextDecoder(std::uint16_t pid, Diagnostics& diagnostics);
 
     TeletextDecoder(const TeletextDecoder&) = delete;

@@ -1,9 +1,9 @@
 #include "application/teletext/pes_reader.hpp"
 
 #include <algorithm>
-#include <stdexcept>
 
 #include "domain/packet_id.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application::teletext {
 
@@ -34,7 +34,7 @@ std::optional<std::uint64_t> read_pts(std::span<const std::uint8_t> bytes) noexc
 TeletextPesReader::TeletextPesReader(std::uint16_t pid, TeletextPacketSink& sink, TeletextReadStats& stats)
     : pid_(pid), stats_(stats), units_(sink, stats)
 {
-    if (pid >= domain::PacketId::limit) { throw std::invalid_argument("teletext PID"); }
+    QVN_EXPECTS(pid < domain::PacketId::limit);
 }
 
 void TeletextPesReader::feed(std::span<const std::uint8_t> packet)

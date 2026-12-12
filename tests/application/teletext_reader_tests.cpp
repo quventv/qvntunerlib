@@ -6,6 +6,7 @@
 
 #include "application/teletext/pes_reader.hpp"
 #include "teletext_stream_builder.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::teletext::TeletextDataUnitReader;
@@ -520,7 +521,8 @@ TEST_CASE("A reader refuses a PID of more than 13 bits", "[teletext][reader]")
     TeletextReadStats stats;
 
     CHECK_NOTHROW(TeletextPesReader(0x1FFF, sink, stats));
-    CHECK_THROWS_AS(TeletextPesReader(0x2000, sink, stats), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(TeletextPesReader(0x2000, sink, stats), qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("A flush with nothing in progress does nothing", "[teletext][reader]")

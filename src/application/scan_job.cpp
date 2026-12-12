@@ -9,6 +9,7 @@
 #include "application/lineup_assembler.hpp"
 #include "application/scan_signal_observer.hpp"
 #include "application/utf8_prefix.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application {
 namespace {
@@ -72,9 +73,9 @@ std::expected<void, ScanStartError> ScanJob::start()
 
 std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const CarrierPlan> plan, ScanSource source)
 {
-    if (!plan) { throw std::invalid_argument("Scan plan is null"); }
+    QVN_EXPECTS(plan != nullptr);
     auto groups = plan->groups();
-    if (groups.empty()) { throw std::invalid_argument("Scan plan has no carrier group"); }
+    QVN_EXPECTS(!groups.empty());
     return begin(std::move(groups), std::move(source));
 }
 

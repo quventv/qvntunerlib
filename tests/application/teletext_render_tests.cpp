@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "../support/precondition_trap.hpp"
 #include "application/teletext/page_renderer.hpp"
 #include "teletext_page_builder.hpp"
 
@@ -597,4 +598,20 @@ TEST_CASE("A page with no packet X/26 is its Level 1 text", "[teletext][render]"
     CHECK(page.at(1, 0).character == U'a');
     CHECK(stats.triplet_errors == 0);
     CHECK(stats.ignored_triplets == 0);
+}
+
+TEST_CASE("A cell or a row outside the grid of a page is a violated precondition, and the last ones are inside", "[teletext][page][precondition]")
+{
+    TeletextPage page(TeletextPageHeader{});
+    const TeletextPage& read = page;
+    CHECK_NOTHROW(page.at(TeletextPage::rows - 1, TeletextPage::columns - 1));
+    CHECK_NOTHROW(read.row(TeletextPage::rows - 1));
+    const qvn::testing::PreconditionTrap trap;
+
+    CHECK_THROWS_AS(page.at(TeletextPage::rows, 0), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(page.at(0, TeletextPage::columns), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(read.at(TeletextPage::rows, 0), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(read.at(0, TeletextPage::columns), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(read.row(TeletextPage::rows), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(read.has_double_height(TeletextPage::rows), qvn::testing::PreconditionViolation);
 }
