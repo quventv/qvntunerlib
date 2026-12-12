@@ -13,7 +13,7 @@ ActivityWatcher::ActivityWatcher(Reader reader, Publisher publisher, Subscribers
     : reader_(std::move(reader)), publisher_(std::move(publisher)), subscribers_(std::move(subscribers)),
       diagnostics_(std::move(diagnostics)), timing_(timing)
 {
-    worker_ =std::jthread([this](const std::stop_token& stop) { run(stop); });
+    worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
 ActivityWatcher::~ActivityWatcher() { stop(); }
@@ -66,7 +66,7 @@ void ActivityWatcher::run(const std::stop_token& stop)
         }
         lock.lock();
         readings_.fetch_add(1, std::memory_order_relaxed);
-        static_cast<void>(wake_.wait_for(lock, stop, timing_.period(),[this] { return woken_; }));
+        static_cast<void>(wake_.wait_for(lock, stop, timing_.period(), [this] { return woken_; }));
     }
 }
 

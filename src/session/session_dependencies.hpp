@@ -8,6 +8,7 @@
 #include "application/band_plan_registry.hpp"
 #include "application/device_capability_probe.hpp"
 #include "application/diagnostics.hpp"
+#include "application/guide_refresh_job.hpp"
 #include "application/lineup_persistence.hpp"
 #include "application/logo_archive.hpp"
 #include "application/recording_lease_ids.hpp"
@@ -47,7 +48,7 @@ struct SessionDependencies {
     /// @brief Makes the SAT>IP frontends a server may serve; none where the build holds no SAT>IP frontend.
     std::shared_ptr<const application::SatIpFrontendFactory> satip_frontends{};
     /// @brief How long a refresh of the guide reads each carrier.
-    std::chrono::milliseconds guide_dwell{20000};
+    std::chrono::milliseconds guide_dwell{application::GuideRefreshJob::Timing{}.dwell};
     /// @brief Keeps the images of the logos; none keeps them in memory until the session closes.
     std::unique_ptr<application::LogoStorage> logo_storage{};
     /// @brief Counts the lines the log failed to write, for the health of the native interface; empty where they are not counted.

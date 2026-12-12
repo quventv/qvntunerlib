@@ -18,7 +18,7 @@ namespace {
 /// @brief The shortest wait for a tuner that a session accepts, exclusive.
 constexpr std::chrono::milliseconds no_lock_wait{0};
 /// @brief The longest wait for a tuner that a session accepts.
-constexpr std::chrono::milliseconds longest_lock_wait{60000};
+constexpr std::chrono::milliseconds longest_lock_wait{qvn::application::maximum_lock_wait_ms};
 
 /// @brief Determines whether a wait for a tuner lies in the interval the options document: more than zero, at most sixty seconds.
 constexpr bool lock_wait_in_range(std::chrono::milliseconds wait) noexcept
