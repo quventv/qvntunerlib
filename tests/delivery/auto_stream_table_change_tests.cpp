@@ -17,6 +17,7 @@
 #include "delivery/hdhomerun_frontend.hpp"
 #include "delivery/system_recording_lease_ids.hpp"
 #include "native_api_doubles.hpp"
+#include "../support/eventually.hpp"
 
 namespace {
 using namespace qvn;
@@ -142,13 +143,6 @@ struct ClientCapture {
     [[nodiscard]] std::size_t size() { const std::scoped_lock lock(mutex); return bytes.size(); }
 };
 
-template<typename Predicate>
-bool await(Predicate ready)
-{
-    const auto until = std::chrono::steady_clock::now() + 3s;
-    while (!ready() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(5ms); }
-    return ready();
-}
 
 std::uint16_t packet_pid(std::span<const std::uint8_t> packet)
 {
@@ -176,7 +170,7 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
     {
         const std::jthread one([&] { first.receive(*port); });
         const std::jthread two([&] { second.receive(*port); });
-        REQUIRE(await([&] { const auto active = factory.active.load(); return active && active->readers() == 2; }));
+        REQUIRE(qvn::testing::eventually([&] { const auto active = factory.active.load(); return active && active->readers() == 2; }));
         auto* source = factory.active.load();
         REQUIRE(source != nullptr);
         Bytes initial;
@@ -186,7 +180,7 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
         elementary(initial, 0x110, 1, 10); elementary(initial, 0x111, 1, 11); elementary(initial, 0x112, 1, 12);
         elementary(initial, 0x211, 1, 99);
         source->publish(initial);
-        REQUIRE(await([&] { return first.size() >= 5 * packet_size && second.size() >= 5 * packet_size; }));
+        REQUIRE(qvn::testing::eventually([&] { return first.size() >= 5 * packet_size && second.size() >= 5 * packet_size; }));
         Bytes changed;
         packet(changed, 0, 8, pat(0, {{selected, 0x100}, {foreign, 0x200}}), true);
         packet(changed, 0x100, 5, pmt(selected, 1, 0x114, {0x111, 0x113}), true);
@@ -194,7 +188,7 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
         elementary(changed, 0x114, 0, 14); elementary(changed, 0x111, 2, 15); elementary(changed, 0x113, 0, 13);
         elementary(changed, 0x211, 2, 99);
         source->publish(changed);
-        REQUIRE(await([&] { return first.size() >= 10 * packet_size && second.size() >= 10 * packet_size; }));
+        REQUIRE(qvn::testing::eventually([&] { return first.size() >= 10 * packet_size && second.size() >= 10 * packet_size; }));
         Bytes moved;
         packet(moved, 0, 9, pat(1, {{selected, 0x101}, {foreign, 0x200}}), true);
         packet(moved, 0x100, 6, pmt(selected, 2, 0x114, {0x111}), true);
@@ -202,7 +196,7 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
         packet(moved, 0x101, 0, pmt(selected, 2, 0x115, {0x116}), true);
         elementary(moved, 0x115, 0, 16); elementary(moved, 0x116, 0, 17); elementary(moved, 0x113, 1, 93);
         source->publish(moved);
-        REQUIRE(await([&] { return first.size() >= 14 * packet_size && second.size() >= 14 * packet_size; }));
+        REQUIRE(qvn::testing::eventually([&] { return first.size() >= 14 * packet_size && second.size() >= 14 * packet_size; }));
         Bytes vanished;
         packet(vanished, 0, 10, pat(2, {{foreign, 0x200}}), true);
         packet(vanished, 0x101, 1, pmt(selected, 3, 0x115, {0x116}), true);
@@ -237,5 +231,5 @@ TEST_CASE("Two auto clients follow PMT and PAT changes without foreign packets",
             CHECK(std::ranges::equal(actual, wanted));
         }
     }
-    CHECK(await([&] { return !sharing.locked_to(0).has_value(); }));
+    CHECK(qvn::testing::eventually([&] { return !sharing.locked_to(0).has_value(); }));
 }

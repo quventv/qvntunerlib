@@ -13,6 +13,7 @@
 
 #include "application/teletext/teletext_sessions.hpp"
 #include "teletext_service_stream.hpp"
+#include "../support/counting_clock.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
@@ -27,6 +28,7 @@ using namespace std::chrono_literals;
 namespace {
 
 using testing::Bytes;
+using testing::CountingClock;
 using testing::FixedPids;
 using testing::ManualSteadyClock;
 using testing::Reports;
@@ -47,11 +49,24 @@ struct Rig {
 
     ScriptedStreams streams;
     FixedPids pids;
-    ManualSteadyClock clock;
+    CountingClock clock;
     Reports reports;
     testing::RecordingDiagnostics diagnostics;
     TeletextSessions sessions;
 };
+
+/// @brief Waits until a session has made one whole look at its stream after this call.
+bool looked(const StreamState& state)
+{
+    const auto seen = state.reads.load();
+    return eventually([&] { return state.reads.load() >= seen + 2; });
+}
+
+/// @brief Waits until a request is waiting for an opening, which is when it keeps reading the clock.
+bool waits_for_opening(const CountingClock& clock, unsigned seen)
+{
+    return eventually([&] { return clock.reads() >= seen + 2; });
+}
 
 } // namespace
 
@@ -212,10 +227,13 @@ TEST_CASE("A stream silent for longer than the patience ends the session", "[tel
     Rig rig(limits(1000ms, 500ms));
     auto lease = rig.sessions.acquire(7);
     REQUIRE(lease.has_value());
-    CHECK_FALSE(lease.value()->wait_until_finished(20ms));
+    const auto state = rig.streams.state_of(7);
+    REQUIRE(looked(*state));
+    CHECK_FALSE(lease.value()->finished());
 
     rig.clock.advance(400ms);
-    CHECK_FALSE(lease.value()->wait_until_finished(20ms));
+    REQUIRE(looked(*state));
+    CHECK_FALSE(lease.value()->finished());
     rig.clock.advance(200ms);
 
     REQUIRE(lease.value()->wait_until_finished(5s));
@@ -231,7 +249,8 @@ TEST_CASE("Bytes that keep coming keep a silent-looking stream alive", "[teletex
     for (int round = 0; round < 5; ++round) {
         rig.clock.advance(400ms);
         rig.streams.state_of(7)->push(Bytes(10, 0x00));
-        CHECK_FALSE(lease.value()->wait_until_finished(15ms));
+        REQUIRE(looked(*rig.streams.state_of(7)));
+        CHECK_FALSE(lease.value()->finished());
     }
 
     CHECK_FALSE(lease.value()->finished());
@@ -245,7 +264,8 @@ TEST_CASE("A session with a user does not go idle however long it waits", "[tele
 
     rig.clock.advance(5000ms);
 
-    CHECK_FALSE(lease.value()->wait_until_finished(30ms));
+    REQUIRE(looked(*rig.streams.state_of(7)));
+    CHECK_FALSE(lease.value()->finished());
 }
 
 TEST_CASE("Once its last user is gone a session ends as idle after the idle time", "[teletext][sessions]")
@@ -257,10 +277,8 @@ TEST_CASE("Once its last user is gone a session ends as idle after the idle time
         CHECK(lease.value()->channel() == 7);
     }
     rig.clock.advance(500ms);
-    CHECK_FALSE(eventually([&] {
-        const std::scoped_lock early(rig.reports.mutex);
-        return !rig.reports.reports.empty();
-    }, 20ms));
+    REQUIRE(looked(*rig.streams.state_of(7)));
+    CHECK(rig.reports.count() == 0);
     rig.clock.advance(1000ms);
 
     REQUIRE(rig.reports.wait_for_count(1));
@@ -388,9 +406,11 @@ TEST_CASE("Two requests for a channel being opened get its one session and one o
     rig.streams.hold(7);
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    const auto seen = rig.clock.reads();
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     // The second request must wait behind the opening, not finish.
-    CHECK(second.wait_for(10ms) == std::future_status::timeout);
+    REQUIRE(waits_for_opening(rig.clock, seen));
+    CHECK(second.wait_for(0ms) == std::future_status::timeout);
 
     rig.streams.release(7);
     auto one = first.get();
@@ -427,9 +447,11 @@ TEST_CASE("A refused opening is the answer of every request that waited for it",
     rig.streams.hold(7);
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    const auto seen = rig.clock.reads();
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     // The second request must wait behind the opening, not finish.
-    CHECK(second.wait_for(10ms) == std::future_status::timeout);
+    REQUIRE(waits_for_opening(rig.clock, seen));
+    CHECK(second.wait_for(0ms) == std::future_status::timeout);
 
     rig.streams.release(7);
     const auto one = first.get();
@@ -511,9 +533,11 @@ TEST_CASE("A request that waits for an opening that ends in time shares its sess
     rig.streams.hold(7);
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    const auto seen = rig.clock.reads();
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     // The second request must wait behind the opening, not finish.
-    CHECK(second.wait_for(10ms) == std::future_status::timeout);
+    REQUIRE(waits_for_opening(rig.clock, seen));
+    CHECK(second.wait_for(0ms) == std::future_status::timeout);
 
     rig.streams.release(7);
 
@@ -532,43 +556,49 @@ TEST_CASE("A channel is told to carry teletext, to lack it or to be unknown with
     CHECK(rig.streams.opens == 0);
 }
 
-/// @brief An observer that reads the table of the sessions it reports on, after a pause, as a host that logs the size might.
+/// @brief An observer that reads the table it reports on, once the table has started to replace the session it reports.
+/// @details The table looks the channel up again only after it let go of the old session, and destroys that session, which waits for
+/// this call, after its lock; a table that destroyed it under the lock would never come to the look-up.
 class ReadingObserver final : public application::teletext::TeletextSessionObserver {
 public:
+    explicit ReadingObserver(const FixedPids& pids) : pids_(pids) {}
+
     void ended(const TeletextSessionReport&) override
     {
-        std::this_thread::sleep_for(20ms);
-        if (const TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
+        ++entered;
+        const bool replaced = eventually([this] { return pids_.lookups.load() >= 2; });
+        if (const TeletextSessions* const held = table.load(); held != nullptr && replaced) {
+            static_cast<void>(held->size());
+            read = true;
+        }
     }
 
     std::atomic<TeletextSessions*> table{nullptr};
+    std::atomic<int> entered{0};
+    std::atomic<bool> read{false};
+
+private:
+    const FixedPids& pids_;
 };
 
-TEST_CASE("A finished session is destroyed outside the table lock, so its observer may read the table", "[teletext][sessions]")
+TEST_CASE("A session that is still ending is destroyed outside the table lock, so its observer may read the table", "[teletext][sessions]")
 {
     ScriptedStreams streams;
     FixedPids pids;
-    ReadingObserver observer;
+    ReadingObserver observer(pids);
     testing::RecordingDiagnostics diagnostics;
     const SystemSteadyClock clock;
     TeletextSessions sessions(streams, pids, clock, limits(), observer, diagnostics);
     observer.table = &sessions;
-    std::optional<TeletextLease> lease;
-    {
-        auto taken = sessions.acquire(7);
-        REQUIRE(taken.has_value());
-        lease.emplace(std::move(*taken));
-    }
+    REQUIRE(sessions.acquire(7).has_value());
+
     streams.state_of(7)->end(StreamEnd::source_ended);
-    REQUIRE((*lease)->wait_until_finished(5s));
-    lease.reset();
+    REQUIRE(eventually([&] { return observer.entered.load() == 1; }));
 
-    auto again = std::async(std::launch::async, [&] { return sessions.acquire(7).has_value(); });
-
-    CHECK(again.wait_for(5s) == std::future_status::ready);
+    CHECK(sessions.acquire(7).has_value());
+    CHECK(observer.read.load());
     observer.table = nullptr;
 }
-
 TEST_CASE("A session writes its opening at Info and a normal end at Info", "[teletext][sessions][diagnostics]")
 {
     using application::DiagnosticLevel;

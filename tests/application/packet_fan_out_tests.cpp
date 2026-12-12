@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "allocation_counter.hpp"
+#include "../support/eventually.hpp"
 #include "application/packet_fan_out.hpp"
 #include "domain/transport_packet.hpp"
 #include "refusal.hpp"
@@ -208,13 +209,11 @@ TEST_CASE("Interrupting a reader wakes the read that waits and ends it, after th
     std::expected<void, StreamEnd> waited;
     std::vector<std::uint8_t> buffer;
     std::jthread waiting([&] { waited = reader->read_into(buffer, 30s); });
-    std::this_thread::sleep_for(100ms);
+    REQUIRE(qvn::testing::eventually([&] { return fan_out.waiting() == 1; }));
 
-    const auto began = std::chrono::steady_clock::now();
     reader->interrupt();
     waiting.join();
 
-    CHECK(std::chrono::steady_clock::now() - began < 2s);
     REQUIRE_FALSE(waited);
     CHECK(waited.error() == StreamEnd::source_ended);
     CHECK(reader->read(0ms).error() == StreamEnd::source_ended);

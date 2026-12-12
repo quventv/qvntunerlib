@@ -49,7 +49,7 @@ private:
                 released_ = true;
                 return;
             }
-            std::this_thread::sleep_for(1ms);
+            std::this_thread::yield();
         }
     }
 
@@ -120,7 +120,7 @@ TEST_CASE("A scan and a refresh of the guide take the tuner from a probe", "[app
 
 TEST_CASE("A probe that does not let go leaves the taker refused, and the tuner stays the probe's", "[application][sharing][probe]")
 {
-    MultiplexSharing sharing(1, 100ms);
+    MultiplexSharing sharing(1, 1ms);
     auto probe = sharing.reserve_for_probe();
     REQUIRE(probe.has_value());
     const auto refused = sharing.lease<ViewerClaim>(mux(546'000'000));

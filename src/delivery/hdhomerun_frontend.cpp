@@ -25,8 +25,6 @@ constexpr std::size_t longest_host = 255;
 constexpr std::size_t longest_dns_label = 63;
 constexpr auto transport_stream = "video/mp2t";
 constexpr std::chrono::milliseconds longest_read{1000};
-constexpr std::chrono::milliseconds departure_grace{500};
-constexpr std::chrono::milliseconds departure_poll{20};
 
 bool valid_port(std::string_view text)
 {
@@ -200,9 +198,9 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
     // A viewer that left is noticed late: ask again.
     const auto seat = departures_.take();
     if (!seat) { return opened; }
-    for (const auto until = std::chrono::steady_clock::now() + departure_grace;
+    for (const auto until = std::chrono::steady_clock::now() + bounds_.departure_grace;
          !opened && opened.error() == application::ChannelOpenError::tuner_busy && std::chrono::steady_clock::now() < until;) {
-        std::this_thread::sleep_for(departure_poll);
+        std::this_thread::sleep_for(bounds_.departure_poll);
         opened = streams_.open_selected(number, picks);
     }
     return opened;

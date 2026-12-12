@@ -14,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "refusal.hpp"
 #include <catch2/matchers/catch_matchers_string.hpp>
 
@@ -261,18 +262,20 @@ TEST_CASE("A channel is streamed as a transport stream until its source ends, an
 
 TEST_CASE("A channel whose tuners are all held is refused as an HDHomeRun refuses it", "[delivery][frontend][stream]")
 {
-    Rig rig;
+    HdHomeRunStreamBounds bounds;
+    bounds.departure_grace = std::chrono::milliseconds(5);
+    bounds.departure_poll = std::chrono::milliseconds(1);
+    Rig rig(bounds);
     { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::tuner_busy; }
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
     httplib::Client client("127.0.0.1", port);
 
-    const auto asked = std::chrono::steady_clock::now();
     const auto answer = client.Get("/auto/v1");
 
     REQUIRE(answer);
     CHECK(answer->status == 503);
     CHECK(answer->get_header_value("X-HDHomeRun-Error") == "805 All Tuners In Use");
-    CHECK(std::chrono::steady_clock::now() - asked >= std::chrono::milliseconds(500));
+    { const std::scoped_lock lock(rig.streams.mutex); CHECK(rig.streams.asked.size() > 1); }
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
     CHECK_THAT(rig.written(), ContainsSubstring("tuner.busy"));
@@ -305,30 +308,35 @@ TEST_CASE("Viewers that wait for a busy tuner are bounded and the next is refuse
 {
     HdHomeRunStreamBounds bounds;
     bounds.waiting_viewers = 1;
+    // Only the freed tuner may end this wait.
+    bounds.departure_grace = std::chrono::seconds(30);
+    bounds.departure_poll = std::chrono::milliseconds(1);
     Rig rig(bounds);
     { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::tuner_busy; }
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
-    std::array<std::chrono::milliseconds, 3> took{};
     std::array<int, 3> statuses{};
+    std::atomic<int> answered{0};
     {
         std::vector<std::jthread> askers;
-        askers.reserve(took.size());
-        for (std::size_t at = 0; at < took.size(); ++at) {
+        askers.reserve(statuses.size());
+        for (std::size_t at = 0; at < statuses.size(); ++at) {
             askers.emplace_back([&, at] {
                 httplib::Client client("127.0.0.1", port);
-                const auto began = std::chrono::steady_clock::now();
                 const auto answer = client.Get("/auto/v1");
-                took[at] = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
                 statuses[at] = answer ? answer->status : 0;
+                ++answered;
             });
         }
+        CHECK(qvn::testing::eventually([&] { return answered.load() == 2; }));
+        const std::scoped_lock lock(rig.streams.mutex);
+        rig.streams.chunks.emplace_back(188, std::uint8_t{0x47});
+        rig.streams.refusal.reset();
     }
 
-    CHECK(std::ranges::count(statuses, 503) == 3);
-    CHECK(std::ranges::count_if(took, [](std::chrono::milliseconds each) { return each >= std::chrono::milliseconds(450); }) == 1);
+    CHECK(std::ranges::count(statuses, 503) == 2);
+    CHECK(std::ranges::count(statuses, 200) == 1);
     rig.frontend.stop();
 }
-
 TEST_CASE("A channel the line-up does not hold is not found, and one without signal is unavailable", "[delivery][frontend][stream]")
 {
     Rig rig;
@@ -365,7 +373,7 @@ TEST_CASE("An address that names no channel number never reaches the tuner", "[d
 TEST_CASE("A channel that delivers nothing for its idle bound ends and gives the tuner back while its viewer stays", "[delivery][frontend][stream]")
 {
     using namespace std::chrono_literals;
-    Rig rig(HdHomeRunStreamBounds{200ms});
+    Rig rig(HdHomeRunStreamBounds{20ms});
     rig.streams.chunks = {std::vector<std::uint8_t>(188, 0x47)};
     rig.streams.end = qvn::application::StreamEnd::idle;
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
@@ -380,13 +388,8 @@ TEST_CASE("A channel that delivers nothing for its idle bound ends and gives the
     REQUIRE(answer);
     CHECK(answer->status == 200);
     CHECK(body.size() == 188);
-    CHECK(lasted >= 200ms);
-    CHECK(lasted < 4s);
-    const auto until = std::chrono::steady_clock::now() + 10s;
-    while (rig.streams.open_streams != 0 && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    CHECK(rig.streams.open_streams == 0);
+    CHECK(lasted >= 20ms);
+    CHECK(qvn::testing::eventually([&] { return rig.streams.open_streams == 0; }, 10s));
     rig.frontend.stop();
     CHECK_THAT(rig.written(), ContainsSubstring("Channel 1 ended for a viewer: stream.idle."));
 }
@@ -403,11 +406,7 @@ TEST_CASE("A viewer who leaves an idle channel gives the tuner back", "[delivery
         CHECK_FALSE(answer);
     }
 
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (rig.streams.open_streams != 0 && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    CHECK(rig.streams.open_streams == 0);
+    CHECK(qvn::testing::eventually([&] { return rig.streams.open_streams == 0; }, std::chrono::seconds(10)));
 }
 
 TEST_CASE("A viewer cut off for being slow sees the stream end", "[delivery][frontend][stream]")

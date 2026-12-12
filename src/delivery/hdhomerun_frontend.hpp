@@ -23,6 +23,10 @@ struct HdHomeRunStreamBounds {
     std::chrono::milliseconds idle{30'000};
     /// @brief The most viewers that wait for a tuner a leaving viewer still holds; the next is refused.
     std::size_t waiting_viewers = 4;
+    /// @brief How long a waiting viewer keeps asking for the tuner.
+    std::chrono::milliseconds departure_grace{500};
+    /// @brief The pause between two of those asks.
+    std::chrono::milliseconds departure_poll{20};
 };
 
 /// @brief Answers an HDHomeRun client: the device, its line-up and its scan status.

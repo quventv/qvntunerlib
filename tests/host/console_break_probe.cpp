@@ -76,7 +76,7 @@ int main(int argc, char** argv)
         std::string line;
         std::getline(notice, line);
         ready = line.starts_with("{\"ready\":true,");
-        if (!ready) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+        if (!ready) { WaitForSingleObject(child.get(), 5); }
     }
     if (!ready) { return fail("child never announced readiness", child.get()); }
     // Only the fixture child and this helper share this console.

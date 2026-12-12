@@ -269,7 +269,8 @@ TEST_CASE("A recording takes the tuner from a scan, which stops and keeps the li
     auto requested = std::async(std::launch::async, [&fixture] {
         return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
     });
-    const auto waiting = requested.wait_for(30ms);
+    REQUIRE(qvn::testing::eventually([&] { return fixture.sharing.view().front().closing; }));
+    const auto waiting = requested.wait_for(0ms);
     fixture.script.may_tune.release(2);
     const auto recording = requested.get();
     const ScanStatus status = fixture.ended();
@@ -378,7 +379,8 @@ TEST_CASE("A recording taking a scan during tuner teardown preserves the complet
     auto requested = std::async(std::launch::async, [&fixture] {
         return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
     });
-    const auto waiting = requested.wait_for(30ms);
+    REQUIRE(qvn::testing::eventually([&] { return fixture.sharing.view().front().closing; }));
+    const auto waiting = requested.wait_for(0ms);
     fixture.script.may_close.release();
     const auto recording = requested.get();
     CHECK(waiting == std::future_status::timeout);
@@ -402,7 +404,8 @@ TEST_CASE("A recording revoking the final service read interrupts rather than pu
     auto requested = std::async(std::launch::async, [&fixture] {
         return fixture.sharing.lease<RecordingClaim>(key(546'000'000));
     });
-    const auto waiting = requested.wait_for(30ms);
+    REQUIRE(qvn::testing::eventually([&] { return fixture.sharing.view().front().closing; }));
+    const auto waiting = requested.wait_for(0ms);
     fixture.script.may_read.release();
     const auto recording = requested.get();
     CHECK(waiting == std::future_status::timeout);

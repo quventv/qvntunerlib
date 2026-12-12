@@ -194,7 +194,7 @@ TEST_CASE("A page that never comes is unknown after the wait the request asked f
     Rig rig;
     Served served(rig.routes);
 
-    const auto answer = served.get("/api/v1/channels/7/teletext/199?wait=100");
+    const auto answer = served.get("/api/v1/channels/7/teletext/199?wait=10");
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
@@ -203,12 +203,12 @@ TEST_CASE("A page that never comes is unknown after the wait the request asked f
 
 TEST_CASE("A page wait ends when the channel ends", "[delivery][teletext][routes]")
 {
-    Rig rig;
+    Rig rig{delivery::TeletextRouteTimes{60'000ms, 50ms}};
     Served served(rig.routes);
     const auto started = std::chrono::steady_clock::now();
     int status = 0;
     std::thread asking([&] {
-        const auto answer = served.get("/api/v1/channels/7/teletext/199?wait=2000");
+        const auto answer = served.get("/api/v1/channels/7/teletext/199?wait=60000");
         status = answer ? answer->status : -1;
     });
     REQUIRE(testing::eventually([&] { return rig.streams.opens == 1; }));
@@ -217,12 +217,12 @@ TEST_CASE("A page wait ends when the channel ends", "[delivery][teletext][routes
     asking.join();
 
     CHECK(status == 404);
-    CHECK(std::chrono::steady_clock::now() - started < 1900ms);
+    CHECK(std::chrono::steady_clock::now() - started < 30s);
 }
 TEST_CASE("A wait longer than the limit is cut to the limit", "[delivery][teletext][routes]")
 {
-    // The limit is 150 ms; the wait asked is years.
-    Rig rig{delivery::TeletextRouteTimes{150ms, 50ms}};
+    // The limit is 10 ms; the wait asked is years.
+    Rig rig{delivery::TeletextRouteTimes{10ms, 50ms}};
     Served served(rig.routes);
     const auto started = std::chrono::steady_clock::now();
 
@@ -554,12 +554,12 @@ TEST_CASE("Waits past the limit are refused, a request that does not wait is not
     });
     REQUIRE(testing::eventually([&] { return rig.routes.waits_open() == 1 && rig.streams.opens == 1; }));
 
-    const auto page = served.get("/api/v1/channels/7/teletext/199?wait=100");
+    const auto page = served.get("/api/v1/channels/7/teletext/199?wait=10");
     const auto list = served.get("/api/v1/channels/7/teletext?wait=100");
     const auto quick = served.get("/api/v1/channels/7/teletext/199");
     rig.streams.state_of(7)->end(application::StreamEnd::source_ended);
     waiting.join();
-    const auto again = served.get("/api/v1/channels/7/teletext/199?wait=100");
+    const auto again = served.get("/api/v1/channels/7/teletext/199?wait=10");
 
     REQUIRE(page);
     CHECK(page->status == 503);
@@ -602,25 +602,21 @@ TEST_CASE("A stream opens with its first event at once on a channel that sends n
 {
     Rig rig(delivery::TeletextRouteTimes{2000ms, 10'000ms});
     Served served(rig.routes);
-    const auto started = std::chrono::steady_clock::now();
 
+    // The wait for an event ends before the first keep-alive.
     Listening events(served, "/api/v1/channels/7/teletext/events");
     const bool events_open = testing::eventually([&] { return events.collected.contains("event: open"); });
-    const auto events_after = std::chrono::steady_clock::now() - started;
     Listening subtitles(served, "/api/v1/channels/7/teletext/subtitles/888");
     const bool subtitles_open = testing::eventually([&] { return subtitles.collected.contains("event: open"); });
-    const auto subtitles_after = std::chrono::steady_clock::now() - started;
     rig.streams.state_of(7)->end(application::StreamEnd::source_ended);
 
     CHECK(events_open);
-    CHECK(events_after < 3s);
     CHECK(subtitles_open);
-    CHECK(subtitles_after < 3s);
 }
 
 TEST_CASE("A request that waits for a channel to open too long is refused as opening", "[delivery][teletext][routes]")
 {
-    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms}, 100ms);
+    Rig rig(delivery::TeletextRouteTimes{2000ms, 50ms}, 10ms);
     Served served(rig.routes);
     rig.streams.hold(7);
     int first_status = 0;

@@ -88,9 +88,9 @@ TEST_CASE("The system clock pauses for about the step and ends the pause at once
     const SystemSteadyClock clock;
     const auto before = std::chrono::steady_clock::now();
 
-    clock.pause(clock.now(), 30ms, {});
+    clock.pause(clock.now(), 2ms, {});
 
-    CHECK(std::chrono::steady_clock::now() - before >= 25ms);
+    CHECK(std::chrono::steady_clock::now() - before >= 1ms);
     std::jthread waiter([&](const std::stop_token& stop) { clock.pause(clock.now(), 1h, stop); });
     waiter.request_stop();
     waiter.join();

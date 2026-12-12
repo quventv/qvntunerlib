@@ -153,11 +153,10 @@ TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[app
     std::atomic<bool> served{false};
     // The clock moves until the viewer is served.
     std::thread clock_thread([&] {
-        const auto limit = std::chrono::steady_clock::now() + 10s;
-        while (!served.load() && std::chrono::steady_clock::now() < limit) {
-            const auto before = rig.clock.pauses();
-            rig.clock.advance(50ms);
-            static_cast<void>(rig.clock.until_paused(before + 1, 20ms));
+        // The viewer's own wait ends the loop.
+        while (!served.load()) {
+            rig.clock.advance(100ms);
+            std::this_thread::yield();
         }
     });
     const auto key = MultiplexKeyReader().read(TerrestrialMultiplex(Frequency::from_hertz(682'000'000).value(), 8'000'000, std::nullopt));

@@ -191,6 +191,8 @@ public:
         std::size_t recordings = 0;
         /// @brief What the whole-tuner reservation is for, or nothing when none holds the tuner.
         std::optional<Requester> reservation;
+        /// @brief Whether the reservation was asked to let go and a taker waits for it to close.
+        bool closing = false;
     };
 
     /// @brief Reads what holds each tuner.

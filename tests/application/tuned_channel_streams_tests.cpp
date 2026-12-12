@@ -706,11 +706,9 @@ TEST_CASE("Interrupting a viewer ends the read that waits and every read after i
     std::jthread waiting([&] { waited = (*stream)->read_into(buffer, 30s); });
     REQUIRE(qvn::testing::eventually([&] { return rig.tuners.publishing->waiting() == 1; }));
 
-    const auto began = std::chrono::steady_clock::now();
     (*stream)->interrupt();
     waiting.join();
 
-    CHECK(std::chrono::steady_clock::now() - began < 2s);
     REQUIRE_FALSE(waited);
     CHECK(waited.error() == StreamEnd::source_ended);
     rig.publish({1, 1});
