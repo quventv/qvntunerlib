@@ -151,4 +151,4 @@ build_script="$(dirname "$1")/build-linux-jammy.sh"
 environment_line=$(grep -n -F 'qvn_preset_environment "$preset"' "$build_script" | head -1 | cut -d: -f1)
 build_line=$(grep -n -F 'cmake --build "$build" --parallel' "$build_script" | head -1 | cut -d: -f1)
 [[ -n "$environment_line" && -n "$build_line" && "$environment_line" -lt "$build_line" ]]
-echo 'Jammy builder contracts: 51 cases passed'
+echo 'Jammy builder contracts passed'
