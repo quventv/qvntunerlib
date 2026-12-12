@@ -132,6 +132,19 @@ The package built from the integration branch with the UCRT64 compiler, the smal
 
 Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: let the host end with its parent, and do not end it by force in the middle of a tune.
 
+## Linux, 1.1.3
+
+The first trial on a tuner under Linux ran on Ubuntu inside WSL, with the stick attached through `usbipd`. A host without `--device` received nothing on any earlier version, and 1.1.3 corrects it.
+
+| Step | Result |
+|---|---|
+| Scan of 546 MHz with `--device /dev/dvb/adapter0` | 11 services; the second carrier of the network failed |
+| Signal probe | Locked at -60 dBm, carrier to noise 31.5 dB |
+| Guide refresh | 661 events |
+| Stream of one channel, 10 s | 44,024 packets, none out of sync; 37 continuity errors over the whole viewing, through `usbip` |
+| Teletext page 100 and the stream of events | Read |
+
+The WSL kernel carries no driver for this stick. Build `em28xx`, `si2168`, `si2157` and their media dependencies from the source of the running WSL kernel and load them all from that build, since module versions do not mix with the ones of the distribution. The demodulator firmware must sit in a folder the kernel sees, such as one under `/mnt/wsl` named in `/sys/module/firmware_class/parameters/path`; `/lib/firmware` of the distribution is not read. Check the lock with `dvbv5-zap` before starting the host.
 ## Measuring the scan window
 
 The gathering window of a carrier scan through the HDHomeRun or SAT>IP tuner is four seconds, and ends earlier when every service found has its programme map. `tools/measure-scan-window.ps1` runs one scan on a scratch data folder and reads the debug line each carrier writes: what ended the gathering (`mapped`, `window` or `bytes`), its duration, the services decoded and those with their programme map, and the time of the first services and of the last change. The report gives the median, 90th and 99th percentile and the maximum of each time, the carriers whose services last changed in the last quarter of the window, and the carriers that ended by the window with a service lacking its programme map, which are the ones a longer window could complete.
