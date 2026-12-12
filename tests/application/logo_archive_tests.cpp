@@ -309,8 +309,8 @@ TEST_CASE("A file that vanished under the archive is dropped from it and the sto
     flaky->vanished = false;
     flaky->read_fails = true;
     CHECK(archive.get(service(2)).error() == LogoError::storage);
-    // The archive keeps what it knows when the storage fails.
-    CHECK(archive.info(service(2)).has_value());
+    // No version was learned, and the storage fails.
+    CHECK_FALSE(archive.info(service(2)).has_value());
     CHECK(archive.remove(service(2)).has_value());
 }
 
