@@ -138,7 +138,7 @@ struct NativeRig {
         std::make_shared<TunerRoutes>(usage, quiet),
         std::make_shared<ProbeRoutes>(probe_control, quiet),
         std::make_shared<DeviceRoutes>(devices, passport, quiet),
-        std::make_shared<TeletextRoutes>(sessions, quiet)};
+        std::make_shared<TeletextRoutes>(sessions, quiet, TeletextRouteTimes{.longest_wait = std::chrono::milliseconds(5), .keep_alive = std::chrono::milliseconds::zero()})};
     NativeApiFrontend frontend{guide, lineup, logos, scans, recordings, std::string(token), signal, devices, quiet, std::chrono::milliseconds::zero(), {}, groups};
     FrontendProbe probe{frontend};
 };
