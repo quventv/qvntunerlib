@@ -18,6 +18,7 @@
 
 #include "application/event_dispatcher.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "../support/eventually.hpp"
 #include "../support/recording_diagnostics.hpp"
 
 using namespace qvn::application;
