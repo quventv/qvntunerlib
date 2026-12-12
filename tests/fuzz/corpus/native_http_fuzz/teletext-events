@@ -1,0 +1,6 @@
+GET /api/v1/channels/1/teletext/events HTTP/1.1
+Host: localhost:5005
+Authorization: Bearer fuzz-only-token!
+Accept: text/event-stream
+Connection: close
+

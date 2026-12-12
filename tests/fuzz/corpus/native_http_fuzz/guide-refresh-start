@@ -1,0 +1,6 @@
+POST /api/v1/guide/refresh HTTP/1.1
+Host: localhost:5005
+Authorization: Bearer fuzz-only-token!
+Content-Length: 0
+Connection: close
+

@@ -1,0 +1,7 @@
+POST /api/v1/scan HTTP/1.1
+Host: localhost:5005
+Authorization: Bearer fuzz-only-token!
+Content-Length: 17
+Connection: close
+
+{"plan":"europe"}

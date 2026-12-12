@@ -21,6 +21,7 @@ qvn_add_tests(qvn_delivery_tests
         hdhomerun_frontend_tests.cpp
         native_api_cases_tests.cpp
         native_api_frontend_tests.cpp
+        native_rig_tests.cpp
         recording_lease_frontend_tests.cpp
         scan_request_documents_tests.cpp
         seat_limit_tests.cpp
@@ -32,7 +33,7 @@ qvn_add_tests(qvn_delivery_tests
         service_routes_tests.cpp
         tuner_routes_tests.cpp
     LIBS qvn::delivery nlohmann_json::nlohmann_json)
-target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract")
+target_compile_definitions(qvn_delivery_tests PRIVATE QVN_CONTRACT_DIR="${PROJECT_SOURCE_DIR}/tests/contract" QVN_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
 
 if(TARGET qvn::tsduck)
     target_sources(qvn_delivery_tests PRIVATE auto_stream_table_change_tests.cpp)

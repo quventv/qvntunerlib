@@ -10,6 +10,9 @@ function(qvn_fuzz_target name)
     if("TSDuck::tsduck" IN_LIST ARGN)
         qvn_stage_tsduck_libraries(${name})
     endif()
+    # One run of the corpus: a harness that does not build, does not start or aborts on a seed turns the test red.
+    add_test(NAME fuzz_${name} COMMAND ${name} -runs=1 ${CMAKE_CURRENT_SOURCE_DIR}/corpus/${name})
+    set_tests_properties(fuzz_${name} PROPERTIES LABELS fuzz TIMEOUT 90)
     if(MSVC)
         # The harness takes LibFuzzer, which brings its own entry point.
         target_compile_options(${name} PRIVATE /W3 /utf-8 /fsanitize=fuzzer)

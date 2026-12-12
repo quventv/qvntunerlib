@@ -131,6 +131,8 @@ endif()
 include(QvnDocs)
 
 if(QVN_FUZZ)
+    # A test of each harness is made in the directory, so testing is on before it.
+    enable_testing()
     add_subdirectory(tests/fuzz)
 endif()
 

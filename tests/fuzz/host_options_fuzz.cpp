@@ -1,6 +1,7 @@
 // Any command line: the input split at zero bytes into arguments.
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +16,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         arguments.push_back(line.substr(0, end));
         line.remove_prefix(end == std::string_view::npos ? line.size() : end + 1);
     }
-    static_cast<void>(qvn::host::HostOptionsReader().read(arguments));
+    // The same arguments give the same verdict and words.
+    const auto first = qvn::host::HostOptionsReader().read(arguments);
+    const auto second = qvn::host::HostOptionsReader().read(arguments);
+    if (first.has_value() != second.has_value() || (!first && first.error() != second.error())) { std::abort(); }
     return 0;
 }

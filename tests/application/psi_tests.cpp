@@ -66,3 +66,16 @@ TEST_CASE("A private stream is classed by the first descriptor the table names, 
     CHECK(classifier.of(0x06, {}) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x04, teletext) == ComponentClass::audio);
 }
+
+TEST_CASE("A private stream whose descriptors name two classes takes the class of the first, in either order", "[psi][classifier]")
+{
+    const StreamClassifier classifier;
+    const std::array<std::uint8_t, 8> teletext_first{0x56, 0x02, 0x00, 0x00, 0x59, 0x02, 0x00, 0x00};
+    const std::array<std::uint8_t, 8> subtitles_first{0x59, 0x02, 0x00, 0x00, 0x56, 0x02, 0x00, 0x00};
+    const std::array<std::uint8_t, 8> audio_first{0x6A, 0x02, 0x00, 0x00, 0x56, 0x02, 0x00, 0x00};
+    const std::array<std::uint8_t, 11> unnamed_between{0x05, 0x01, 0xAA, 0x59, 0x02, 0x00, 0x00, 0x56, 0x02, 0x00, 0x00};
+    CHECK(classifier.of(0x06, teletext_first) == ComponentClass::teletext);
+    CHECK(classifier.of(0x06, subtitles_first) == ComponentClass::subtitle);
+    CHECK(classifier.of(0x06, audio_first) == ComponentClass::audio);
+    CHECK(classifier.of(0x06, unnamed_between) == ComponentClass::subtitle);
+}
