@@ -76,6 +76,7 @@ include(QvnVersion)
 qvn_version_of(_qvn_stated_version "${PROJECT_VERSION}" "${QVN_VERSION_SUFFIX}")
 set(QVN_VERSION "${_qvn_stated_version}" CACHE INTERNAL "The version the program, the library and the package state.")
 option(QVN_FUZZ "Build the libFuzzer targets, with every library instrumented." OFF)
+option(QVN_BENCHMARKS "Build the micro-benchmarks of tests/bench, which no test runs." OFF)
 if(QVN_FUZZ)
     if(MSVC)
         # LibFuzzer is built with container annotations on.
@@ -134,6 +135,10 @@ if(QVN_FUZZ)
     # A test of each harness is made in the directory, so testing is on before it.
     enable_testing()
     add_subdirectory(tests/fuzz)
+endif()
+
+if(QVN_BENCHMARKS)
+    add_subdirectory(tests/bench)
 endif()
 
 include(CTest)

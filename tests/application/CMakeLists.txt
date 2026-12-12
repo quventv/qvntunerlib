@@ -56,6 +56,8 @@ qvn_add_tests(qvn_application_tests
         teletext_character_sets_tests.cpp
         teletext_coding_tests.cpp
         teletext_decoder_tests.cpp
+        teletext_follower_tests.cpp
+        teletext_lookup_tests.cpp
         teletext_reader_tests.cpp
         teletext_render_tests.cpp
         teletext_sessions_tests.cpp
