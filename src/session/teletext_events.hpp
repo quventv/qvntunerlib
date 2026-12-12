@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "application/diagnostics.hpp"
@@ -149,14 +150,30 @@ public:
     /// @brief The most subscriptions a session serves at once.
     static constexpr std::size_t most = 8;
 
-    /// @brief Tells whether another subscription would be taken now.
-    /// @return False when `most` are active or the registry was closed.
-    [[nodiscard]] bool has_room();
+    /// @brief A place for one subscription, held from before it is made until it is recorded; it gives itself back if it is not.
+    class Reservation final {
+    public:
+        Reservation(Reservation&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+        Reservation(const Reservation&) = delete;
+        Reservation& operator=(const Reservation&) = delete;
+        Reservation& operator=(Reservation&&) = delete;
+        ~Reservation() { if (owner_ != nullptr) { owner_->give_back(); } }
 
-    /// @brief Records a subscription.
+    private:
+        friend class TeletextSubscriptions;
+        explicit Reservation(TeletextSubscriptions& owner) noexcept : owner_(&owner) {}
+        TeletextSubscriptions* owner_;
+    };
+
+    /// @brief Takes a place before the lease and the thread of a subscription are paid for, so that the check and the taking are one step.
+    /// @return The place, or nothing when `most` are active or reserved or the registry was closed.
+    [[nodiscard]] std::optional<Reservation> reserve();
+
+    /// @brief Records a subscription in the place that was reserved for it.
+    /// @param place The reservation, which is spent.
     /// @param subscription The subscription.
-    /// @return False when `most` others are active or the registry was closed, which leaves it unrecorded.
-    [[nodiscard]] bool add(const std::shared_ptr<TeletextSubscription>& subscription);
+    /// @return False when the registry was closed meanwhile, which leaves it unrecorded.
+    [[nodiscard]] bool add(Reservation place, const std::shared_ptr<TeletextSubscription>& subscription);
 
     /// @brief Ends every subscription and refuses later ones; each sink has its last event when this returns, unless the call is made from a sink.
     void close() noexcept;
@@ -165,8 +182,11 @@ private:
     /// @brief Drops the subscriptions that ended or were destroyed; the lock is held.
     /// @param seen Receives the subscriptions looked at, which the caller releases after it released the lock.
     void prune(std::vector<std::shared_ptr<TeletextSubscription>>& seen);
+    /// @brief Gives back a place that was reserved and never used.
+    void give_back() noexcept;
 
     std::mutex mutex_;
+    std::size_t reserved_ = 0;
     std::vector<std::weak_ptr<TeletextSubscription>> held_;
     bool closed_ = false;
 };

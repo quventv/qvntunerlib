@@ -179,7 +179,7 @@ TEST_CASE("A watcher that is destroyed while it reads or sleeps ends at once", "
         busy->wake();
         REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 1; }));
     }
-    // The thread was joined by the destructor, so nothing reads or asks any more.
+    // The destructor joined the thread.
     const auto reads = scene.read_count();
     const auto questions = scene.questions();
     scene.subscribers = 2;
@@ -198,7 +198,7 @@ TEST_CASE("Stopping a watcher twice is no error", "[activity][watcher]")
     watcher->stop();
     const auto reads = scene.read_count();
     const auto questions = scene.questions();
-    // The thread is gone: a wake after the stop starts none and no reading follows.
+    // The thread is gone, so a wake changes nothing.
     watcher->wake();
     scene.subscribers = 2;
     watcher->wake();

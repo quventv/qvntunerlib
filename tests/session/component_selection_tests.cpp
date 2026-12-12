@@ -120,3 +120,16 @@ TEST_CASE("Every kind of the public selection maps to the class of the same name
         CHECK(picks.text() == selection->text());
     }
 }
+
+TEST_CASE("A selection that was made maps to the picks of the same text, for every valid selection of the shared cases", "[selection][contract]")
+{
+    for (const auto& entry : cases().at("validSelections")) {
+        const auto text = entry.at("text").get<std::string>();
+        INFO(text);
+        const auto made = ComponentSelection::parse(text);
+        REQUIRE(made);
+        const auto picks = qvn::session::ValueMapping().of(*made);
+        CHECK(picks.text() == made->text());
+        CHECK(picks.text() == entry.at("canonical").get<std::string>());
+    }
+}

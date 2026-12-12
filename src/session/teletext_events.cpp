@@ -225,23 +225,32 @@ void TeletextSubscription::finish()
     dispatcher_->end();
 }
 
-bool TeletextSubscriptions::has_room()
+std::optional<TeletextSubscriptions::Reservation> TeletextSubscriptions::reserve()
 {
     // Declared first: a last holder is destroyed after unlock.
     std::vector<std::shared_ptr<TeletextSubscription>> seen;
     const std::scoped_lock lock(mutex_);
     prune(seen);
-    return !closed_ && held_.size() < most;
+    if (closed_ || held_.size() + reserved_ >= most) { return std::nullopt; }
+    ++reserved_;
+    return Reservation(*this);
 }
 
-bool TeletextSubscriptions::add(const std::shared_ptr<TeletextSubscription>& subscription)
+bool TeletextSubscriptions::add(Reservation place, const std::shared_ptr<TeletextSubscription>& subscription)
 {
-    std::vector<std::shared_ptr<TeletextSubscription>> seen;
     const std::scoped_lock lock(mutex_);
-    prune(seen);
-    if (closed_ || held_.size() >= most) { return false; }
+    // The place is spent here, recorded or not.
+    place.owner_ = nullptr;
+    --reserved_;
+    if (closed_) { return false; }
     held_.push_back(subscription);
     return true;
+}
+
+void TeletextSubscriptions::give_back() noexcept
+{
+    const std::scoped_lock lock(mutex_);
+    --reserved_;
 }
 
 void TeletextSubscriptions::close() noexcept

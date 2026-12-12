@@ -13,6 +13,7 @@ qvn_add_tests(qvn_session_tests
         fault_boundary_tests.cpp
         scan_pause_tests.cpp
         scan_request_tests.cpp
+        session_facade_tests.cpp
         session_tests.cpp
         stream_registry_tests.cpp
         teletext_subscription_tests.cpp

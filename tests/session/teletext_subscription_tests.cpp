@@ -5,10 +5,13 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <latch>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -328,4 +331,47 @@ TEST_CASE("A session that ends its subscriptions writes one debug line for each 
 
     CHECK(diagnostics->count(application::DiagnosticLevel::debug, "teletext.subscription_closed") == 1);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("The registry of teletext subscriptions reserves its places one at a time, gives back what is not used and refuses past the limit", "[teletext][registry]")
+{
+    qvn::session::TeletextSubscriptions registry;
+    std::vector<std::optional<qvn::session::TeletextSubscriptions::Reservation>> places;
+    for (std::size_t each = 0; each < qvn::session::TeletextSubscriptions::most; ++each) {
+        auto place = registry.reserve();
+        REQUIRE(place.has_value());
+        places.push_back(std::move(place));
+    }
+    CHECK_FALSE(registry.reserve().has_value());
+    places.pop_back();
+    auto again = registry.reserve();
+    REQUIRE(again.has_value());
+    CHECK_FALSE(registry.reserve().has_value());
+    registry.close();
+    CHECK_FALSE(registry.reserve().has_value());
+}
+
+TEST_CASE("Two threads that reserve the last place at once leave one with it and the other refused", "[teletext][registry][race]")
+{
+    for (int round = 0; round < 200; ++round) {
+        qvn::session::TeletextSubscriptions registry;
+        std::vector<std::optional<qvn::session::TeletextSubscriptions::Reservation>> taken;
+        for (std::size_t each = 0; each + 1 < qvn::session::TeletextSubscriptions::most; ++each) { taken.push_back(registry.reserve()); }
+        std::atomic<int> won{0};
+        std::latch go(3);
+        std::optional<qvn::session::TeletextSubscriptions::Reservation> first;
+        std::optional<qvn::session::TeletextSubscriptions::Reservation> second;
+        {
+            std::jthread one([&] {
+                go.arrive_and_wait();
+                if (auto place = registry.reserve()) { first.emplace(std::move(*place)); ++won; }
+            });
+            std::jthread two([&] {
+                go.arrive_and_wait();
+                if (auto place = registry.reserve()) { second.emplace(std::move(*place)); ++won; }
+            });
+            go.arrive_and_wait();
+        }
+        CHECK(won.load() == 1);
+    }
 }
