@@ -977,7 +977,7 @@ TEST_CASE("A service is opened by its identity from one reading of the line-up",
     REQUIRE(opened.has_value());
     CHECK(opened->channel.numbered.number == 3);
     CHECK(opened->channel.numbered.service.service.value() == 3);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{682'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{682'000'000});
     rig.publish({1, 3, 2, 3});
     CHECK(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3, 3});
 }
@@ -994,7 +994,7 @@ TEST_CASE("A line-up renumbered while the tuner locks cannot make an identity op
     CHECK(rig.lineup.channel(3)->numbered.service.service.value() == 2);
     CHECK(opened->channel.numbered.number == 3);
     CHECK(opened->channel.numbered.service.service.value() == 3);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{682'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{682'000'000});
     rig.publish({2, 3, 1});
     CHECK(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3});
 }
@@ -1008,13 +1008,13 @@ TEST_CASE("An identity the line-up lacks opens nothing and holds no tuner, and t
     CHECK(rig.streams.open_identified({2, 1, ServiceId(1)}, ComponentPicks{}).error() == ChannelOpenError::unknown_channel);
     CHECK(rig.streams.open_identified({1, 2, ServiceId(1)}, ComponentPicks{}).error() == ChannelOpenError::unknown_channel);
     CHECK_FALSE(rig.sharing.locked_to(0).has_value());
-    CHECK(rig.tuners.started.empty());
+    CHECK(rig.tuners.started().empty());
 
     rig.lineup.replace({channel(7, 2, rig.second), channel(5, 2, rig.first), channel(9, 2, rig.second)});
     const auto twice = rig.streams.open_identified({1, 1, ServiceId(2)}, ComponentPicks{});
     REQUIRE(twice.has_value());
     CHECK(twice->channel.numbered.number == 5);
-    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
 }
 
 TEST_CASE("An identity opened while another thread renumbers the line-up always opens the service it names", "[application][channels][identity]")
