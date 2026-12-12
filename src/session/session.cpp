@@ -82,14 +82,14 @@ void Session::stop_scan()
 {
     QVN_EXPECTS(state_ != nullptr);
     // Both calls are noexcept.
-    state_->scans.request_stop();
-    state_->pause.wake();
+    state_->scanning.scans.request_stop();
+    state_->scanning.pause.wake();
 }
 
 ScanStatus Session::scan_status() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    return FaultBoundary(*state_->diagnostics).falling_back("scan status read", ScanStatus{}, [this] { return ValueMapping().of(state_->scans.status()); });
+    return FaultBoundary(*state_->diagnostics).falling_back("scan status read", ScanStatus{}, [this] { return ValueMapping().of(state_->scanning.scans.status()); });
 }
 
 std::vector<std::string> Session::plans() const
@@ -168,12 +168,12 @@ std::expected<Subscription, Error> Session::teletext_subscribe(std::uint32_t cha
         if (const auto* cues = std::get_if<TeletextSubtitleCues>(&feed); cues != nullptr && cues->address.page() == TeletextAddress::last_page) {
             return std::unexpected(Error::teletext_page_unknown);
         }
-        if (!state_->teletext_subscriptions.has_room()) { return std::unexpected(Error::teletext_busy); }
+        if (!state_->streaming.teletext_subscriptions.has_room()) { return std::unexpected(Error::teletext_busy); }
         auto lease = state_->open_teletext(channel);
         if (!lease) { return std::unexpected(lease.error()); }
         auto started = qvn::session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), *state_->clock, state_->diagnostics);
         if (!started) { return std::unexpected(Error::tuner_failed); }
-        if (!state_->teletext_subscriptions.add(*started)) { return std::unexpected(Error::teletext_busy); }
+        if (!state_->streaming.teletext_subscriptions.add(*started)) { return std::unexpected(Error::teletext_busy); }
         state_->diagnostics->debug("session.teletext_subscribed", "A subscription to the teletext of channel {} was made.", channel);
         return SessionAccess().subscription_of(std::move(*started));
     });
@@ -240,14 +240,14 @@ std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number, 
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("channel opening", Error::tuner_failed,
-        [&] { return SessionAccess().stream_of(*this, number, state_->streams.open_selected(number, ValueMapping().of(options.selection))); });
+        [&] { return SessionAccess().stream_of(*this, number, state_->streaming.streams.open_selected(number, ValueMapping().of(options.selection))); });
 }
 
 std::expected<RecordingLease, Error> Session::take_recording(std::uint32_t channel)
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("recording claim", Error::tuner_failed, [&]() -> std::expected<RecordingLease, Error> {
-        auto lease = state_->streams.take(channel);
+        auto lease = state_->streaming.streams.take(channel);
         if (!lease) { return std::unexpected(ErrorMapping().of(lease.error())); }
         return SessionAccess().lease_of(*this, *lease);
     });
@@ -257,7 +257,7 @@ std::expected<ChannelStream, Error> Session::open_recording(const RecordingLease
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("recording opening", Error::tuner_failed, [&] {
-        return SessionAccess().stream_of(*this, lease.channel(), state_->streams.open_selected(lease.channel(), lease.id(), ValueMapping().of(options.selection)));
+        return SessionAccess().stream_of(*this, lease.channel(), state_->streaming.streams.open_selected(lease.channel(), lease.id(), ValueMapping().of(options.selection)));
     });
 }
 
@@ -265,7 +265,7 @@ std::expected<std::string, Error> Session::guide_xmltv() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("guide writing", Error::tuner_failed,
-        [this]() -> std::expected<std::string, Error> { return state_->guide.document(); });
+        [this]() -> std::expected<std::string, Error> { return state_->scanning.guide.document(); });
 }
 
 std::expected<std::vector<ChannelGuide>, Error> Session::guide_now() const
@@ -302,14 +302,14 @@ void Session::stop_guide_refresh()
 {
     QVN_EXPECTS(state_ != nullptr);
     // The request to stop is noexcept.
-    state_->guide_refresh.request_stop();
+    state_->scanning.guide_refresh.request_stop();
 }
 
 GuideRefreshStatus Session::guide_refresh_status() const
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).falling_back("guide refresh status read", GuideRefreshStatus{},
-        [this] { return ValueMapping().of(state_->guide_refresh.status()); });
+        [this] { return ValueMapping().of(state_->scanning.guide_refresh.status()); });
 }
 
 std::vector<std::optional<SignalReading>> Session::signal() const
@@ -368,10 +368,10 @@ std::expected<std::string, Error> Session::passport_document(std::size_t ordinal
 std::expected<std::vector<RecordingLeaseInfo>, Error> Session::recording_leases() const
 {
     QVN_EXPECTS(state_ != nullptr);
-    if (!state_->streams.available()) { return std::unexpected(Error::recording_disabled); }
+    if (!state_->streaming.streams.available()) { return std::unexpected(Error::recording_disabled); }
     return FaultBoundary(*state_->diagnostics).refusing("recording listing", Error::tuner_failed, [this]() -> std::expected<std::vector<RecordingLeaseInfo>, Error> {
         std::vector<RecordingLeaseInfo> leases;
-        for (const auto& lease : state_->streams.list()) { leases.push_back(RecordingLeaseInfo{lease.id, lease.channel, lease.tuner}); }
+        for (const auto& lease : state_->streaming.streams.list()) { leases.push_back(RecordingLeaseInfo{lease.id, lease.channel, lease.tuner}); }
         return leases;
     });
 }
@@ -382,7 +382,7 @@ Health Session::health() const
     return FaultBoundary(*state_->diagnostics).falling_back("health read", Health{}, [this] {
         Health health;
         health.lineup = ValueMapping().of(state_->lineup.origin());
-        if (const auto refusal = state_->scans.status().start_refusal) { health.scan_refusal = ErrorMapping().of(*refusal); }
+        if (const auto refusal = state_->scanning.scans.status().start_refusal) { health.scan_refusal = ErrorMapping().of(*refusal); }
         if (state_->log_failures) { health.log_failures = state_->log_failures(); }
         return health;
     });

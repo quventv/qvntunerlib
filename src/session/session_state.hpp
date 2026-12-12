@@ -42,6 +42,8 @@
 #include "session/roles.hpp"
 #include "session/scan_pause.hpp"
 #include "session/session_observation.hpp"
+#include "session/session_scans.hpp"
+#include "session/session_streams.hpp"
 #include "session/session_dependencies.hpp"
 #include "session/stream_registry.hpp"
 #include "session/stream_relay.hpp"
@@ -51,10 +53,6 @@
 struct qvntuner::Session::State {
     /// @brief The most guide events kept at once.
     static constexpr std::size_t most_guide_events = qvn::application::guide_event_capacity;
-    /// @brief The bytes a viewer may leave unread before it is cut off.
-    static constexpr std::size_t viewer_backlog_bytes = std::size_t{8} * 1024 * 1024;
-    /// @brief How long a scan waits before it asks a busy tuner again.
-    static constexpr std::chrono::seconds busy_wait{4};
 
     /// @brief Composes the session.
     /// @param dependencies What it is made from; every required member must be set.
@@ -123,8 +121,6 @@ struct qvntuner::Session::State {
     std::unique_ptr<qvn::application::DeviceCapabilityProbe> probe;
     std::shared_ptr<const qvn::application::SatIpFrontendFactory> satip_frontends;
     qvn::application::Lineup lineup;
-    // Restores before the scan job reads its generation.
-    qvn::session::LineupRestore restore{lineup, *persistence};
     qvn::application::MultiplexSharing sharing;
     qvn::application::GuideStore events;
     qvn::application::SignalBoard signal;
@@ -132,24 +128,10 @@ struct qvntuner::Session::State {
     qvn::application::NetworkClock network{*wall, *diagnostics};
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
-    qvn::application::LineupGuide guide;
-    qvn::application::ChannelNumbering numbering;
-    qvn::session::ScanPause pause{busy_wait, *clock};
-    qvn::application::ScanUseCase rescan;
-    qvn::application::ScanJob scans;
-    qvn::application::TunedChannelStreams streams;
-    // Unmade before the streams its sessions hold.
-    qvn::application::teletext::LineupTeletextPids teletext_pids{lineup};
-    qvn::application::teletext::TeletextReportLog teletext_reports{*diagnostics};
-    qvn::application::teletext::TeletextSessions teletext;
-    // Ended first, since a subscription holds a session.
-    qvn::session::TeletextSubscriptions teletext_subscriptions;
-    // Unmade before the reception, the sharing and the store.
-    qvn::application::LineupCarriers carriers{lineup};
-    qvn::application::SharingGuideTuners guide_tuners{sharing};
-    qvn::application::GuideRefreshJob guide_refresh;
+    // What the session does to learn what there is to watch, then what it does to let someone watch; each stopped before the other goes.
+    qvn::session::SessionScans scanning;
+    qvn::session::SessionStreams streaming;
     std::function<std::uint64_t()> log_failures;
-    std::shared_ptr<qvn::session::StreamRegistry> registry = std::make_shared<qvn::session::StreamRegistry>();
     // What the session shows; made after what it reads.
     qvn::session::SessionObservation observation;
     qvn::session::Roles roles;

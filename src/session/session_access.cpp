@@ -73,8 +73,8 @@ std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& sess
         if (auto details = qvn::session::ValueMapping().of(found->numbered.service.details); details.streams) { known = std::move(*details.streams); }
     }
     auto stream = std::make_shared<qvn::session::OpenStream>(std::move(*opened), session.state_->diagnostics);
-    session.state_->registry->add(stream);
-    return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->registry, std::move(known)));
+    session.state_->streaming.registry->add(stream);
+    return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->streaming.registry, std::move(known)));
 }
 
 SessionAccess::LeaseReturn::LeaseReturn(const Session& session, std::string id) : session_(session.state_), id_(std::move(id)) {}
@@ -83,7 +83,7 @@ std::expected<void, Error> SessionAccess::LeaseReturn::operator()() const
 {
     const auto state = session_.lock();
     if (!state) { return {}; }
-    const auto released = state->streams.release(id_);
+    const auto released = state->streaming.streams.release(id_);
     if (released) { return {}; }
     if (released.error() != qvn::application::ChannelOpenError::lease_unknown) { return std::unexpected(qvn::session::ErrorMapping().of(released.error())); }
     state->diagnostics->debug("session.recording", "A recording lease was gone when it was released.");
