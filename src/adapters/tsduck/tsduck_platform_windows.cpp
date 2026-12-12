@@ -30,6 +30,9 @@ class WindowsPlatform final : public TsduckPlatform {
 public:
     explicit WindowsPlatform(BdaVendorExtensions& registry) : registry_(registry) {}
 
+    // TSDuck takes the first device for an empty name.
+    std::string device_to_open(const std::string& asked) const override { return asked; }
+
     std::optional<TsduckDeviceIdentity> identify(std::string_view path) const override
     {
         const auto id = registry_.identify(path);

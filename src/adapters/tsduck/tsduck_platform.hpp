@@ -65,6 +65,11 @@ public:
     [[nodiscard]] static std::unique_ptr<TsduckPlatform> create();
 #endif
 
+    /// @brief Names the device a tune opens.
+    /// @param asked The device the caller named; empty for the first one.
+    /// @return The name TSDuck opens. The calling thread must have been entered.
+    [[nodiscard]] virtual std::string device_to_open(const std::string& asked) const = 0;
+
     /// @brief Identifies a USB model through the supported platform source.
     [[nodiscard]] virtual std::optional<TsduckDeviceIdentity> identify(std::string_view path) const = 0;
 

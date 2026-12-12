@@ -1,7 +1,9 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "tsDuckContext.h"
 #include "tsTuner.h"
@@ -35,11 +37,19 @@ const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(5460000
 /// @brief A platform that overrides only what is pure, leaving the defaults of its base.
 class BarePlatform final : public adapters::TsduckPlatform {
 public:
+    std::string device_to_open(const std::string& asked) const override
+    {
+        asked_for.push_back(asked);
+        return "__absent_fixture_device__";
+    }
     std::optional<adapters::TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
+
+    /// The names the session asked this platform to resolve.
+    mutable std::vector<std::string> asked_for;
 };
 
 } // namespace
@@ -100,4 +110,14 @@ TEST_CASE("A platform that reads no topology says so, and is destroyed through i
     CHECK_FALSE(platform->supports_quality());
     platform.reset();
     CHECK(platform == nullptr);
+}
+
+TEST_CASE("A tune opens the device the platform names, also when the caller named none", "[tsduck][session]")
+{
+    BarePlatform platform;
+    adapters::TsduckSession session("", 500ms, platform);
+
+    REQUIRE_FALSE(session.tune(carrier));
+
+    CHECK(platform.asked_for == std::vector<std::string>{""});
 }

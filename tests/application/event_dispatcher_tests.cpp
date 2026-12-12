@@ -795,7 +795,7 @@ TEST_CASE("A receiver that closes the bus from its own thread ends the others an
     REQUIRE(second.has_value());
     bus.publish(fact(1));
     REQUIRE(other->wait_for_count(1));
-    // A publication that meets the close may reach the others or not.
+    // The close may or may not precede the others.
     bus.publish(fact(2));
     REQUIRE(qvn::testing::eventually([&] { return closed.load(); }));
     REQUIRE(qvn::testing::eventually([&] { return other->events().back().kind == Probe::Kind::ended; }));

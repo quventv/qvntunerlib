@@ -2,8 +2,11 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 
+#include "tsDuckContext.h"
+#include "tsNullReport.h"
 #include "tsSignalState.h"
 #include "tsTuner.h"
 
@@ -44,6 +47,15 @@ private:
 
 class GenericPlatform final : public TsduckPlatform {
 public:
+    std::string device_to_open(const std::string& asked) const override
+    {
+        if (!asked.empty()) { return asked; }
+        // On Linux TSDuck refuses an empty name.
+        ts::DuckContext duck(&NULLREP);
+        ts::TunerPtrVector tuners;
+        if (!ts::TunerBase::GetAllTuners(duck, tuners) || tuners.empty()) { return asked; }
+        return tuners.front()->deviceName().toUTF8();
+    }
     std::optional<TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
     PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::not_required; }

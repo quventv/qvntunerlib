@@ -108,6 +108,7 @@ public:
     { return underlying_->enter_thread(report); }
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return underlying_->pipe_confirmation(); }
     bool supports_quality() const noexcept override { return true; }
+    std::string device_to_open(const std::string& asked) const override { return asked; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override
     { return std::make_unique<MeasuredExtension>(reading_); }
 private:

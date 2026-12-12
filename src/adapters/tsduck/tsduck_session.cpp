@@ -277,7 +277,7 @@ std::expected<void, TunerError> TsduckSession::tune_carrier(const domain::Multip
         }
         state.started = false;
     }
-    if (!state.tuner.isOpen() && !state.tuner.open(ts::UString::FromUTF8(state.device), false)) {
+    if (!state.tuner.isOpen() && !state.tuner.open(ts::UString::FromUTF8(state.platform.device_to_open(state.device)), false)) {
         return std::unexpected(state.report.reason());
     }
 

@@ -130,6 +130,7 @@ public:
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
+    std::string device_to_open(const std::string& asked) const override { return asked; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
     std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
     {
@@ -175,6 +176,7 @@ public:
     std::unique_ptr<adapters::TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
     adapters::PipeConfirmation pipe_confirmation() const noexcept override { return adapters::PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
+    std::string device_to_open(const std::string& asked) const override { return asked; }
     std::unique_ptr<application::VendorExtension> signal_extension(ts::Tuner&) const override { return nullptr; }
     std::optional<adapters::DeviceTopology> topology(std::string_view path) const override
     {
