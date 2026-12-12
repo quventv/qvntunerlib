@@ -107,7 +107,7 @@ inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {
             packet[3] = 0x30;
             packet[4] = 7;
             packet[5] = 0x10;
-            for (int i = 6; i < 12; ++i) { packet[i] = static_cast<std::uint8_t>(i); }
+            for (std::size_t i = 6; i < 12; ++i) { packet[i] = static_cast<std::uint8_t>(i); }
         } else {
             packet[3] = 0x10;
         }
@@ -159,7 +159,7 @@ inline ReadMap map_of(const std::vector<std::uint8_t>& stream)
     const auto info = static_cast<std::size_t>(((whole[10] & 0x0F) << 8) | whole[11]);
     for (std::size_t entry = 12 + info; entry + 5 <= whole.size() - 4;) {
         read.pids.push_back(static_cast<std::uint16_t>(((whole[entry + 1] & 0x1F) << 8) | whole[entry + 2]));
-        entry += 5 + (((whole[entry + 3] & 0x0F) << 8) | whole[entry + 4]);
+        entry += 5U + static_cast<std::size_t>(((whole[entry + 3] & 0x0F) << 8) | whole[entry + 4]);
     }
     return read;
 }
