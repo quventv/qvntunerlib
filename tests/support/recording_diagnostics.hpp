@@ -69,6 +69,14 @@ public:
         return found.empty() ? std::string() : found.front().message;
     }
 
+    /// @brief Forgets the lines written and the count of those it could not keep.
+    void clear()
+    {
+        const std::scoped_lock lock(mutex_);
+        lines_.clear();
+        dropped_.store(0);
+    }
+
     /// @brief Gets how many lines the fixture could not keep.
     /// @return The count; a case that expects every line checks it is zero.
     [[nodiscard]] std::size_t dropped() const noexcept { return dropped_.load(); }
