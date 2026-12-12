@@ -219,7 +219,8 @@ void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, appl
     if (error == application::ChannelOpenError::tuner_busy) {
         response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
     }
-    diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
+    const auto level = error == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::warning;
+    diagnostics().say(level, "hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
 }
 
 void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,

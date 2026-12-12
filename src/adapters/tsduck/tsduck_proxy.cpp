@@ -555,7 +555,8 @@ private:
                 SPDLOG_LOGGER_WARN(&logger, "{} ({})", application::NoServiceTable::text, application::NoServiceTable::code);
                 return;
             }
-            SPDLOG_LOGGER_CALL(&logger, expected ? spdlog::level::debug : spdlog::level::warn, "TSDuck {} refused ({}): {}.",
+            const auto level = expected ? spdlog::level::debug : FailureLogLevel().of(reason);
+            SPDLOG_LOGGER_CALL(&logger, level, "TSDuck {} refused ({}): {}.",
                 operation, code_of(reason), diagnostic);
         });
     }

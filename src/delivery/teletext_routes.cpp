@@ -56,7 +56,7 @@ int status_of(TeletextOpenError error) noexcept
     std::unreachable();
 }
 
-/// @brief Gets how loud a refusal of a session is logged: what a client causes is Debug, what the device causes is Warning.
+/// @brief Gets how loud a refusal is logged: Debug for the client, Info for busy tuners, Warning for the device.
 /// @param error The refusal.
 /// @return The level.
 application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
@@ -65,9 +65,9 @@ application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
     case TeletextOpenError::absent:
     case TeletextOpenError::unknown_channel:
     case TeletextOpenError::cancelled:
-    case TeletextOpenError::tuner_busy:
     case TeletextOpenError::plp_required:
     case TeletextOpenError::plp_unsupported: return application::DiagnosticLevel::debug;
+    case TeletextOpenError::tuner_busy: return application::DiagnosticLevel::info;
     case TeletextOpenError::session_limit:
     case TeletextOpenError::no_signal:
     case TeletextOpenError::opening:

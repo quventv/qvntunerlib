@@ -6,6 +6,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Changed
 - Write a line in the log for each refusal that the SAT>IP server and the USB bridge answered without one, a warning for a stream that the bridge closed for a reason the library does not know, and a debug line when an SSDP announcement does not leave the machine.
+- Write every refusal that a busy tuner causes at info level, which the frontends, the SAT>IP session and the TSDuck tuner wrote as a warning and the teletext routes and the probe as debug.
 
 ## [1.1.2] - 2026-12-12
 

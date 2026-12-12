@@ -60,7 +60,8 @@ private:
             try { view = self.streams_.open_multiplex(**tuning); }
             catch (...) { return QVN_SI_INTERNAL_FAILURE; }
             if (!view) {
-                self.diagnostics_.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                const auto level = view.error() == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::debug;
+                self.diagnostics_.say(level, "satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 return SatIpStatus().write(view.error());
             }
             if (!view->stream || view->tuner >= self.signal_.tuners()) { return QVN_SI_FAILED; }
