@@ -1034,6 +1034,7 @@ TEST_CASE("An identity opened while another thread renumbers the line-up always 
         rig.publish({1, 3, 2});
         REQUIRE(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3});
     }
+}
 
 namespace {
 
