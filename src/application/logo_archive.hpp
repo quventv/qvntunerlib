@@ -223,15 +223,17 @@ protected:
 };
 
 /// @brief Applies the rules of the logos over a storage: what an image may be, how many are kept and what they are called.
-/// @details The version of a logo is computed when it is first asked for and kept until the logo changes, which is why the reads
-/// may fill a cache that the mutex guards.
+/// @details The version of a logo is computed when the archive opens, from the image each logo holds, and when a logo is set, and is
+/// kept until the logo changes, so a question about a logo reads nothing. A logo whose image could not be read at opening is read again
+/// when it is asked for, under the mutex of the archive, which is why the reads may fill a cache that the mutex guards.
 class LogoArchive final : public LogoCatalogue {
 public:
     /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
     static constexpr unsigned warnings_per_minute = 5;
 
     /// @brief Opens the archive over a storage and reads what it holds.
-    /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo.
+    /// @param storage Where the images are; it is owned and not null. A storage that cannot be listed leaves an archive of no logo; each
+    /// image it lists is read once to give the version of its logo.
     /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
     /// needs a person and every fault of the storage at Warning; not null.
     /// @pre Neither argument is null.
@@ -253,7 +255,7 @@ private:
         std::string version;
     };
 
-    /// @brief Makes sure the version of a logo is known.
+    /// @brief Makes sure the version of a logo is known, reading its image when it is not.
     /// @param service The service.
     /// @param held What the archive holds; its version is filled when empty.
     /// @return Nothing, or `LogoError::storage`.

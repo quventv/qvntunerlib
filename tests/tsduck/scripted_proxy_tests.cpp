@@ -110,6 +110,15 @@ public:
     return std::move(*services);
 }
 
+/// @brief Counts the lines that tell a read with no programme map.
+[[nodiscard]] std::size_t unmapped_lines(const ScriptedTuner& scripted)
+{
+    const auto log = scripted.log();
+    std::size_t count = 0;
+    for (auto at = log.find("TSDuck read no programme map"); at != std::string::npos; at = log.find("TSDuck read no programme map", at + 1)) { ++count; }
+    return count;
+}
+
 } // namespace
 
 TEST_CASE("A locked carrier gives its services, the carrier it holds and the ones its network announces", "[tsduck][proxy][scripted]")
@@ -266,5 +275,36 @@ TEST_CASE("Descriptions that cannot be read or matched leave the services as the
         CHECK(services.front().details.kind == domain::ServiceKind::unclassified);
         CHECK_FALSE(services.front().details.components.has_value());
         CHECK(scripted.log().find(each.logged) != std::string::npos);
+    }
+}
+
+TEST_CASE("Carriers that give services and no programme map are one warning when the tuner ends, with their count", "[tsduck][proxy][scripted]")
+{
+    ScriptedTuner scripted("unmapped-descriptions");
+    constexpr int carriers = 5;
+    for (int each = 0; each < carriers; ++each) {
+        const auto services = services_of(scripted);
+        REQUIRE(services.size() == 2);
+        CHECK_FALSE(services.front().details.components.has_value());
+    }
+
+    // Nothing is told per carrier.
+    CHECK(unmapped_lines(scripted) == 0);
+    scripted.tuner.reset();
+    CHECK(unmapped_lines(scripted) == 1);
+    CHECK(scripted.log().find("warning TSDuck read no programme map on 5 carriers, 10 services in all.") != std::string::npos);
+}
+
+TEST_CASE("A tuner whose carriers map their services, or describe none, ends without that warning", "[tsduck][proxy][scripted]")
+{
+    for (const char* script : {"locked", "unmatched-descriptions", "unread-descriptions"}) {
+        CAPTURE(script);
+        ScriptedTuner scripted(script);
+        static_cast<void>(services_of(scripted));
+        static_cast<void>(services_of(scripted));
+
+        scripted.tuner.reset();
+
+        CHECK(unmapped_lines(scripted) == 0);
     }
 }

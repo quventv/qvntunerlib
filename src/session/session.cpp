@@ -192,7 +192,7 @@ std::expected<LogoInfo, Error> Session::set_channel_logo(const ChannelIdentity& 
         const auto bytes = std::as_bytes(image);
         const auto stored = state_->logos.set(service_of(identity), bytes);
         if (!stored) {
-            state_->diagnostics->info("session.logo_refused", "A logo was refused: {}.", qvn::application::code_of(stored.error()));
+            state_->diagnostics->debug("session.logo_refused", "A logo was refused: {}.", qvn::application::code_of(stored.error()));
             return std::unexpected(ErrorMapping().of(stored.error()));
         }
         return ValueMapping().of(*stored);

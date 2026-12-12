@@ -518,8 +518,13 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 #if !defined(_WIN32) || defined(_MSC_VER)
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
+    // Live555 counts whole seconds; one is the smallest reclamation.
+    constexpr std::chrono::seconds reclamation = 1s;
+    // Refresh inside the window; check past the first deadline.
+    constexpr auto refreshed_at = std::chrono::milliseconds(reclamation) * 6 / 10;
+    constexpr auto checked_at = std::chrono::milliseconds(reclamation) * 12 / 10;
     Rig rig;
-    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
+    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = reclamation});
     const auto port = short_lived.start("127.0.0.1", 0);
     REQUIRE(port);
     RtpPorts receivers;
@@ -537,12 +542,12 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
         REQUIRE(setup.starts_with("RTSP/1.0 200"));
         session = header(setup, "Session");
     }
-    std::this_thread::sleep_until(started + 600ms);
+    std::this_thread::sleep_until(started + refreshed_at);
     {
         RawControl reconnect(*port);
         REQUIRE(reconnect.exchange(keepalive(*port, session, 2)).starts_with("RTSP/1.0 200"));
     }
-    std::this_thread::sleep_until(started + 1200ms);
+    std::this_thread::sleep_until(started + checked_at);
     CHECK(rig.sharing.locked_to(0));
     CHECK(wait_free(rig));
 }

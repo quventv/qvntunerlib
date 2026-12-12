@@ -13,7 +13,8 @@ namespace qvn::host {
 /// @brief Keeps the images of the logos as files of a folder, `<onid>.<tsid>.<sid>.<extension>`, each replaced as a whole.
 /// @details A reader sees the image that stood or the new one, never half of it, since a file is written beside its place and
 /// then renamed over it, as the snapshots of the host are. A file whose name is no identity and no known extension is not a logo
-/// and is left alone.
+/// and is left alone. When a service has files of two formats, which a write that could not remove the old one leaves, the one written last
+/// is its logo and the other is ignored; of two written at one instant the format that comes last of PNG, JPEG and WebP is.
 class FileLogoStorage final : public application::LogoStorage {
 public:
     /// @brief The name of the folder inside the data folder.

@@ -392,14 +392,6 @@ void report_attached(std::size_t services, const Attached& attached, const Descr
     });
 }
 
-/// @brief Warns that the whole read of a multiplex gave services and the programme map of none.
-/// @param attached What was attached to the services of the read.
-void report_unmapped(const Attached& attached)
-{
-    if (attached.described == 0 || attached.mapped != 0) { return; }
-    bridge().report([&](spdlog::logger& logger) { SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map of {} services.", attached.described); });
-}
-
 // A refused description leaves the plain service list.
 template <DescriptionCall Call>
 Attached attach_descriptions(std::vector<ScannedService>& services, const Call& call, const std::function<std::string()>& diagnostic)
@@ -491,7 +483,14 @@ public:
             throw std::runtime_error("TSDuck tuner creation failed");
         }
     }
-    ~TunerProxy() override = default;
+    /// @brief Tells once, at Warning, the carriers whose whole read gave services and no programme map, which is once for a scan of a plan.
+    ~TunerProxy() override
+    {
+        if (unmapped_carriers_ == 0) { return; }
+        bridge().report([&](spdlog::logger& logger) {
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map on {} carriers, {} services in all.", unmapped_carriers_, unmapped_services_);
+        });
+    }
 
     std::expected<void, TunerError> tune(const domain::Multiplex& mux, ScanSignalObserver* observer) override
     {
@@ -516,7 +515,7 @@ public:
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
         if (!services) { report_refusal("service read", services.error()); return services; }
-        report_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        note_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
             return bridge().describe_services(handle_.get(), context, callback);
         }, [&] { return bridge().diagnostic(handle_.get()); }));
         return services;
@@ -543,6 +542,14 @@ public:
         return std::move(output.value);
     }
 private:
+    // Counts a carrier read with services and no programme map.
+    void note_unmapped(const Attached& attached) noexcept
+    {
+        if (attached.described == 0 || attached.mapped != 0) { return; }
+        ++unmapped_carriers_;
+        unmapped_services_ += attached.described;
+    }
+
     // A band scan expects silent carriers and its own cancellation.
     void report_refusal(std::string_view operation, TunerError reason) const noexcept
     {
@@ -567,6 +574,8 @@ private:
     }
 
     NativeHandle<qvn_td_tuner, &Bridge::tuner_destroy> handle_;
+    std::size_t unmapped_carriers_ = 0;
+    std::size_t unmapped_services_ = 0;
 };
 
 class InventoryProxy final : public DeviceInventory {

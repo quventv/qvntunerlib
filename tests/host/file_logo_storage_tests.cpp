@@ -1,8 +1,10 @@
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -211,4 +213,59 @@ TEST_CASE("The log never carries a path, an identity or a name", "[logo][host]")
     CHECK(text.find(folder.data.string()) == std::string::npos);
     CHECK(text.find("1551") == std::string::npos);
     CHECK(text.find("8572") == std::string::npos);
+}
+
+TEST_CASE("A service with the files of two formats has the one written last as its logo, whatever order the folder lists them in", "[logo][host]")
+{
+    const LogoFolder folder;
+    folder.put("8572.203.5.png", png(40));
+    folder.put("8572.203.5.webp", webp(50));
+    folder.put("8572.203.6.png", png(60));
+    const auto png_file = folder.folder() / "8572.203.5.png";
+    const auto webp_file = folder.folder() / "8572.203.5.webp";
+    const auto now = fs::file_time_type::clock::now();
+    const auto sizes_of = [&](const std::vector<application::LogoEntry>& listed) {
+        std::map<std::uint16_t, std::pair<LogoKind, std::size_t>> found;
+        for (const auto& entry : listed) { found[entry.service.service.value()] = {entry.kind, entry.size}; }
+        return found;
+    };
+
+    SECTION("the newer format wins")
+    {
+        fs::last_write_time(png_file, now - std::chrono::hours(2));
+        fs::last_write_time(webp_file, now);
+        const auto listed = folder.storage()->list().value();
+        REQUIRE(listed.size() == 2);
+        CHECK(sizes_of(listed).at(5) == std::pair{LogoKind::webp, std::size_t{50}});
+        CHECK(sizes_of(listed).at(6) == std::pair{LogoKind::png, std::size_t{60}});
+        const application::LogoArchive archive(folder.storage(), std::make_shared<application::SilentDiagnostics>());
+        CHECK(archive.get(service(5)).value().bytes == webp(50));
+    }
+    SECTION("and so does the older format when it was written last")
+    {
+        fs::last_write_time(webp_file, now - std::chrono::hours(2));
+        fs::last_write_time(png_file, now);
+        const auto listed = folder.storage()->list().value();
+        REQUIRE(listed.size() == 2);
+        CHECK(sizes_of(listed).at(5) == std::pair{LogoKind::png, std::size_t{40}});
+        const application::LogoArchive archive(folder.storage(), std::make_shared<application::SilentDiagnostics>());
+        CHECK(archive.get(service(5)).value().bytes == png(40));
+    }
+    SECTION("two files of one instant give the same logo each time")
+    {
+        fs::last_write_time(webp_file, now);
+        fs::last_write_time(png_file, now);
+        for (int round = 0; round < 3; ++round) {
+            const auto listed = folder.storage()->list().value();
+            REQUIRE(listed.size() == 2);
+            CHECK(sizes_of(listed).at(5).first == LogoKind::webp);
+        }
+    }
+    SECTION("a removal takes both and leaves nothing to come back")
+    {
+        REQUIRE(folder.storage()->remove(service(5)).has_value());
+        const auto listed = folder.storage()->list().value();
+        REQUIRE(listed.size() == 1);
+        CHECK(listed.front().service.service.value() == 6);
+    }
 }

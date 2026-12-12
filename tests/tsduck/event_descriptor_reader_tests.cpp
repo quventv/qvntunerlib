@@ -310,9 +310,35 @@ TEST_CASE("A content identifier that ends inside an entry keeps the entries befo
     CHECK(cut.details.episode_crid.empty());
     CHECK(cut.truncated == 1);
 
-    CHECK(read(descriptor(0x76, reserved_location), spelling).truncated == 1);
+    // A reserved location is left out, not cut short.
+    const auto reserved = read(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), reserved_location})), spelling);
+    CHECK(reserved.details.series_crid == "crid://a.b/s");
+    CHECK(reserved.skipped == 1);
+    CHECK(reserved.truncated == 0);
+    const Bytes short_reference{static_cast<std::uint8_t>((0x01 << 2) | 1)};
+    CHECK(read(descriptor(0x76, short_reference), spelling).truncated == 1);
     CHECK(read(descriptor(0x76, lone_byte), spelling).truncated == 1);
     CHECK(read(descriptor(0x76, Bytes{}), spelling).details.empty());
+}
+
+TEST_CASE("An entry of a reserved location and an entry cut short are told apart in the log, each with a warning of its own", "[tsduck][event][crid][logging]")
+{
+    using qvn::application::DiagnosticLevel;
+    Spelling spelling;
+    const Bytes reserved_location{static_cast<std::uint8_t>((0x01 << 2) | 3), 0};
+    const Bytes cut{static_cast<std::uint8_t>(0x01 << 2), 9, 'a'};
+
+    qvn::testing::RecordingDiagnostics reserved;
+    const auto first = adapters::split_descriptors(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), reserved_location})));
+    static_cast<void>(EventDescriptorReader(spelling.decoder(), reserved).read(first.descriptors));
+    CHECK(reserved.count(DiagnosticLevel::warning, "event.crid_reserved") == 1);
+    CHECK(reserved.count(DiagnosticLevel::warning, "event.crid_truncated") == 0);
+
+    qvn::testing::RecordingDiagnostics torn;
+    const auto second = adapters::split_descriptors(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), cut})));
+    static_cast<void>(EventDescriptorReader(spelling.decoder(), torn).read(second.descriptors));
+    CHECK(torn.count(DiagnosticLevel::warning, "event.crid_truncated") == 1);
+    CHECK(torn.count(DiagnosticLevel::warning, "event.crid_reserved") == 0);
 }
 
 TEST_CASE("The longest CRID a descriptor can hold is read whole", "[tsduck][event][crid]")

@@ -239,6 +239,8 @@ class ScanDecoder final : public application::MultiplexDecoding {
 public:
     enum class Mode { absent, found, empty, empty_then_failed, mapped, mapped_later, failing_between, named_later };
     explicit ScanDecoder(Mode mode) : mode_(mode) {}
+    /// Changes what the next carrier decodes to, as a plan of carriers that differ.
+    void use(Mode mode) { mode_ = mode; calls = 0; }
     std::unique_ptr<application::ServiceFilter> filter(domain::ServiceId) const override { return {}; }
     std::unique_ptr<application::EventReading> events(const application::ReceptionParts&) const override { return {}; }
     std::expected<std::vector<application::ScannedService>, application::TunerError> services(std::span<const std::uint8_t> bytes) const override
@@ -447,7 +449,7 @@ TEST_CASE("A scan says what ended it, how long it took and when its services and
     }
 }
 
-TEST_CASE("A scan that ends with services and no programme map says so once, and one that maps them or finds none says nothing")
+TEST_CASE("A scan of one carrier that ends with services and no programme map warns when its tuner ends, and one that maps them or finds none says nothing")
 {
     struct Case { ScanDecoder::Mode mode; unsigned warnings; };
     for (const auto& [mode, warnings] : {Case{ScanDecoder::Mode::found, 1}, Case{ScanDecoder::Mode::mapped, 0}, Case{ScanDecoder::Mode::mapped_later, 0},
@@ -455,11 +457,51 @@ TEST_CASE("A scan that ends with services and no programme map says so once, and
         INFO(static_cast<int>(mode));
         auto decoder = std::make_shared<ScanDecoder>(mode);
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
-        REQUIRE(tuner.tune(carrier, nullptr));
-        static_cast<void>(tuner.read_services());
+        {
+            adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
+            REQUIRE(tuner.tune(carrier, nullptr));
+            static_cast<void>(tuner.read_services());
+            // Nothing is told per carrier.
+            CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == 0);
+        }
         CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == warnings);
     }
+}
+
+TEST_CASE("A scan of fifty carriers none of which maps its services writes one warning with the count, not fifty")
+{
+    constexpr unsigned carriers = 50;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    {
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(ScanDecoder::Mode::found)}, 0,
+            {20ms, 2ms, 5ms, 1ms});
+        for (unsigned at = 0; at < carriers; ++at) {
+            REQUIRE(tuner.tune(carrier, nullptr));
+            static_cast<void>(tuner.read_services());
+        }
+    }
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == 1);
+    CHECK(diagnostics->last_message("packetinput").starts_with(std::format("{} carriers ended their window", carriers)));
+    CHECK(diagnostics->last_message("packetinput").contains(std::format("{} services in all", carriers)));
+    CHECK(diagnostics->count(application::DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("Carriers that map their services among carriers that do not are left out of the count of the warning")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
+    {
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {20ms, 2ms, 5ms, 1ms});
+        for (const auto mode : {ScanDecoder::Mode::found, ScanDecoder::Mode::mapped, ScanDecoder::Mode::found, ScanDecoder::Mode::absent, ScanDecoder::Mode::mapped}) {
+            decoder->use(mode);
+            REQUIRE(tuner.tune(carrier, nullptr));
+            static_cast<void>(tuner.read_services());
+        }
+    }
+
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "packetinput") == 1);
+    CHECK(diagnostics->last_message("packetinput").starts_with("2 carriers ended their window"));
 }
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {

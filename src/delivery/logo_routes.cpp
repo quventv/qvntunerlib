@@ -133,7 +133,8 @@ void LogoRoutes::serve(const httplib::Request& request, httplib::Response& respo
     }
     const auto etag = etag_of(held->info.version);
     response.set_header("ETag", etag);
-    response.set_header("Cache-Control", "max-age=86400");
+    // One address serves every version, so caches revalidate.
+    response.set_header("Cache-Control", "no-cache");
     response.set_header("X-Content-Type-Options", "nosniff");
     if (names(request.get_header_value("If-None-Match"), etag)) {
         response.status = httplib::StatusCode::NotModified_304;
@@ -150,7 +151,7 @@ void LogoRoutes::keep(const httplib::Request& request, httplib::Response& respon
     const auto* data = reinterpret_cast<const std::byte*>(request.body.data());
     const auto stored = logos_.set(*service, std::span(data, request.body.size()));
     if (!stored) {
-        diagnostics_->info("logo.refused", "A logo was refused: {}.", application::code_of(stored.error()));
+        diagnostics_->debug("logo.refused", "A logo was refused: {}.", application::code_of(stored.error()));
         fail(response, stored.error());
         return;
     }
