@@ -114,12 +114,12 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
     ts::ModulationArgs observed;
     scanner.getTunerParameters(observed);
     if (wire.delivery == QVN_NATIVE_TERRESTRIAL && wire.plp == -1) {
-        if (observed.delivery_system == ts::DS_DVB_T2) { wire.second_generation = 1; }
-        else if (observed.delivery_system == ts::DS_DVB_T) { wire.second_generation = 0; }
+        if (observed.delivery_system == ts::DS_DVB_T2) { wire.second_generation = adapters::second_generation; }
+        else if (observed.delivery_system == ts::DS_DVB_T) { wire.second_generation = adapters::first_generation; }
     }
     auto announced = NitCarrierReader().read(session_->duck(), scanner, *actual_);
     discoveries_ = std::move(announced.carriers);
-    if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = 1; }
+    if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = adapters::second_generation; }
     actual_ = carrier_from_wire(wire);
     const auto selected = wire.plp == -1 ? std::nullopt : std::optional(domain::Plp::from(wire.plp).value());
     if (const auto verified = verify_pipe(selected, announced, session_->pipe_confirmation()); !verified) {

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <format>
 
+#include "adapters/carrier_limits.hpp"
+
 namespace qvn::adapters {
 
 namespace {
@@ -36,8 +38,7 @@ std::string SatIpQuery::kilosymbols(std::uint32_t symbols) const
 
 std::expected<std::string, TunerError> SatIpQuery::visit(const domain::TerrestrialMultiplex& multiplex)
 {
-    constexpr std::array<std::uint32_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
-    if (!std::ranges::contains(widths, multiplex.bandwidth_hertz())) {
+    if (!std::ranges::contains(terrestrial_widths_hertz, multiplex.bandwidth_hertz())) {
         return std::unexpected(TunerError::failed);
     }
     std::string query = std::format("freq={}&bw={}&msys={}", megahertz(multiplex.frequency().hertz()), megahertz(multiplex.bandwidth_hertz()),

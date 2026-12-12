@@ -9,6 +9,9 @@
 
 namespace qvn::adapters {
 
+/// @brief The most bytes a diagnostic carries across a bridge boundary.
+inline constexpr std::size_t bridge_diagnostic_bytes = 256;
+
 /// @brief Locks nothing, for a diagnostic one thread owns; without a destructor it stays usable while a process exits.
 struct Unshared final {
     void lock() const noexcept {}

@@ -10,30 +10,36 @@
 
 namespace qvn::adapters {
 
+/// @brief The pipe field of a carrier that selects no DVB-T2 pipe.
+inline constexpr std::int32_t no_pipe = -1;
+/// @brief The generation field of a carrier of the second generation, and of the first.
+inline constexpr std::int32_t second_generation = 1;
+inline constexpr std::int32_t first_generation = 0;
+
 /// @brief Writes every multiplex leaf to the fixed-width carrier boundary.
 class CarrierWireWriter final : public domain::MultiplexVisitor<qvn_native_carrier> {
 public:
     qvn_native_carrier visit(const domain::TerrestrialMultiplex& mux) override
     {
         return {mux.frequency().hertz(), mux.bandwidth_hertz(), 0, QVN_NATIVE_TERRESTRIAL,
-            mux.plp() ? static_cast<int32_t>(mux.plp()->value()) : -1, 0,
-            mux.generation() == domain::TerrestrialGeneration::second ? 1 : 0};
+            mux.plp() ? static_cast<int32_t>(mux.plp()->value()) : no_pipe, 0,
+            mux.generation() == domain::TerrestrialGeneration::second ? second_generation : first_generation};
     }
 
     qvn_native_carrier visit(const domain::CableMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_CABLE, -1, 0, 0};
+        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_CABLE, no_pipe, 0, first_generation};
     }
 
     qvn_native_carrier visit(const domain::SatelliteMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, -1,
-            wire_of(mux.polarisation()), mux.generation() == domain::SatelliteGeneration::second ? 1 : 0};
+        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, no_pipe,
+            wire_of(mux.polarisation()), mux.generation() == domain::SatelliteGeneration::second ? second_generation : first_generation};
     }
 
     qvn_native_carrier visit(const domain::AtscMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, 0, QVN_NATIVE_ATSC, -1, 0, 0};
+        return {mux.frequency().hertz(), 0, 0, QVN_NATIVE_ATSC, no_pipe, 0, first_generation};
     }
 
 private:
@@ -71,28 +77,28 @@ public:
     }
 
 private:
-    [[nodiscard]] static bool is_flag(int32_t field) noexcept { return field == 0 || field == 1; }
+    [[nodiscard]] static bool is_flag(int32_t field) noexcept { return field == first_generation || field == second_generation; }
 
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> terrestrial(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         std::optional<domain::Plp> pipe;
-        if (value.plp != -1) {
+        if (value.plp != no_pipe) {
             const auto selected = domain::Plp::from(value.plp);
             if (!selected) { throw std::invalid_argument("pipe"); }
             pipe = *selected;
         }
         if (value.bandwidth == 0 || value.symbol_rate != 0 || value.polarisation != 0 || !is_flag(value.second_generation) ||
-            (pipe && value.second_generation != 1)) {
+            (pipe && value.second_generation != second_generation)) {
             throw std::invalid_argument("terrestrial parameters");
         }
         return std::make_shared<domain::TerrestrialMultiplex>(frequency, value.bandwidth, pipe,
-            value.second_generation == 1 ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first);
+            value.second_generation == second_generation ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first);
     }
 
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> cable(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         if (value.symbol_rate == 0) { throw std::invalid_argument("symbol rate"); }
-        if (value.bandwidth != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
+        if (value.bandwidth != 0 || value.plp != no_pipe || value.polarisation != 0 || value.second_generation != first_generation) {
             throw std::invalid_argument("cable parameters");
         }
         return std::make_shared<domain::CableMultiplex>(frequency, value.symbol_rate);
@@ -100,16 +106,16 @@ private:
 
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> satellite(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
-        if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != -1 || !is_flag(value.second_generation)) {
+        if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != no_pipe || !is_flag(value.second_generation)) {
             throw std::invalid_argument("satellite parameters");
         }
         return std::make_shared<domain::SatelliteMultiplex>(frequency, polarisation_of(value.polarisation), value.symbol_rate,
-            value.second_generation == 1 ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
+            value.second_generation == second_generation ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
     }
 
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> atsc(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
-        if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
+        if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != no_pipe || value.polarisation != 0 || value.second_generation != first_generation) {
             throw std::invalid_argument("ATSC parameters");
         }
         return std::make_shared<domain::AtscMultiplex>(frequency);

@@ -1,8 +1,18 @@
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <limits>
 
 namespace qvn::adapters {
+
+namespace {
+
+/// @brief The channel widths of a terrestrial carrier the device tunes, in hertz.
+constexpr std::array<std::uint32_t, 3> supported_widths_hertz{6'000'000, 7'000'000, 8'000'000};
+
+} // namespace
 
 std::expected<std::string, application::TunerError> HdHomeRunChannel::automatic(domain::Frequency frequency) const
 {
@@ -14,11 +24,10 @@ std::expected<std::string, application::TunerError> HdHomeRunChannel::automatic(
 
 std::expected<std::string, application::TunerError> HdHomeRunChannel::visit(const domain::TerrestrialMultiplex& multiplex)
 {
-    const auto width = multiplex.bandwidth_hertz();
     if (multiplex.plp()) {
         return std::unexpected(application::TunerError::plp_unsupported);
     }
-    if (width != 6'000'000 && width != 7'000'000 && width != 8'000'000) {
+    if (!std::ranges::contains(supported_widths_hertz, multiplex.bandwidth_hertz())) {
         return std::unexpected(application::TunerError::failed);
     }
     return automatic(multiplex.frequency());

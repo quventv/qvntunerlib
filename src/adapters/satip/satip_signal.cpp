@@ -5,25 +5,25 @@
 #include <cstddef>
 #include <string_view>
 
+#include "adapters/satip/satip_ses1.hpp"
+
 namespace qvn::adapters {
 
 namespace {
 
-// "SES1", the APP name of the announcement.
-constexpr std::uint32_t announcement_name = 0x53455331u;
 constexpr std::size_t header_size = 4;
-constexpr std::size_t longest_text = 4096;
 constexpr std::string_view tuner_key = ";tuner=";
+constexpr unsigned percent_scale = static_cast<unsigned>(application::SignalMeasure::maximum_percent);
 
 } // namespace
 
 std::optional<application::SignalReading> SatIpSignal::read(std::uint32_t name, std::span<const std::uint8_t> payload) const
 {
-    if (name != announcement_name || payload.size() < header_size || payload[0] != 0 || payload[1] != 0) {
+    if (name != ses1::app_name || payload.size() < header_size || payload[0] != 0 || payload[1] != 0) {
         return std::nullopt;
     }
-    const auto length = std::size_t(payload[2]) * 256 + payload[3];
-    if (length > payload.size() - header_size || length > longest_text) {
+    const auto length = (std::size_t{payload[2]} << 8) | payload[3];
+    if (length > payload.size() - header_size || length > ses1::longest_text) {
         return std::nullopt;
     }
     const std::string_view text(reinterpret_cast<const char*>(payload.data() + header_size), length);
@@ -46,13 +46,13 @@ std::optional<application::SignalReading> SatIpSignal::read(std::uint32_t name, 
         fields.remove_prefix(end + 1);
     }
     const auto [frontend, level, locked, quality] = measures;
-    if (frontend == 0 || frontend > 65535 || level > 255 || locked > 1 || quality > 15) {
+    if (frontend == 0 || frontend > ses1::maximum_frontend || level > ses1::maximum_level || locked > 1 || quality > ses1::maximum_quality) {
         return std::nullopt;
     }
     using application::SignalMeasure;
     using application::SignalUnit;
     return application::SignalReading{locked == 1, SignalMeasure{level, SignalUnit::counter, application::SignalScale::ses1_level}, std::nullopt,
-        SignalMeasure{(quality * 100 + 7) / 15, SignalUnit::percent}};
+        SignalMeasure{(quality * percent_scale + ses1::maximum_quality / 2) / ses1::maximum_quality, SignalUnit::percent}};
 }
 
 } // namespace qvn::adapters

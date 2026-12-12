@@ -48,12 +48,22 @@ enum class SignalScale {
 
 /// @brief Holds one measure of a tuner.
 struct SignalMeasure {
+    /// @brief The largest value of a measure in percent.
+    static constexpr long long maximum_percent = 100;
+
     /// @brief The value.
     long long value;
     /// @brief Its unit.
     SignalUnit unit;
     /// @brief The known scale of a counter, when available.
     SignalScale scale = SignalScale::unspecified;
+
+    /// @brief Tells whether the value lies in the range its unit allows.
+    /// @return `false` for a percent outside 0 to `maximum_percent`; `true` for every other unit.
+    [[nodiscard]] constexpr bool in_range() const noexcept
+    {
+        return unit != SignalUnit::percent || (value >= 0 && value <= maximum_percent);
+    }
 };
 
 /// @brief Describes what a tuner receives at one moment.

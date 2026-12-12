@@ -54,7 +54,7 @@ public:
     }
 
 private:
-    BoundedDiagnostic<256> diagnostic_;
+    BoundedDiagnostic<bridge_diagnostic_bytes> diagnostic_;
 };
 
 } // namespace qvn::adapters

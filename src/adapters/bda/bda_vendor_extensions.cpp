@@ -26,8 +26,7 @@ public:
         if (reading) {
             reading->strength.reset();
             reading->noise_ratio.reset();
-            if (reading->quality && (reading->quality->unit != application::SignalUnit::percent ||
-                reading->quality->value < 0 || reading->quality->value > 100)) {
+            if (reading->quality && (reading->quality->unit != application::SignalUnit::percent || !reading->quality->in_range())) {
                 reading->quality.reset();
             }
         }
@@ -53,7 +52,10 @@ struct Registered {
     std::unique_ptr<application::VendorExtension> (*open)(BdaVendorExtensions::SignalReader);
 };
 
-constexpr std::array known{Registered{{0x2040, 0x8268}, BdaNotice::uncalibrated_measure, solo_hd}};
+/// @brief The USB model of the Hauppauge WinTV-soloHD.
+constexpr BdaDeviceId solo_hd_model{0x2040, 0x8268};
+
+constexpr std::array known{Registered{solo_hd_model, BdaNotice::uncalibrated_measure, solo_hd}};
 
 /// @brief Finds the registered model of an identifier.
 /// @param id The model, or nothing when the path named none.
@@ -124,6 +126,7 @@ std::optional<BdaDeviceId> BdaVendorExtensions::identify(std::string_view path)
     if (send) { send(BdaNotice::malformed_id); }
     return std::nullopt;
 }
+
 bool BdaVendorExtensions::registered(std::string_view device_path) const
 {
     const auto read = BdaDeviceId::read(device_path);

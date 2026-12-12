@@ -123,7 +123,7 @@ private:
 
     static void QVN_SI_CALL notice(void* value, std::int32_t status, qvn_native_text message) noexcept
     {
-        if (value && message.data && message.size <= 256) {
+        if (value && message.data && message.size <= bridge_diagnostic_bytes) {
             const std::string_view diagnostic(message.data, static_cast<std::size_t>(message.size));
             if (status == QVN_SI_NOTICE_INTERNAL_FAILURE) {
                 auto& self = *static_cast<Runtime*>(value);
@@ -150,6 +150,7 @@ SatIpFrontend::~SatIpFrontend() { stop(); }
 std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
 {
     if (options_.reclamation != application::SatIpFrontendOptions::default_reclamation) {
+        diagnostics().warning("satip.reclamation_refused", "SAT>IP bind refused: the bridge takes only the default session reclamation.");
         return std::unexpected(application::FrontendError::bind_failed);
     }
     try {
