@@ -14,12 +14,21 @@
 
 namespace qvn::adapters {
 
-/// @brief Replays a transport stream continuously at its recorded pace.
-class TsFileMultiplexStream final : public application::MultiplexStream {
+/// @brief Derives the rate a recording is replayed at from its clock references.
+class RecordingPace final {
 public:
     /// @brief Replay rate when the recording has no clock.
     static constexpr std::uint64_t fallback_bits_per_second = 20'000'000;
 
+    /// @brief Derives packet rate from the first two clock references of one PID.
+    /// @param packets Whole 188-byte packets from the start of a recording.
+    /// @return Bits per second, or `fallback_bits_per_second` when clocks are insufficient or imply over 1 Gbit/s.
+    [[nodiscard]] std::uint64_t bits_per_second(std::span<const std::uint8_t> packets) const;
+};
+
+/// @brief Replays a transport stream continuously at its recorded pace.
+class TsFileMultiplexStream final : public application::MultiplexStream {
+public:
     /// @brief Initializes a stream over a file.
     /// @param recording The transport stream of one multiplex.
     /// @param packets The fan-out the packets are published to; it outlives this object.
@@ -40,11 +49,6 @@ public:
 
     /// @brief Stops replaying and waits for the replay to end.
     void stop() noexcept override;
-
-    /// @brief Derives packet rate from the first two clock references of one PID.
-    /// @param packets Whole 188-byte packets from the start of a recording.
-    /// @return Bits per second, or fallback_bits_per_second when clocks are insufficient or imply over 1 Gbit/s.
-    [[nodiscard]] static std::uint64_t pace_of(std::span<const std::uint8_t> packets);
 
 private:
     /// @brief Runs on the replay thread: replays, ends the stream and says how it ended.

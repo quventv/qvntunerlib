@@ -276,6 +276,9 @@ TEST_CASE("A channel whose tuners are all held is refused as an HDHomeRun refuse
     // Serving ends first: its threads write the log read below.
     rig.frontend.stop();
     CHECK_THAT(rig.written(), ContainsSubstring("tuner.busy"));
+    // A busy tuner is an ordinary refusal, not a warning.
+    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::info, "hdhomerun.channel_refused") == 1);
+    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::warning, "hdhomerun.channel_refused") == 0);
 }
 
 TEST_CASE("A tuner a leaving viewer still holds is asked again before the channel is refused", "[delivery][frontend][stream]")

@@ -97,6 +97,22 @@ public:
     /// @return A fixed route name without its arguments, or nothing when the request is not of this group.
     [[nodiscard]] virtual std::optional<std::string_view> log_route(const httplib::Request& request) const = 0;
 
+    /// @brief Gets the largest body a request may carry when the group accepts more than the server does.
+    /// @param request The request.
+    /// @return The limit, or nothing when the group leaves the request to the limit of the server.
+    [[nodiscard]] virtual std::optional<std::size_t> body_limit(const httplib::Request& request) const
+    {
+        static_cast<void>(request);
+        return std::nullopt;
+    }
+
+    /// @brief Writes the refusal of a body over the limit the group states, in the words of the group.
+    /// @param response The response.
+    virtual void refuse_oversized(httplib::Response& response) const
+    {
+        JsonReply(response).refuse(httplib::StatusCode::PayloadTooLarge_413, "request.too_large");
+    }
+
 protected:
     RouteGroup() = default;
     RouteGroup(const RouteGroup&) = default;

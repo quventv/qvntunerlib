@@ -343,7 +343,8 @@ private:
             if (!tuning) { refuse(connection, "400 Bad Request"); return; }
             auto view = open_view(*tuning);
             if (!view) {
-                state_->diagnostics.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                const auto level = view.error() == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::debug;
+                state_->diagnostics.say(level, "satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 refuse(connection, view.error() == application::ChannelOpenError::tuner_busy ? "503 Service Unavailable" : "404 Not Found");
                 return;
             }

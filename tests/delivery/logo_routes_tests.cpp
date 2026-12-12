@@ -390,12 +390,13 @@ TEST_CASE("The routes are the ones the contract names and the upload check reads
         request.path = path;
         return request;
     };
-    CHECK(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo")));
-    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("GET", "/api/v1/channels/1/logo")));
-    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels//logo")));
-    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/2/logo")));
-    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/1/logo/")));
-    CHECK_FALSE(delivery::LogoRoutes::uploads_image(request_for("PUT", "/api/v1/channels/logo")));
+    const delivery::LogoRoutes routes(served.lineup, served.logos, std::make_shared<application::SilentDiagnostics>());
+    CHECK(routes.body_limit(request_for("PUT", "/api/v1/channels/1/logo")) == application::LogoKinds::most_bytes);
+    CHECK_FALSE(routes.body_limit(request_for("GET", "/api/v1/channels/1/logo")));
+    CHECK_FALSE(routes.body_limit(request_for("PUT", "/api/v1/channels//logo")));
+    CHECK_FALSE(routes.body_limit(request_for("PUT", "/api/v1/channels/1/2/logo")));
+    CHECK_FALSE(routes.body_limit(request_for("PUT", "/api/v1/channels/1/logo/")));
+    CHECK_FALSE(routes.body_limit(request_for("PUT", "/api/v1/channels/logo")));
     const qvn::testing::PreconditionTrap trap;
     CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
 }

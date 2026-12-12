@@ -738,21 +738,21 @@ TEST_CASE("A packet input that lost its lock ends after its patience even while 
     CHECK(rig.outcome->last == application::TunerError::no_signal);
 }
 
-TEST_CASE("A cancelled reception is logged at Debug, a fault at Error and a condition of the antenna or the device at Warning")
+TEST_CASE("A cancelled reception is logged at Debug, a busy tuner at Info, a fault at Error and any other condition at Warning")
 {
     using application::TunerError;
     constexpr adapters::FailureLogLevel level;
 
     static_assert(level.of(TunerError::cancelled) == spdlog::level::debug);
     static_assert(level.of(TunerError::failed) == spdlog::level::err);
-    static_assert(level.of(TunerError::busy) == spdlog::level::warn);
+    static_assert(level.of(TunerError::busy) == spdlog::level::info);
     static_assert(level.of(TunerError::no_signal) == spdlog::level::warn);
     static_assert(level.of(TunerError::gone) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_required) == spdlog::level::warn);
     static_assert(level.of(TunerError::plp_unsupported) == spdlog::level::warn);
     static_assert(level.diagnostic_of(TunerError::cancelled) == application::DiagnosticLevel::debug);
     static_assert(level.diagnostic_of(TunerError::failed) == application::DiagnosticLevel::error);
-    static_assert(level.diagnostic_of(TunerError::busy) == application::DiagnosticLevel::warning);
+    static_assert(level.diagnostic_of(TunerError::busy) == application::DiagnosticLevel::info);
     static_assert(level.diagnostic_of(TunerError::no_signal) == application::DiagnosticLevel::warning);
     static_assert(level.diagnostic_of(TunerError::gone) == application::DiagnosticLevel::warning);
     static_assert(level.diagnostic_of(TunerError::plp_required) == application::DiagnosticLevel::warning);

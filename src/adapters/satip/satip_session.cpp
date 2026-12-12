@@ -422,7 +422,10 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     const auto result = connection->start(Clock::now() + wait_);
     if (!result) {
         if (result.error() == TunerError::cancelled) { diagnostics_.debug("satip.session", "The reception was cancelled."); }
-        else { diagnostics_.warning("satip.session", "The reception was refused: {}.", application::code_of(result.error())); }
+        else {
+            const auto level = result.error() == TunerError::busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::warning;
+            diagnostics_.say(level, "satip.session", "The reception was refused: {}.", application::code_of(result.error()));
+        }
         return result;
     }
     connection_ = std::move(connection);

@@ -1,5 +1,6 @@
 #include "adapters/satip/satip_frontend.hpp"
 
+#include "adapters/boundary_guard.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_handle.hpp"
 #include "adapters/native_signal_wire.hpp"
@@ -11,11 +12,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,7 +49,7 @@ private:
     {
         if (!value || !carrier || !handle || !tuner) { return QVN_SI_FAILED; }
         *handle = nullptr;
-        try {
+        return reported(value, [&]() -> std::int32_t {
             auto& self = *static_cast<Runtime*>(value);
             const auto tuning = carrier_from_wire(*carrier);
             if (!tuning) {
@@ -61,23 +60,15 @@ private:
             try { view = self.streams_.open_multiplex(**tuning); }
             catch (...) { return QVN_SI_INTERNAL_FAILURE; }
             if (!view) {
-                self.diagnostics_.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
+                const auto level = view.error() == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::debug;
+                self.diagnostics_.say(level, "satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
                 return SatIpStatus().write(view.error());
             }
             if (!view->stream || view->tuner >= self.signal_.tuners()) { return QVN_SI_FAILED; }
             *tuner = view->tuner;
             *handle = view->stream.release();
             return QVN_SI_OK;
-        } catch (const std::invalid_argument& error) {
-            report_failure(value, QVN_SI_INVALID_REQUEST, error.what());
-            return QVN_SI_INVALID_REQUEST;
-        } catch (const std::exception& error) {
-            report_failure(value, QVN_SI_FAILED, error.what());
-            return QVN_SI_FAILED;
-        } catch (...) {
-            report_failure(value, QVN_SI_FAILED, "bridge.unknown_failure");
-            return QVN_SI_FAILED;
-        }
+        });
     }
 
     static std::int32_t QVN_SI_CALL read(void* value, void* handle, qvn_si_packets_cb output, void* context) noexcept
@@ -99,23 +90,25 @@ private:
     static std::int32_t QVN_SI_CALL signal(void* value, std::uint64_t tuner, qvn_native_signal* reading) noexcept
     {
         if (!value || !reading) { return QVN_SI_FAILED; }
-        try {
+        return reported(value, [&]() -> std::int32_t {
             const auto& self = *static_cast<Runtime*>(value);
             if (tuner >= self.signal_.tuners()) { return QVN_SI_GONE; }
             const auto result = self.signal_.read(static_cast<std::size_t>(tuner));
             if (!result) { return QVN_SI_GONE; }
             *reading = SignalWire().write(*result);
             return QVN_SI_OK;
-        } catch (const std::invalid_argument& error) {
-            report_failure(value, QVN_SI_INVALID_REQUEST, error.what());
-            return QVN_SI_INVALID_REQUEST;
-        } catch (const std::exception& error) {
-            report_failure(value, QVN_SI_FAILED, error.what());
-            return QVN_SI_FAILED;
-        } catch (...) {
-            report_failure(value, QVN_SI_FAILED, "bridge.unknown_failure");
-            return QVN_SI_FAILED;
-        }
+        });
+    }
+
+    /// @brief Runs the work of a callback, reporting an exception to the runtime instead of letting it reach the bridge.
+    template <std::invocable Operation>
+    static std::int32_t reported(void* value, Operation&& operation) noexcept
+    {
+        return guarded(BoundaryStatuses<std::int32_t>{QVN_SI_INVALID_REQUEST, QVN_SI_FAILED}, operation,
+            [value](std::int32_t status, std::string_view text) noexcept {
+                report_failure(value, status, text);
+                return status;
+            });
     }
 
     static void report_failure(void* value, std::int32_t status, std::string_view message) noexcept

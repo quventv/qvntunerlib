@@ -32,14 +32,12 @@ public:
     /// @inheritdoc
     [[nodiscard]] std::optional<std::string_view> log_route(const httplib::Request& request) const override;
 
-    /// @brief Tells whether a request uploads an image, whose body may be as large as a logo.
-    /// @param request The request.
-    /// @return `true` for a `PUT` of the path of a logo.
-    [[nodiscard]] static bool uploads_image(const httplib::Request& request);
+    /// @inheritdoc
+    /// @details A `PUT` of the path of a logo carries an image, which may be as large as a logo.
+    [[nodiscard]] std::optional<std::size_t> body_limit(const httplib::Request& request) const override;
 
-    /// @brief Writes the refusal of an image whose declared length is over the limit.
-    /// @param response The response.
-    static void refuse_oversized(httplib::Response& response);
+    /// @inheritdoc
+    void refuse_oversized(httplib::Response& response) const override;
 
 private:
     [[nodiscard]] std::optional<domain::ServiceIdentity> service_of(const httplib::Request& request, httplib::Response& response) const;
