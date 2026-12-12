@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/diagnostics.hpp"
@@ -51,6 +52,11 @@ public:
 private:
     void extract();
 
+    /// @brief Writes the line of a refusal: a warning the first time since a whole section, a debug line after.
+    /// @tparam Arguments The types of the values the format takes.
+    /// @param site Names the line.
+    /// @param format The text of the line.
+    /// @param arguments The values of the text.
     template <typename... Arguments>
     void refuse(std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) noexcept
     {

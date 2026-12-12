@@ -66,18 +66,23 @@ public:
     /// @brief Accepts an event.
     /// @param event The event; its number is written into it.
     /// @return True when the queue overflowed and was emptied; false otherwise, also when the event was dropped for the end.
-    /// @exception std::bad_alloc The queue could not grow; no number is taken then, and an overflow leaves the queue as it was.
+    /// @exception std::bad_alloc The queue could not grow; no number is taken then and the queue is as it was, replaced events included.
     bool offer(TEvent event)
     {
         if (ended_) { return false; }
         const std::uint64_t number = next_;
         Policy::stamp(event, number);
-        std::erase_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); });
-        if (queue_.size() < capacity_) {
+        const auto replaced = static_cast<std::size_t>(std::ranges::count_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); }));
+        if (queue_.size() - replaced < capacity_) {
+            // Placed first, so that a failure changes nothing.
             queue_.push_back(std::move(event));
+            const TEvent& incoming = queue_.back();
+            const auto last = queue_.end() - 1;
+            queue_.erase(std::remove_if(queue_.begin(), last, [&](const TEvent& pending) { return Policy::replaces(pending, incoming); }), last);
             next_ = number + 1;
             return false;
         }
+        std::erase_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); });
         std::uint64_t lost = 1;
         for (const TEvent& pending : queue_) { lost += Policy::missed_count(pending).value_or(1); }
         // Built first, then put in place of the first event.

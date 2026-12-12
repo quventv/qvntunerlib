@@ -740,3 +740,61 @@ TEST_CASE("A cancel that races the end leaves one outcome: the receiver hears th
         CHECK(recorder->events().size() <= 2);
     }
 }
+
+namespace {
+
+// An event whose move can fail.
+struct Flaky {
+    Flaky() = default;
+    explicit Flaky(int who) : subject(who) {}
+    Flaky(const Flaky&) = default;
+    Flaky& operator=(const Flaky&) = default;
+    Flaky(Flaky&& other) : sequence(other.sequence), subject(other.subject)
+    {
+        if (explode) { throw std::bad_alloc(); }
+    }
+    Flaky& operator=(Flaky&&) = default;
+
+    std::uint64_t sequence = 0;
+    int subject = 0;
+    static inline bool explode = false;
+};
+
+struct FlakyPolicy {
+    [[nodiscard]] static bool replaces(const Flaky& older, const Flaky& newer) noexcept { return older.subject == newer.subject; }
+    static void stamp(Flaky& event, std::uint64_t number) noexcept { event.sequence = number; }
+    [[nodiscard]] static Flaky missed(std::uint64_t, std::uint64_t number)
+    {
+        Flaky marker(-1);
+        marker.sequence = number;
+        return marker;
+    }
+    [[nodiscard]] static Flaky ended(std::uint64_t number) { return missed(0, number); }
+    [[nodiscard]] static std::optional<std::uint64_t> missed_count(const Flaky&) noexcept { return std::nullopt; }
+};
+
+static_assert(EventPolicy<FlakyPolicy, Flaky>);
+
+} // namespace
+
+TEST_CASE("An event that cannot be placed leaves the events it would replace, and takes no number", "[events][queue]")
+{
+    EventQueue<Flaky, FlakyPolicy> queue(3);
+    CHECK_FALSE(queue.offer(Flaky(1)));
+    CHECK_FALSE(queue.offer(Flaky(2)));
+    Flaky::explode = true;
+    CHECK_THROWS_AS(queue.offer(Flaky(1)), std::bad_alloc);
+    Flaky::explode = false;
+
+    REQUIRE(queue.size() == 2);
+    const auto first = queue.take();
+    const auto second = queue.take();
+    REQUIRE(first.has_value());
+    REQUIRE(second.has_value());
+    CHECK(first->subject == 1);
+    CHECK(first->sequence == 1);
+    CHECK(second->subject == 2);
+    CHECK(queue.offer(Flaky(1)) == false);
+    // The failed offer took no number.
+    CHECK(queue.take()->sequence == 3);
+}
