@@ -515,18 +515,26 @@ TEST_CASE("The observer is called with no lock of the bus held, so it may ask th
     std::atomic<int> depth{0};
     std::atomic<int> calls{0};
     std::shared_ptr<Recorder> inner;
+    // Held, so the inner subscription stays active.
+    std::shared_ptr<ProbeBus::Dispatcher> held;
     bus.emplace(quiet(), 8, 64, launch_system_thread, [&] {
         ++calls;
         counted = bus->subscriptions();
         bus->publish(fact(7));
-        if (depth.fetch_add(1) == 0) { static_cast<void>(bus->subscribe(inner, {})); }
+        if (depth.fetch_add(1) == 0) {
+            auto again = bus->subscribe(inner, {});
+            if (again) { held = std::move(*again); }
+        }
     });
     inner = std::make_shared<Recorder>();
     const auto outer = bus->subscribe(std::make_shared<Recorder>(), {});
     REQUIRE(outer.has_value());
     CHECK(calls.load() == 2);
     CHECK(counted.load() == 2);
+    REQUIRE(held != nullptr);
+    CHECK(held->active());
     REQUIRE(inner->wait_for_count(1));
+    CHECK(held->active());
     CHECK(inner->events().front().value == 7);
 }
 
