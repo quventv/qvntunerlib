@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -222,4 +224,44 @@ TEST_CASE("A list of chosen carriers keeps its order, and refuses none, too many
     for (std::size_t at = 0; at < ExplicitCarrierPlan::most; ++at) { most.push_back(std::to_string(474'000'000 + at * 8'000'000)); }
     CHECK(ExplicitCarrierPlan::choose(most));
     CHECK(refused({"546000000", "546000000", "abc"}) == CarrierError::duplicate);
+}
+
+TEST_CASE("Every spelling the grammar accepts is written back in a spelling it accepts again, for the same carrier and the same text", "[carrier][text][property]")
+{
+    std::vector<std::string> spellings;
+    for (const auto* kind : {"t", "t2"}) {
+        for (const auto width : {1'712'000U, 5'000'000U, 6'000'000U, 7'000'000U, 8'000'000U, 10'000'000U}) {
+            spellings.push_back(std::format("{}:546000000:{}", kind, width));
+            for (const auto pipe : {0, 1, 7, 255}) { spellings.push_back(std::format("{}:546000000:{}:{}", kind, width, pipe)); }
+        }
+    }
+    for (const auto letter : {"h", "H", "v", "V", "l", "L", "r", "R"}) {
+        for (const auto rate : {1'000'000U, 22'000'000U, 27'500'000U}) {
+            spellings.push_back(std::format("s:11700000000:{}:{}", letter, rate));
+            spellings.push_back(std::format("s:11700000000:{}:{}:2", letter, rate));
+        }
+    }
+    for (const auto rate : {1'000'000U, 6'875'000U, 7'000'000U}) { spellings.push_back(std::format("c:306000000:{}", rate)); }
+    spellings.push_back("a:177000000");
+    spellings.push_back("546000000");
+
+    std::size_t accepted = 0;
+    for (const auto& spelling : spellings) {
+        INFO(spelling);
+        const auto first = application::CarrierGrammar::parse(spelling);
+        if (!first) {
+            // Refused for its value, never its shape.
+            CHECK(first.error() != application::CarrierError::syntax);
+            continue;
+        }
+        ++accepted;
+        const auto text = first->text();
+        const auto second = application::CarrierGrammar::parse(text);
+        REQUIRE(second);
+        CHECK(second->text() == text);
+        CHECK(application::MultiplexKeyReader().read(*second->multiplex()) == application::MultiplexKeyReader().read(*first->multiplex()));
+    }
+    // Both outcomes occur, so the property is not vacuous.
+    CHECK(accepted > spellings.size() / 2);
+    CHECK(accepted < spellings.size());
 }

@@ -48,6 +48,17 @@ public:
     {
         for (const auto& event : events()) { each(event); }
     }
+    /// @brief Reads the events of one service in turn, so that a reader of one channel does not walk the events of every other.
+    /// @details The default walks every event and keeps the ones of the service; a source that keeps its events by service reads
+    /// only those. The source may hold a lock while it calls `each`, which must not call back into the source.
+    /// @param service The service whose events are read.
+    /// @param each Takes each event of the service, in no order a caller may rely on.
+    virtual void visit_service(const domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const
+    {
+        visit([&](const GuideEvent& event) {
+            if (event.identity() == service) { each(event); }
+        });
+    }
     /// @brief Gets the revision of the events.
     /// @return A number that changes with the events, or nothing when the source does not track them.
     [[nodiscard]] virtual std::optional<std::uint64_t> content_revision() const noexcept { return std::nullopt; }
@@ -80,6 +91,10 @@ public:
 
     /// @inheritdoc
     void visit(const std::function<void(const GuideEvent&)>& each) const override;
+
+    /// @inheritdoc
+    /// @details The events are kept ordered by service, so the read goes straight to the first of them.
+    void visit_service(const domain::ServiceIdentity& service, const std::function<void(const GuideEvent&)>& each) const override;
 
     /// @inheritdoc
     void report_invalid() const noexcept override;

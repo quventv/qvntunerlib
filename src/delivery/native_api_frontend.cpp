@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include "application/carrier_grammar.hpp"
 #include "application/handled_exception.hpp"
@@ -83,6 +84,8 @@ struct ChosenPlan {
     application::ScanSource source;
 };
 
+static_assert(application::LogoKinds::most_bytes < HttpDeliveryFrontend::largest_request, "a logo must fit the largest request");
+
 /// @brief Why a request named no plan.
 struct PlanRefusal {
     int status;
@@ -91,20 +94,41 @@ struct PlanRefusal {
 
 int status_of(application::BandPlanError error) noexcept;
 
-/// @brief Makes the plan a request named, or the plan of the carriers it listed.
-/// @param asked The body, which is not the configured plan.
+/// @brief Makes the plan a request named.
+/// @param asked The body, which names a plan.
 /// @param registry The plan table.
 /// @return The plan with its source, or the refusal.
-std::expected<ChosenPlan, PlanRefusal> chosen_plan(const ScanBody& asked, const application::BandPlanRegistry& registry)
+std::expected<ChosenPlan, PlanRefusal> chosen_plan(const NamedScanBody& asked, const application::BandPlanRegistry& registry)
 {
-    if (const auto* named = std::get_if<NamedScanBody>(&asked)) {
-        auto made = registry.make(named->plan);
-        if (!made) { return std::unexpected(PlanRefusal{status_of(made.error()), application::code_of(made.error())}); }
-        return ChosenPlan{std::move(*made), application::ScanSource{application::ScanOrigin::named_plan, named->plan}};
-    }
-    auto carriers = application::ExplicitCarrierPlan::choose(std::get<CarrierScanBody>(asked).carriers);
+    auto made = registry.make(asked.plan);
+    if (!made) { return std::unexpected(PlanRefusal{status_of(made.error()), application::code_of(made.error())}); }
+    return ChosenPlan{std::move(*made), application::ScanSource{application::ScanOrigin::named_plan, asked.plan}};
+}
+
+/// @brief Makes the plan of the carriers a request listed.
+/// @param asked The body, which lists carriers.
+/// @return The plan with its source, or the refusal.
+std::expected<ChosenPlan, PlanRefusal> chosen_plan(const CarrierScanBody& asked, const application::BandPlanRegistry&)
+{
+    auto carriers = application::ExplicitCarrierPlan::choose(asked.carriers);
     if (!carriers) { return std::unexpected(PlanRefusal{httplib::StatusCode::BadRequest_400, "scan.invalid_carrier"}); }
     return ChosenPlan{std::make_shared<const application::ExplicitCarrierPlan>(std::move(*carriers)), application::ScanSource{application::ScanOrigin::chosen_carriers, {}}};
+}
+
+/// @brief Refuses the configured plan, which names no plan to make; the caller starts it with the control of the device instead.
+/// @return The refusal.
+std::expected<ChosenPlan, PlanRefusal> chosen_plan(const ConfiguredScanBody&, const application::BandPlanRegistry&)
+{
+    return std::unexpected(PlanRefusal{httplib::StatusCode::BadRequest_400, "scan.plan_unavailable"});
+}
+
+/// @brief Makes the plan a request asked for, for whichever alternative the body holds.
+/// @param asked The body.
+/// @param registry The plan table.
+/// @return The plan with its source, or the refusal; a new alternative of the body fails to compile until it has its own overload.
+std::expected<ChosenPlan, PlanRefusal> chosen_plan(const ScanBody& asked, const application::BandPlanRegistry& registry)
+{
+    return std::visit([&registry](const auto& body) { return chosen_plan(body, registry); }, asked);
 }
 
 int status_of(application::BandPlanError error) noexcept
@@ -174,7 +198,11 @@ std::size_t NativeApiFrontend::body_limit(const httplib::Request& request) const
 
 void NativeApiFrontend::refuse_oversized(const httplib::Request& request, httplib::Response& response) const
 {
-    if (LogoRoutes::uploads_image(request)) { LogoRoutes::refuse_oversized(response); }
+    if (LogoRoutes::uploads_image(request)) {
+        LogoRoutes::refuse_oversized(response);
+        return;
+    }
+    HttpDeliveryFrontend::refuse_oversized(request, response);
 }
 
 void NativeApiFrontend::mount(httplib::Server& server)

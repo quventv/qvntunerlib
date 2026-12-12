@@ -19,7 +19,10 @@ HttpDeliveryFrontend::~HttpDeliveryFrontend() { shutdown(); }
 
 std::size_t HttpDeliveryFrontend::body_limit(const httplib::Request&) const noexcept { return largest_body; }
 
-void HttpDeliveryFrontend::refuse_oversized(const httplib::Request&, httplib::Response&) const {}
+void HttpDeliveryFrontend::refuse_oversized(const httplib::Request&, httplib::Response& response) const
+{
+    JsonReply(response).refuse(httplib::StatusCode::PayloadTooLarge_413, "request.too_large");
+}
 
 httplib::Server::HandlerResponse HttpDeliveryFrontend::admit_body(const httplib::Request& request, httplib::Response& response) const
 {

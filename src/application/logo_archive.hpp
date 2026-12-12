@@ -17,6 +17,7 @@
 
 #include "application/diagnostics.hpp"
 #include "application/rate_window.hpp"
+#include "application/steady_clock.hpp"
 #include "domain/service_identity.hpp"
 
 namespace qvn::application {
@@ -225,7 +226,9 @@ protected:
 /// @brief Applies the rules of the logos over a storage: what an image may be, how many are kept and what they are called.
 /// @details The version of a logo is computed when the archive opens, from the image each logo holds, and when a logo is set, and is
 /// kept until the logo changes, so a question about a logo reads nothing. A logo whose image could not be read at opening is read again
-/// when it is asked for, under the mutex of the archive, which is why the reads may fill a cache that the mutex guards.
+/// when it is asked for. The storage is never touched while the mutex of the archive is held, which guards only the table of what is
+/// kept, so a slow read of one image delays no other question; setting and removing take turns on a second mutex, which keeps the
+/// count of logos and the order of writes exact.
 class LogoArchive final : public LogoCatalogue {
 public:
     /// @brief The most warnings the archive writes in a minute; the rest are counted and told at Debug.
@@ -236,8 +239,10 @@ public:
     /// image it lists is read once to give the version of its logo.
     /// @param diagnostics Takes the lines of the archive: reads at Trace, what it keeps and drops at Debug and Info, a refusal that
     /// needs a person and every fault of the storage at Warning; not null.
-    /// @pre Neither argument is null.
-    LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<Diagnostics> diagnostics);
+    /// @param clock The clock the cap of warnings is measured on; not null.
+    /// @pre None of the arguments is null.
+    LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<Diagnostics> diagnostics,
+        std::shared_ptr<const SteadyClock> clock = std::make_shared<SystemSteadyClock>());
 
     /// @inheritdoc
     [[nodiscard]] std::expected<StoredLogo, LogoError> get(const domain::ServiceIdentity& service) const override;
@@ -253,13 +258,30 @@ private:
         LogoKind kind;
         std::size_t size;
         std::string version;
+        /// @brief Tells one holding of a service from the next, so that an answer made on an older one is not written over a newer.
+        std::uint64_t generation;
     };
 
-    /// @brief Makes sure the version of a logo is known, reading its image when it is not.
+    /// @brief Copies what the archive holds for a service.
     /// @param service The service.
-    /// @param held What the archive holds; its version is filled when empty.
-    /// @return Nothing, or `LogoError::storage`.
-    [[nodiscard]] std::expected<void, LogoError> know_version(const domain::ServiceIdentity& service, Held& held) const;
+    /// @return The holding, or nothing when the archive holds none.
+    [[nodiscard]] std::optional<Held> held_for(const domain::ServiceIdentity& service) const;
+
+    /// @brief Fills the version of a holding from its image, which is read here.
+    /// @param service The service.
+    /// @param held The holding; its size and version are filled.
+    /// @return Nothing, or the refusal of the storage.
+    [[nodiscard]] std::expected<void, LogoError> learn(const domain::ServiceIdentity& service, Held& held) const;
+
+    /// @brief Writes the version of a holding into the table unless the service now holds something else.
+    /// @param service The service.
+    /// @param seen The holding the answer was made on.
+    void publish(const domain::ServiceIdentity& service, const Held& seen) const;
+
+    /// @brief Drops a holding the storage no longer has, unless the service now holds something else.
+    /// @param service The service.
+    /// @param seen The holding that was found missing.
+    void drop(const domain::ServiceIdentity& service, const Held& seen) const;
 
     /// @brief Writes a warning unless the archive already wrote `warnings_per_minute` of them in the minute, and says how many it held back.
     /// @param site The constant that names where the line arose.
@@ -268,22 +290,29 @@ private:
     template <typename... Arguments>
     void warn(std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) const
     {
-        if (!warnings_.admit(RateWindow::Clock::now())) {
-            ++held_back_;
-            return;
+        unsigned held_back = 0;
+        {
+            const std::scoped_lock lock(warning_mutex_);
+            if (!warnings_.admit(clock_->now())) {
+                ++held_back_;
+                return;
+            }
+            held_back = std::exchange(held_back_, 0U);
         }
-        if (held_back_ != 0) {
-            diagnostics_->debug("logo.warnings_capped", "{} warnings of the archive were held back.", std::exchange(held_back_, 0U));
-        }
+        if (held_back != 0) { diagnostics_->debug("logo.warnings_capped", "{} warnings of the archive were held back.", held_back); }
         diagnostics_->warning(site, format, std::forward<Arguments>(arguments)...);
     }
 
     std::unique_ptr<LogoStorage> storage_;
     std::shared_ptr<Diagnostics> diagnostics_;
+    std::shared_ptr<const SteadyClock> clock_;
+    mutable std::mutex warning_mutex_;
     mutable RateWindow warnings_{warnings_per_minute, std::chrono::minutes(1)};
     mutable unsigned held_back_ = 0;
+    std::mutex writing_;
     mutable std::mutex mutex_;
     mutable std::map<domain::ServiceIdentity, Held> held_;
+    mutable std::uint64_t generations_ = 0;
 };
 
 } // namespace qvn::application

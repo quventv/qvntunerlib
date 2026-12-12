@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <string>
 #include <utility>
 
@@ -16,8 +18,20 @@ namespace qvn::delivery {
 
 namespace {
 
-constexpr std::string_view logo_pattern = R"(/api/v1/channels/([^/]+)/logo)";
+constexpr std::string_view path_prefix = "/api/v1/channels/";
+constexpr std::string_view path_suffix = "/logo";
 constexpr std::string_view logo_route = "/api/v1/channels/<number>/logo";
+
+/// @brief Gets the number a logo path names.
+/// @param path The path of a request.
+/// @return The text between the channels prefix and the logo suffix, one segment and not empty; nothing for any other path.
+[[nodiscard]] std::optional<std::string_view> number_in(std::string_view path) noexcept
+{
+    if (!path.starts_with(path_prefix) || !path.ends_with(path_suffix) || path.size() <= path_prefix.size() + path_suffix.size()) { return std::nullopt; }
+    const auto middle = path.substr(path_prefix.size(), path.size() - path_prefix.size() - path_suffix.size());
+    if (middle.find('/') != std::string_view::npos) { return std::nullopt; }
+    return middle;
+}
 
 /// @brief Gets the status the refusal of the catalogue answers with.
 /// @param error The refusal.
@@ -67,25 +81,17 @@ LogoRoutes::LogoRoutes(const application::LineupSource& lineup, application::Log
     QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
-bool LogoRoutes::uploads_image(const httplib::Request& request)
-{
-    if (request.method != "PUT") { return false; }
-    constexpr std::string_view prefix = "/api/v1/channels/";
-    constexpr std::string_view suffix = "/logo";
-    const std::string_view path = request.path;
-    if (!path.starts_with(prefix) || !path.ends_with(suffix) || path.size() <= prefix.size() + suffix.size()) { return false; }
-    const auto middle = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
-    return middle.find('/') == std::string_view::npos;
-}
+bool LogoRoutes::uploads_image(const httplib::Request& request) { return request.method == "PUT" && number_in(request.path).has_value(); }
 
 void LogoRoutes::refuse_oversized(httplib::Response& response) { JsonReply(response).refuse(httplib::StatusCode::PayloadTooLarge_413, "logo.too_large"); }
 
 void LogoRoutes::mount(httplib::Server& server, const BearerToken& token)
 {
     gate_.emplace(token);
-    server.Get(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { serve(request, response); });
-    server.Put(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { keep(request, response); });
-    server.Delete(std::string(logo_pattern), [this](const httplib::Request& request, httplib::Response& response) { drop(request, response); });
+    const auto pattern = std::format("{}([^/]+){}", path_prefix, path_suffix);
+    server.Get(pattern, [this](const httplib::Request& request, httplib::Response& response) { serve(request, response); });
+    server.Put(pattern, [this](const httplib::Request& request, httplib::Response& response) { keep(request, response); });
+    server.Delete(pattern, [this](const httplib::Request& request, httplib::Response& response) { drop(request, response); });
 }
 
 std::optional<domain::ServiceIdentity> LogoRoutes::service_of(const httplib::Request& request, httplib::Response& response) const
@@ -148,8 +154,7 @@ void LogoRoutes::keep(const httplib::Request& request, httplib::Response& respon
     if (!permits(request, response)) { return; }
     const auto service = service_of(request, response);
     if (!service) { return; }
-    const auto* data = reinterpret_cast<const std::byte*>(request.body.data());
-    const auto stored = logos_.set(*service, std::span(data, request.body.size()));
+    const auto stored = logos_.set(*service, std::as_bytes(std::span(request.body)));
     if (!stored) {
         diagnostics_->debug("logo.refused", "A logo was refused: {}.", application::code_of(stored.error()));
         fail(response, stored.error());
@@ -173,15 +178,10 @@ void LogoRoutes::drop(const httplib::Request& request, httplib::Response& respon
     JsonReply(response).uncached();
     response.status = httplib::StatusCode::NoContent_204;
 }
+
 std::optional<std::string_view> LogoRoutes::log_route(const httplib::Request& request) const
 {
-    constexpr std::string_view prefix = "/api/v1/channels/";
-    constexpr std::string_view suffix = "/logo";
-    const std::string_view path = request.path;
-    if (path.starts_with(prefix) && path.ends_with(suffix) && path.size() > prefix.size() + suffix.size()
-        && path.find('/', prefix.size()) == path.size() - suffix.size()) {
-        return logo_route;
-    }
+    if (number_in(request.path)) { return logo_route; }
     return std::nullopt;
 }
 

@@ -373,3 +373,25 @@ TEST_CASE("A title and a list of countries are read, the countries sorted, and a
     many.pop_back();
     CHECK(refusal_of(line(many)) == BandPlanError::syntax);
 }
+
+TEST_CASE("A table the host reads is described as the compiled one is, once, and a copy of the registry describes the same", "[band][registry][summary]")
+{
+    const auto parsed = BandPlanRegistry::parse("local terrestrial 474000000/8000000*2 title=Local countries=IT,CH\nother atsc 473000000/6000000*1");
+    REQUIRE(parsed);
+
+    const auto first = parsed->summaries();
+    const auto copy = *parsed;
+    const auto second = copy.summaries();
+
+    REQUIRE(first.size() == 2);
+    CHECK(first[0].name == "local");
+    CHECK(first[0].groups == 2);
+    CHECK(first[0].candidates == 2);
+    CHECK(first[0].description.countries == std::vector<std::string>{"CH", "IT"});
+    CHECK(first[1].deliveries == std::vector{application::MultiplexDelivery::atsc});
+    CHECK(second.size() == first.size());
+    CHECK(second[0].groups == first[0].groups);
+    CHECK(second[1].candidates == first[1].candidates);
+    // Describing a plan leaves what it visits alone.
+    CHECK(copy.make("local").value()->groups().size() == 2);
+}

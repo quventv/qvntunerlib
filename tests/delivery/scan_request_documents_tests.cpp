@@ -1,6 +1,8 @@
+#include <expected>
 #include <optional>
 #include <string>
 #include <variant>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,11 +13,27 @@
 using qvn::delivery::ScanRequestDocuments;
 using qvn::delivery::ScanRequestError;
 
+namespace {
+
+/// @brief Reads the plan a body names, which is nothing for the configured plan; a body of carriers names no plan and is refused.
+/// @param body The request body.
+/// @return The name, nothing, or the refusal.
+std::expected<std::optional<std::string>, ScanRequestError> plan_of(std::string_view body)
+{
+    const auto asked = ScanRequestDocuments().request(body);
+    if (!asked) { return std::unexpected(asked.error()); }
+    if (const auto* named = std::get_if<qvn::delivery::NamedScanBody>(&*asked)) { return named->plan; }
+    if (std::holds_alternative<qvn::delivery::ConfiguredScanBody>(*asked)) { return std::nullopt; }
+    return std::unexpected(ScanRequestError::malformed);
+}
+
+} // namespace
+
 TEST_CASE("A body that is empty or blank, or an empty object, asks for the configured plan", "[delivery][api][scan]")
 {
     const auto body = GENERATE(std::string(), std::string(" "), std::string("\r\n\t "), std::string("{}"), std::string(" { } "), std::string("{\n}\n"));
 
-    const auto asked = ScanRequestDocuments().plan(body);
+    const auto asked = plan_of(body);
 
     REQUIRE(asked);
     CHECK_FALSE(asked->has_value());
@@ -31,7 +49,7 @@ TEST_CASE("A body that names a plan gives its name as written", "[delivery][api]
         {R"({"plan":"a\"b"})", "a\"b"},
     }));
 
-    const auto asked = ScanRequestDocuments().plan(body);
+    const auto asked = plan_of(body);
 
     REQUIRE(asked);
     REQUIRE(asked->has_value());
@@ -42,7 +60,7 @@ TEST_CASE("A name as long as the body allows is passed on for the table to refus
 {
     const std::string name(60000, 'x');
 
-    const auto asked = ScanRequestDocuments().plan(R"({"plan":")" + name + R"("})");
+    const auto asked = plan_of(R"({"plan":")" + name + R"("})");
 
     REQUIRE(asked);
     REQUIRE(asked->has_value());
@@ -58,7 +76,7 @@ TEST_CASE("A body that is not an empty object or one plan is refused", "[deliver
         R"({"plan":"uk"} x)", R"({"plan":"uk")", R"({"plan":"uk)", R"({"plan")", "{", "}", "plan=uk", R"({'plan':'uk'})",
         "{\"plan\":\"\xFF\"}");
 
-    const auto asked = ScanRequestDocuments().plan(body);
+    const auto asked = plan_of(body);
 
     REQUIRE_FALSE(asked);
     CHECK(asked.error() == ScanRequestError::malformed);
@@ -69,7 +87,7 @@ TEST_CASE("A deeply nested body is refused without recursing through it", "[deli
 {
     const std::string deep(30000, '[');
 
-    const auto asked = ScanRequestDocuments().plan(deep);
+    const auto asked = plan_of(deep);
 
     REQUIRE_FALSE(asked);
     CHECK(asked.error() == ScanRequestError::malformed);

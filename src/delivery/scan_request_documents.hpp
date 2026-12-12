@@ -52,12 +52,6 @@ public:
     /// @return What the body asks for, or the refusal. A member repeated, a member of another name, both members, a `plan` that is not a string,
     /// a `carriers` that is not a list of strings and text after the document are refused.
     [[nodiscard]] std::expected<ScanBody, ScanRequestError> request(std::string_view body) const;
-
-    /// @brief Reads the plan a request names.
-    /// @param body The request body: empty or blank, `{}`, or an object whose only member is `plan`, a string.
-    /// @return The name of the plan, nothing when the request asks for the configured plan, or the refusal. A member
-    /// repeated, a member of another name, a plan that is not a string and text after the document are refused.
-    [[nodiscard]] std::expected<std::optional<std::string>, ScanRequestError> plan(std::string_view body) const;
 };
 
 } // namespace qvn::delivery

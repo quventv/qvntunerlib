@@ -32,13 +32,4 @@ std::expected<ScanBody, ScanRequestError> ScanRequestDocuments::request(std::str
     return carriers;
 }
 
-std::expected<std::optional<std::string>, ScanRequestError> ScanRequestDocuments::plan(std::string_view body) const
-{
-    const auto asked = request(body);
-    if (!asked) { return std::unexpected(asked.error()); }
-    if (const auto* named = std::get_if<NamedScanBody>(&*asked)) { return named->plan; }
-    if (std::holds_alternative<ConfiguredScanBody>(*asked)) { return std::nullopt; }
-    return std::unexpected(ScanRequestError::malformed);
-}
-
 } // namespace qvn::delivery

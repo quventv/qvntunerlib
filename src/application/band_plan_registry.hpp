@@ -84,7 +84,7 @@ public:
     [[nodiscard]] std::vector<std::string_view> names() const;
 
     /// @brief Describes every plan, in table order.
-    /// @return The summaries.
+    /// @return The summaries, made when the table was read.
     [[nodiscard]] std::vector<PlanSummary> summaries() const;
 
     /// @brief Gets a plan by name.
@@ -100,9 +100,12 @@ private:
         PlanDescription description;
     };
 
-    explicit BandPlanRegistry(std::vector<Entry> entries) noexcept : entries_(std::move(entries)) {}
+    /// @brief Takes the plans of a table and describes each once, since the table never changes.
+    /// @param entries The plans, in table order.
+    explicit BandPlanRegistry(std::vector<Entry> entries);
 
     std::vector<Entry> entries_;
+    std::vector<PlanSummary> summaries_;
 };
 
 } // namespace qvn::application

@@ -106,7 +106,7 @@ qvn_status qvn_channels_component(const qvn_channels* channels, uint64_t channel
     if (!Arguments().all(channels, out) || channel >= channels->components.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
     const auto& components = channels->components[static_cast<std::size_t>(channel)];
     if (component >= components.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, components[static_cast<std::size_t>(component)]);
+    return Boundary().run("component record", [&]() -> qvn_status { return Publication().into(out, components[static_cast<std::size_t>(component)]); });
 }
 
 void qvn_channels_destroy(qvn_channels* channels)
@@ -134,7 +134,7 @@ qvn_status qvn_scan_report_status(const qvn_scan_report* report, qvn_scan_status
 qvn_status qvn_scan_report_band(const qvn_scan_report* report, uint64_t index, qvn_scan_band* out)
 {
     if (!Arguments().all(report, out) || index >= report->status.band.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(report->status.band[static_cast<std::size_t>(index)]));
+    return Boundary().run("band record", [&]() -> qvn_status { return Publication().into(out, Records().of(report->status.band[static_cast<std::size_t>(index)])); });
 }
 
 const char* qvn_scan_report_preview(const qvn_scan_report* report, uint64_t index)
@@ -156,14 +156,14 @@ uint64_t qvn_guide_count(const qvn_guide* guide)
 qvn_status qvn_guide_get(const qvn_guide* guide, uint64_t index, qvn_channel_guide* out)
 {
     if (!Arguments().all(guide, out) || index >= guide->entries.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(guide->entries[static_cast<std::size_t>(index)]));
+    return Boundary().run("guide record", [&]() -> qvn_status { return Publication().into(out, Records().of(guide->entries[static_cast<std::size_t>(index)])); });
 }
 
 qvn_status qvn_guide_get_event(const qvn_guide* guide, uint64_t index, uint32_t slot, qvn_guide_event* out)
 {
     const auto* event = event_of(guide, index, slot);
     if (event == nullptr || out == nullptr) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(*event));
+    return Boundary().run("event record", [&]() -> qvn_status { return Publication().into(out, Records().of(*event)); });
 }
 
 const char* qvn_guide_get_genre(const qvn_guide* guide, uint64_t index, uint32_t slot, uint32_t genre)
@@ -177,7 +177,7 @@ qvn_status qvn_guide_get_rating(const qvn_guide* guide, uint64_t index, uint32_t
 {
     const auto* event = event_of(guide, index, slot);
     if (event == nullptr || out == nullptr || rating >= event->ratings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(event->ratings[rating]));
+    return Boundary().run("rating record", [&]() -> qvn_status { return Publication().into(out, Records().of(event->ratings[rating])); });
 }
 
 void qvn_guide_destroy(qvn_guide* guide)
@@ -193,7 +193,7 @@ uint64_t qvn_guide_events_count(const qvn_guide_events* events)
 qvn_status qvn_guide_events_get(const qvn_guide_events* events, uint64_t index, qvn_guide_event* out)
 {
     if (!Arguments().all(events, out) || index >= events->events.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(events->events[static_cast<std::size_t>(index)]));
+    return Boundary().run("event record", [&]() -> qvn_status { return Publication().into(out, Records().of(events->events[static_cast<std::size_t>(index)])); });
 }
 
 const char* qvn_guide_events_genre(const qvn_guide_events* events, uint64_t index, uint32_t genre)
@@ -208,7 +208,7 @@ qvn_status qvn_guide_events_rating(const qvn_guide_events* events, uint64_t inde
     if (!Arguments().all(events, out) || index >= events->events.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
     const auto& ratings = events->events[static_cast<std::size_t>(index)].ratings;
     if (rating >= ratings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(ratings[rating]));
+    return Boundary().run("rating record", [&]() -> qvn_status { return Publication().into(out, Records().of(ratings[rating])); });
 }
 
 void qvn_guide_events_destroy(qvn_guide_events* events)
@@ -225,7 +225,7 @@ qvn_status qvn_signal_get(const qvn_signal* signal, uint64_t index, qvn_signal_r
 {
     if (!Arguments().all(signal, out) || index >= signal->readings.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
     const auto position = static_cast<std::size_t>(index);
-    return Publication().into(out, Records().of(position, signal->readings[position]));
+    return Boundary().run("signal record", [&]() -> qvn_status { return Publication().into(out, Records().of(position, signal->readings[position])); });
 }
 
 void qvn_signal_destroy(qvn_signal* signal)
@@ -264,7 +264,7 @@ uint64_t qvn_tuners_count(const qvn_tuners* tuners)
 qvn_status qvn_tuners_get(const qvn_tuners* tuners, uint64_t index, qvn_tuner* out)
 {
     if (!Arguments().all(tuners, out) || index >= tuners->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(tuners->items[static_cast<std::size_t>(index)]));
+    return Boundary().run("tuner record", [&]() -> qvn_status { return Publication().into(out, Records().of(tuners->items[static_cast<std::size_t>(index)])); });
 }
 
 void qvn_tuners_destroy(qvn_tuners* tuners)
@@ -280,7 +280,7 @@ uint64_t qvn_leases_count(const qvn_leases* leases)
 qvn_status qvn_leases_get(const qvn_leases* leases, uint64_t index, qvn_lease_info* out)
 {
     if (!Arguments().all(leases, out) || index >= leases->items.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, Records().of(leases->items[static_cast<std::size_t>(index)]));
+    return Boundary().run("lease record", [&]() -> qvn_status { return Publication().into(out, Records().of(leases->items[static_cast<std::size_t>(index)])); });
 }
 
 void qvn_leases_destroy(qvn_leases* leases)
@@ -296,7 +296,7 @@ uint64_t qvn_components_count(const qvn_components* components)
 qvn_status qvn_components_get(const qvn_components* components, uint64_t index, qvn_component* out)
 {
     if (!Arguments().all(components, out) || index >= components->records.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
-    return Publication().into(out, components->records[static_cast<std::size_t>(index)]);
+    return Boundary().run("component record", [&]() -> qvn_status { return Publication().into(out, components->records[static_cast<std::size_t>(index)]); });
 }
 
 void qvn_components_destroy(qvn_components* components)

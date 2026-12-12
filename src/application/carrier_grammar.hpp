@@ -38,7 +38,7 @@ enum class CarrierError {
     case CarrierError::duplicate: return "carrier.duplicate";
     case CarrierError::count: return "carrier.count";
     }
-    return "carrier.unknown";
+    std::unreachable();
 }
 
 /// @brief Represents one parsed carrier, independent of its textual spelling.
