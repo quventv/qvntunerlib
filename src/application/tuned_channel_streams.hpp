@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -50,7 +51,7 @@ public:
     /// @brief Tells an observer what happens to the leases and the receptions from now on.
     /// @details Called before the first stream is opened; the observer must outlive this object.
     /// @param observer The observer.
-    void observe(StreamObserver& observer) noexcept { observer_ = &observer; }
+    void observe(StreamObserver& observer) noexcept { observer_.store(&observer, std::memory_order_release); }
 
     /// @brief Gives the filters of the streams a port to write what they find in the tables.
     /// @details Called before the first stream is opened.
@@ -116,7 +117,7 @@ private:
     std::size_t generation_ = 0;
     std::vector<std::weak_ptr<Reception>> receptions_;
     std::vector<StreamCounts> last_counts_;
-    StreamObserver* observer_ = nullptr;
+    std::atomic<StreamObserver*> observer_{nullptr};
     std::shared_ptr<Diagnostics> diagnostics_;
     RecordingBook recordings_;
     std::jthread reaper_;
