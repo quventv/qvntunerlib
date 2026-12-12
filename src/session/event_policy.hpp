@@ -20,6 +20,7 @@ template <class Body>
 struct ReplacementRule;
 
 /// @brief Progress of a scan is replaced; the end of a scan never is.
+/// @details A session runs one scan at a time, so a progress event of one scan is replaced by a newer event of any scan, as the events carry no scan identity.
 template <>
 struct ReplacementRule<qvntuner::ScanEvent> {
     /// @brief Tells whether the pending event is progress, which any newer scan event replaces.
@@ -119,7 +120,7 @@ struct SessionEventPolicy {
         return qvntuner::Event{sequence, qvntuner::LaggedEvent{count}};
     }
 
-    /// @brief Makes the event that says that none follows.
+    /// @brief Makes the event that says that none follows; the only reason a session gives is that it was closed.
     /// @param sequence The number of the event.
     /// @return The event.
     [[nodiscard]] static qvntuner::Event ended(std::uint64_t sequence)
