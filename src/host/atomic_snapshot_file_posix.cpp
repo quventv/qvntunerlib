@@ -11,6 +11,11 @@ namespace qvn::host {
 
 namespace {
 
+/// @brief The most temporary names tried before the snapshot is refused.
+constexpr int name_attempts = 16;
+/// @brief The permissions of a snapshot, readable by its owner alone.
+constexpr mode_t owner_only = 0600;
+
 /// Asks for what was written to survive a loss of power.
 [[nodiscard]] bool flush(int descriptor) noexcept
 {
@@ -30,10 +35,10 @@ std::expected<void, SnapshotWriteFailure> AtomicSnapshotFile::replace(std::strin
     const auto parent = path_.parent_path();
     std::filesystem::path temporary;
     int descriptor = -1;
-    for (int attempt = 0; attempt < 16; ++attempt) {
+    for (int attempt = 0; attempt < name_attempts; ++attempt) {
         temporary = path_;
         temporary += ".tmp." + std::to_string(getpid()) + "." + std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
-        descriptor = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+        descriptor = open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, owner_only);
         if (descriptor >= 0 || errno != EEXIST) { break; }
     }
     if (descriptor < 0) { return std::unexpected(SnapshotWriteFailure{"snapshot temporary file could not be created", false}); }

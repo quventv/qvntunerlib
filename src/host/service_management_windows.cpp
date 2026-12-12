@@ -19,6 +19,13 @@
 namespace qvn::host {
 namespace {
 
+/// @brief The waits the service manager is told of while the host starts and stops, in milliseconds.
+constexpr DWORD start_hint_ms = 60000;
+constexpr DWORD stop_hint_ms = 5000;
+/// @brief The longest a service is waited for to stop before its removal, and the pause between two looks.
+constexpr std::chrono::seconds removal_wait{5};
+constexpr std::chrono::milliseconds removal_poll{50};
+
 constexpr wchar_t service_name[] = L"qvntuner";
 
 struct CloseService final {
@@ -89,7 +96,7 @@ private:
         current_.dwControlsAccepted = state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
         current_.dwWin32ExitCode = outcome == 0 ? NO_ERROR : ERROR_SERVICE_SPECIFIC_ERROR;
         current_.dwServiceSpecificExitCode = static_cast<DWORD>(outcome);
-        current_.dwWaitHint = state == SERVICE_START_PENDING ? 60000 : (state == SERVICE_STOP_PENDING ? 5000 : 0);
+        current_.dwWaitHint = state == SERVICE_START_PENDING ? start_hint_ms : (state == SERVICE_STOP_PENDING ? stop_hint_ms : 0);
         current_.dwCheckPoint = current_.dwWaitHint == 0 ? 0 : 1;
         return SetServiceStatus(handle_, &current_) != FALSE;
     }
@@ -187,12 +194,12 @@ std::expected<void, std::string> PlatformService::remove(ServiceScope scope) con
         && !ControlService(service.get(), SERVICE_CONTROL_STOP, &status) && GetLastError() != ERROR_SERVICE_NOT_ACTIVE) {
         return std::unexpected(manager_error("SCM stop before removal", GetLastError()));
     }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    const auto deadline = std::chrono::steady_clock::now() + removal_wait;
     while (status.dwCurrentState != SERVICE_STOPPED) {
         if (std::chrono::steady_clock::now() >= deadline) {
             return std::unexpected("SCM service did not stop within five seconds");
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        std::this_thread::sleep_for(removal_poll);
         if (!QueryServiceStatus(service.get(), &status)) {
             return std::unexpected(manager_error("SCM service status", GetLastError()));
         }

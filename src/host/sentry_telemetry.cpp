@@ -18,9 +18,14 @@ constexpr std::string_view marker = "qvntuner condition ";
 constexpr std::string_view release = "qvntuner@" QVN_VERSION "+" QVN_SOURCE_COMMIT;
 constexpr std::string_view environment = std::string_view(QVN_SOURCE_COMMIT) == "dev" ? "development" : "production";
 
+/// @brief The longest site a line may name.
+constexpr std::size_t longest_site = 128;
+/// @brief The longest the external telemetry may take to send or to close, in milliseconds.
+constexpr std::uint64_t telemetry_wait_ms = 1000;
+
 bool valid_site(std::string_view site)
 {
-    return !site.empty() && site.size() <= 128 && std::ranges::all_of(site, [](char c) {
+    return !site.empty() && site.size() <= longest_site && std::ranges::all_of(site, [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
             || c == '_' || c == '.' || c == '-' || c == ':';
     });
@@ -120,8 +125,8 @@ std::expected<std::unique_ptr<SentryTelemetry>, std::string> SentryTelemetry::op
     sentry_options_set_send_client_reports(options, 0);
     sentry_options_set_http_retry(options, 0);
     sentry_options_set_cache_keep(options, SENTRY_CACHE_KEEP_NONE);
-    sentry_options_set_shutdown_timeout(options, 1000);
-    sentry_options_set_transfer_timeout(options, 1000);
+    sentry_options_set_shutdown_timeout(options, telemetry_wait_ms);
+    sentry_options_set_transfer_timeout(options, telemetry_wait_ms);
     sentry_options_set_debug(options, 0);
     sentry_options_set_before_send(options, &before_event, nullptr);
     sentry_options_set_before_send_log(options, &before_log, nullptr);
