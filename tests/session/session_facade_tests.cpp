@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/event_log.hpp"
+#include "../support/device_passport_fixtures.hpp"
 #include "../support/eventually.hpp"
 #include "application/device_capability_probe.hpp"
 #include "fake_backend.hpp"
@@ -28,7 +29,7 @@ public:
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
         if (fails_->load()) { return std::unexpected(application::TunerError::gone); }
-        return application::DevicePassport{};
+        return testing::bare_passport();
     }
 
 private:

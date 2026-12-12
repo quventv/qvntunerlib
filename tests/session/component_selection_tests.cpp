@@ -133,3 +133,10 @@ TEST_CASE("A selection that was made maps to the picks of the same text, for eve
         CHECK(picks.text() == entry.at("canonical").get<std::string>());
     }
 }
+
+TEST_CASE("The default selection maps to the list that picks every component, and holds no abort", "[selection]")
+{
+    const auto picks = qvn::session::ValueMapping().of(ComponentSelection{});
+    CHECK(picks.all());
+    CHECK(picks.text().empty());
+}

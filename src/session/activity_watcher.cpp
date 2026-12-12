@@ -20,6 +20,7 @@ ActivityWatcher::~ActivityWatcher() { stop(); }
 void ActivityWatcher::wake()
 {
     const std::scoped_lock lock(mutex_);
+    woken_ = true;
     wake_.notify_all();
 }
 
@@ -46,6 +47,7 @@ void ActivityWatcher::run(const std::stop_token& stop)
             wake_.wait(lock, stop, [this] { return subscribers_() > 0; });
             continue;
         }
+        woken_ = false;
         lock.unlock();
         try {
             auto reading = reader_(tick % timing_.device_every == 0 ? ActivityDepth::with_devices : ActivityDepth::without_devices);
@@ -60,7 +62,7 @@ void ActivityWatcher::run(const std::stop_token& stop)
         }
         lock.lock();
         ++readings_;
-        static_cast<void>(wake_.wait_for(lock, stop, timing_.period, [] { return false; }));
+        static_cast<void>(wake_.wait_for(lock, stop, timing_.period, [this] { return woken_; }));
     }
 }
 

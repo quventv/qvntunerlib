@@ -248,14 +248,19 @@ TEST_CASE("One read of packets gives every frame that has already arrived", "[sa
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, *domain::Plp::from(7));
     server.burst(30);
     REQUIRE(session.start(carrier));
-    // Wait for the frames themselves, not for a time.
     REQUIRE(qvn::testing::eventually([&] { return server.frames_sent() >= 30; }, 10s));
 
-    const auto packets = session.packets();
-
     constexpr std::size_t one_frame = std::size_t{7} * 188;
-    CHECK(packets.size() > one_frame);
-    CHECK(packets.size() % 188 == 0);
+    std::size_t largest = 0;
+    // Sent frames may not have arrived yet.
+    const bool batched = qvn::testing::eventually([&] {
+        const auto packets = session.packets();
+        CHECK(packets.size() % 188 == 0);
+        largest = (std::max)(largest, packets.size());
+        return largest > one_frame;
+    }, 10s);
+
+    CHECK(batched);
     session.stop();
 }
 
