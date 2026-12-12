@@ -11,6 +11,7 @@
 
 #include "application/band_plan_registry.hpp"
 #include "application/multiplex_key.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::BandPlanError;
@@ -71,8 +72,9 @@ TEST_CASE("A carrier group cannot hide a different frequency behind its band ent
 {
     const auto one = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
     const auto other = std::make_shared<domain::TerrestrialMultiplex>(domain::Frequency::from_hertz(554000000).value(), 8000000, std::nullopt);
-    CHECK_THROWS_AS(application::CarrierAlternatives(nullptr), std::invalid_argument);
-    CHECK_THROWS_AS(application::CarrierAlternatives(one, {other}), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(application::CarrierAlternatives(nullptr), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(application::CarrierAlternatives(one, {other}), qvn::testing::PreconditionViolation);
     CHECK_NOTHROW(application::CarrierAlternatives(one, {one}));
 }
 

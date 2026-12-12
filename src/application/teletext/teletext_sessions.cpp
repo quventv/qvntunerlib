@@ -3,13 +3,13 @@
 #include <chrono>
 #include <string_view>
 #include <optional>
-#include <stdexcept>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "application/handled_exception.hpp"
 #include "application/reception_watch.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::application::teletext {
 
@@ -51,10 +51,10 @@ std::optional<TeletextSessionEnd> session_end_of(StreamEnd end) noexcept
 /// @brief Checks the stream of a session.
 /// @param stream The stream.
 /// @return The same stream.
-/// @exception std::invalid_argument The stream is null.
+/// @details Precondition: the stream is not null.
 std::unique_ptr<ChannelStream> required(std::unique_ptr<ChannelStream> stream)
 {
-    if (!stream) { throw std::invalid_argument("teletext session stream"); }
+    QVN_EXPECTS(stream != nullptr);
     return stream;
 }
 
@@ -188,7 +188,7 @@ TeletextSessions::TeletextSessions(ChannelStreams& streams, const TeletextPidSou
     TeletextSessionLimits limits, TeletextSessionObserver& observer, Diagnostics& diagnostics)
     : streams_(streams), pids_(pids), clock_(clock), limits_(limits), observer_(observer), diagnostics_(diagnostics)
 {
-    if (limits_.max_sessions == 0) { throw std::invalid_argument("teletext sessions"); }
+    QVN_EXPECTS(limits_.max_sessions != 0);
 }
 
 TeletextSessions::~TeletextSessions()

@@ -8,6 +8,7 @@
 
 #include "domain/frequency.hpp"
 #include "domain/plp.hpp"
+#include "domain/visitation.hpp"
 
 namespace qvn::domain {
 
@@ -28,67 +29,22 @@ enum class Polarisation {
     right,
 };
 
+/// @brief The kinds of multiplex, one per delivery.
+using MultiplexKinds = KindList<TerrestrialMultiplex, CableMultiplex, SatelliteMultiplex, AtscMultiplex>;
+
 /// @brief Answers one question about a multiplex, once per kind of delivery.
 /// @tparam Result The type of the answer: a value, never `void` or a reference.
 template <std::movable Result>
-class MultiplexVisitor {
-public:
-    virtual ~MultiplexVisitor() = default;
-
-    /// @brief Answers for a terrestrial multiplex.
-    /// @param multiplex The multiplex.
-    /// @return The answer.
-    virtual Result visit(const TerrestrialMultiplex& multiplex) = 0;
-
-    /// @brief Answers for a cable multiplex.
-    /// @param multiplex The multiplex.
-    /// @return The answer.
-    virtual Result visit(const CableMultiplex& multiplex) = 0;
-
-    /// @brief Answers for a satellite multiplex.
-    /// @param multiplex The multiplex.
-    /// @return The answer.
-    virtual Result visit(const SatelliteMultiplex& multiplex) = 0;
-
-    /// @brief Answers for an ATSC multiplex.
-    /// @param multiplex The multiplex.
-    /// @return The answer.
-    virtual Result visit(const AtscMultiplex& multiplex) = 0;
-};
+using MultiplexVisitor = Visitor<Result, MultiplexKinds>;
 
 /// @brief Represents one carrier a tuner locks to, with what its delivery needs to lock.
-class Multiplex {
+class Multiplex : public Visitable<MultiplexKinds> {
 public:
-    virtual ~Multiplex() = default;
-
     /// @brief Gets the carrier frequency.
     /// @return The frequency.
     [[nodiscard]] Frequency frequency() const noexcept { return frequency_; }
 
-    /// @brief Hands the multiplex to the visitor's member for its kind.
-    /// @tparam Result The type of the answer.
-    /// @param visitor The visitor.
-    /// @return The visitor's answer.
-    /// @exception std::logic_error A multiplex implementation did not dispatch.
-    template <std::movable Result>
-    [[nodiscard]] Result accept(MultiplexVisitor<Result>& visitor) const
-    {
-        const Dispatch<Result> dispatch{visitor};
-        dispatch_to(dispatch);
-        if (!dispatch.result) { throw std::logic_error("Multiplex visitor was not dispatched"); }
-        return std::move(*dispatch.result);
-    }
-
 protected:
-    /// @brief Carries a typed visitor through the untyped virtual call.
-    struct DispatchBase {
-        virtual ~DispatchBase() = default;
-        virtual void on(const TerrestrialMultiplex& multiplex) const = 0;
-        virtual void on(const CableMultiplex& multiplex) const = 0;
-        virtual void on(const SatelliteMultiplex& multiplex) const = 0;
-        virtual void on(const AtscMultiplex& multiplex) const = 0;
-    };
-
     /// @brief Makes a multiplex on a carrier.
     /// @param frequency The carrier frequency.
     explicit Multiplex(Frequency frequency) noexcept : frequency_(frequency) {}
@@ -96,24 +52,7 @@ protected:
     Multiplex(const Multiplex&) = default;
     Multiplex& operator=(const Multiplex&) = default;
 
-    /// @brief Calls the dispatch member for the multiplex's own kind.
-    /// @param dispatch The dispatch to call.
-    virtual void dispatch_to(const DispatchBase& dispatch) const = 0;
-
 private:
-    template <std::movable Result>
-    struct Dispatch final : DispatchBase {
-        explicit Dispatch(MultiplexVisitor<Result>& target) noexcept : visitor(target) {}
-
-        void on(const TerrestrialMultiplex& multiplex) const override { result.emplace(visitor.visit(multiplex)); }
-        void on(const CableMultiplex& multiplex) const override { result.emplace(visitor.visit(multiplex)); }
-        void on(const SatelliteMultiplex& multiplex) const override { result.emplace(visitor.visit(multiplex)); }
-        void on(const AtscMultiplex& multiplex) const override { result.emplace(visitor.visit(multiplex)); }
-
-        MultiplexVisitor<Result>& visitor;
-        mutable std::optional<Result> result;
-    };
-
     Frequency frequency_;
 };
 

@@ -103,6 +103,17 @@ TEST_CASE("A host with only a cable tuner refuses a terrestrial plan and names t
     CHECK_THAT(chosen.error(), ContainsSubstring("--device"));
 }
 
+TEST_CASE("The refusal lists every tuner found with what it receives, and one that receives nothing as none", "[host][device]")
+{
+    Maker inventory(std::vector<TunerDevice>{device("Cable Tuner", {"DVB-C"}), device("Second Cable Tuner", {"DVB-C", "DVB-C2"}), device("odd", {"not-a-system"})});
+
+    const auto chosen = DeviceChoice().of(options_over_terrestrial_plan(), inventory.maker());
+
+    REQUIRE_FALSE(chosen.has_value());
+    CHECK_THAT(chosen.error(), ContainsSubstring("asks for (DVB-T)"));
+    CHECK_THAT(chosen.error(), ContainsSubstring("'Cable Tuner' (DVB-C), 'Second Cable Tuner' (DVB-C, DVB-C2), 'odd' (none)"));
+}
+
 TEST_CASE("A tuner named by the person is honoured, and says nothing when it receives the plan", "[host][device]")
 {
     Maker inventory(std::vector<TunerDevice>{device("cable", {"DVB-C"}), device("terrestrial", {"DVB-T"})});
@@ -132,6 +143,7 @@ TEST_CASE("A tuner named by the person that receives nothing of the plan is hono
     CHECK(chosen->unfit);
     CHECK_THAT(chosen->notice, ContainsSubstring("'Hauppauge WinTV-soloHD DVBC Tuner' receives DVB-C"));
     CHECK_THAT(chosen->notice, ContainsSubstring("asks for DVB-T"));
+    CHECK_THAT(chosen->notice, ContainsSubstring("no carrier can be tried"));
     CHECK_THAT(chosen->notice, ContainsSubstring("--device"));
 }
 

@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "domain/contract.hpp"
+
 namespace qvn::application::teletext {
 
 /// @brief Names the eight colours of a teletext page.
@@ -117,10 +119,10 @@ public:
     /// @param row The row, 0 to 24.
     /// @param column The column, 0 to 39.
     /// @return The cell.
-    /// @exception std::out_of_range The row or the column is past the grid.
+    /// @details Precondition: the row and the column are inside the grid.
     [[nodiscard]] const TeletextCell& at(std::size_t row, std::size_t column) const
     {
-        if (row >= rows || column >= columns) { throw std::out_of_range("teletext cell"); }
+        QVN_EXPECTS(row < rows && column < columns);
         return cells_[row * columns + column];
     }
 
@@ -128,27 +130,27 @@ public:
     /// @param row The row, 0 to 24.
     /// @param column The column, 0 to 39.
     /// @return The cell.
-    /// @exception std::out_of_range The row or the column is past the grid.
+    /// @details Precondition: the row and the column are inside the grid.
     [[nodiscard]] TeletextCell& at(std::size_t row, std::size_t column)
     {
-        if (row >= rows || column >= columns) { throw std::out_of_range("teletext cell"); }
+        QVN_EXPECTS(row < rows && column < columns);
         return cells_[row * columns + column];
     }
 
     /// @brief Gets a row.
     /// @param index The row, 0 to 24.
     /// @return The 40 cells of the row.
-    /// @exception std::out_of_range The row is past the grid.
+    /// @details Precondition: the row is inside the grid.
     [[nodiscard]] std::span<const TeletextCell, columns> row(std::size_t index) const
     {
-        if (index >= rows) { throw std::out_of_range("teletext row"); }
+        QVN_EXPECTS(index < rows);
         return std::span<const TeletextCell, columns>(cells_.data() + index * columns, columns);
     }
 
     /// @brief Tells whether a row holds double height characters.
     /// @param index The row, 0 to 24.
     /// @return `true` if some cell of the row is the upper half of a double height character.
-    /// @exception std::out_of_range The row is past the last one.
+    /// @details Precondition: the row is inside the grid.
     [[nodiscard]] bool has_double_height(std::size_t index) const
     {
         const auto cells = row(index);

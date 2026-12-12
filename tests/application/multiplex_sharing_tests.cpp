@@ -11,6 +11,7 @@
 #include "refusal.hpp"
 
 #include "application/multiplex_sharing.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn::application;
 using qvn::domain::Frequency;
@@ -132,11 +133,12 @@ TEST_CASE("A moved lease releases once", "[application][sharing]")
         auto lease = sharing.lease<ViewerClaim>(mux(546'000'000)).value();
         auto moved = std::move(lease);
         CHECK(lease.revoked());
-        CHECK_THROWS_AS(lease.tuner(), std::logic_error);
+        const qvn::testing::PreconditionTrap trap;
+        CHECK_THROWS_AS(lease.tuner(), qvn::testing::PreconditionViolation);
         auto other = sharing.lease<ViewerClaim>(mux(546'000'000)).value();
         other = std::move(moved);
         CHECK(moved.revoked());
-        CHECK_THROWS_AS(moved.tuner(), std::logic_error);
+        CHECK_THROWS_AS(moved.tuner(), qvn::testing::PreconditionViolation);
         CHECK(sharing.locked_to(0).has_value());
     }
 

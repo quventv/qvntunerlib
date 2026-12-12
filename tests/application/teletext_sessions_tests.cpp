@@ -17,6 +17,7 @@
 #include "../support/present.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "teletext_session_fakes.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using namespace qvn::application;
@@ -321,8 +322,9 @@ TEST_CASE("A table and a session refuse what they cannot work with", "[teletext]
     SilentSessionObserver silent;
     testing::RecordingDiagnostics diagnostics;
     const SystemSteadyClock clock;
-    CHECK_THROWS_AS(TeletextSessions(streams, pids, clock, none, silent, diagnostics), std::invalid_argument);
-    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, clock, limits(), silent, diagnostics), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(TeletextSessions(streams, pids, clock, none, silent, diagnostics), qvn::testing::PreconditionViolation);
+    CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, clock, limits(), silent, diagnostics), qvn::testing::PreconditionViolation);
     CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), clock, limits(), silent, diagnostics),
         std::invalid_argument);
 }

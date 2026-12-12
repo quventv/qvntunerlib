@@ -187,7 +187,7 @@ public:
     /// @param limits The limits.
     /// @param observer Receives the report once, from the thread of the session; it must outlive the session.
     /// @param diagnostics Takes the lines the session writes: its end at Info, Warn or Debug by reason; it must outlive the session.
-    /// @exception std::invalid_argument The stream or the PID is not valid.
+    /// @details Precondition: the stream is not null and the PID fits 13 bits.
     TeletextSession(std::uint32_t channel, std::uint16_t pid, std::unique_ptr<ChannelStream> stream, const SteadyClock& clock, TeletextSessionLimits limits,
         TeletextSessionObserver& observer, Diagnostics& diagnostics);
 
@@ -318,7 +318,7 @@ public:
     /// @param limits The limits.
     /// @param observer Receives the report of each session that ends; it must outlive the table.
     /// @param diagnostics Takes the lines the table and its sessions write; it must outlive the table.
-    /// @exception std::invalid_argument The limit of sessions is zero.
+    /// @details Precondition: the limit of sessions is not zero.
     TeletextSessions(ChannelStreams& streams, const TeletextPidSource& pids, const SteadyClock& clock, TeletextSessionLimits limits,
         TeletextSessionObserver& observer, Diagnostics& diagnostics);
 

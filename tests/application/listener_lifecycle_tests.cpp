@@ -13,6 +13,7 @@
 
 #include "application/listener_lifecycle.hpp"
 #include "recording_diagnostics.hpp"
+#include "../support/precondition_trap.hpp"
 
 using namespace qvn;
 using application::DiagnosticLevel;
@@ -128,7 +129,8 @@ TEST_CASE("A second start is refused without binding, and stop closes once howev
 
 TEST_CASE("A listener needs a diagnostics port, and each refusal keeps its stable code", "[application][listener]")
 {
-    CHECK_THROWS_AS(ScriptedListener(nullptr, answers({})), std::invalid_argument);
+    const qvn::testing::PreconditionTrap trap;
+    CHECK_THROWS_AS(ScriptedListener(nullptr, answers({})), qvn::testing::PreconditionViolation);
     CHECK(application::code_of(FrontendError::bind_failed) == "frontend.bind_failed");
     CHECK(application::code_of(FrontendError::already_started) == "frontend.already_started");
     CHECK(application::code_of(static_cast<FrontendError>(7)) == "frontend.unknown");

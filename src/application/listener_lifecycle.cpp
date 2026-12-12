@@ -1,9 +1,9 @@
 #include "application/listener_lifecycle.hpp"
+#include "domain/contract.hpp"
 
 #include <cstdint>
 #include <expected>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -11,7 +11,7 @@ namespace qvn::application {
 
 ListenerLifecycle::ListenerLifecycle(std::shared_ptr<Diagnostics> diagnostics) : diagnostics_(std::move(diagnostics))
 {
-    if (!diagnostics_) { throw std::invalid_argument("frontend diagnostics"); }
+    QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
 std::expected<std::uint16_t, FrontendError> ListenerLifecycle::start(const std::string& host, std::uint16_t port)

@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <expected>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "application/carrier_plan.hpp"
@@ -50,23 +49,11 @@ public:
     /// @return True when the device receives one of them, or lists no system and so cannot be judged.
     [[nodiscard]] bool receives(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const;
 
-    /// @brief Writes a sentence that tells a person a device receives nothing the plan asks for.
+    /// @brief Lists the systems a device receives, less those its quirk says it cannot tune.
     /// @param device The device.
-    /// @param needed The systems the plan asks for.
     /// @param quirks The quirks of the known devices, or null for none.
-    /// @return The sentence, which names the device, the systems it receives and the systems asked.
-    [[nodiscard]] std::string describe_mismatch(const TunerDevice& device, std::span<const DeliverySystem> needed, const DeviceQuirkTable* quirks) const;
-
-    /// @brief Writes a refusal as a sentence for a person.
-    /// @param refusal The refusal.
-    /// @return The sentence, which names each device with the systems it receives and the systems the plan asks for.
-    [[nodiscard]] std::string describe(const DeviceRefusal& refusal) const;
-
-    /// @brief Writes a refusal as a sentence for a person, with the systems each device receives less those its quirk removes.
-    /// @param refusal The refusal.
-    /// @param quirks The quirks of the known devices that the choice applied, or null for none.
-    /// @return The sentence, which names each device with the systems it receives and the systems the plan asks for.
-    [[nodiscard]] std::string describe(const DeviceRefusal& refusal, const DeviceQuirkTable* quirks) const;
+    /// @return The systems of the device that the library names, in the order it lists them.
+    [[nodiscard]] std::vector<DeliverySystem> received(const TunerDevice& device, const DeviceQuirkTable* quirks) const;
 };
 
 } // namespace qvn::application
