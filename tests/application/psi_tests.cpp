@@ -121,6 +121,7 @@ TEST_CASE("A carrier that damages every packet writes one warning, the rest at d
 
     CHECK(reader.feed(packet_of(counter++, wrong)) == 0);
     CHECK(diagnostics->count(DiagnosticLevel::warning) == 2);
+}
 
 TEST_CASE("A private stream whose descriptors name two classes takes the class of the first, in either order", "[psi][classifier]")
 {
