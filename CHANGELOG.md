@@ -8,8 +8,12 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Wake the reader of the events of a session whenever a subscription is made, whoever made it: the stream of GET /events of a server subscribed to the bus directly and never woke it, so it answered with its greeting and keep-alives and no scan, line-up, device, guide or tuner event. The bus now tells one observer of every subscription it admits, which wakes the reader, and Session::subscribe no longer does it by itself.
 - Refuse a window of the guide whose ends lie at the limits of the 64-bit range as `guide.invalid_window`: the length of the window was a signed subtraction that overflowed for a pair such as the lowest and the highest instant, through `Session::guide_window` and `qvn_session_guide_window`.
 - Open a channel by the identity of its service from one reading of the line-up: a scan that renumbered the line-up between the search of the service and the opening of its number made `Session::open_channel(const ChannelIdentity&)` and `qvn_session_open_channel_by_identity` open another service.
-
 - Give `tools/measure-scan-window.ps1` the arguments of the host quoted, so that a device name or a data folder with spaces reaches it whole, hand the host the token in `QVNTUNER_TOKEN`, wait for the host to end before removing its data folder, and remove the temporary log after the report.
+
+### Changed
+- Cut the magazine and the page number that `QVN_TELETEXT_ADDRESS` takes to their own bits, so that a page number above 255 no longer changes the magazine.
+- Tell a subtitle that the library could not make for a subscriber to the teletext as a `QVN_TELETEXT_EVENT_MISSED`, in place of dropping it without a word.
+- Name a USB device by its serial number only when the number is printable ASCII, has no colon and holds at most 64 characters, and write the warning about a place or a serial number that is not well formed once for the backend, in place of every listing.
 
 ## [1.1.1] - 2026-12-12
 
@@ -39,7 +43,6 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Bring devices, passports, recording leases, the list of leases, health and the server into the C interface and the list of leases and health into the C++ one, as `qvn_session_devices`, `qvn_session_passport`, `qvn_session_take_recording`, `qvn_session_recording_leases`, `qvn_session_health` and `qvn_server_start`.
 - Let a viewer choose the components of a stream: `ComponentSelection` and `OpenOptions` for `open_channel` and `open_recording`, `ChannelStream::components`, `?components=` on `/auto/v<number>`, and `qvn_session_open_channel_ex` with `qvn_stream_components`. The filter runs for each viewer after the multiplex is shared, so viewers with different selections still use one tuner.
 - Refuse a surface that lacks a capability another has, with a check that compares the routes of the HTTP interface, the members of the C++ interface and the exports of the C interface with `tests/architecture/surface_parity.txt`.
-
 - Add the examples `plans`, `chosen_carriers`, `find_channel`, `guide_window` and `logo`, and the C example `list_plans`, one for each capability of this version that a program of its own may use.
 
 ### Changed

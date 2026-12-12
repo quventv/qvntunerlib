@@ -1,5 +1,11 @@
 #pragma once
 
+#if defined(_WIN32)
+#include <winsock2.h>
+#else
+#include <netinet/in.h>
+#endif
+
 #include <chrono>
 #include <cstdint>
 #include <optional>

@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -42,6 +43,35 @@ const qvn_teletext_page& marked_page()
 }
 
 } // namespace
+
+TEST_CASE("Each flag of a teletext header sets its own bit and no other", "[cabi][teletext]")
+{
+    using Flags = qvntuner::TeletextHeaderFlags;
+    const std::array<std::pair<bool Flags::*, std::uint32_t>, 8> flags{{
+        {&Flags::erase, QVN_TELETEXT_HEADER_ERASE}, {&Flags::newsflash, QVN_TELETEXT_HEADER_NEWSFLASH}, {&Flags::subtitle, QVN_TELETEXT_HEADER_SUBTITLE},
+        {&Flags::suppress_header, QVN_TELETEXT_HEADER_SUPPRESS_HEADER}, {&Flags::update, QVN_TELETEXT_HEADER_UPDATE},
+        {&Flags::interrupted, QVN_TELETEXT_HEADER_INTERRUPTED}, {&Flags::inhibit_display, QVN_TELETEXT_HEADER_INHIBIT_DISPLAY},
+        {&Flags::serial, QVN_TELETEXT_HEADER_SERIAL}}};
+    std::uint32_t seen = 0;
+    for (const auto& [member, bit] : flags) {
+        auto held = marked_page();
+        held.page.flags = {};
+        held.page.flags.*member = true;
+        qvn_teletext_info info{};
+        info.struct_size = sizeof info;
+        REQUIRE(qvn_teletext_page_info(&held, &info) == QVN_STATUS_OK);
+        CHECK(info.header_flags == bit);
+        CHECK((seen & bit) == 0);
+        seen |= bit;
+    }
+    CHECK(seen == 0xFFU);
+    auto none = marked_page();
+    none.page.flags = {};
+    qvn_teletext_info info{};
+    info.struct_size = sizeof info;
+    REQUIRE(qvn_teletext_page_info(&none, &info) == QVN_STATUS_OK);
+    CHECK(info.header_flags == 0);
+}
 
 TEST_CASE("The header of a teletext page carries every control bit and the time stamp", "[cabi][teletext]")
 {

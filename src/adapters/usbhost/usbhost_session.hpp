@@ -93,6 +93,10 @@ public:
     /// @return The description, nothing when the bridge is absent or its device is gone, or a protocol or communication refusal.
     [[nodiscard]] std::expected<std::optional<BridgeDescription>, application::TunerError> describe();
 
+    /// @brief Tells whether the bridge, when `device` last asked it, stated a place or a serial number that is not well formed.
+    /// @return Whether it did; the device was then named without that part.
+    [[nodiscard]] bool placement_refused() const noexcept { return placement_refused_; }
+
 private:
     struct Connection;
     std::unique_ptr<Connection> connection_;
@@ -100,6 +104,7 @@ private:
     std::size_t index_;
     std::chrono::milliseconds wait_;
     application::Diagnostics& diagnostics_;
+    bool placement_refused_ = false;
 };
 
 } // namespace qvn::adapters

@@ -1,6 +1,11 @@
 # Shards a test binary is split into; 1 keeps one entry per case.
 set(QVN_TEST_SHARDS 1 CACHE STRING "Shards of cases for each test binary; 1 keeps one entry for each case")
 set(QVN_SHARD_TIMEOUT 600 CACHE STRING "Seconds a shard of cases may run")
+foreach(option QVN_TEST_SHARDS QVN_SHARD_TIMEOUT)
+    if(NOT "${${option}}" MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "${option} is a whole number of one or more, not \"${${option}}\".")
+    endif()
+endforeach()
 
 # Adds the test executable of one module with its cases.
 function(qvn_add_tests name)
@@ -24,7 +29,7 @@ function(qvn_add_tests name)
                 COMMAND ${name} "~[isolated]~[multicast]" --shard-count ${QVN_TEST_SHARDS} --shard-index ${shard})
             set_tests_properties(${name}.shard${shard} PROPERTIES TIMEOUT ${QVN_SHARD_TIMEOUT} LABELS "shard")
         endforeach()
-        catch_discover_tests(${name} TEST_SPEC "[isolated],[multicast]" PROPERTIES ${properties} DISCOVERY_MODE PRE_TEST ADD_TAGS_AS_LABELS)
+        catch_discover_tests(${name} TEST_SPEC "[isolated]~[.],[multicast]~[.]" PROPERTIES ${properties} DISCOVERY_MODE PRE_TEST ADD_TAGS_AS_LABELS)
         return()
     endif()
     # Tags become labels that a runner can leave out.

@@ -172,6 +172,9 @@ template <typename Record>
 static_assert(FirstVersion<qvn_options>::size == end_after<qvn_options>(offsetof(qvn_options, log_user), sizeof(qvn_options::log_user)));
 static_assert(FirstVersion<qvn_component>::size == end_after<qvn_component>(offsetof(qvn_component, language), sizeof(qvn_component::language)));
 static_assert(FirstVersion<qvn_channel>::size == end_after<qvn_channel>(offsetof(qvn_channel, provider), sizeof(qvn_channel::provider)));
+static_assert(FirstVersion<qvn_teletext_entry>::size == end_after<qvn_teletext_entry>(offsetof(qvn_teletext_entry, reserved), sizeof(qvn_teletext_entry::reserved)));
+static_assert(FirstVersion<qvn_teletext_info>::size == end_after<qvn_teletext_info>(offsetof(qvn_teletext_info, pts), sizeof(qvn_teletext_info::pts)));
+static_assert(FirstVersion<qvn_teletext_cell>::size == end_after<qvn_teletext_cell>(offsetof(qvn_teletext_cell, flags), sizeof(qvn_teletext_cell::flags)));
 static_assert(FirstVersion<qvn_scan_status>::size == end_after<qvn_scan_status>(offsetof(qvn_scan_status, generation), sizeof(qvn_scan_status::generation)));
 static_assert(FirstVersion<qvn_scan_band>::size == end_after<qvn_scan_band>(offsetof(qvn_scan_band, services), sizeof(qvn_scan_band::services)));
 static_assert(FirstVersion<qvn_channel_guide>::size == end_after<qvn_channel_guide>(offsetof(qvn_channel_guide, name), sizeof(qvn_channel_guide::name)));

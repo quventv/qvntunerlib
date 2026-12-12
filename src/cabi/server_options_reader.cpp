@@ -57,7 +57,8 @@ std::expected<qvntuner::ServerOptions, qvn_status> ServerOptionsReader::read(con
         read.discovery = std::move(discovery);
     }
     if (given.enable_satip != 0) {
-        read.satip = qvntuner::SatIpOptions{static_cast<std::uint16_t>(given.satip_rtsp_port), static_cast<std::uint16_t>(given.satip_description_port)};
+        read.satip = qvntuner::SatIpOptions{.rtsp_port = static_cast<std::uint16_t>(given.satip_rtsp_port),
+            .description_port = static_cast<std::uint16_t>(given.satip_description_port)};
     }
     return read;
 }

@@ -1,5 +1,6 @@
 #include "adapters/usbhost/usbhost_backend.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -21,6 +22,10 @@ public:
         UsbHostSession session(request_.source, 0, request_.lock_wait, *request_.diagnostics);
         auto device = session.device();
         if (!device) { return std::unexpected(device.error()); }
+        // One warning for the backend, not for each listing.
+        if (session.placement_refused() && !placement_told_.exchange(true)) {
+            request_.diagnostics->warning(site, "The bridge states a place or a serial number that is not well formed; the device is named without it.");
+        }
         if (*device) {
             return std::vector<application::TunerDevice>{std::move(**device)};
         }
@@ -37,6 +42,7 @@ public:
 
 private:
     application::BackendRequest request_;
+    mutable std::atomic<bool> placement_told_ = false;
 };
 
 } // namespace

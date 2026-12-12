@@ -7,6 +7,9 @@ namespace qvn::cabi {
 
 namespace {
 
+// A flag added to the header needs a bit below.
+static_assert(sizeof(qvntuner::TeletextHeaderFlags) == 8);
+
 /// @brief Packs the flags of a header in the bits of the header of the C interface.
 uint32_t header_bits_of(const qvntuner::TeletextHeaderFlags& flags) noexcept
 {

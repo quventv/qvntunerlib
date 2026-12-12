@@ -490,6 +490,16 @@ std::optional<std::uint8_t> byte_of(const Json& value)
     return static_cast<std::uint8_t>(value.get<std::uint64_t>());
 }
 
+/// @brief Tells whether a serial number can be part of an identity: printable ASCII, no colon, one to 64 characters.
+/// @param serial The text the bridge states.
+/// @return Whether it can; a colon would make the form `usb:<vendor>:<product>:<serial>` ambiguous.
+bool usable_serial(const std::string& serial) noexcept
+{
+    constexpr std::size_t longest = 64;
+    return !serial.empty() && serial.size() <= longest
+        && std::ranges::all_of(serial, [](const char each) { return each >= 0x20 && each <= 0x7E && each != ':'; });
+}
+
 /// @brief Reads where the device is plugged in and the serial number it states.
 /// @param usb The `usb` member of the capabilities.
 /// @param capabilities Receives what is read; a member that is not well formed is left out.
@@ -513,7 +523,7 @@ void placement_of(const Json& usb, BridgeCapabilities& capabilities)
         capabilities.placement_refused |= !whole;
     }
     if (const auto serial = usb.find("serial"); stated("serial")) {
-        const bool whole = serial->is_string() && !serial->get_ref<const std::string&>().empty();
+        const bool whole = serial->is_string() && usable_serial(serial->get_ref<const std::string&>());
         if (whole) { capabilities.serial = serial->get<std::string>(); }
         capabilities.placement_refused |= !whole;
     }
@@ -749,6 +759,7 @@ std::string usb_identity_of(const BridgeCapabilities& capabilities)
 
 std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSession::device()
 {
+    placement_refused_ = false;
     const auto description = describe();
     if (!description) { return std::unexpected(description.error()); }
     if (!*description) { return std::optional<application::TunerDevice>{}; }
@@ -763,9 +774,7 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
         device.vendor_id = capabilities->vendor_id;
         device.product_id = capabilities->product_id;
         device.identity = usb_identity_of(*capabilities);
-        if (capabilities->placement_refused) {
-            diagnostics_.warning(site, "The bridge states a place or a serial number that is not well formed; the device is named without it.");
-        }
+        placement_refused_ = capabilities->placement_refused;
         diagnostics_.debug(site, "The device is named by {}.", capabilities->serial ? "its model and serial number" : device.identity.empty() ? "its name alone" : "its place");
     }
     return std::optional<application::TunerDevice>(std::move(device));

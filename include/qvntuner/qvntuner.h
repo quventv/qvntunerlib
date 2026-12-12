@@ -21,6 +21,7 @@
 ///   another call on that handle or on a handle made from it, other than a stream: a stream outlives its session and ends.
 /// - Handles made from a session are destroyed independently of it. A snapshot never changes after it was made.
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -367,7 +368,7 @@ enum {
     QVN_TELETEXT_EVENT_PAGE_STORED = 0,
     /// @brief A subtitle of the page asked for is shown; `start_ticks`, `duration_ticks` and the lines say when and what.
     QVN_TELETEXT_EVENT_CUE = 1,
-    /// @brief Changes were lost because the subscriber fell behind.
+    /// @brief Changes were lost because the subscriber fell behind, or because a subtitle could not be made for it.
     QVN_TELETEXT_EVENT_MISSED = 2,
     /// @brief The teletext of the channel ended; `end_reason` says why. It is the last event, delivered once.
     QVN_TELETEXT_EVENT_ENDED = 3
@@ -446,8 +447,8 @@ enum {
 /// @brief The cells of a teletext page, row by row.
 #define QVN_TELETEXT_CELLS (QVN_TELETEXT_ROWS * QVN_TELETEXT_COLUMNS)
 /// @brief Makes the address of a teletext page from its magazine, from 1 to 8, and its page number, from 0x00 to 0xFF.
-/// @details `QVN_TELETEXT_ADDRESS(1, 0x00)` is page 100 and `QVN_TELETEXT_ADDRESS(8, 0xA5)` is page 8a5. The expression has the type `uint32_t`.
-#define QVN_TELETEXT_ADDRESS(magazine, page) ((((uint32_t)(magazine)) << 8) | ((uint32_t)(page)))
+/// @details `QVN_TELETEXT_ADDRESS(1, 0x00)` is page 100 and `QVN_TELETEXT_ADDRESS(8, 0xA5)` is page 8a5. The magazine is cut to four bits and the page number to eight, so that neither can disturb the other. The expression has the type `uint32_t`.
+#define QVN_TELETEXT_ADDRESS(magazine, page) (((((uint32_t)(magazine)) & 0xFU) << 8) | (((uint32_t)(page)) & 0xFFU))
 /// @brief The most carriers one call of `qvn_session_start_scan_carriers` takes.
 #define QVN_SCAN_MOST_CARRIERS 64
 /// @brief The longest a wait of a teletext call lasts, in milliseconds; a longer one is cut to it.
@@ -1260,14 +1261,19 @@ static_assert(sizeof(qvn_options) == 64);
 static_assert(sizeof(qvn_component) == 40);
 // The layout of qvn_channel is fixed.
 static_assert(sizeof(qvn_channel) == 96);
+static_assert(offsetof(qvn_channel, has_logo) == 72 && offsetof(qvn_channel, logo_format) == 76 && offsetof(qvn_channel, logo_size) == 80
+    && offsetof(qvn_channel, logo_version) == 88);
 // The layout of qvn_scan_status is fixed.
 static_assert(sizeof(qvn_scan_status) == 80);
+static_assert(offsetof(qvn_scan_status, origin) == 64 && offsetof(qvn_scan_status, reserved) == 68 && offsetof(qvn_scan_status, plan) == 72);
 // The layout of qvn_scan_band is fixed.
 static_assert(sizeof(qvn_scan_band) == 24);
 // The layout of qvn_channel_guide is fixed.
 static_assert(sizeof(qvn_channel_guide) == 24);
 // The layout of qvn_guide_event is fixed.
 static_assert(sizeof(qvn_guide_event) == 80);
+static_assert(offsetof(qvn_guide_event, running_status) == 56 && offsetof(qvn_guide_event, reserved) == 60 && offsetof(qvn_guide_event, series_crid) == 64
+    && offsetof(qvn_guide_event, episode_crid) == 72);
 // The layout of qvn_guide_rating is fixed.
 static_assert(sizeof(qvn_guide_rating) == 16);
 // The layout of qvn_clock_comparison is fixed.
@@ -1276,6 +1282,7 @@ static_assert(sizeof(qvn_clock_comparison) == 32);
 static_assert(sizeof(qvn_guide_refresh_status) == 56);
 // The layout of qvn_signal_reading is fixed.
 static_assert(sizeof(qvn_signal_reading) == 72);
+static_assert(offsetof(qvn_signal_reading, probe) == 64 && offsetof(qvn_signal_reading, reserved) == 68);
 // The layout of qvn_logo_info is fixed.
 static_assert(sizeof(qvn_logo_info) == 40);
 // The layout of qvn_plan_info is fixed.
@@ -1288,37 +1295,37 @@ static_assert(sizeof(qvn_teletext_info) == 32);
 static_assert(sizeof(qvn_teletext_cell) == 24);
 // The layout of qvn_teletext_event is fixed.
 static_assert(sizeof(qvn_teletext_event) == 72);
-// Layout of qvn_device is fixed.
+// The layout of qvn_device is fixed.
 static_assert(sizeof(qvn_device) == 48);
-// Layout of qvn_tuner is fixed.
+// The layout of qvn_tuner is fixed.
 static_assert(sizeof(qvn_tuner) == 72);
-// Layout of qvn_lease_info is fixed.
+// The layout of qvn_lease_info is fixed.
 static_assert(sizeof(qvn_lease_info) == 24);
-// Layout of qvn_health is fixed.
+// The layout of qvn_health is fixed.
 static_assert(sizeof(qvn_health) == 24);
-// Layout of qvn_scan_event is fixed.
+// The layout of qvn_scan_event is fixed.
 static_assert(sizeof(qvn_scan_event) == 40);
-// Layout of qvn_lineup_event is fixed.
+// The layout of qvn_lineup_event is fixed.
 static_assert(sizeof(qvn_lineup_event) == 16);
-// Layout of qvn_device_event is fixed.
+// The layout of qvn_device_event is fixed.
 static_assert(sizeof(qvn_device_event) == 24);
-// Layout of qvn_guide_update_event is fixed.
+// The layout of qvn_guide_update_event is fixed.
 static_assert(sizeof(qvn_guide_update_event) == 24);
-// Layout of qvn_lease_event is fixed.
+// The layout of qvn_lease_event is fixed.
 static_assert(sizeof(qvn_lease_event) == 24);
-// Layout of qvn_tuner_event is fixed.
+// The layout of qvn_tuner_event is fixed.
 static_assert(sizeof(qvn_tuner_event) == 24);
-// Layout of qvn_lagged_event is fixed.
+// The layout of qvn_lagged_event is fixed.
 static_assert(sizeof(qvn_lagged_event) == 16);
-// Layout of qvn_ended_event is fixed.
+// The layout of qvn_ended_event is fixed.
 static_assert(sizeof(qvn_ended_event) == 8);
-// Layout of qvn_event_callbacks is fixed.
+// The layout of qvn_event_callbacks is fixed.
 static_assert(sizeof(qvn_event_callbacks) == 80);
-// Layout of qvn_component_selector is fixed.
+// The layout of qvn_component_selector is fixed.
 static_assert(sizeof(qvn_component_selector) == 24);
-// Layout of qvn_open_options is fixed.
+// The layout of qvn_open_options is fixed.
 static_assert(sizeof(qvn_open_options) == 24);
-// Layout of qvn_server_options is fixed.
+// The layout of qvn_server_options is fixed.
 static_assert(sizeof(qvn_server_options) == 64);
 /// @brief Gets the version of the library.
 /// @return A Semantic Versioning text with static storage.
