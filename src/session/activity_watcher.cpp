@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "application/handled_exception.hpp"
+#include "domain/contract.hpp"
 
 namespace qvn::session {
 
@@ -12,6 +13,7 @@ ActivityWatcher::ActivityWatcher(Reader reader, Publisher publisher, Subscribers
     : reader_(std::move(reader)), publisher_(std::move(publisher)), subscribers_(std::move(subscribers)),
       diagnostics_(std::move(diagnostics)), timing_(timing)
 {
+    QVN_EXPECTS(timing_.device_every > 0);
     worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 

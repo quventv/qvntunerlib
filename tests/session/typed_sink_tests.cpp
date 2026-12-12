@@ -1,5 +1,5 @@
 #include <memory>
-#include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -83,9 +83,16 @@ TEST_CASE("One target may stand behind two typed sinks of the same alternative a
     CHECK(target->received.size() == 2);
 }
 
-TEST_CASE("A typed sink refuses a null target at its construction, since its delivery cannot fail", "[events][typed]")
+static_assert(std::is_nothrow_constructible_v<TypedSink<LeaseEvent>, std::shared_ptr<Sink<LeaseEvent>>>, "Making a typed sink never throws.");
+
+TEST_CASE("A typed sink over a null target is made without throwing and drops every event, which no event can make it dereference", "[events][typed]")
 {
-    CHECK_THROWS_AS(TypedSink<LeaseEvent>(std::shared_ptr<Sink<LeaseEvent>>{}), std::invalid_argument);
+    TypedSink<LeaseEvent> sink{std::shared_ptr<Sink<LeaseEvent>>{}};
+
+    sink.deliver(Event{1, LeaseEvent{LeaseChange::taken, 5, 0}});
+    sink.deliver(Event{2, ScanEvent{}});
+    sink.deliver(Event{3, EndedEvent{}});
+    SUCCEED("No event reached a target.");
 }
 
 TEST_CASE("A kind cast from a number that names none selects nothing and is contained by no selection", "[events][kinds]")
