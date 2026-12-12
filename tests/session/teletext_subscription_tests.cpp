@@ -43,9 +43,16 @@ public:
     /// @brief Subscribes to the channel with a sink.
     [[nodiscard]] std::shared_ptr<session::TeletextSubscription> follow(const qvntuner::TeletextFeed& feed, std::shared_ptr<qvntuner::TeletextSink> sink)
     {
+        return follow(feed, std::move(sink), std::make_shared<application::SilentDiagnostics>());
+    }
+
+    /// @brief Subscribes to the channel with a sink and the port the subscription writes its lines to.
+    [[nodiscard]] std::shared_ptr<session::TeletextSubscription> follow(const qvntuner::TeletextFeed& feed, std::shared_ptr<qvntuner::TeletextSink> sink,
+        std::shared_ptr<application::Diagnostics> written)
+    {
         auto lease = sessions.acquire(channel);
         REQUIRE(lease);
-        auto started = session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), steady, std::make_shared<application::SilentDiagnostics>());
+        auto started = session::TeletextSubscription::start(std::move(*lease), feed, std::move(sink), steady, std::move(written));
         REQUIRE(started);
         return *started;
     }
@@ -223,21 +230,24 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
 {
     Table table;
     const auto sink = std::make_shared<Collector>();
+    const auto written = std::make_shared<testing::RecordingDiagnostics>();
     sink->hold();
-    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink, written);
     auto watching = table.sessions.acquire(channel);
     REQUIRE(watching);
     constexpr unsigned pages = session::TeletextSubscription::queue_capacity + 6;
     table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, pages));
     // The sink holds one event; the queue overflows.
-    REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= pages - 1; }, 300ms));
-    std::this_thread::sleep_for(session::TeletextSubscription::patience + 10ms);
+    REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= pages - 1; }, 10s));
+    REQUIRE(testing::eventually([&] { return written->count(application::DiagnosticLevel::warning, "events.lagged") != 0; }, 10s));
     sink->release();
-    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextMissed>(sink->events()).empty(); }));
+    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextMissed>(sink->events()).empty(); }, 10s));
 
     const auto events = sink->events();
     const auto missed = bodies_of<qvntuner::TeletextMissed>(events);
     CHECK(missed[0]->missed > 0);
+    CHECK(written->last_message("events.lagged") == "A subscription fell behind and its queue was emptied.");
+    CHECK(written->count(application::DiagnosticLevel::error) == 0);
     for (std::size_t at = 1; at < events.size(); ++at) {
         CHECK(events[at].sequence > events[at - 1].sequence);
     }
