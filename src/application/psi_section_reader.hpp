@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -16,8 +17,9 @@ namespace qvn::application {
 /// @brief Puts back the sections of one table that a stream of transport packets carries on one packet identifier.
 /// @details It refuses what a damaged stream does to a table: a packet flagged as an error, a packet that was lost between two others of
 /// the section, a pointer that leaves the packet, a length that no table has, a checksum that fails and a section that is not yet the
-/// current one. Each refusal drops the section in progress and writes a line at warning level, so what it hands over is always whole,
-/// checked and current. A section that ends in the packet where the next one begins is completed from that packet, and a packet
+/// current one. Each refusal drops the section in progress, so what it hands over is always whole, checked and current. The
+/// first refusal after a whole section, or since the start, writes a line at warning level; the ones that follow write at debug level until
+/// a whole section arrives, so a noisy carrier is one warning and not one for each packet. A section that ends in the packet where the next one begins is completed from that packet, and a packet
 /// repeated by the multiplexer is ignored.
 class PsiSectionReader final {
 public:
@@ -49,6 +51,17 @@ public:
 private:
     void extract();
 
+    template <typename... Arguments>
+    void refuse(std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) noexcept
+    {
+        if (damaged_) {
+            diagnostics_->debug(site, format, std::forward<Arguments>(arguments)...);
+        } else {
+            damaged_ = true;
+            diagnostics_->warning(site, format, std::forward<Arguments>(arguments)...);
+        }
+    }
+
     std::uint8_t table_id_;
     std::string_view name_;
     std::shared_ptr<Diagnostics> diagnostics_;
@@ -56,6 +69,7 @@ private:
     std::vector<std::uint8_t> done_;
     std::vector<std::size_t> ends_;
     std::optional<std::uint8_t> last_counter_;
+    bool damaged_ = false;
 };
 
 } // namespace qvn::application

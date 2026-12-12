@@ -39,7 +39,7 @@ std::size_t PsiSectionReader::feed(Packet packet)
     const auto header = domain::TransportPacketHeader::parse(packet);
     if (!header) { return 0; }
     if (header->transport_error()) {
-        if (!pending_.empty()) { diagnostics_->warning("psi.transport_error", "A packet of the {} was flagged as an error and the section in progress was dropped.", name_); }
+        if (!pending_.empty()) { refuse("psi.transport_error", "A packet of the {} was flagged as an error and the section in progress was dropped.", name_); }
         pending_.clear();
         return 0;
     }
@@ -49,7 +49,7 @@ std::size_t PsiSectionReader::feed(Packet packet)
     if (last_counter_) {
         if (counter == *last_counter_) { return 0; }
         if (counter != ((*last_counter_ + 1) & 0x0F) && !pending_.empty()) {
-            diagnostics_->warning("psi.continuity", "A packet of the {} was lost and the section in progress was dropped.", name_);
+            refuse("psi.continuity", "A packet of the {} was lost and the section in progress was dropped.", name_);
             pending_.clear();
         }
     }
@@ -58,7 +58,7 @@ std::size_t PsiSectionReader::feed(Packet packet)
     if (header->payload_unit_start()) {
         const std::size_t pointer = payload[0];
         if (1 + pointer > payload.size()) {
-            diagnostics_->warning("psi.pointer", "A packet of the {} has a pointer that leaves it and was dropped.", name_);
+            refuse("psi.pointer", "A packet of the {} has a pointer that leaves it and was dropped.", name_);
             pending_.clear();
             return 0;
         }
@@ -66,7 +66,7 @@ std::size_t PsiSectionReader::feed(Packet packet)
             pending_.insert(pending_.end(), payload.begin() + 1, payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer));
             extract();
         }
-        if (!pending_.empty()) { diagnostics_->warning("psi.cut_short", "A section of the {} was cut short by the start of the next one.", name_); }
+        if (!pending_.empty()) { refuse("psi.cut_short", "A section of the {} was cut short by the start of the next one.", name_); }
         pending_.assign(payload.begin() + 1 + static_cast<std::ptrdiff_t>(pointer), payload.end());
     } else if (!pending_.empty()) {
         pending_.insert(pending_.end(), payload.begin(), payload.end());
@@ -87,7 +87,7 @@ void PsiSectionReader::extract()
         if (pending_.size() < 3) { return; }
         const std::size_t length = (static_cast<std::size_t>(pending_[1] & 0x0F) << 8) | pending_[2];
         if (pending_[0] != table_id_ || (pending_[1] & syntax_indicator) == 0 || length < least_length || length > most_length) {
-            diagnostics_->warning("psi.malformed", "A section of the {} with table {} and length {} was dropped.", name_, pending_[0], length);
+            refuse("psi.malformed", "A section of the {} with table {} and length {} was dropped.", name_, pending_[0], length);
             pending_.clear();
             return;
         }
@@ -95,10 +95,14 @@ void PsiSectionReader::extract()
         if (pending_.size() < total) { return; }
         const std::span<const std::uint8_t> whole(pending_.data(), total);
         if (Crc32Mpeg().of(whole) != 0) {
-            diagnostics_->warning("psi.checksum", "A section of the {} of {} bytes failed its checksum and was dropped.", name_, total);
+            refuse("psi.checksum", "A section of the {} of {} bytes failed its checksum and was dropped.", name_, total);
         } else if ((whole[5] & current_indicator) == 0) {
             diagnostics_->trace("psi.next", "A section of the {} that is not yet current was set aside.", name_);
         } else {
+            if (damaged_) {
+                damaged_ = false;
+                diagnostics_->debug("psi.recovered", "The {} gave a whole section again.", name_);
+            }
             done_.insert(done_.end(), whole.begin(), whole.end());
             ends_.push_back(done_.size());
         }

@@ -1,11 +1,16 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/crc32_mpeg.hpp"
+#include "application/psi_section_reader.hpp"
 #include "application/stream_classifier.hpp"
 
 using namespace qvn::application;
@@ -54,15 +59,66 @@ TEST_CASE("A private stream is classed by the first descriptor the table names, 
 {
     const StreamClassifier classifier;
     const std::array<std::uint8_t, 4> teletext{0x56, 0x02, 0x00, 0x00};
+    const std::array<std::uint8_t, 4> vbi_teletext{0x46, 0x02, 0x00, 0x00};
     const std::array<std::uint8_t, 4> subtitles{0x59, 0x02, 0x00, 0x00};
     const std::array<std::uint8_t, 3> unknown_then_audio{0x00, 0x00, 0x7A};
     const std::array<std::uint8_t, 5> skipped{0x05, 0x01, 0xAA, 0x6A, 0x00};
     const std::array<std::uint8_t, 3> overruns{0x56, 0x09, 0x00};
     CHECK(classifier.of(0x06, teletext) == ComponentClass::teletext);
+    CHECK(classifier.of(0x06, vbi_teletext) == ComponentClass::teletext);
     CHECK(classifier.of(0x06, subtitles) == ComponentClass::subtitle);
     CHECK(classifier.of(0x06, skipped) == ComponentClass::audio);
     CHECK(classifier.of(0x06, unknown_then_audio) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x06, overruns) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x06, {}) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x04, teletext) == ComponentClass::audio);
+}
+
+namespace {
+
+using Packet = std::array<std::uint8_t, qvn::domain::transport_packet_size>;
+
+Packet packet_of(std::uint8_t counter, std::span<const std::uint8_t> section)
+{
+    Packet packet;
+    packet.fill(0xFF);
+    packet[0] = 0x47;
+    packet[1] = 0x40;
+    packet[2] = 0x11;
+    packet[3] = static_cast<std::uint8_t>(0x10 | (counter & 0x0F));
+    packet[4] = 0;
+    std::ranges::copy(section, packet.begin() + 5);
+    return packet;
+}
+
+std::vector<std::uint8_t> whole_section(std::uint8_t table)
+{
+    std::vector<std::uint8_t> section{table, 0xB0, 0x09, 0x00, 0x01, 0xC1, 0x00, 0x00};
+    const auto sum = Crc32Mpeg().of(section);
+    for (int shift = 24; shift >= 0; shift -= 8) { section.push_back(static_cast<std::uint8_t>(sum >> shift)); }
+    return section;
+}
+} // namespace
+
+TEST_CASE("A carrier that damages every packet writes one warning, the rest at debug level, and a whole section ends the run", "[psi][reader][logging]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    PsiSectionReader reader(0x00, "table of programmes", diagnostics);
+    std::uint8_t counter = 0;
+    const auto wrong = whole_section(0x55);
+    for (int round = 0; round < 3; ++round) {
+        const auto packet = packet_of(counter++, wrong);
+        CHECK(reader.feed(packet) == 0);
+    }
+    CHECK(diagnostics->count(DiagnosticLevel::warning) == 1);
+    CHECK(diagnostics->count(DiagnosticLevel::debug, "psi.malformed") == 2);
+
+    const auto good = packet_of(counter++, whole_section(0x00));
+    REQUIRE(reader.feed(good) == 1);
+    CHECK(reader.section(0).size() == 12);
+    CHECK(diagnostics->count(DiagnosticLevel::debug, "psi.recovered") == 1);
+    CHECK(diagnostics->count(DiagnosticLevel::warning) == 1);
+
+    CHECK(reader.feed(packet_of(counter++, wrong)) == 0);
+    CHECK(diagnostics->count(DiagnosticLevel::warning) == 2);
 }
