@@ -76,7 +76,8 @@ TEST_CASE("Every route the native interface document describes is mounted by a s
     const auto server = qvntuner::Server::start(session, options);
     REQUIRE(server);
     const auto routes = documented_routes();
-    REQUIRE(routes.size() >= 15);
+    // Each method and path of the document, once.
+    REQUIRE(routes.size() == 32);
 
     for (const auto& [method, path] : routes) {
         INFO(method << ' ' << path);

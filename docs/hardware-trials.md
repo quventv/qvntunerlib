@@ -131,6 +131,7 @@ The package built from the integration branch with the UCRT64 compiler, the smal
 | `GET /api/v1/tuners` | `device` null on the first run, as the directory of devices had not been listed; corrected by listing it at the first question |
 
 Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: let the host end with its parent, and do not end it by force in the middle of a tune.
+
 ## Measuring the scan window
 
 The gathering window of a carrier scan through the HDHomeRun or SAT>IP tuner is four seconds, and ends earlier when every service found has its programme map. `tools/measure-scan-window.ps1` runs one scan on a scratch data folder and reads the debug line each carrier writes: what ended the gathering (`mapped`, `window` or `bytes`), its duration, the services decoded and those with their programme map, and the time of the first services and of the last change. The report gives the median, 90th and 99th percentile and the maximum of each time, the carriers whose services last changed in the last quarter of the window, and the carriers that ended by the window with a service lacking its programme map, which are the ones a longer window could complete.

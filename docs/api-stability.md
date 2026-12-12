@@ -69,10 +69,13 @@ Each structure of the header starts with `struct_size`, which is its only versio
 | `qvn_open_options` | 24 | `selectors` |
 | `qvn_plan_info` | 40 | `title` |
 | `qvn_logo_info` | 40 | `bytes` |
+| `qvn_teletext_entry` | 16 | `reserved` |
+| `qvn_teletext_info` | 32 | `pts` |
+| `qvn_teletext_cell` | 24 | `flags` |
 
 `qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. `qvn_channel` grew to 96 bytes, with the logo at its end, `qvn_scan_status` to 80, with the origin and the plan, and `qvn_guide_event` to 80, with the CRIDs and the running status; their first versions are the sizes above. The structures from `qvn_device` down to `qvn_logo_info` in the table were released with 1.1 and carry their first size from it.
 
-The header asserts each size with `QVN_STATIC_ASSERT`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
+The header asserts each size and the offset of each field added in 1.1 with `static_assert`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
 
 ## The surfaces of 1.1
 
@@ -93,6 +96,7 @@ Interface 1.1 is `QVN_ABI_MINOR` 1. Each row below names what a program may rely
 | Teletext | `Session::teletext_pages`, `teletext_page` and `teletext_subscribe`, `TeletextAddress`, `TeletextPage`, `TeletextIndex` and the numbered `TeletextEvent`; the routes under `/channels/<n>/teletext`; the functions `qvn_session_teletext_*` and `qvn_teletext_*` and the structures `qvn_teletext_entry`, `qvn_teletext_info`, `qvn_teletext_cell` and `qvn_teletext_event`, whose sizes the header asserts. A channel the line-up does not hold is `channel.unknown` and `teletext.absent` says that it carries no teletext | The sessions that read the stream and the cache of pages |
 
 Two limits apply to the HTTP interface of 1.1: a body is at most 64 KiB, except the image of a logo, which may hold 262144 bytes, and a request that declares a transfer coding instead of a length is refused with 411 `request.length_required`.
+
 ## Error codes
 
 The numbers, the names of the constants and the codes of this table never change. A positive status is one plus the position of its `Error` value, and `code_of` and `qvn_status_code` give the same text, the one the HTTP interface writes in its refusals. A new refusal takes the next value, the next number and a new code.
@@ -125,8 +129,6 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::guide_refresh_running` | `QVN_STATUS_GUIDE_REFRESH_RUNNING` | 24 | `guide.refresh_running` |
 | `Error::guide_refresh_empty_lineup` | `QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP` | 25 | `guide.refresh_empty_lineup` |
 | `Error::guide_refresh_worker_unavailable` | `QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE` | 26 | `guide.refresh_worker_unavailable` |
-| `Error::events_busy` | `QVN_STATUS_EVENTS_BUSY` | 39 | `events.busy` |
-| `Error::invalid_component_selection` | `QVN_STATUS_INVALID_COMPONENT_SELECTION` | 40 | `stream.invalid_components` |
 | `Error::teletext_absent` | `QVN_STATUS_TELETEXT_ABSENT` | 27 | `teletext.absent` |
 | `Error::teletext_session_limit` | `QVN_STATUS_TELETEXT_SESSION_LIMIT` | 28 | `teletext.session_limit` |
 | `Error::teletext_opening` | `QVN_STATUS_TELETEXT_OPENING` | 29 | `teletext.opening` |
@@ -139,6 +141,8 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::logo_too_large` | `QVN_STATUS_LOGO_TOO_LARGE` | 36 | `logo.too_large` |
 | `Error::logo_unsupported` | `QVN_STATUS_LOGO_UNSUPPORTED` | 37 | `logo.unsupported` |
 | `Error::logo_store_full` | `QVN_STATUS_LOGO_STORE_FULL` | 38 | `logo.store_full` |
+| `Error::events_busy` | `QVN_STATUS_EVENTS_BUSY` | 39 | `events.busy` |
+| `Error::invalid_component_selection` | `QVN_STATUS_INVALID_COMPONENT_SELECTION` | 40 | `stream.invalid_components` |
 
 Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
 

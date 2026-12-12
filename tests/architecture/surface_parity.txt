@@ -1,4 +1,8 @@
-# newsonn2: plans, chosen carriers, the guide window, the identity of a channel, teletext and logos.
+# One row for each capability: capability | HTTP routes | C++ members | C functions.
+# A list is separated by ", ". "n/a: <reason>" exempts a surface and says why. SurfaceParity.cmake refuses a route, a public member
+# of a watched class or an exported function that no row names, and a name that its surface does not hold.
+
+# Plans, chosen carriers, the guide window, the identity of a channel, teletext and logos
 plan infos | GET /scan/plans | Session::plan_infos | qvn_session_plans_info, qvn_plans_count, qvn_plans_get, qvn_plans_country, qvn_plans_system, qvn_plans_destroy
 chosen carriers | n/a: POST /scan of the scan row takes carriers | n/a: Session::start_scan of the scan row takes a ScanRequest | qvn_carrier_parse, qvn_session_start_scan_carriers
 guide window | GET /guide?channel=<n>&from=<unix>&to=<unix> | Session::guide_window | qvn_session_guide_window, qvn_guide_events_count, qvn_guide_events_get, qvn_guide_events_genre, qvn_guide_events_rating, qvn_guide_events_destroy
@@ -7,9 +11,6 @@ teletext pages | GET /channels/<n>/teletext | Session::teletext_pages | qvn_sess
 teletext page | GET /channels/<n>/teletext/<page>[/<subcode>] | Session::teletext_page | qvn_session_teletext_page, qvn_teletext_page_info, qvn_teletext_page_cell, qvn_teletext_page_cells, qvn_teletext_page_destroy
 teletext events | GET /channels/<n>/teletext/events, GET /channels/<n>/teletext/subtitles/<page> | Session::teletext_subscribe | qvn_session_teletext_subscribe, qvn_teletext_subscription_destroy
 logo | GET /channels/<number>/logo, PUT /channels/<number>/logo, DELETE /channels/<number>/logo | Session::channel_logo, Session::set_channel_logo, Session::remove_channel_logo | qvn_session_logo_get, qvn_logo_get_info, qvn_logo_destroy, qvn_session_logo_set, qvn_session_logo_remove
-# One row for each capability: capability | HTTP routes | C++ members | C functions.
-# A list is separated by ", ". "n/a: <reason>" exempts a surface and says why. SurfaceParity.cmake refuses a route, a public member
-# of a watched class or an exported function that no row names, and a name that its surface does not hold.
 
 # Session and line-up
 health | GET /health | Session::health | qvn_session_health
@@ -35,7 +36,7 @@ guide | GET /guide/now, GET /guide.xml | Session::guide_now, Session::guide_xmlt
 clock | GET /guide/clock | Session::clock_check | qvn_session_clock_check
 guide refresh | GET /guide/refresh, POST /guide/refresh, DELETE /guide/refresh | Session::start_guide_refresh, Session::stop_guide_refresh, Session::guide_refresh_status | qvn_session_start_guide_refresh, qvn_session_stop_guide_refresh, qvn_session_guide_refresh_status
 
-# newsonn1: devices, tuners, probe, leases, events, server
+# Devices, tuners, probe, leases, events and server
 signal | GET /signal | Session::signal | qvn_session_signal, qvn_signal_count, qvn_signal_get, qvn_signal_destroy
 devices | GET /devices | Session::devices | qvn_session_devices, qvn_devices_count, qvn_devices_get, qvn_devices_system, qvn_devices_destroy
 passport | GET /devices/<n>/capabilities | Session::passport, Session::passport_document | qvn_session_passport

@@ -342,7 +342,13 @@ try {
     # The tree and the build folder name the builder; on macOS so do the folders the runtime came from and the system's folders of a user and of a run.
     $builderPaths = @($root, $build)
     # Linux builds in /src, which names no one: only the folder of a person does.
-    if ($IsLinux) { $builderPaths = @('/home/', '/root/') }
+    if ($IsLinux) {
+        $builderPaths = @('/home/', '/root/')
+        # A runner whose home is elsewhere, such as /var/lib/jenkins, names someone too; a system folder or a bare / does not.
+        if ($env:HOME -cmatch '^/[^/]+/[^/]+' -and $env:HOME -cnotmatch '^/(usr|tmp|opt|etc|bin|lib|src|work|var/tmp)(/|$)' -and $env:HOME -cnotmatch '^/(home|root)(/|$)') {
+            $builderPaths += $env:HOME.TrimEnd('/') + '/'
+        }
+    }
     if ($IsMacOS) { $builderPaths += $runtimeRoots + @('/Users/', '/private/tmp/', '/var/folders/') }
     if ($IsWindows) { $builderPaths += @($env:USERPROFILE, ':\Users\') }
     Assert-NoBuilderPaths $folder $builderPaths
