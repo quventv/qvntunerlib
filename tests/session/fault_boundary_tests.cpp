@@ -51,6 +51,8 @@ TEST_CASE("An operation that throws something that is not an exception is refuse
 
     REQUIRE_FALSE(result);
     CHECK(result.error() == Error::tuner_failed);
+    REQUIRE(log.lines().size() == 1);
+    CHECK(log.lines().front().site == "session.fault");
 }
 
 TEST_CASE("A fallback is the answer of an operation that threw, and only then", "[session][boundary]")
@@ -83,16 +85,4 @@ TEST_CASE("An attempt says in its type that the operation threw", "[session][bou
     REQUIRE_FALSE(faulted_void);
     REQUIRE(log.lines().size() == 2);
     CHECK(log.lines().back().message.find("broken") != std::string::npos);
-}
-
-TEST_CASE("A cause that cannot be read is still written as a line", "[session][boundary]")
-{
-    RecordingDiagnostics log;
-    const FaultBoundary boundary(log);
-
-    const auto result = boundary.refusing("opening", Error::tuner_failed, []() -> std::expected<void, Error> { throw 7; });
-
-    REQUIRE_FALSE(result);
-    REQUIRE(log.lines().size() == 1);
-    CHECK(log.lines().front().site == "session.fault");
 }

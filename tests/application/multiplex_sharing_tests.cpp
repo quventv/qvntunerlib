@@ -10,6 +10,7 @@
 
 #include "refusal.hpp"
 
+#include "../support/eventually.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "../support/precondition_trap.hpp"
 
@@ -228,20 +229,12 @@ TEST_CASE("A recording waits for a revoked scan to close before holding its tune
             std::this_thread::yield();
         }
     });
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!scan->revoked() && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    CHECK(scan->revoked());
+    CHECK(qvn::testing::eventually([&] { return scan->revoked(); }, 2s));
     CHECK_FALSE(finished);
     CHECK_FALSE(sharing.locked_to(0));
     CHECK_FALSE(sharing.reserve());
     scan.reset();
-    const auto handoff = std::chrono::steady_clock::now() + 2s;
-    while (!finished && std::chrono::steady_clock::now() < handoff) {
-        std::this_thread::yield();
-    }
-    CHECK(finished);
+    CHECK(qvn::testing::eventually([&] { return finished.load(); }, 2s));
     CHECK(acquired);
     CHECK(sharing.locked_to(0) == mux(546'000'000));
     acquired = false;
@@ -273,11 +266,7 @@ TEST_CASE("Releasing a scan reports its revocation even while a recording waits"
         const auto held = sharing.lease<RecordingClaim>(mux(546'000'000));
         acquired = held.has_value();
     });
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!scan->revoked() && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    CHECK(scan->revoked());
+    CHECK(qvn::testing::eventually([&] { return scan->revoked(); }, 2s));
     CHECK(sharing.release_scan(*scan));
     recording.join();
     CHECK(acquired);
@@ -285,23 +274,6 @@ TEST_CASE("Releasing a scan reports its revocation even while a recording waits"
     REQUIRE(next);
     CHECK_FALSE(sharing.release_scan(*next));
 }
-
-namespace {
-
-/// @brief Waits for a condition, giving up after two seconds.
-/// @param condition The condition.
-/// @return Whether it held in time.
-template<typename Condition>
-bool becomes(Condition condition)
-{
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (!condition() && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    return condition();
-}
-
-} // namespace
 
 TEST_CASE("A guide refresh takes a tuner nobody holds and frees it on release", "[application][sharing][refresh]")
 {
@@ -360,7 +332,7 @@ TEMPLATE_TEST_CASE("A viewer or a recording waits for a revoked refresh to close
         finished = true;
     });
 
-    REQUIRE(becomes([&] { return refresh->revoked(); }));
+    REQUIRE(qvn::testing::eventually([&] { return refresh->revoked(); }));
     CHECK_FALSE(finished);
     CHECK_FALSE(sharing.locked_to(0));
     CHECK(refusal_of(sharing.reserve_for_refresh()) == LeaseError::tuner_busy);
@@ -403,7 +375,7 @@ TEST_CASE("A recording takes a refresh before it takes the tuner of a viewer", "
         if (held) { recorded = held->tuner(); }
     });
 
-    REQUIRE(becomes([&] { return refresh->revoked(); }));
+    REQUIRE(qvn::testing::eventually([&] { return refresh->revoked(); }));
     CHECK_FALSE(viewer->revoked());
     const std::size_t refreshed = refresh->tuner();
     CHECK(sharing.release_refresh(*refresh));

@@ -8,6 +8,7 @@
 
 #include "refusal.hpp"
 
+#include "../support/eventually.hpp"
 #include "application/multiplex_sharing.hpp"
 
 using namespace qvn::application;
@@ -36,8 +37,7 @@ public:
     // Waits until the holder has given the tuner up.
     [[nodiscard]] bool wait_released() const
     {
-        for (int attempt = 0; attempt < 5000 && !released_.load(); ++attempt) { std::this_thread::sleep_for(1ms); }
-        return released_.load();
+        return qvn::testing::eventually([this] { return released_.load(); });
     }
 
 private:

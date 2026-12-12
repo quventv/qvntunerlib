@@ -47,14 +47,13 @@ TEST_CASE("Every national option sub-set leaves letters, digits and the space as
     }
 }
 
-TEST_CASE("Every national option sub-set puts a different character at each of its 13 positions than the plain set does where it differs", "[teletext][charset]")
+TEST_CASE("Each national option sub-set has a row of its own at the 13 positions", "[teletext][charset]")
 {
     constexpr std::array<std::uint8_t, 13> positions{0x23, 0x24, 0x40, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60, 0x7B, 0x7C, 0x7D, 0x7E};
     std::set<std::u32string> rows;
     for (unsigned option = 0; option < 13; ++option) {
         std::u32string row;
         for (const std::uint8_t code : positions) { row.push_back(sets.national(static_cast<NationalOption>(option), code)); }
-        CHECK(row.size() == positions.size());
         rows.insert(row);
     }
     CHECK(rows.size() == 13);

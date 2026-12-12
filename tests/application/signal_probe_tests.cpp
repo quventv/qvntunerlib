@@ -12,6 +12,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/probed_readings.hpp"
 #include "application/signal_probe.hpp"
 #include "../support/eventually.hpp"
 #include "../support/manual_steady_clock.hpp"
@@ -338,4 +339,24 @@ TEST_CASE("A signal unit has the code of its name, and a value outside the enume
     CHECK(code_of(SignalUnit::percent) == "percent");
     CHECK(code_of(SignalUnit::millidecibel) == "millidecibel");
     CHECK(code_of(static_cast<SignalUnit>(99)) == "unknown");
+}
+
+TEST_CASE("The readings mark the tuner the probe holds and no other", "[application][probe]")
+{
+    Rig rig(2);
+    const ProbedReadings readings(rig.board, rig.probe);
+    rig.board.publish(1, SignalReading{true, std::nullopt, std::nullopt});
+    CHECK(readings.tuners() == 2);
+    CHECK_FALSE(readings.read(0));
+    CHECK_FALSE(readings.read(1)->probe);
+    const auto tuner = rig.probe.start(rig.carrier);
+    REQUIRE(tuner.has_value());
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(*tuner).has_value(); }));
+    const std::size_t other = *tuner == 0 ? 1 : 0;
+
+    CHECK(readings.read(*tuner)->probe);
+    rig.board.publish(other, SignalReading{true, std::nullopt, std::nullopt});
+    CHECK_FALSE(readings.read(other)->probe);
+    rig.probe.stop();
+    CHECK_FALSE(readings.read(*tuner));
 }
