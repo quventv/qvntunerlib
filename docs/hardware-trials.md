@@ -130,7 +130,7 @@ The package built from the integration branch with the UCRT64 compiler, the smal
 | Teletext | Page 100 served after 8 s of waiting |
 | `GET /api/v1/tuners` | `device` null on the first run, as the directory of devices had not been listed; corrected by listing it at the first question |
 
-Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: end the host by `DELETE`, or let its parent end, and do not kill it in the middle of a tune.
+Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: let the host end with its parent, and do not end it by force in the middle of a tune.
 ## Repeating a trial
 
 Close every program that uses the tuner, the vendor's application and its tray service included. Then start the host on a scratch data folder, so the stored line-up of an installation is left alone:
