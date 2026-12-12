@@ -1,5 +1,7 @@
 #include "adapters/satip/satip_session.hpp"
 
+#include "adapters/failure_log_level.hpp"
+
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_handle.hpp"
 #include "adapters/native_signal_wire.hpp"
@@ -45,9 +47,10 @@ public:
         const auto carrier = multiplex.accept(writer);
         const auto status = bridge_.client_start(handle_.get(), &carrier);
         if (status != QVN_SI_OK) {
+            const auto error = SatIpStatus().tuner(status, diagnostics_);
             if (status == QVN_SI_CANCELLED) { diagnostics_.debug(site, "The tuning was cancelled."); }
-            else { diagnostics_.warning(site, "The tuning was refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
-            return std::unexpected(SatIpStatus().tuner(status, diagnostics_));
+            else { diagnostics_.say(FailureLogLevel().diagnostic_of(error), site, "The tuning was refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
+            return std::unexpected(error);
         }
         return {};
     }

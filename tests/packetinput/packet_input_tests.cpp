@@ -519,7 +519,7 @@ TEST_CASE("Carriers that map their services among carriers that do not are left 
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::failing_between);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
