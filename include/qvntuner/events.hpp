@@ -4,12 +4,12 @@
 /// @brief Defines the events a session reports, the sink that receives them and the subscription that connects the two.
 
 #include <concepts>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -113,7 +113,12 @@ public:
     [[nodiscard]] friend constexpr bool operator==(EventKinds, EventKinds) noexcept = default;
 
 private:
-    [[nodiscard]] static constexpr std::uint32_t bit_of(EventKind kind) noexcept { return std::uint32_t{1} << std::to_underlying(kind); }
+    // An unnamed kind selects nothing.
+    [[nodiscard]] static constexpr std::uint32_t bit_of(EventKind kind) noexcept
+    {
+        const auto index = static_cast<std::size_t>(std::to_underlying(kind));
+        return index < event_kind_count ? std::uint32_t{1} << index : std::uint32_t{0};
+    }
 
     std::uint32_t bits_ = 0;
 };
@@ -215,8 +220,8 @@ struct TunerEvent {
 };
 
 /// @brief Says that events were lost because the sink fell behind.
-/// @details The queue of a subscription holds 64 events. When it is full the queue is emptied and this event is delivered in
-/// its place, once; the reader then asks for the state it follows instead of replaying what it missed.
+/// @details The queue of a subscription holds the number of events the session sets, 64 by default. When it is full the queue is
+/// emptied and this event is delivered in its place, once; the reader then asks for the state it follows instead of replaying what it missed.
 struct LaggedEvent {
     /// @brief The events dropped.
     std::uint64_t missed = 0;
@@ -336,8 +341,9 @@ struct Event {
 /// @brief Receives the events of a subscription; the one delivery of the library, whatever the events are.
 /// @details The library calls a sink from a thread of its own, one thread for each subscription, so two events of one
 /// subscription are never delivered at the same time and arrive in the order of their queue. A sink may be slow: the queue holds
-/// what waits, and a sink that falls behind by 64 events receives an event that says how many it missed, in their place. The
-/// last event of a subscription that was not cancelled says that it ended, and is delivered once. A sink may call any function of the
+/// what waits, and a sink that falls behind by more than the queue holds, 64 events by default, receives an event that says how many
+/// it missed, in their place. Two sinks must not cancel the subscription of each other from their own calls at the same time, since each
+/// cancel waits for the call under way of the other. The last event of a subscription that was not cancelled says that it ended, and is delivered once. A sink may call any function of the
 /// session it listens to, with no lock of the library held, and may destroy or cancel its own subscription, which takes
 /// effect when it returns; it must not destroy the session. One sink may serve several subscriptions, in which case it is
 /// called from several threads at once.
@@ -391,7 +397,11 @@ class TypedSink final : public EventSink {
 public:
     /// @brief Makes the adapter.
     /// @param target Receives the bodies; not null.
-    explicit TypedSink(std::shared_ptr<Sink<TBody>> target) noexcept : target_(std::move(target)) {}
+    /// @exception std::invalid_argument The target is null.
+    explicit TypedSink(std::shared_ptr<Sink<TBody>> target) : target_(std::move(target))
+    {
+        if (!target_) { throw std::invalid_argument("A typed sink needs a target."); }
+    }
 
     /// @brief Hands the body of an event to the target when it holds a `TBody`.
     /// @param event The event, valid during the call only.

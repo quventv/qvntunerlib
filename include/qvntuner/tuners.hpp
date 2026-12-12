@@ -49,7 +49,7 @@ enum class TunerUse {
 /// start at zero when the tuner takes a multiplex and stay at the last value of that multiplex until the tuner takes another.
 struct TunerOccupancy {
     /// @brief The zero-based index of the tuner, the one `SignalReading::tuner` and `RecordingLeaseInfo::tuner` use.
-    std::size_t index;
+    std::size_t index = 0;
     /// @brief The position in the list `Session::devices` returns of the device the tuner is made on, or nothing when the
     /// backend does not say.
     std::optional<std::size_t> device{};
@@ -75,9 +75,9 @@ struct RecordingLeaseInfo {
     /// @brief The opaque identifier, valid within the session that made the lease.
     std::string id;
     /// @brief The number of the channel the lease holds.
-    std::uint32_t channel;
+    std::uint32_t channel = 0;
     /// @brief The zero-based index of the tuner the lease holds.
-    std::size_t tuner;
+    std::size_t tuner = 0;
 };
 
 } // namespace qvntuner

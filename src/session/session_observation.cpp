@@ -8,7 +8,8 @@
 
 namespace qvn::session {
 
-SessionObservation::SessionObservation(const Sources& sources, std::shared_ptr<application::Diagnostics> diagnostics_given, ActivityWatcher::Reader reader)
+SessionObservation::SessionObservation(const Sources& sources, std::shared_ptr<application::Diagnostics> diagnostics_given, ActivityWatcher::Reader reader,
+    ActivityTiming timing)
     : diagnostics(std::move(diagnostics_given)),
       directory(sources.inventory, sources.sharing, sources.signal, sources.clock),
       event_bus(diagnostics, subscription_limit, subscription_queue, application::launch_system_thread, [this] { watcher.wake(); }),
@@ -17,7 +18,7 @@ SessionObservation::SessionObservation(const Sources& sources, std::shared_ptr<a
       probes(sources.sharing, sources.receptions, sources.signal, *diagnostics, sources.clock),
       probed(sources.signal, probes),
       watcher(std::move(reader), [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
-          [this] { return event_bus.subscriptions(); }, diagnostics)
+          [this] { return event_bus.subscriptions(); }, diagnostics, timing)
 {
 }
 

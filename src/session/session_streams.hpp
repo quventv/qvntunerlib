@@ -43,6 +43,10 @@ struct SessionStreams {
         const application::SteadyClock& clock;
         /// @brief Takes the lines of the role.
         application::Diagnostics& diagnostics;
+        /// @brief Reads the clock of the leases; empty reads the monotonic clock of the system.
+        std::function<std::chrono::steady_clock::time_point()> lease_now{};
+        /// @brief How long a lease nothing opens is kept.
+        std::chrono::steady_clock::duration lease_grace = application::TunedChannelStreams::default_lease_grace;
     };
 
     /// @brief Makes the opener, the teletext and the registry.

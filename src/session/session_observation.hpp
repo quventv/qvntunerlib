@@ -54,7 +54,9 @@ struct SessionObservation {
     /// @param sources What it reads.
     /// @param diagnostics Takes its lines; not null.
     /// @param reader Reads the session at one instant for the watcher.
-    SessionObservation(const Sources& sources, std::shared_ptr<application::Diagnostics> diagnostics, ActivityWatcher::Reader reader);
+    /// @param timing The paces of the watcher.
+    SessionObservation(const Sources& sources, std::shared_ptr<application::Diagnostics> diagnostics, ActivityWatcher::Reader reader,
+        ActivityTiming timing = ActivityTiming{});
 
     /// @brief Stops what it started.
     ~SessionObservation();

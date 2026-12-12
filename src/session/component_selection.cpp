@@ -9,6 +9,8 @@ namespace qvntuner {
 
 namespace {
 
+static_assert(ComponentSelection::most == qvn::application::ComponentPicks::most, "The two limits of selectors are one.");
+
 using qvn::application::ComponentClass;
 using qvn::application::ComponentPick;
 using qvn::application::ComponentPicks;

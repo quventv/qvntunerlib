@@ -1,7 +1,6 @@
 #pragma once
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <optional>
@@ -15,7 +14,8 @@ namespace qvn::application {
 
 /// @brief Finds the listed device a source names.
 /// @details A source is a position written as `:<n>`, or the name of a device as the inventory writes it, compared without regard to
-/// the case of ASCII letters. The empty source names the first device.
+/// the case of ASCII letters. The empty source names the first device. Devices of one name, as the twins of one model are, are told
+/// apart by their position; the name takes the first.
 class DeviceSource final {
 public:
     /// @brief Finds the position a source names in a listing.
@@ -38,11 +38,12 @@ public:
     }
 
 private:
+    // Folds the ASCII letters only.
+    [[nodiscard]] static constexpr char folded(char each) noexcept { return each >= 'A' && each <= 'Z' ? static_cast<char>(each - 'A' + 'a') : each; }
+
     [[nodiscard]] static bool same_text(std::string_view left, std::string_view right) noexcept
     {
-        return std::ranges::equal(left, right, [](char a, char b) {
-            return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-        });
+        return std::ranges::equal(left, right, [](char a, char b) { return folded(a) == folded(b); });
     }
 };
 

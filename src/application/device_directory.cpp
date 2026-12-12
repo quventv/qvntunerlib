@@ -104,7 +104,7 @@ std::optional<std::size_t> DeviceDirectory::ordinal_of_tuner(std::size_t tuner) 
     {
         const std::scoped_lock lock(mutex_);
         const auto now = clock_.now();
-        // A listing is fresh for a while, and a failed one is not tried again at every question.
+        // A listing stays fresh for a while.
         const bool fresh = listed_once_ && now - listed_at_ < fresh_for;
         const bool paced = failed_at_ && now - *failed_at_ < retry_after;
         if (fresh || paced) { return known(); }
