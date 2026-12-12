@@ -166,3 +166,66 @@ TEST_CASE("The teletext of a channel the line-up does not hold is refused by eve
     CHECK(rig.session->teletext_subscribe(5, TeletextPageChanges{}, nullptr).error() == Error::invalid_option);
     CHECK(rig.session->teletext_subscribe(5, TeletextSubtitleCues{*last}, sink).error() == Error::teletext_page_unknown);
 }
+
+namespace {
+
+// Counts every event and the unwanted kinds.
+class KindCounter final : public EventSink {
+public:
+    explicit KindCounter(EventKind wanted) : wanted_(wanted) {}
+
+    void deliver(const Event& event) noexcept override
+    {
+        ++heard;
+        const auto kind = kind_of(event.body);
+        if (kind && *kind != wanted_) { ++unwanted; }
+    }
+
+    std::atomic<unsigned> heard{0};
+    std::atomic<unsigned> unwanted{0};
+
+private:
+    EventKind wanted_;
+};
+
+} // namespace
+
+TEST_CASE("A subscription with no sink or no kind is refused, and one that asks for a kind hears no other", "[session][facade][events]")
+{
+    Rig rig;
+    const auto counter = std::make_shared<KindCounter>(EventKind::lease);
+    CHECK(rig.session->subscribe(nullptr, EventKinds::all()).error() == Error::invalid_option);
+    CHECK(rig.session->subscribe(counter, EventKinds{}).error() == Error::invalid_option);
+
+    const auto subscription = rig.session->subscribe(counter, EventKinds{EventKind::lease});
+    REQUIRE(subscription.has_value());
+    auto lease = rig.session->take_recording(5);
+    REQUIRE(lease.has_value());
+    CHECK(lease->release().has_value());
+    REQUIRE(qvn::testing::eventually([&] { return counter->heard.load() >= 2; }));
+    CHECK(counter->unwanted.load() == 0);
+}
+
+TEST_CASE("Stopping a scan or a guide refresh that is not running is no error and changes nothing", "[session][facade]")
+{
+    Rig rig;
+
+    rig.session->stop_scan();
+    rig.session->stop_scan();
+    rig.session->stop_guide_refresh();
+    rig.session->stop_guide_refresh();
+
+    CHECK_FALSE(rig.session->scan_status().running);
+    CHECK_FALSE(rig.session->guide_refresh_status().running);
+    CHECK(rig.session->channels().size() == 1);
+}
+
+TEST_CASE("The signal of a session has one place for each tuner and none holds a reading while nothing probes", "[session][facade]")
+{
+    Rig rig;
+
+    const auto readings = rig.session->signal();
+
+    REQUIRE(readings.size() == rig.session->tuners().size());
+    for (const auto& reading : readings) { CHECK_FALSE(reading.has_value()); }
+}
