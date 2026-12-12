@@ -11,6 +11,7 @@
 
 #include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
+#include "delivery/server_sent_events.hpp"
 #include "domain/contract.hpp"
 
 namespace qvn::server {
@@ -111,6 +112,8 @@ template <class Body>
         for (std::size_t index = 0; index < qvntuner::event_kind_count; ++index) { kinds.push_back(static_cast<EventKind>(index)); }
         return kinds;
     }
+    // A repeated parameter names two lists.
+    if (request.get_param_value_count("kinds") != 1) { return std::nullopt; }
     const std::string list = request.get_param_value("kinds");
     std::size_t from = 0;
     while (from <= list.size()) {
@@ -179,10 +182,12 @@ void EventRoutes::close() noexcept
     for (const auto& handoff : open) { handoff->close(); }
 }
 
-EventRoutes::EventRoutes(session::SessionEventBus& bus, std::shared_ptr<application::Diagnostics> diagnostics, unsigned most)
-    : bus_(bus), diagnostics_(std::move(diagnostics)), most_(most)
+EventRoutes::EventRoutes(session::SessionEventBus& bus, std::shared_ptr<application::Diagnostics> diagnostics, unsigned most,
+    std::chrono::milliseconds keep_alive)
+    : bus_(bus), diagnostics_(std::move(diagnostics)), most_(most), keep_alive_(keep_alive)
 {
     QVN_EXPECTS(diagnostics_ != nullptr);
+    QVN_EXPECTS(keep_alive_ > std::chrono::milliseconds::zero());
 }
 
 void EventRoutes::mount(httplib::Server& server, const delivery::BearerToken& token)
@@ -201,64 +206,66 @@ std::string EventRoutes::frame_of(const qvntuner::Event& event)
     return std::format("event: {}\nid: {}\ndata: {}\n\n", rendered.name, event.sequence, rendered.data);
 }
 
-std::shared_ptr<EventHandoff> EventRoutes::reserve(httplib::Response& response)
+std::optional<EventRoutes::Reservation> EventRoutes::reserve(httplib::Response& response)
 {
     if (open_.fetch_add(1) >= most_) {
         open_.fetch_sub(1);
         diagnostics_->info("events.stream_refused", "A stream of events was refused: {} are open.", most_);
         delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
-        return nullptr;
+        return std::nullopt;
     }
+    // From here the place goes back by itself, whatever throws.
+    StreamSlot slot(open_);
     auto handoff = std::make_shared<EventHandoff>();
     const std::scoped_lock lock(streams_mutex_);
     if (closed_) {
-        open_.fetch_sub(1);
         delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
-        return nullptr;
+        return std::nullopt;
     }
     std::erase_if(streams_, [](const std::weak_ptr<EventHandoff>& held) { return held.expired(); });
     streams_.push_back(handoff);
-    return handoff;
+    return Reservation{std::move(handoff), std::move(slot)};
 }
 
 void EventRoutes::serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token)
 {
     if (!delivery::TokenGate(token).admits(request, response, "events.disabled")) {
-        diagnostics_->warning("events.unauthorized", "A request for the events without the token was refused.");
+        diagnostics_->debug("events.unauthorized", "A request for the events without the token was refused.");
         return;
     }
     const auto asked = kinds_of(request);
-    if (!asked || asked->empty()) {
+    if (!asked) {
         diagnostics_->debug("events.invalid", "A request for the events named a kind this version does not know.");
         delivery::JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "events.invalid");
         return;
     }
-    auto handoff = reserve(response);
-    if (!handoff) { return; }
+    auto reservation = reserve(response);
+    if (!reservation) { return; }
     qvntuner::EventKinds kinds;
     for (const EventKind kind : *asked) { kinds = kinds.with(kind); }
-    auto made = bus_.subscribe(handoff, [kinds](const qvntuner::Event& event) {
+    auto made = bus_.subscribe(reservation->handoff, [kinds](const qvntuner::Event& event) {
         const auto kind = qvntuner::kind_of(event.body);
         return !kind || kinds.contains(*kind);
     });
     if (!made) {
-        open_.fetch_sub(1);
         diagnostics_->info("events.stream_refused", "A stream of events was refused: the session serves the most subscriptions.");
         delivery::JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "events.busy");
         return;
     }
-    stream(response, std::move(handoff), *made);
+    diagnostics_->info("events.stream_opened", "A stream of events was opened for {} kind(s).", asked->size());
+    stream(response, std::move(*reservation), *made);
 }
 
-void EventRoutes::stream(httplib::Response& response, std::shared_ptr<EventHandoff> handoff, std::shared_ptr<application::Subscribed> subscription)
+void EventRoutes::stream(httplib::Response& response, Reservation reservation, std::shared_ptr<application::Subscribed> subscription)
 {
     struct Stream {
         std::shared_ptr<EventHandoff> handoff;
         std::shared_ptr<application::Subscribed> subscription;
+        StreamSlot slot;
         bool opened = false;
         bool finished = false;
     };
-    auto stream = std::make_shared<Stream>(Stream{std::move(handoff), std::move(subscription)});
+    auto stream = std::make_shared<Stream>(Stream{std::move(reservation.handoff), std::move(subscription), std::move(reservation.slot)});
     response.set_header("Cache-Control", "no-store");
     response.set_chunked_content_provider(
         "text/event-stream",
@@ -268,13 +275,13 @@ void EventRoutes::stream(httplib::Response& response, std::shared_ptr<EventHando
                 if (!stream->opened) {
                     stream->opened = true;
                     chunk = "event: open\ndata: {\"api\":1}\n\n";
-                } else if (const auto event = stream->handoff->take(std::chrono::duration_cast<std::chrono::milliseconds>(keep_alive))) {
+                } else if (const auto event = stream->handoff->take(keep_alive_)) {
                     chunk = frame_of(*event);
                     stream->finished = std::holds_alternative<qvntuner::EndedEvent>(event->body);
                 } else if (stream->handoff->closed()) {
                     return false;
                 } else {
-                    chunk = ": keep-alive\n\n";
+                    chunk = delivery::ServerSentEvents().keep_alive();
                 }
                 if (!sink.write(chunk.data(), chunk.size())) { return false; }
                 if (stream->finished) { sink.done(); }
@@ -284,10 +291,11 @@ void EventRoutes::stream(httplib::Response& response, std::shared_ptr<EventHando
                 return false;
             }
         },
-        [this, stream](bool) {
+        [this, stream](bool completed) {
             stream->handoff->close();
             stream->subscription->cancel();
-            open_.fetch_sub(1);
+            stream->slot.release();
+            diagnostics_->debug("events.stream_closed", "A stream of events was closed, {}.", completed ? "ended" : "cut off");
         });
 }
 } // namespace qvn::server

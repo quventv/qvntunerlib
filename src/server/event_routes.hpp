@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "application/diagnostics.hpp"
@@ -51,18 +52,21 @@ class EventRoutes final : public delivery::RouteGroup {
 public:
     /// @brief The most streams served at once.
     static constexpr unsigned most_streams = 8;
-    /// @brief The silence after which a comment line keeps the connection open.
-    static constexpr std::chrono::seconds keep_alive{15};
+    /// @brief The silence after which a comment line keeps the connection open, unless the group is made with another.
+    static constexpr std::chrono::milliseconds default_keep_alive{15000};
 
     /// @brief Makes the group.
     /// @param bus The bus of the events of the session; it must outlive the group.
     /// @param diagnostics The port the refusals are written to; not null.
     /// @param most The most streams served at once; each holds a worker of the frontend, so the frontend needs more workers than this.
-    EventRoutes(session::SessionEventBus& bus, std::shared_ptr<application::Diagnostics> diagnostics, unsigned most = most_streams);
+    /// @param keep_alive The silence after which a comment line keeps the connection open; a test shortens it.
+    EventRoutes(session::SessionEventBus& bus, std::shared_ptr<application::Diagnostics> diagnostics, unsigned most = most_streams,
+        std::chrono::milliseconds keep_alive = default_keep_alive);
 
     /// @brief Mounts `GET /api/v1/events` with an optional `kinds` list of the kinds to receive.
     /// @param server The server of the native interface.
-    /// @param token The secret the route asks for; 401 `token.invalid` without it, 403 `events.disabled` when the host set none.
+    /// @param token The secret the route asks for; 401 `token.invalid` without it, 403 `events.disabled` when the host set none. The group
+    /// keeps a reference to it, so it must outlive the group, as the frontend that mounts the group does.
     void mount(httplib::Server& server, const delivery::BearerToken& token) override;
 
     /// @inheritdoc
@@ -78,15 +82,42 @@ public:
     [[nodiscard]] static std::string frame_of(const qvntuner::Event& event);
 
 private:
+    /// @brief Holds one of the places for streams and gives it back when it goes out of scope or when it is told to.
+    class StreamSlot final {
+    public:
+        explicit StreamSlot(std::atomic<unsigned>& open) noexcept : open_(&open) {}
+        StreamSlot(StreamSlot&& other) noexcept : open_(std::exchange(other.open_, nullptr)) {}
+        StreamSlot(const StreamSlot&) = delete;
+        StreamSlot& operator=(const StreamSlot&) = delete;
+        StreamSlot& operator=(StreamSlot&&) = delete;
+        ~StreamSlot() { release(); }
+
+        /// @brief Gives the place back; a second call does nothing.
+        void release() noexcept
+        {
+            if (auto* open = std::exchange(open_, nullptr)) { open->fetch_sub(1); }
+        }
+
+    private:
+        std::atomic<unsigned>* open_;
+    };
+
+    /// @brief A place for a stream and the handoff that serves it.
+    struct Reservation {
+        std::shared_ptr<EventHandoff> handoff;
+        StreamSlot slot;
+    };
+
     void serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token);
     /// @brief Takes one of the places for streams and records the handoff, or writes the refusal.
-    [[nodiscard]] std::shared_ptr<EventHandoff> reserve(httplib::Response& response);
+    [[nodiscard]] std::optional<Reservation> reserve(httplib::Response& response);
     /// @brief Gives the response the chunked content that writes the frames of one stream.
-    void stream(httplib::Response& response, std::shared_ptr<EventHandoff> handoff, std::shared_ptr<application::Subscribed> subscription);
+    void stream(httplib::Response& response, Reservation reservation, std::shared_ptr<application::Subscribed> subscription);
 
     session::SessionEventBus& bus_;
     std::shared_ptr<application::Diagnostics> diagnostics_;
     unsigned most_;
+    std::chrono::milliseconds keep_alive_;
     std::atomic<unsigned> open_{0};
     std::mutex streams_mutex_;
     std::vector<std::weak_ptr<EventHandoff>> streams_;
