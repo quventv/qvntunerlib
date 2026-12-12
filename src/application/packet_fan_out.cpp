@@ -15,7 +15,10 @@ std::expected<std::vector<std::uint8_t>, StreamEnd> PacketFanOut::Reader::read(s
 std::expected<void, StreamEnd> PacketFanOut::Reader::read_into(std::vector<std::uint8_t>& bytes, std::chrono::milliseconds wait)
 {
     std::unique_lock lock(mutex_);
+    // Counted under the lock, before the wait.
+    waiting_.fetch_add(1);
     arrived_.wait_for(lock, wait, [this] { return !pending_.empty() || cut_off_ || ended_; });
+    waiting_.fetch_sub(1);
     bytes.clear();
     if (cut_off_) {
         return std::unexpected(StreamEnd::too_slow);
@@ -107,6 +110,16 @@ std::size_t PacketFanOut::readers() const
         const std::scoped_lock reader_lock(reader->mutex_);
         return !reader->cut_off_;
     }));
+}
+
+std::size_t PacketFanOut::waiting() const
+{
+    const std::scoped_lock lock(mutex_);
+    std::size_t waiting = 0;
+    for (const std::weak_ptr<Reader>& held : readers_) {
+        if (const auto reader = held.lock()) { waiting += reader->waiting_.load(); }
+    }
+    return waiting;
 }
 
 } // namespace qvn::application

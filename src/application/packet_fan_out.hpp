@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -71,6 +72,7 @@ public:
 
         std::mutex mutex_;
         std::condition_variable arrived_;
+        std::atomic<unsigned> waiting_{0};
         std::vector<std::uint8_t> pending_;
         bool cut_off_ = false;
         bool ended_ = false;
@@ -101,6 +103,10 @@ public:
     /// @brief Gets the readers still attached and not cut off.
     /// @return Their number.
     [[nodiscard]] std::size_t readers() const;
+
+    /// @brief Gets the reads that are blocked waiting for bytes, which a case reads to know a reader has begun to wait.
+    /// @return Their number.
+    [[nodiscard]] std::size_t waiting() const;
 
 private:
     std::size_t reader_capacity_;

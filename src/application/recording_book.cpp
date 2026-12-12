@@ -1,23 +1,17 @@
 #include "application/recording_book.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace qvn::application {
 
-namespace {
-
-/// @brief The length of an identifier: sixteen bytes written as hexadecimal.
-constexpr std::size_t identifier_length = 32;
-
-} // namespace
-
 RecordingBook::Iterator RecordingBook::find(std::string_view id)
 {
-    if (id.size() != identifier_length) { return entries_.end(); }
+    if (id.size() != id_length) { return entries_.end(); }
     auto found = entries_.end();
     for (auto at = entries_.begin(); at != entries_.end(); ++at) {
         unsigned difference = 0;
-        for (std::size_t digit = 0; digit < identifier_length; ++digit) {
+        for (std::size_t digit = 0; digit < id_length; ++digit) {
             difference |= static_cast<unsigned>(at->first[digit] ^ id[digit]);
         }
         if (difference == 0) { found = at; }
@@ -63,6 +57,13 @@ std::optional<std::uint32_t> RecordingBook::channel_on(std::size_t tuner) const
         if (entry->info.tuner == tuner) { channel = entry->info.channel; }
     }
     return channel;
+}
+
+std::size_t RecordingBook::tuner_span() const
+{
+    std::size_t span = 0;
+    for (const auto& [id, entry] : entries_) { span = (std::max)(span, entry->info.tuner + 1); }
+    return span;
 }
 
 } // namespace qvn::application

@@ -18,6 +18,7 @@
 #include "application/multiplex_sharing.hpp"
 #include "application/multiplex_streams.hpp"
 #include "application/reception.hpp"
+#include "application/rate_window.hpp"
 #include "application/recording_book.hpp"
 #include "application/recording_leases.hpp"
 #include "application/recording_lease_ids.hpp"
@@ -35,6 +36,8 @@ public:
     using Clock = std::chrono::steady_clock;
     /// @brief Reads the monotonic clock.
     using Now = std::function<Clock::time_point()>;
+    /// @brief How long a lease that nothing opens, or that no stream reads any more, is kept.
+    static constexpr Clock::duration default_lease_grace = std::chrono::seconds(60);
 
     /// @brief Makes the opener of a line-up.
     /// @param lineup The channels that can be opened.
@@ -43,8 +46,9 @@ public:
     /// @param ids The cryptographic source of lease capabilities.
     /// @param viewer_backlog The bytes a reader may leave unread before it is cut off.
     /// @param now The clock that decides whether a claim without a reader expired. An unavailable clock refuses new claims and retires inactive ones.
+    /// @param lease_grace How long a claim without a reader is kept; a test shortens it so that no case waits for a real minute.
     TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory, RecordingLeaseIds& ids, std::size_t viewer_backlog,
-        Now now = Clock::now);
+        Now now = Clock::now, Clock::duration lease_grace = default_lease_grace);
 
     ~TunedChannelStreams() override;
 
@@ -53,10 +57,19 @@ public:
     /// @param observer The observer.
     void observe(StreamObserver& observer) noexcept { observer_.store(&observer, std::memory_order_release); }
 
+    /// @brief Stops telling the observer and ends the thread that retires idle leases, and waits for it.
+    /// @details Called when the owner of the observer goes, so that nothing calls the observer afterwards: a call that began before it
+    /// finishes first. Leases go on to be taken, read and released, but none expires by itself and none is told to anyone.
+    void retire() noexcept;
+
     /// @brief Gives the filters of the streams a port to write what they find in the tables.
     /// @details Called before the first stream is opened.
     /// @param diagnostics The port, or null to write nothing.
-    void log_to(std::shared_ptr<Diagnostics> diagnostics) noexcept { diagnostics_ = std::move(diagnostics); }
+    void log_to(std::shared_ptr<Diagnostics> diagnostics) noexcept
+    {
+        const std::scoped_lock lock(mutex_);
+        diagnostics_ = std::move(diagnostics);
+    }
 
     /// @inheritdoc
     [[nodiscard]] std::vector<ReceptionActivity> activity() const override;
@@ -105,6 +118,7 @@ private:
     void expire(std::optional<Clock::time_point> now, Notices& notices);
     void wake();
     void reap(const std::stop_token& stop);
+    [[nodiscard]] Clock::time_point expires_after(Clock::time_point now) const noexcept;
 
     const Lineup& lineup_;
     MultiplexSharing& sharing_;
@@ -112,6 +126,7 @@ private:
     RecordingLeaseIds& ids_;
     std::size_t viewer_backlog_;
     Now now_;
+    Clock::duration grace_;
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     std::size_t generation_ = 0;
@@ -120,6 +135,8 @@ private:
     std::atomic<StreamObserver*> observer_{nullptr};
     std::shared_ptr<Diagnostics> diagnostics_;
     RecordingBook recordings_;
+    // Driven under the lock of the opener.
+    mutable RateWindow clock_warnings_{1, std::chrono::minutes(1)};
     std::jthread reaper_;
 };
 

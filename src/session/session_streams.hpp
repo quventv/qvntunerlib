@@ -55,6 +55,10 @@ struct SessionStreams {
     /// @brief Ends every subscription to teletext and waits for them, which frees the sessions they hold.
     void end_subscriptions() noexcept { teletext_subscriptions.close(); }
 
+    /// @brief Stops the opener from telling the relay of the leases anything and ends the thread that retires them, which the relay
+    /// and the bus of the observation must not outlive.
+    void retire_opener() noexcept { streams.retire(); }
+
     /// @brief Ends every stream a viewer holds, so that each read gives the end of its source.
     void close_streams() noexcept { registry->close_all(); }
 

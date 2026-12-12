@@ -142,6 +142,8 @@ Session::State::~State()
 {
     // Readers stop first, then subscriptions end, while the session stands.
     observation.stop();
+    // The opener tells the relay nothing more.
+    streaming.retire_opener();
     streaming.end_subscriptions();
     diagnostics->info("session.closing", "A session is closing.");
     scanning.stop();
