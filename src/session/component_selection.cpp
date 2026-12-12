@@ -74,6 +74,7 @@ std::expected<ComponentSelection, Error> ComponentSelection::parse(std::string_v
 
 std::string ComponentSelection::text() const
 {
+    if (is_all()) { return {}; }
     const auto picks = ComponentPicks::make(picks_of(selectors_));
     QVN_EXPECTS(picks.has_value());
     return picks->text();
