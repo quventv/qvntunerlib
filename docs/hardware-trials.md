@@ -113,6 +113,24 @@ The package published from `c4d263e`, the small antenna supplied with the stick,
 | Teletext of Rai 1 | Page 100 and 17 pages; 20 accented Italian letters correct on pages 252 and 253 |
 | Rai 1, 300 s | 235.1 MB, 6.6 Mbit/s, no continuity error on 11 PIDs; locked in 5 readings of 5 |
 
+### Version 1.1.0, Windows
+
+The package built from the integration branch with the UCRT64 compiler, the small antenna supplied with the stick, the host started as the child of a script on `127.0.0.1`, and a scan of the 546 MHz carrier and one that carries no signal.
+
+| Trial | Result |
+|---|---|
+| `GET /api/v1/devices` | Both twins listed with `state` `ready` and `connection` `usb`; vendor and product `2040` and `8268`; no serial and no path |
+| Scan of chosen carriers | `origin` `carriers`; 11 services on 546 MHz, none on 554 MHz, `tuner.no_signal` reported for it; the carrier 602 MHz named by the network table was added |
+| `GET /api/v1/channels/1` | Each component with its codec and language: one video, four audio, teletext, subtitles |
+| Stream with `?components=video,audio` | 9.3 MB in 8 s; the subtitle and teletext PIDs left out; the table of programmes rewritten; no continuity error |
+| Refused components | 400 for a repeated kind, a repeated language and an unknown word |
+| Logo | PUT answered 200 with a version; GET with the same entity tag; DELETE 204 |
+| Probe | `POST /signal/probe` 202; the tuner `probing`; the measure `probe: true`, quality 100 per cent; stopped, the tuner `free` |
+| Guide window | 22 and 35 events for the channel; `runningStatus` `running` for the event on the air; no CRID on this multiplex; 400 `guide.invalid_window` for a window reversed or over 14 days |
+| Teletext | Page 100 served after 8 s of waiting |
+| `GET /api/v1/tuners` | `device` null on the first run, as the directory of devices had not been listed; corrected by listing it at the first question |
+
+Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: end the host by `DELETE`, or let its parent end, and do not kill it in the middle of a tune.
 ## Repeating a trial
 
 Close every program that uses the tuner, the vendor's application and its tray service included. Then start the host on a scratch data folder, so the stored line-up of an installation is left alone:
