@@ -146,15 +146,16 @@ TEST_CASE("A locked carrier gives its services, the carrier it holds and the one
     CHECK(scripted.log().find("error") == std::string::npos);
 }
 
-TEST_CASE("A refused tune keeps its meaning, and only a silent or cancelled one stays out of the warnings", "[tsduck][proxy][scripted]")
+TEST_CASE("A refused tune keeps its meaning and is logged at the level of its cause", "[tsduck][proxy][scripted]")
 {
     struct Case {
         const char* script;
         TunerError reason;
-        bool warned;
+        // The level the refusal is logged at.
+        const char* level;
     };
-    for (const auto& each : {Case{"silent", TunerError::no_signal, false}, Case{"cancelled", TunerError::cancelled, false},
-             Case{"busy", TunerError::busy, true}, Case{"gone", TunerError::gone, true}, Case{"beyond-the-abi", TunerError::failed, true}}) {
+    for (const auto& each : {Case{"silent", TunerError::no_signal, "debug"}, Case{"cancelled", TunerError::cancelled, "debug"},
+             Case{"busy", TunerError::busy, "info"}, Case{"gone", TunerError::gone, "warning"}, Case{"beyond-the-abi", TunerError::failed, "error"}}) {
         CAPTURE(each.script);
         ScriptedTuner scripted(each.script);
         Readings readings;
@@ -165,8 +166,8 @@ TEST_CASE("A refused tune keeps its meaning, and only a silent or cancelled one 
         CHECK(tuned.error() == each.reason);
         REQUIRE(readings.seen.size() == 1);
         CHECK_FALSE(readings.seen.front().locked);
-        CHECK(scripted.log().contains("warning TSDuck tune refused") == each.warned);
-        CHECK(scripted.log().find("TSDuck tune refused (" + std::string(application::code_of(each.reason)) + ")") != std::string::npos);
+        const std::string refusal = "TSDuck tune refused (" + std::string(application::code_of(each.reason)) + ")";
+        CHECK(scripted.log().contains(std::string(each.level) + " " + refusal));
         const auto services = scripted.tuner->read_services();
         REQUIRE_FALSE(services);
         CHECK(services.error() == each.reason);

@@ -86,7 +86,7 @@ TEST_CASE("The views of an inventory show every device ready and locate one by i
 
 TEST_CASE("The views of an inventory that cannot list pass its cause on", "[application][device]")
 {
-    const ListedInventory inventory(std::unexpected(TunerError::gone));
+    const ListedInventory inventory{std::unexpected(TunerError::gone)};
     const InventoryViews views(inventory);
 
     const auto listed = views.list();
