@@ -53,8 +53,12 @@ private:
         try {
             auto& self = *static_cast<Runtime*>(value);
             const auto tuning = carrier_from_wire(*carrier);
+            if (!tuning) {
+                report_failure(value, QVN_SI_INVALID_REQUEST, code_of(tuning.error()));
+                return QVN_SI_INVALID_REQUEST;
+            }
             std::expected<application::MultiplexView, application::ChannelOpenError> view = std::unexpected(application::ChannelOpenError::failed);
-            try { view = self.streams_.open_multiplex(*tuning); }
+            try { view = self.streams_.open_multiplex(**tuning); }
             catch (...) { return QVN_SI_INTERNAL_FAILURE; }
             if (!view) {
                 self.diagnostics_.debug("satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));

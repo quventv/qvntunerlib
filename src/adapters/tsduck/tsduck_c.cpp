@@ -313,16 +313,30 @@ int32_t call(T* handle, F&& operation) noexcept
     return call(handle->diagnostic, std::forward<F>(operation));
 }
 
+/// @brief Runs a tuner operation and takes the failure text of the tuner itself when the operation fails.
+template <BridgeOperation F>
+int32_t with_tuner_failure(qvn_td_tuner& handle, F&& operation)
+{
+    const auto result = operation();
+    if (result != QVN_TD_OK && handle.failure) { handle.diagnostic.set(handle.failure()); }
+    return result;
+}
+
 template <BridgeOperation F>
 int32_t call_tuner(qvn_td_tuner* handle, F&& operation) noexcept
 {
-    return call(handle, [&] {
-        const auto result = operation();
-        if (result != QVN_TD_OK && handle->failure) {
-            handle->diagnostic.set(handle->failure());
-        }
-        return result;
-    });
+    return call(handle, [&] { return with_tuner_failure(*handle, operation); });
+}
+
+/// @brief Records why a request is refused and gives the status that says it was invalid.
+/// @param diagnostic The holder of the text.
+/// @param reason The text.
+/// @return The status of an invalid request.
+template <FailureHolder Held>
+int32_t refuse(Held& diagnostic, std::string_view reason) noexcept
+{
+    diagnostic.set(reason);
+    return QVN_TD_INVALID_REQUEST;
 }
 
 template <DiagnosedHandle T, typename F>
@@ -482,10 +496,14 @@ int32_t QVN_TD_CALL qvn_td_tune(qvn_td_tuner* handle, const qvn_td_carrier* valu
 
 int32_t QVN_TD_CALL qvn_td_tune_observed(qvn_td_tuner* handle, const qvn_td_carrier* value, void* context, qvn_td_signal_cb callback)
 {
-    return call_tuner(handle, [&]() -> int32_t {
-        if (!value) { throw std::invalid_argument("carrier"); }
-        const auto result = adapters::ObservedTuneWire().call(*handle->value, *adapters::carrier_from_wire(*value), context, callback);
-        return result ? QVN_TD_OK : status(result.error());
+    return call(handle, [&]() -> int32_t {
+        if (!value) { return refuse(handle->diagnostic, "carrier"); }
+        const auto carrier = adapters::carrier_from_wire(*value);
+        if (!carrier) { return refuse(handle->diagnostic, adapters::code_of(carrier.error())); }
+        return with_tuner_failure(*handle, [&]() -> int32_t {
+            const auto result = adapters::ObservedTuneWire().call(*handle->value, **carrier, context, callback);
+            return result ? QVN_TD_OK : status(result.error());
+        });
     });
 }
 
@@ -613,8 +631,10 @@ void QVN_TD_CALL qvn_td_stream_destroy(qvn_td_stream* handle)
 int32_t QVN_TD_CALL qvn_td_stream_start(qvn_td_stream* handle, const qvn_td_carrier* value)
 {
     return call(handle, [&]() -> int32_t {
-        if (!value) { throw std::invalid_argument("carrier"); }
-        const auto result = handle->value->start(*adapters::carrier_from_wire(*value));
+        if (!value) { return refuse(handle->diagnostic, "carrier"); }
+        const auto carrier = adapters::carrier_from_wire(*value);
+        if (!carrier) { return refuse(handle->diagnostic, adapters::code_of(carrier.error())); }
+        const auto result = handle->value->start(**carrier);
         return result ? QVN_TD_OK : status(result.error());
     });
 }

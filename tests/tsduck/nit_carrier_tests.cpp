@@ -324,7 +324,8 @@ TEST_CASE("The carrier ABI round trip preserves all tuning fields including auto
     application::MultiplexKeyReader keys;
     for (const auto& carrier : carriers) {
         const auto rebuilt = adapters::carrier_from_wire(carrier->accept(writer));
-        CHECK(keys.read(*rebuilt) == keys.read(*carrier));
+        REQUIRE(rebuilt);
+        CHECK(keys.read(**rebuilt) == keys.read(*carrier));
     }
 }
 
