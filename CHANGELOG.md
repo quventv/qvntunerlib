@@ -14,6 +14,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Refuse, in the choice of the components of a stream, a class or a kind that the enumeration does not name, which a cast could build: it reached an unreachable branch, or was accepted and written as "unknown", a word the reader of the choice refuses.
+- Stop the signal probe without joining its own thread when a stop comes from that thread, and refuse a start that comes from it as `tuner.busy`: a thread cannot join itself, and under the thread sanitizer the attempt ended the process.
 
 ## [1.1.0] - 2026-12-12
 
