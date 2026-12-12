@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/discard.hpp"
+#include "../support/eventually.hpp"
 #include "domain/transport_packet.hpp"
 #include "precondition_trap.hpp"
 #include "recording_diagnostics.hpp"
@@ -39,6 +40,12 @@ private:
     int& alive_;
 };
 
+/// @brief A stream whose every read succeeds and gives no byte.
+class EmptyStream final : public qvn::application::ChannelStream {
+public:
+    std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds) override { return std::vector<std::uint8_t>{}; }
+};
+
 std::shared_ptr<OpenStream> held(int& alive)
 {
     return std::make_shared<OpenStream>(std::make_unique<CountedStream>(alive), std::make_shared<qvn::testing::RecordingDiagnostics>());
@@ -47,7 +54,8 @@ std::shared_ptr<OpenStream> held(int& alive)
 /// @brief A stream that gives the packets it was given in one read, then waits until it is interrupted.
 class ScriptedStream final : public qvn::application::ChannelStream {
 public:
-    explicit ScriptedStream(std::size_t packets, bool throws = false) : packets_(packets), throws_(throws) {}
+    /// @param parked Counts the reads that are waiting; owned by the case.
+    explicit ScriptedStream(std::size_t packets, bool throws = false, std::atomic<std::size_t>* parked = nullptr) : packets_(packets), throws_(throws), parked_(parked) {}
 
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
@@ -61,6 +69,7 @@ public:
     {
         if (throws_) { throw std::runtime_error("the tuner went away"); }
         std::unique_lock lock(mutex_);
+        if (parked_ != nullptr) { ++*parked_; }
         arrived_.wait_for(lock, wait, [this] { return packets_ != 0 || interrupted_; });
         if (interrupted_) { return std::unexpected(StreamEnd::source_ended); }
         if (packets_ == 0) { return std::unexpected(StreamEnd::idle); }
@@ -84,6 +93,7 @@ private:
     std::condition_variable arrived_;
     std::size_t packets_;
     bool throws_;
+    std::atomic<std::size_t>* parked_;
     bool interrupted_ = false;
 };
 
@@ -135,15 +145,11 @@ TEST_CASE("A stream that is destroyed leaves the registry, and closing afterward
 
 TEST_CASE("A close returns a parked reader at once, however long its wait", "[session][registry]")
 {
-    const auto stream = scripted(0);
+    std::atomic<std::size_t> parked{0};
+    const auto stream = std::make_shared<OpenStream>(std::make_unique<ScriptedStream>(0, false, &parked), std::make_shared<qvn::testing::RecordingDiagnostics>());
     std::expected<std::vector<std::uint8_t>, StreamEnd> result;
-    std::atomic<bool> reading{false};
-    std::jthread reader([&] {
-        reading = true;
-        result = stream->read(30s);
-    });
-    while (!reading) { std::this_thread::yield(); }
-    std::this_thread::sleep_for(10ms);
+    std::jthread reader([&] { result = stream->read(30s); });
+    REQUIRE(qvn::testing::eventually([&] { return parked.load() > 0; }));
 
     const auto began = std::chrono::steady_clock::now();
     stream->close();
@@ -196,6 +202,22 @@ TEST_CASE("A buffer that holds a single packet gets one packet a read", "[sessio
     CHECK(buffer[1] == 0);
     CHECK(stream->read(buffer, 1s).value() == 188);
     CHECK(buffer[1] == 1);
+}
+
+TEST_CASE("A source that answers a read with no byte gives an idle read, again and again, and is not closed by it", "[session][registry]")
+{
+    const auto stream = std::make_shared<OpenStream>(std::make_unique<EmptyStream>(), std::make_shared<qvn::testing::RecordingDiagnostics>());
+    std::vector<std::uint8_t> buffer(188);
+
+    for (int round = 0; round < 3; ++round) {
+        const auto read = stream->read(buffer, 1ms);
+        REQUIRE_FALSE(read);
+        CHECK(read.error() == StreamEnd::idle);
+    }
+    CHECK(stream->copied_bytes() == 0);
+    const auto allocating = stream->read(1ms);
+    REQUIRE_FALSE(allocating);
+    CHECK(allocating.error() == StreamEnd::idle);
 }
 
 TEST_CASE("The allocating read gives what the buffered one kept back", "[session][registry]")

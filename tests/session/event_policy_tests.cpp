@@ -5,6 +5,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -192,4 +193,59 @@ TEST_CASE("Events of different alternatives never replace each other", "[events]
     CHECK_FALSE(SessionEventPolicy::replaces(Event{1, TunerEvent{}}, Event{2, DeviceEvent{}}));
     CHECK(SessionEventPolicy::replaces(Event{1, TunerEvent{0, TunerUse::viewing, 5}}, Event{2, TunerEvent{0, TunerUse::free, std::nullopt}}));
     CHECK_FALSE(SessionEventPolicy::replaces(Event{1, TunerEvent{0, TunerUse::viewing, 5}}, Event{2, TunerEvent{1, TunerUse::free, std::nullopt}}));
+}
+
+static_assert(std::variant_size_v<EventBody> == 8, "An alternative added to the events needs a row in the table of replacements below.");
+
+TEST_CASE("Each alternative of the events has its rule of replacement written down and read back", "[events][policy]")
+{
+    struct Row {
+        const char* what;
+        Event older;
+        Event newer;
+        bool replaces;
+    };
+    const ScanEvent progress{false, 1, 40, 0, ScanOutcome::none};
+    const ScanEvent finished{true, 40, 40, 315, ScanOutcome::completed};
+    const std::vector<Row> rows{
+        {"progress of a scan by progress of another", {1, progress}, {2, ScanEvent{false, 2, 40, 0, ScanOutcome::none}}, true},
+        {"progress of a scan by its end", {1, progress}, {2, finished}, true},
+        {"the end of a scan by progress", {1, finished}, {2, progress}, false},
+        {"the end of a scan by another end", {1, finished}, {2, finished}, false},
+        {"a line-up by a line-up", {1, LineupEvent{}}, {2, LineupEvent{LineupOrigin::scanned, 3}}, true},
+        {"an update of the guide by an update", {1, GuideUpdateEvent{GuideChange::updated, 1, GuideRefreshOutcome::none}}, {2, GuideUpdateEvent{GuideChange::updated, 2, GuideRefreshOutcome::none}}, true},
+        {"an update of the guide by the end of a refresh", {1, GuideUpdateEvent{GuideChange::updated, 1, GuideRefreshOutcome::none}}, {2, GuideUpdateEvent{GuideChange::refresh_finished, 2, GuideRefreshOutcome::completed}}, true},
+        {"the end of a refresh by an update", {1, GuideUpdateEvent{GuideChange::refresh_finished, 1, GuideRefreshOutcome::completed}}, {2, GuideUpdateEvent{GuideChange::updated, 2, GuideRefreshOutcome::none}}, false},
+        {"a lease by a lease", {1, LeaseEvent{LeaseChange::taken, 5, 0}}, {2, LeaseEvent{LeaseChange::taken, 5, 0}}, false},
+        {"a change of a tuner by one of the same tuner", {1, TunerEvent{0, TunerUse::viewing, 5}}, {2, TunerEvent{0, TunerUse::free, std::nullopt}}, true},
+        {"a change of a tuner by one of another tuner", {1, TunerEvent{0, TunerUse::viewing, 5}}, {2, TunerEvent{1, TunerUse::free, std::nullopt}}, false},
+        {"a change of state of a device by one of the same device", {1, DeviceEvent{DeviceChange::state, 0, DeviceState::tuning}}, {2, DeviceEvent{DeviceChange::state, 0, DeviceState::locked}}, true},
+        {"the count of events lost by another", {1, LaggedEvent{3}}, {2, LaggedEvent{4}}, false},
+        {"the end of the subscription by another", {1, EndedEvent{}}, {2, EndedEvent{}}, false},
+    };
+    std::set<std::size_t> covered;
+    for (const auto& row : rows) {
+        INFO(row.what);
+        CHECK(SessionEventPolicy::replaces(row.older, row.newer) == row.replaces);
+        covered.insert(row.older.body.index());
+    }
+    CHECK(covered.size() == std::variant_size_v<EventBody>);
+}
+
+TEST_CASE("The events a queue makes itself carry the number, the count and the reason they are given", "[events][policy]")
+{
+    const auto lost = SessionEventPolicy::missed(5, 9);
+    CHECK(lost.sequence == 9);
+    CHECK(SessionEventPolicy::missed_count(lost) == std::optional<std::uint64_t>{5});
+    CHECK_FALSE(SessionEventPolicy::missed_count(Event{1, ScanEvent{}}).has_value());
+    CHECK_FALSE(SessionEventPolicy::missed_count(Event{1, EndedEvent{}}).has_value());
+
+    const auto last = SessionEventPolicy::ended(12);
+    CHECK(last.sequence == 12);
+    REQUIRE(std::holds_alternative<EndedEvent>(last.body));
+    CHECK(std::get<EndedEvent>(last.body).reason == EndReason::session_closed);
+
+    Event stamped{1, LineupEvent{}};
+    SessionEventPolicy::stamp(stamped, 77);
+    CHECK(stamped.sequence == 77);
 }

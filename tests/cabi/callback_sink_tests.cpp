@@ -1,4 +1,7 @@
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -61,6 +64,37 @@ qvn_event_callbacks every(Seen& seen)
     callbacks.on_tuner = on_tuner;
     callbacks.on_lagged = on_lagged;
     callbacks.on_ended = on_ended;
+    return callbacks;
+}
+
+/// @brief Keeps a copy of the record each function was given, since a record is valid during the call only.
+struct Copies {
+    qvn_scan_event scan{};
+    qvn_lineup_event lineup{};
+    qvn_device_event device{};
+    qvn_guide_update_event guide{};
+    qvn_lease_event lease{};
+    qvn_tuner_event tuner{};
+};
+
+void keep_scan(void* user, uint64_t, const qvn_scan_event* event) { static_cast<Copies*>(user)->scan = *event; }
+void keep_lineup(void* user, uint64_t, const qvn_lineup_event* event) { static_cast<Copies*>(user)->lineup = *event; }
+void keep_device(void* user, uint64_t, const qvn_device_event* event) { static_cast<Copies*>(user)->device = *event; }
+void keep_guide(void* user, uint64_t, const qvn_guide_update_event* event) { static_cast<Copies*>(user)->guide = *event; }
+void keep_lease(void* user, uint64_t, const qvn_lease_event* event) { static_cast<Copies*>(user)->lease = *event; }
+void keep_tuner(void* user, uint64_t, const qvn_tuner_event* event) { static_cast<Copies*>(user)->tuner = *event; }
+
+qvn_event_callbacks keeping(Copies& copies)
+{
+    qvn_event_callbacks callbacks{};
+    callbacks.struct_size = sizeof(qvn_event_callbacks);
+    callbacks.user = &copies;
+    callbacks.on_scan = keep_scan;
+    callbacks.on_lineup = keep_lineup;
+    callbacks.on_device = keep_device;
+    callbacks.on_guide = keep_guide;
+    callbacks.on_lease = keep_lease;
+    callbacks.on_tuner = keep_tuner;
     return callbacks;
 }
 
@@ -129,4 +163,67 @@ TEST_CASE("A structure smaller than the current one is read as far as it goes an
     sink.deliver(Event{2, DeviceEvent{}});
     CHECK(seen.calls == std::vector<std::string>{"scan"});
     CHECK(sink.kinds() == EventKinds{EventKind::scan, EventKind::lineup});
+}
+
+TEST_CASE("Each record carries every field of its event and the size of the structure the library compiled", "[cabi][events][records]")
+{
+    Copies copies;
+    CallbackSink sink(keeping(copies));
+    sink.deliver(Event{1, ScanEvent{true, 3, 4, 9, ScanOutcome::completed}});
+    sink.deliver(Event{2, LineupEvent{LineupOrigin::scanned, 12}});
+    sink.deliver(Event{3, DeviceEvent{DeviceChange::removed, 5, DeviceState::removed}});
+    sink.deliver(Event{4, GuideUpdateEvent{GuideChange::refresh_finished, 33, GuideRefreshOutcome::interrupted}});
+    sink.deliver(Event{5, LeaseEvent{LeaseChange::expired, 7, 2}});
+    sink.deliver(Event{6, TunerEvent{3, TunerUse::scanning, 8}});
+
+    CHECK(copies.scan.struct_size == sizeof(qvn_scan_event));
+    CHECK(copies.scan.finished == 1);
+    CHECK(copies.scan.outcome == QVN_SCAN_COMPLETED);
+    CHECK(copies.scan.asked == 3);
+    CHECK(copies.scan.total == 4);
+    CHECK(copies.scan.services == 9);
+    CHECK(copies.scan.reserved == 0);
+    CHECK(copies.lineup.struct_size == sizeof(qvn_lineup_event));
+    CHECK(copies.lineup.origin == QVN_LINEUP_SCANNED);
+    CHECK(copies.lineup.channels == 12);
+    CHECK(copies.device.struct_size == sizeof(qvn_device_event));
+    CHECK(copies.device.change == QVN_DEVICE_CHANGE_REMOVED);
+    CHECK(copies.device.state == QVN_DEVICE_REMOVED);
+    CHECK(copies.device.ordinal == 5);
+    CHECK(copies.guide.struct_size == sizeof(qvn_guide_update_event));
+    CHECK(copies.guide.change == QVN_GUIDE_CHANGE_REFRESH_FINISHED);
+    CHECK(copies.guide.outcome == QVN_REFRESH_INTERRUPTED);
+    CHECK(copies.guide.events == 33);
+    CHECK(copies.lease.struct_size == sizeof(qvn_lease_event));
+    CHECK(copies.lease.change == QVN_LEASE_CHANGE_EXPIRED);
+    CHECK(copies.lease.channel == 7);
+    CHECK(copies.lease.tuner == 2);
+    CHECK(copies.tuner.struct_size == sizeof(qvn_tuner_event));
+    CHECK(copies.tuner.use == QVN_TUNER_SCANNING);
+    CHECK(copies.tuner.has_channel == 1);
+    CHECK(copies.tuner.channel == 8);
+    CHECK(copies.tuner.index == 3);
+
+    sink.deliver(Event{7, TunerEvent{4, TunerUse::free, std::nullopt}});
+    CHECK(copies.tuner.has_channel == 0);
+    CHECK(copies.tuner.channel == 0);
+    CHECK(copies.tuner.index == 4);
+}
+
+TEST_CASE("A structure larger than the one the library knows is read as far as the library knows and delivers as the current one", "[cabi][events]")
+{
+    struct Newer {
+        qvn_event_callbacks known;
+        std::array<std::uint8_t, 64> later;
+    };
+    Seen seen;
+    Newer newer{};
+    newer.known = every(seen);
+    newer.known.struct_size = sizeof(Newer);
+    newer.later.fill(0xAB);
+    CallbackSink sink(newer.known);
+    CHECK(sink.kinds() == EventKinds::all());
+    sink.deliver(Event{1, LeaseEvent{}});
+    sink.deliver(Event{2, EndedEvent{}});
+    CHECK(seen.calls == std::vector<std::string>{"lease", "ended"});
 }

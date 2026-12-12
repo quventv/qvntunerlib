@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <latch>
@@ -566,7 +567,10 @@ TEST_CASE("Four filters fed at once over the same streams, with one diagnostics 
 {
     const auto all = cases();
     const auto change = all.at("mapChange");
-    const auto streams = rotating_streams(source_of(change.at("before")), source_of(change.at("after")), 300);
+    const auto before = source_of(change.at("before"));
+    const auto after = source_of(change.at("after"));
+    const auto widest = (std::max)(before.components.size(), after.components.size());
+    const auto streams = rotating_streams(before, after, 300);
     const std::array<std::string, 4> selections{"audio:ita", "video,audio:ita", "subtitle,teletext,data", ""};
 
     std::array<std::vector<std::uint8_t>, 4> expected;
@@ -599,8 +603,9 @@ TEST_CASE("Four filters fed at once over the same streams, with one diagnostics 
             threads.emplace_back([&, each] {
                 start.arrive_and_wait();
                 // A list never holds more than the source names.
-                while (feeding.load() > 0) {
-                    if (filters[each]->listed().size() > 6) { readers_agree = false; }
+                const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                while (feeding.load() > 0 && std::chrono::steady_clock::now() < limit) {
+                    if (filters[each]->listed().size() > widest) { readers_agree = false; }
                 }
             });
         }

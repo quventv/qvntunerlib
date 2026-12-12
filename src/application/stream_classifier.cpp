@@ -45,7 +45,8 @@ constexpr std::array<TypeEntry, 21> types{{
     {0x87, ComponentClass::audio, false},
 }};
 
-constexpr std::array<TagEntry, 6> tags{{
+constexpr std::array<TagEntry, 7> tags{{
+    {0x46, ComponentClass::teletext},
     {0x56, ComponentClass::teletext},
     {0x59, ComponentClass::subtitle},
     {0x6A, ComponentClass::audio},

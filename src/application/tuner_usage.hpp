@@ -70,7 +70,8 @@ protected:
 
 /// @brief Reads what holds each tuner from the sharing of the tuners and the activity of the receptions.
 /// @details It asks the machine only when the directory was never listed, once: the device of a tuner is the one the directory knew at
-/// its last listing, so a reading made before anyone asked for the devices still names them.
+/// its last listing, so a reading made before anyone asked for the devices still names them. The holders and the activity are read one
+/// after the other, not as one picture, so a tuner may appear held by a lease whose reception has just ended.
 class TunerUsageReader final : public TunerUsageSource {
 public:
     /// @brief Makes a reader over the parts of a session.

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -195,21 +196,36 @@ TEST_CASE("An empty listing removes every device and a position past the listing
 TEST_CASE("Merges and reads from several threads leave one roster that holds each device once", "[roster]")
 {
     DeviceRoster roster;
+    std::vector<std::vector<DeviceRoster::Update>> returned(4);
+    std::atomic<bool> outside{false};
     std::vector<std::thread> threads;
     for (int worker = 0; worker < 4; ++worker) {
         threads.emplace_back([&, worker] {
             for (int round = 0; round < 200; ++round) {
                 auto listed = named({"A", "B", "C", "D"});
                 if ((round + worker) % 3 == 0) { listed.erase(listed.begin() + (worker % 4)); }
-                (void)roster.merge(listed);
+                for (const auto& update : roster.merge(listed)) { returned[static_cast<std::size_t>(worker)].push_back(update); }
                 (void)roster.entries();
-                (void)roster.ordinal_of(0);
+                if (const auto place = roster.ordinal_of(0); place.has_value() && *place >= 4) { outside = true; }
             }
         });
     }
     for (auto& thread : threads) { thread.join(); }
     const auto entries = roster.entries();
     CHECK(entries.size() == 4);
+    CHECK_FALSE(outside.load());
+    // Added less removed is one for a position that stands.
+    for (std::size_t ordinal = 0; ordinal < entries.size(); ++ordinal) {
+        INFO(ordinal);
+        long standing = 0;
+        for (const auto& worker : returned) {
+            for (const auto& update : worker) {
+                REQUIRE(update.ordinal < 4);
+                if (update.ordinal == ordinal) { standing += update.change == DeviceRoster::Change::added ? 1 : -1; }
+            }
+        }
+        CHECK(standing == (entries[ordinal].present ? 1 : 0));
+    }
     for (const auto& entry : entries) {
         CHECK(std::ranges::count_if(entries, [&](const auto& other) { return other.device.name == entry.device.name; }) == 1);
     }

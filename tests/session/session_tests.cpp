@@ -499,7 +499,7 @@ TEST_CASE("Destroying a session does not wait for the pause of a scan whose tune
     const auto clock = std::make_shared<testing::ManualSteadyClock>();
     auto session = std::make_unique<Session>(make_session(state, {}, 1, {}, clock));
     REQUIRE(session->start_scan("one"));
-    // The scan is in its pause once the clock counts one.
+    // The scan pauses once the clock counts one.
     REQUIRE(clock->until_paused(1, 10s));
 
     const auto began = std::chrono::steady_clock::now();

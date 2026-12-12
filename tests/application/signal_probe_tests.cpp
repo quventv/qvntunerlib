@@ -152,7 +152,8 @@ TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[app
     std::atomic<bool> served{false};
     // The clock moves until the viewer is served.
     std::thread clock_thread([&] {
-        while (!served.load()) {
+        const auto limit = std::chrono::steady_clock::now() + 10s;
+        while (!served.load() && std::chrono::steady_clock::now() < limit) {
             const auto before = rig.clock.pauses();
             rig.clock.advance(50ms);
             static_cast<void>(rig.clock.until_paused(before + 1, 20ms));

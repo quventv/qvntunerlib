@@ -67,6 +67,9 @@ struct SessionScans {
     /// @param sources What the role reads or changes.
     explicit SessionScans(const Sources& sources);
 
+    /// @brief Asks the scan and the refresh to end before the members that join their threads are unmade.
+    ~SessionScans();
+
     SessionScans(const SessionScans&) = delete;
     SessionScans& operator=(const SessionScans&) = delete;
 
