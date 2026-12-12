@@ -13,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_frontend.hpp"
 #include "native_api_doubles.hpp"
@@ -20,6 +21,7 @@
 #include "memory_logos.hpp"
 #include "settable_lineup.hpp"
 
+using namespace std::chrono_literals;
 using qvn::delivery::NativeApiFrontend;
 
 namespace {
@@ -238,9 +240,7 @@ TEST_CASE("Stopping the frontend ends a signal stream still being read", "[deliv
             return true;
         });
     });
-    while (events == 0) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    REQUIRE(qvn::testing::eventually([&] { return events.load() > 0; }, 10s, 1ms));
 
     served.api.stop();
     reader.join();
@@ -276,11 +276,10 @@ private:
     std::jthread thread_;
 };
 
-/// @brief Waits up to two seconds for a reader to be answered.
+/// @brief Waits for a reader to be answered, for as long as a loaded machine may take.
 bool answered_in_time(const StreamReader& reader)
 {
-    for (int look = 0; look < 400 && !reader.answered(); ++look) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
-    return reader.answered();
+    return qvn::testing::eventually([&] { return reader.answered(); }, 10s);
 }
 
 } // namespace
@@ -309,14 +308,14 @@ TEST_CASE("Signal streams are capped so they cannot take every worker, and a pla
     CHECK(plain->status == 200);
 
     readers.front()->leave();
-    bool taken = false;
-    for (int attempt = 0; attempt < 100 && !taken; ++attempt) {
+    // A place frees when the server notices the closed connection.
+    const bool taken = qvn::testing::eventually([&] {
         auto next = std::make_unique<StreamReader>(served.port);
         REQUIRE(answered_in_time(*next));
-        taken = next->streaming();
+        const bool streaming = next->streaming();
         readers.push_back(std::move(next));
-        if (!taken) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
-    }
+        return streaming;
+    }, 10s, 20ms);
     CHECK(taken);
 }
 

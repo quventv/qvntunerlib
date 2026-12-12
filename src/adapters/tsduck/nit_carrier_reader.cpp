@@ -279,9 +279,16 @@ NitCarriers NitCarrierReader::read(ts::DuckContext& duck, const ts::TSScanner& s
 std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(ts::DuckContext& duck, ts::Tuner& tuner, const domain::Multiplex& current,
     std::chrono::milliseconds timeout, const ts::AbortInterface* abort) const
 {
+    const application::SystemSteadyClock system;
+    return read_live(duck, tuner, current, timeout, system, abort);
+}
+
+std::expected<NitCarriers, application::TunerError> NitCarrierReader::read_live(ts::DuckContext& duck, ts::Tuner& tuner, const domain::Multiplex& current,
+    std::chrono::milliseconds timeout, const application::SteadyClock& clock, const ts::AbortInterface* abort) const
+{
     LiveNetworkTables tables(duck);
     const NoAbort never;
-    if (const auto acquired = LiveAcquisition(tuner, timeout, diagnostics_, abort ? *abort : never).run(tables); !acquired) {
+    if (const auto acquired = LiveAcquisition(tuner, timeout, diagnostics_, abort ? *abort : never, clock).run(tables); !acquired) {
         return std::unexpected(acquired.error());
     }
     if (!tables.complete()) { return NitCarriers{}; }

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "../support/eventually.hpp"
 #include "../support/present.hpp"
 
 #include <algorithm>
@@ -142,14 +143,12 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     REQUIRE(measured.quality);
     CHECK(qvn::testing::present(measured.quality).value == 65);
     CHECK(qvn::testing::present(measured.quality).unit == application::SignalUnit::percent);
-    const auto until = std::chrono::steady_clock::now() + 2s;
     std::vector<std::uint8_t> bytes;
-    while (bytes.empty() && std::chrono::steady_clock::now() < until) {
+    REQUIRE(qvn::testing::eventually([&] {
         const auto received = session.packets();
         bytes.assign(received.begin(), received.end());
-        std::this_thread::sleep_for(10ms);
-    }
-    REQUIRE_FALSE(bytes.empty());
+        return !bytes.empty();
+    }, 10s));
     CHECK(bytes.size() % 188 == 0);
     for (std::size_t at = 0; at < bytes.size(); at += 188) {
         CHECK(bytes[at] == 0x47);

@@ -7,6 +7,7 @@
 #include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "application/steady_clock.hpp"
 #include <vector>
 
 #include "application/tuner.hpp"
@@ -64,6 +65,13 @@ public:
     /// @return The network evidence, cancellation, or a timeout configuration or restoration failure.
     [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
         const domain::Multiplex& current, std::chrono::milliseconds timeout, const ts::AbortInterface* abort = nullptr) const;
+
+    /// @brief Reads NIT/SDT from an already-running stream, measuring the time on a clock of the caller.
+    /// @param clock The clock the deadline and each receive are measured on; it outlives the call.
+    /// @param abort The optional cancellation role.
+    /// @return As the overload that uses the clock of the system.
+    [[nodiscard]] std::expected<NitCarriers, application::TunerError> read_live(ts::DuckContext& duck, ts::Tuner& tuner,
+        const domain::Multiplex& current, std::chrono::milliseconds timeout, const application::SteadyClock& clock, const ts::AbortInterface* abort) const;
 
 private:
     application::SilentDiagnostics quiet_;

@@ -271,6 +271,9 @@ public:
     /// @brief Gets the frame check.
     [[nodiscard]] SatIpFrameCheck& frames() noexcept { return frames_; }
 
+    /// @brief Gets the pace of the keep-alive, or zero before the session plays.
+    [[nodiscard]] std::chrono::seconds keepalive() const noexcept { return playing_ ? keepalive_ : std::chrono::seconds::zero(); }
+
     [[nodiscard]] std::expected<application::SignalReading, TunerError> signal()
     {
         if (!playing_ || ended_) {
@@ -440,6 +443,11 @@ void SatIpSession::report_dropped_frames()
 std::expected<application::SignalReading, TunerError> SatIpSession::signal()
 {
     return connection_ ? connection_->signal() : std::expected<application::SignalReading, TunerError>(std::unexpected(TunerError::gone));
+}
+
+std::chrono::seconds SatIpSession::keepalive() const noexcept
+{
+    return connection_ ? connection_->keepalive() : std::chrono::seconds::zero();
 }
 
 std::expected<void, TunerError> SatIpSession::present() const try

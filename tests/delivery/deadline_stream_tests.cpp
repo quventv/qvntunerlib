@@ -65,10 +65,13 @@ TEST_CASE("A write that outlasts the deadline releases the stream while it is st
 TEST_CASE("Writes inside the deadline and the pauses between them never release the stream", "[delivery][deadline]")
 {
     Fixture fixture;
-    const auto stream = fixture.stream(200ms);
+    // Long deadline; the proof is that none is armed.
+    const auto stream = fixture.stream(10s);
 
-    for (int index = 0; index < 50; ++index) { REQUIRE(stream->write([] { return true; })); }
-    std::this_thread::sleep_for(350ms);
+    for (int index = 0; index < 50; ++index) {
+        REQUIRE(stream->write([] { return true; }));
+        REQUIRE_FALSE(stream->armed());
+    }
 
     CHECK_FALSE(fixture.is_released());
     CHECK_FALSE(stream->expired());
@@ -79,17 +82,31 @@ TEST_CASE("Writes inside the deadline and the pauses between them never release 
 TEST_CASE("A refused or throwing write disarms the deadline and keeps the stream for its owner", "[delivery][deadline]")
 {
     Fixture fixture;
-    const auto stream = fixture.stream(100ms);
+    const auto stream = fixture.stream(10s);
 
     CHECK_FALSE(stream->write([] { return false; }));
+    CHECK_FALSE(stream->armed());
     CHECK_THROWS_AS(static_cast<void>(stream->write([]() -> bool { throw std::runtime_error("peer"); })), std::runtime_error);
-    std::this_thread::sleep_for(250ms);
+    CHECK_FALSE(stream->armed());
     CHECK_FALSE(fixture.is_released());
 
     stream->release();
     stream->release();
     CHECK(fixture.is_released());
     CHECK_FALSE(stream->expired());
+}
+
+TEST_CASE("A deadline is armed for a write in flight and for nothing else", "[delivery][deadline]")
+{
+    Fixture fixture;
+    const auto stream = fixture.stream(10s);
+    CHECK_FALSE(stream->armed());
+
+    bool armed_during = false;
+    REQUIRE(stream->write([&] { armed_during = stream->armed(); return true; }));
+
+    CHECK(armed_during);
+    CHECK_FALSE(stream->armed());
 }
 
 TEST_CASE("Dropping a stream with no write in flight releases it at once", "[delivery][deadline]")

@@ -26,13 +26,13 @@
   "headers": {"contentType": "image/png", "etag": "\"0123456789abcdef0123456789abcdef\"", "cacheControl": "no-cache", "nosniff": "X-Content-Type-Options: nosniff", "ifNoneMatch": 304},
   "routes": {
     "refused": [
-      {"name": "no token configured", "method": "PUT", "status": 403, "code": "logo.disabled"},
-      {"name": "wrong token", "method": "PUT", "status": 401, "code": "token.invalid"},
+      {"name": "no token configured", "method": "PUT", "host": "without-token", "status": 403, "code": "logo.disabled"},
+      {"name": "wrong token", "method": "PUT", "token": "wrong", "status": 401, "code": "token.invalid"},
       {"name": "a channel that is no number", "method": "GET", "path": "/api/v1/channels/one/logo", "status": 400, "code": "channel.invalid"},
       {"name": "a channel the line-up does not hold", "method": "GET", "path": "/api/v1/channels/999/logo", "status": 404, "code": "channel.unknown"},
       {"name": "no logo for the channel", "method": "GET", "status": 404, "code": "logo.absent"},
-      {"name": "a chunked body of no declared length", "method": "PUT", "status": 411, "code": "request.length_required"},
-      {"name": "a chunked body on a route that takes no image", "method": "POST", "path": "/api/v1/scan", "status": 411, "code": "request.length_required"}
+      {"name": "a chunked body of no declared length", "method": "PUT", "chunked": true, "status": 411, "code": "request.length_required"},
+      {"name": "a chunked body on a route that takes no image", "method": "POST", "path": "/api/v1/scan", "chunked": true, "status": 411, "code": "request.length_required"}
     ]
   },
   "archive": {"keyedBy": "onid.tsid.sid", "survivesScan": true, "replaceKeepsOneFilePerService": true}

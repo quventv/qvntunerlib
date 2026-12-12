@@ -1,5 +1,6 @@
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/native_signal_wire.hpp"
+#include "../support/eventually.hpp"
 #include "../support/scratch_path.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
@@ -978,8 +979,14 @@ TEST_CASE("Destroying a started stream never calls a receiver that was already f
     REQUIRE(entered.wait_for(2s) == std::future_status::ready);
 
     // The first table holds the reading thread.
-    auto destroyed = std::async(std::launch::async, [stream] { qvn_td_stream_destroy(stream); });
-    std::this_thread::sleep_for(200ms);
+    std::atomic<bool> destroying{false};
+    auto destroyed = std::async(std::launch::async, [stream, &destroying] {
+        destroying = true;
+        qvn_td_stream_destroy(stream);
+    });
+    REQUIRE(qvn::testing::eventually([&] { return destroying.load(); }, 10s));
+    // The destroy cannot return while the reader is held.
+    CHECK(destroyed.wait_for(100ms) == std::future_status::timeout);
     release.set_value();
 
     REQUIRE(destroyed.wait_for(5s) == std::future_status::ready);

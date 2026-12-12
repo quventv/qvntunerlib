@@ -19,6 +19,9 @@
 #include <vector>
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
+#include "../support/manual_steady_clock.hpp"
+
 using namespace qvn;
 using namespace std::chrono_literals;
 
@@ -89,14 +92,16 @@ TEST_CASE("Live pipe confirmation retries a receive timeout before reading valid
     ts::DuckContext duck;
     const auto packets = tables(duck);
     unsigned reads = 0;
+    qvn::testing::ManualSteadyClock clock;
     ScriptedTuner tuner(duck, [&](ts::TSPacket* out, std::size_t capacity, const ts::AbortInterface*) {
-        if (++reads == 1) { std::this_thread::sleep_for(160ms); return std::size_t{0}; }
+        // The first receive spends 160 ms and gives nothing.
+        if (++reads == 1) { clock.advance(160ms); return std::size_t{0}; }
         REQUIRE(capacity >= packets.size());
         std::copy(packets.begin(), packets.end(), out);
         return packets.size();
     });
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, domain::Plp::from(7).value());
-    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 300ms);
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 300ms, clock, nullptr);
     REQUIRE(result);
     CHECK(reads == 2);
     REQUIRE(result->current_pipe);
@@ -169,16 +174,17 @@ TEST_CASE("A later slice timeout refusal restores the original timeout", "[tsduc
     ts::DuckContext duck;
     unsigned reads = 0;
     unsigned configured = 0;
+    qvn::testing::ManualSteadyClock clock;
     ScriptedTuner tuner(duck, [&](ts::TSPacket*, std::size_t, const ts::AbortInterface*) {
         ++reads;
-        std::this_thread::sleep_for(300ms);
+        clock.advance(300ms);
         return std::size_t{0};
     }, [&](std::chrono::milliseconds wait) {
         if (wait == 0ms) { return true; }
         return ++configured == 1;
     });
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
-    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 600ms);
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 600ms, clock, nullptr);
     REQUIRE_FALSE(result);
     CHECK(result.error() == application::TunerError::failed);
     CHECK(reads == 1);
@@ -190,21 +196,21 @@ TEST_CASE("Repeated receive timeouts stop at the live confirmation deadline", "[
 {
     ts::DuckContext duck;
     unsigned reads = 0;
+    qvn::testing::ManualSteadyClock clock;
     ScriptedTuner* current = nullptr;
     ScriptedTuner tuner(duck, [&](ts::TSPacket*, std::size_t, const ts::AbortInterface*) {
         ++reads;
-        std::this_thread::sleep_for(current->receiveTimeout());
+        // A receive that finds nothing spends its whole timeout.
+        clock.advance(current->receiveTimeout());
         return std::size_t{0};
     });
     current = &tuner;
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
-    const auto started = std::chrono::steady_clock::now();
-    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 80ms);
+    const auto started = clock.now();
+    const auto result = adapters::NitCarrierReader().read_live(duck, tuner, carrier, 80ms, clock, nullptr);
     REQUIRE(result);
-    CHECK(reads >= 1);
-    const auto took = std::chrono::steady_clock::now() - started;
-    CHECK(took >= 75ms);
-    CHECK(took < 1s);
+    CHECK(reads == 1);
+    CHECK(clock.now() - started == 80ms);
     CHECK(result->carriers.empty());
 }
 
@@ -220,15 +226,15 @@ TEST_CASE("Cancellation ends pipe confirmation while receive is waiting", "[tsdu
     auto ready = entered.get_future();
     ScriptedTuner tuner(duck, [&](ts::TSPacket*, std::size_t, const ts::AbortInterface* signal) {
         entered.set_value();
-        const auto until = std::chrono::steady_clock::now() + 1s;
-        while (!signal->aborting() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(1ms); }
+        // The receive waits for the abort and nothing else.
+        static_cast<void>(qvn::testing::eventually([&] { return signal->aborting(); }, 10s, 1ms));
         return std::size_t{0};
     });
     const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
     auto pending = std::async(std::launch::async, [&] { return adapters::NitCarrierReader().read_live(duck, tuner, carrier, 2s, &abort); });
-    const auto entered_status = ready.wait_for(2s);
+    const auto entered_status = ready.wait_for(10s);
     abort.cancelled = true;
-    const auto done = pending.wait_for(2s);
+    const auto done = pending.wait_for(10s);
     CHECK(entered_status == std::future_status::ready);
     REQUIRE(done == std::future_status::ready);
     const auto result = pending.get();
