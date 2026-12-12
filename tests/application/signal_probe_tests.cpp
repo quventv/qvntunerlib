@@ -2,11 +2,13 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <latch>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -54,12 +56,17 @@ struct Reception final : ReceptionFactory {
         bool started_ = false;
     };
 
-    std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut&) override { return std::make_unique<Stream>(*this, tuner); }
+    std::unique_ptr<MultiplexStream> stream(std::size_t tuner, PacketFanOut&) override
+    {
+        if (gives_none.load()) { return {}; }
+        return std::make_unique<Stream>(*this, tuner);
+    }
     std::unique_ptr<ServiceFilter> filter(qvn::domain::ServiceId) override { return {}; }
 
     SignalBoard& board_;
     std::atomic<bool> locks{false};
     std::atomic<bool> throws{false};
+    std::atomic<bool> gives_none{false};
     std::atomic<int> starts{0};
     std::atomic<int> stops{0};
     // Runs on the probe thread at each stream start.
@@ -208,14 +215,68 @@ TEST_CASE("A probe that meets a fault in the reception ends and gives the tuner 
     CHECK(rig.sharing.reserve().has_value());
 }
 
-TEST_CASE("A probe that is destroyed while it runs ends cleanly", "[application][probe]")
+TEST_CASE("A probe that is destroyed while it runs stops its stream, clears its reading and gives the tuner back", "[application][probe]")
 {
-    auto rig = std::make_unique<Rig>();
-    rig->reception.locks = true;
-    REQUIRE(rig->probe.start(rig->carrier).has_value());
-    REQUIRE(qvn::testing::eventually([&] { return rig->board.read(0).has_value(); }));
-    rig.reset();
-    SUCCEED();
+    Rig rig;
+    rig.reception.locks = true;
+    auto probe = std::make_unique<SignalProbe>(rig.sharing, rig.reception, rig.board, rig.diagnostics, rig.clock, SignalProbe::Timing{100ms, 2000ms, 300'000ms});
+    REQUIRE(probe->start(rig.carrier).has_value());
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0).has_value(); }));
+    probe.reset();
+    CHECK(rig.reception.stops.load() == 1);
+    CHECK_FALSE(rig.board.read(0).has_value());
+    CHECK(rig.sharing.reserve().has_value());
+}
+
+TEST_CASE("A reception that gives no stream refuses the probe at once, frees the tuner and says so at Warning", "[application][probe]")
+{
+    Rig rig;
+    rig.reception.gives_none = true;
+    const auto refused = rig.probe.start(rig.carrier);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == SignalProbe::Refusal::thread_unavailable);
+    CHECK_FALSE(rig.probe.tuner().has_value());
+    CHECK(rig.sharing.reserve().has_value());
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stream") == 1);
+    rig.reception.gives_none = false;
+    rig.reception.locks = true;
+    CHECK(rig.probe.start(rig.carrier).has_value());
+}
+
+TEST_CASE("A probe writes its life at the levels the log asks for", "[application][probe][logging]")
+{
+    Rig rig;
+    rig.reception.locks = true;
+    REQUIRE(rig.probe.start(rig.carrier).has_value());
+    REQUIRE(qvn::testing::eventually([&] { return rig.diagnostics.count(DiagnosticLevel::debug, "probe.locked") == 1; }));
+    rig.probe.stop();
+    CHECK(rig.diagnostics.count(DiagnosticLevel::info, "probe.started") == 1);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "probe.stopped") == 1);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("Two threads that start and stop the probe at once leave one probe or none, never a lease held with no probe", "[application][probe][race]")
+{
+    Rig rig;
+    rig.reception.locks = true;
+    std::latch go(3);
+    {
+        std::vector<std::jthread> threads;
+        for (int each = 0; each < 2; ++each) {
+            threads.emplace_back([&] {
+                go.arrive_and_wait();
+                for (int round = 0; round < 50; ++round) {
+                    static_cast<void>(rig.probe.start(rig.carrier));
+                    rig.probe.stop();
+                }
+            });
+        }
+        go.arrive_and_wait();
+    }
+    rig.probe.stop();
+    CHECK_FALSE(rig.probe.tuner().has_value());
+    CHECK(rig.sharing.reserve().has_value());
 }
 
 TEST_CASE("Touching a probe that does not run changes nothing", "[application][probe]")
