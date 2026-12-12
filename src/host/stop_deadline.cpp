@@ -4,20 +4,38 @@
 
 namespace qvn::host {
 
+namespace {
+
+constexpr std::chrono::milliseconds poll{50};
+
+const application::SteadyClock& system_clock() noexcept
+{
+    static const application::SystemSteadyClock clock;
+    return clock;
+}
+
+} // namespace
+
 StopDeadline::StopDeadline(std::function<bool()> stopping, std::function<void()> expired, std::chrono::milliseconds grace)
-    : watchdog_([stopping = std::move(stopping), expired = std::move(expired), grace](const std::stop_token& cancelled) {
+    : StopDeadline(std::move(stopping), std::move(expired), grace, system_clock())
+{
+}
+
+StopDeadline::StopDeadline(std::function<bool()> stopping, std::function<void()> expired, std::chrono::milliseconds grace, const application::SteadyClock& clock)
+    : watchdog_([stopping = std::move(stopping), expired = std::move(expired), grace, &clock](const std::stop_token& cancelled) {
         while (!cancelled.stop_requested() && !stopping()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            clock.pause(clock.now(), poll, cancelled);
         }
-        const auto until = std::chrono::steady_clock::now() + grace;
+        const auto until = clock.now() + grace;
         while (!cancelled.stop_requested()) {
-            if (std::chrono::steady_clock::now() >= until) {
+            const auto seen = clock.now();
+            if (seen >= until) {
                 if (!cancelled.stop_requested()) {
                     expired();
                 }
                 return;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            clock.pause(seen, poll, cancelled);
         }
     }) {}
 

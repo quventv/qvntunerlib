@@ -91,13 +91,11 @@ TEST_CASE("A read with no wait returns at once, idle when nothing is there and w
     CHECK(end == QVN_STREAM_IDLE);
     const std::vector<std::uint8_t> bytes{1, 2, 3};
     state->publishing.load()->publish(bytes);
-    const auto until = std::chrono::steady_clock::now() + 2s;
     qvn_status status = QVN_STATUS_OK;
-    do {
+    REQUIRE(qvn::testing::eventually([&] {
         status = qvn_stream_read(stream.get(), buffer.data(), buffer.size(), 0, &written, &end);
-        if (status != QVN_STATUS_OK || written != 0) { break; }
-        std::this_thread::sleep_for(2ms);
-    } while (std::chrono::steady_clock::now() < until);
+        return status != QVN_STATUS_OK || written != 0;
+    }));
 
     CHECK(status == QVN_STATUS_OK);
     CHECK(written == 3);
@@ -117,7 +115,7 @@ TEST_CASE("A read that may wait as long as a read can returns when the source en
     std::uint32_t end = 99;
     const auto began = std::chrono::steady_clock::now();
     const std::jthread closer([source] {
-        std::this_thread::sleep_for(100ms);
+        static_cast<void>(qvn::testing::eventually([source] { return source->waiting() > 0; }));
         source->close();
     });
 
