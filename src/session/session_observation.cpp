@@ -10,7 +10,7 @@ namespace qvn::session {
 
 SessionObservation::SessionObservation(const Sources& sources, std::shared_ptr<application::Diagnostics> diagnostics_given, ActivityWatcher::Reader reader)
     : diagnostics(std::move(diagnostics_given)),
-      directory(sources.inventory, sources.sharing, sources.signal),
+      directory(sources.inventory, sources.sharing, sources.signal, sources.clock),
       event_bus(diagnostics, subscription_limit, subscription_queue, application::launch_system_thread, [this] { watcher.wake(); }),
       relay(event_bus, directory),
       usage(sources.sharing, sources.streams, directory),

@@ -56,23 +56,27 @@ std::vector<DeviceView> DeviceDirectory::describe(const std::vector<DeviceRoster
 
 std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list() const
 {
+    const std::scoped_lock listing(listing_);
     auto listed = inventory_.list();
-    if (!listed) { return std::unexpected(listed.error()); }
     const std::scoped_lock lock(mutex_);
-    static_cast<void>(roster_.merge(*listed));
-    listed_ = std::move(*listed);
-    listed_once_ = true;
+    if (!listed) {
+        failed_at_ = clock_.now();
+        return std::unexpected(listed.error());
+    }
+    adopt(std::move(*listed));
     return describe(roster_.entries());
 }
 
 std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t ordinal) const
 {
+    const std::scoped_lock listing(listing_);
     auto listed = inventory_.list();
-    if (!listed) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::inventory_failed, listed.error()}); }
     const std::scoped_lock lock(mutex_);
-    static_cast<void>(roster_.merge(*listed));
-    listed_ = std::move(*listed);
-    listed_once_ = true;
+    if (!listed) {
+        failed_at_ = clock_.now();
+        return std::unexpected(LocateRefusal{LocateRefusal::Kind::inventory_failed, listed.error()});
+    }
+    adopt(std::move(*listed));
     const auto entries = roster_.entries();
     if (ordinal >= entries.size()) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::unknown_device, TunerError::failed}); }
     if (!entries[ordinal].present) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::gone, TunerError::gone}); }
@@ -85,16 +89,29 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
     return LocatedDevice{std::move(views[ordinal]), position};
 }
 
+void DeviceDirectory::adopt(std::vector<TunerDevice> listed) const
+{
+    failed_at_.reset();
+    static_cast<void>(roster_.merge(listed));
+    listed_ = std::move(listed);
+    listed_once_ = true;
+    listed_at_ = clock_.now();
+}
+
 std::optional<std::size_t> DeviceDirectory::ordinal_of_tuner(std::size_t tuner) const
 {
+    const auto known = [this, tuner] { return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt; };
     {
         const std::scoped_lock lock(mutex_);
-        if (listed_once_) { return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt; }
+        const auto now = clock_.now();
+        // A listing is fresh for a while, and a failed one is not tried again at every question.
+        const bool fresh = listed_once_ && now - listed_at_ < fresh_for;
+        const bool paced = failed_at_ && now - *failed_at_ < retry_after;
+        if (fresh || paced) { return known(); }
     }
-    // Nothing was listed yet, so no tuner has a device.
     static_cast<void>(list());
     const std::scoped_lock lock(mutex_);
-    return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt;
+    return known();
 }
 
 void DeviceDirectory::note_failure(std::size_t tuner)

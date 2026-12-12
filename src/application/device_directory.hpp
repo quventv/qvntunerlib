@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <mutex>
@@ -11,6 +12,7 @@
 #include "application/device_views.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/signal_board.hpp"
+#include "application/steady_clock.hpp"
 #include "application/tuner.hpp"
 
 namespace qvn::application {
@@ -26,21 +28,31 @@ public:
     /// @param inventory What lists the devices; it outlives the directory.
     /// @param sharing Who holds which tuner; it outlives the directory.
     /// @param signal What each tuner measures; it outlives the directory.
-    DeviceDirectory(const DeviceInventory& inventory, const MultiplexSharing& sharing, const SignalReadings& signal)
-        : inventory_(inventory), sharing_(sharing), signal_(signal), tuner_failed_(sharing.view().size(), false) {}
+    /// @param clock The clock that paces the new attempts to list the devices after a failure; it outlives the directory.
+    DeviceDirectory(const DeviceInventory& inventory, const MultiplexSharing& sharing, const SignalReadings& signal, const SteadyClock& clock)
+        : inventory_(inventory), sharing_(sharing), signal_(signal), clock_(clock), tuner_failed_(sharing.view().size(), false) {}
+
+    /// @brief The shortest time between two attempts to list the devices that a question about a tuner makes after one failed.
+    static constexpr std::chrono::milliseconds retry_after{1000};
+
+    /// @brief How long a listing answers the questions about a tuner before the next question lists the devices again, so that the
+    /// device of a tuner follows a change of the devices without anyone asking for the list.
+    static constexpr std::chrono::milliseconds fresh_for{2000};
 
     /// @brief Lists the devices.
     /// @return The devices in the order of their positions, or why the machine could not be asked.
     [[nodiscard]] std::expected<std::vector<DeviceView>, TunerError> list() const override;
 
     /// @brief Finds a device by its position.
+    /// @details The position of the listing is the one of the listing just made; a caller that uses it later takes it as a hint, since the
+    /// machine may list the devices in another order by then.
     /// @param ordinal The position in the list `list` gives.
     /// @return The device with the position of the listing, or why there is none.
     [[nodiscard]] std::expected<LocatedDevice, LocateRefusal> locate(std::size_t ordinal) const override;
 
     /// @brief Gets the position of the device a tuner is made on, as the last listing gave it.
-    /// @details A directory that was never listed lists the devices once to answer, so the first question is not answered with nothing for
-    /// want of a listing; a listing that failed is tried again at the next question.
+    /// @details A directory that was never listed lists the devices to answer, and so does one whose last listing is older than `fresh_for`,
+    /// so the answer follows a change of the devices; a listing that failed is tried again after `retry_after`.
     /// @param tuner The zero-based index of the tuner.
     /// @return The position, or nothing when the backend does not say, the machine could not be listed or the device was not kept.
     [[nodiscard]] std::optional<std::size_t> ordinal_of_tuner(std::size_t tuner) const;
@@ -55,10 +67,17 @@ public:
 
 private:
     [[nodiscard]] std::vector<DeviceView> describe(const std::vector<DeviceRoster::Entry>& entries) const;
+    /// @brief Takes a listing of the machine into the roster; the lock is held.
+    void adopt(std::vector<TunerDevice> listed) const;
 
     const DeviceInventory& inventory_;
     const MultiplexSharing& sharing_;
     const SignalReadings& signal_;
+    const SteadyClock& clock_;
+    // One listing at a time, so merges follow enumerations.
+    mutable std::mutex listing_;
+    mutable std::optional<SteadyClock::time_point> failed_at_;
+    mutable SteadyClock::time_point listed_at_{};
     // Listings cache what they learn; const calls stay const.
     mutable DeviceRoster roster_;
     mutable std::mutex mutex_;
