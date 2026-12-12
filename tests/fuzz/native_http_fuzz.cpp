@@ -2,7 +2,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "frontend_probe.hpp"
 #include "frontend_roles.hpp"
-#include "../delivery/memory_logos.hpp"
+#include "../support/memory_logos.hpp"
 
 using namespace qvn::delivery;
 using namespace qvn::delivery::testing;
