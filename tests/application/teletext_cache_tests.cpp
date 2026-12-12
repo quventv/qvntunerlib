@@ -225,10 +225,10 @@ TEST_CASE("A wait ends at once when a change is already there and times out when
     testing::RecordingDiagnostics diagnostics;
     TeletextPageCache cache(diagnostics);
 
-    CHECK_FALSE(cache.wait_for_change(0, std::chrono::milliseconds(5)));
+    CHECK_FALSE(cache.wait_for_change(0, std::chrono::milliseconds(1)));
     cache.page(page_of(1, 0x10));
-    CHECK(cache.wait_for_change(0, std::chrono::milliseconds(5)));
-    CHECK_FALSE(cache.wait_for_change(1, std::chrono::milliseconds(5)));
+    CHECK(cache.wait_for_change(0, std::chrono::milliseconds(1)));
+    CHECK_FALSE(cache.wait_for_change(1, std::chrono::milliseconds(1)));
 }
 
 TEST_CASE("A wait is woken by the next change", "[teletext][cache]")

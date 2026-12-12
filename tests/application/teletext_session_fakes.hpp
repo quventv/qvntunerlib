@@ -65,6 +65,7 @@ struct StreamState {
     std::deque<Item> script;
     std::atomic<bool> alive{true};
     std::atomic<bool> fail_read{false};
+    std::atomic<unsigned> reads{0};
 };
 
 class ScriptedStream final : public ChannelStream {
@@ -74,6 +75,7 @@ public:
 
     std::expected<std::vector<std::uint8_t>, StreamEnd> read(std::chrono::milliseconds wait) override
     {
+        ++state_->reads;
         if (state_->fail_read.load()) { throw std::runtime_error("fixture read failure"); }
         std::unique_lock lock(state_->mutex);
         state_->changed.wait_for(lock, wait, [this] { return !state_->script.empty(); });
@@ -146,6 +148,7 @@ public:
 
     std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override
     {
+        ++lookups;
         const auto found = pids.find(channel);
         if (found == pids.end()) { return std::nullopt; }
         return found->second;
@@ -154,6 +157,7 @@ public:
     std::map<std::uint32_t, std::uint16_t> pids{{7, teletext_pid}, {8, teletext_pid}, {9, teletext_pid}};
     /// @brief Channels the line-up holds that carry no teletext.
     std::set<std::uint32_t> without_teletext{20};
+    mutable std::atomic<unsigned> lookups{0};
 };
 
 /// @brief Tells whether a session ended for a reason.

@@ -713,10 +713,9 @@ TEST_CASE("Four filters fed at once over the same streams, with one diagnostics 
             threads.emplace_back([&, each] {
                 start.arrive_and_wait();
                 // A list never holds more than the source names.
-                const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-                while (feeding.load() > 0 && std::chrono::steady_clock::now() < limit) {
+                do {
                     if (filters[each]->listed().size() > widest) { readers_agree = false; }
-                }
+                } while (feeding.load() > 0);
             });
         }
     }

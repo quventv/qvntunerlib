@@ -9,13 +9,14 @@
 
 #include "application/silent_diagnostics.hpp"
 #include "application/teletext/page_lookup.hpp"
+#include "counting_clock.hpp"
 #include "eventually.hpp"
-#include "manual_steady_clock.hpp"
 #include "teletext_page_builder.hpp"
 
 using namespace qvn;
 using namespace qvn::application::teletext;
 using namespace std::chrono_literals;
+using qvn::testing::CountingClock;
 
 namespace {
 
@@ -26,32 +27,6 @@ TeletextPage sub_page(std::uint16_t subcode)
     header.subcode = subcode;
     return TeletextPage(header, std::nullopt);
 }
-
-/// @brief A clock a case moves by hand that counts how often it was read.
-/// @details Composition, not inheritance of the manual clock: the counting is the only thing it adds, and the manual clock is `final`.
-class CountingClock final : public application::SteadyClock {
-public:
-    /// @inheritdoc
-    [[nodiscard]] time_point now() const noexcept override
-    {
-        ++reads_;
-        return inner_.now();
-    }
-
-    /// @inheritdoc
-    void pause(time_point seen, std::chrono::milliseconds step, std::stop_token stop) const override { inner_.pause(seen, step, std::move(stop)); }
-
-    /// @brief Moves the clock on.
-    /// @param by How far.
-    void advance(std::chrono::milliseconds by) { inner_.advance(by); }
-
-    /// @brief Counts the readings made so far.
-    [[nodiscard]] unsigned reads() const noexcept { return reads_.load(); }
-
-private:
-    testing::ManualSteadyClock inner_;
-    mutable std::atomic<unsigned> reads_{0};
-};
 
 struct Rig {
     Rig() = default;

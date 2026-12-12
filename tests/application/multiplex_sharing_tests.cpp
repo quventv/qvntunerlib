@@ -225,9 +225,7 @@ TEST_CASE("A recording waits for a revoked scan to close before holding its tune
         const auto held = sharing.lease<RecordingClaim>(mux(546'000'000));
         acquired = held.has_value();
         finished = true;
-        while (held && acquired) {
-            std::this_thread::yield();
-        }
+        if (held) { acquired.wait(true); }
     });
     CHECK(qvn::testing::eventually([&] { return scan->revoked(); }, 2s));
     CHECK_FALSE(finished);
@@ -238,13 +236,14 @@ TEST_CASE("A recording waits for a revoked scan to close before holding its tune
     CHECK(acquired);
     CHECK(sharing.locked_to(0) == mux(546'000'000));
     acquired = false;
+    acquired.notify_one();
     recording.join();
 }
 
 TEST_CASE("A scan that closes too late is never retuned underneath", "[application][sharing][recordings]")
 {
     using namespace std::chrono_literals;
-    MultiplexSharing sharing(1, 20ms);
+    MultiplexSharing sharing(1, 1ms);
     auto scan = sharing.reserve();
     REQUIRE(scan);
     const auto recording = sharing.lease<RecordingClaim>(mux(546'000'000));
@@ -308,7 +307,7 @@ TEST_CASE("A guide refresh is refused while every tuner is held", "[application]
 
 TEST_CASE("A scan is not taken by a viewer, and a refresh does not take a scan", "[application][sharing][refresh]")
 {
-    MultiplexSharing sharing(1, std::chrono::milliseconds(20));
+    MultiplexSharing sharing(1, std::chrono::milliseconds(1));
     auto scan = sharing.reserve();
     REQUIRE(scan);
 
@@ -346,7 +345,7 @@ TEMPLATE_TEST_CASE("A viewer or a recording waits for a revoked refresh to close
 
 TEMPLATE_TEST_CASE("A refresh that closes too late is never retuned underneath", "[application][sharing][refresh]", ViewerClaim, RecordingClaim)
 {
-    MultiplexSharing sharing(1, std::chrono::milliseconds(20));
+    MultiplexSharing sharing(1, std::chrono::milliseconds(1));
     auto refresh = sharing.reserve_for_refresh();
     REQUIRE(refresh);
 
@@ -449,7 +448,7 @@ TEST_CASE("Refreshes, viewers and recordings contending leave every tuner free",
 
 TEST_CASE("A recording that gives up waiting for a scan leaves the scan unrevoked, so neither loses", "[application][sharing][revocation]")
 {
-    MultiplexSharing sharing(1, std::chrono::milliseconds(60));
+    MultiplexSharing sharing(1, std::chrono::milliseconds(1));
     auto scan = sharing.reserve();
     REQUIRE(scan.has_value());
     // The scan ignores the revocation past the wait.

@@ -38,7 +38,7 @@ std::vector<MultiplexSharing::SlotView> MultiplexSharing::view() const
         const auto count = [&slot](Requester requester) {
             return static_cast<std::size_t>(std::ranges::count_if(slot.holders, [requester](const Holder& holder) { return holder.requester == requester; }));
         };
-        views.push_back(SlotView{slot.multiplex, count(Requester::viewer), count(Requester::recording), slot.reservation});
+        views.push_back(SlotView{slot.multiplex, count(Requester::viewer), count(Requester::recording), slot.reservation, slot.handoff});
     }
     return views;
 }

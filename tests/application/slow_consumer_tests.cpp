@@ -2,6 +2,8 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <semaphore>
+#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -98,11 +100,12 @@ TEST_CASE("A slow viewer loses its bounded subscription while a fast viewer rece
     slow->reset();
     CHECK(factory.stops == 0);
 
-    std::atomic<unsigned> consumed = 2;
+    std::counting_semaphore<128> room{1};
     {
-        const std::jthread producer([&](std::stop_token stop) {
+        const std::jthread producer([&](const std::stop_token& stop) {
+            const std::stop_callback wake(stop, [&] { room.release(); });
             for (unsigned at = 3; at <= 100; ++at) {
-                while (consumed.load() < at - 1 && !stop.stop_requested()) { std::this_thread::yield(); }
+                room.acquire();
                 if (stop.stop_requested()) { return; }
                 fanout.publish(sample(at));
             }
@@ -111,7 +114,7 @@ TEST_CASE("A slow viewer loses its bounded subscription while a fast viewer rece
             const auto received = (*fast)->read(500ms);
             REQUIRE(received.has_value());
             CHECK(*received == sample(at));
-            consumed.store(at);
+            room.release();
         }
     }
     CHECK(factory.starts == 1);

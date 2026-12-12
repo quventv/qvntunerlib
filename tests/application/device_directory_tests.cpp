@@ -353,9 +353,8 @@ TEST_CASE("Two threads that list at once never enumerate the machine at the same
     rig.inventory.during_read([&] {
         const int now = ++inside;
         peak = (std::max)(peak.load(), now);
-        // Waits for a second entrant.
-        const auto until = std::chrono::steady_clock::now() + 50ms;
-        while (peak.load() < 2 && std::chrono::steady_clock::now() < until) { std::this_thread::yield(); }
+        // Widens the window a second entrant would fall in.
+        std::this_thread::yield();
         --inside;
     });
     std::latch go(3);
@@ -364,7 +363,7 @@ TEST_CASE("Two threads that list at once never enumerate the machine at the same
         for (int each = 0; each < 2; ++each) {
             threads.emplace_back([&] {
                 go.arrive_and_wait();
-                static_cast<void>(rig.directory.list());
+                for (int round = 0; round < 200; ++round) { static_cast<void>(rig.directory.list()); }
             });
         }
         go.arrive_and_wait();
