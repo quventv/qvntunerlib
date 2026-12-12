@@ -32,6 +32,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - End the array of lines of a teletext cue with a null pointer, so that `lines[line_count]` is null: it was left as it was allocated. The cue that cannot be allocated is now also warned of through the log function of the session, and `qvn_teletext_index_subcode` leaves zero in its output when it refuses a call, as the other functions of the C interface do.
 - Name the colours of a teletext cell `QVN_TELETEXT_COLOUR_*` and the last sub-code `QVN_TELETEXT_LAST_SUBCODE`, and refuse to build when a colour, a cell flag or the size of the grid in the C++ and the C interface differ.
 - Make the examples refuse an option given twice, an option that is not known and a value that is another option, answer `--help` before any other check, write the times of the guide in the time zone of the machine, and wait for a scan with a limit when it never begins; the example `logo` no longer replaces a logo the service already has.
+- Make the C examples share one opening of a session (`examples/c/example_session.h`), wait for a scan to begin for at most ten seconds and end with its outcome, name a channel, a component or a plan that cannot be read, and the example `guide_refresh` wait for the refresh to begin and end non-zero when it never did; `find_channel` validates its arguments before it opens the session, and it and `stream_to_file` read through one function that ends the last read with the time that remains.
 
 ## [1.1.1] - 2026-12-12
 

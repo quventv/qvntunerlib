@@ -11,7 +11,9 @@
 #include <expected>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <string>
+#include <span>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -244,4 +246,29 @@ inline void print_channels(const qvntuner::Session& session)
     std::array<char, 64> text{};
     const std::size_t length = std::strftime(text.data(), text.size(), format, &broken);
     return std::string(text.data(), length);
+}
+
+/// @brief Reads a channel for a number of seconds and hands each read to a function.
+/// @tparam Sink Takes the bytes of one read and answers whether the reading goes on.
+/// @param stream The open channel.
+/// @param seconds How long to read; the last read waits no longer than what is left.
+/// @param sink Receives each read, which holds whole packets of the transport stream.
+/// @return The end that stopped the reading before the time was up; nothing when the time ran out or the function stopped it.
+template <std::predicate<std::span<const std::uint8_t>> Sink>
+[[nodiscard]] std::optional<qvntuner::StreamEnd> read_for(qvntuner::ChannelStream& stream, std::uint32_t seconds, Sink&& sink)
+{
+    constexpr std::size_t transport_packet_size = 188;
+    // One buffer serves every read; a steady read allocates nothing.
+    std::array<std::uint8_t, transport_packet_size * 64> buffer{};
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    for (auto now = std::chrono::steady_clock::now(); now < until; now = std::chrono::steady_clock::now()) {
+        const auto wait = std::min<std::chrono::milliseconds>(std::chrono::seconds(1), std::chrono::ceil<std::chrono::milliseconds>(until - now));
+        const auto count = stream.read(buffer, wait);
+        if (count) {
+            if (!sink(std::span<const std::uint8_t>(buffer.data(), *count))) { return std::nullopt; }
+        } else if (count.error() != qvntuner::StreamEnd::idle) {
+            return count.error();
+        }
+    }
+    return std::nullopt;
 }

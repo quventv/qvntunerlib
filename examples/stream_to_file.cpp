@@ -11,9 +11,6 @@
 
 namespace {
 
-/// @brief The size of a packet of a transport stream in bytes, which every read of a channel gives a whole number of.
-constexpr std::size_t transport_packet_size = 188;
-
 /// @brief What `--help` shows for this example.
 constexpr ExampleUsage usage{"stream_to_file", "Records a channel to a file for a number of seconds. A file that exists is overwritten.", "<channel> <file> <seconds>"};
 
@@ -44,26 +41,22 @@ int record(const ExampleArguments& arguments)
         std::cerr << "The file " << arguments.rest[1] << " could not be opened for writing.\n";
         return exit_failure;
     }
-    // One buffer serves every read; a steady read allocates nothing.
-    std::array<std::uint8_t, transport_packet_size * 64> buffer{};
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;
+    bool write_failed = false;
+    const auto ended = read_for(*stream, *seconds, [&](std::span<const std::uint8_t> bytes) {
+        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        write_failed = !file;
+        written += bytes.size();
+        return !write_failed;
+    });
+    if (write_failed) {
+        std::cerr << "The file could not be written after " << written << " bytes.\n";
+        return exit_failure;
+    }
     int status = 0;
-    for (auto now = std::chrono::steady_clock::now(); now < until; now = std::chrono::steady_clock::now()) {
-        const auto wait = std::min<std::chrono::milliseconds>(std::chrono::seconds(1), std::chrono::ceil<std::chrono::milliseconds>(until - now));
-        const auto count = stream->read(buffer, wait);
-        if (count) {
-            file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(*count));
-            if (!file) {
-                std::cerr << "The file could not be written after " << written << " bytes.\n";
-                return exit_failure;
-            }
-            written += *count;
-        } else if (count.error() != qvntuner::StreamEnd::idle) {
-            std::cerr << (count.error() == qvntuner::StreamEnd::too_slow ? "The channel was cut off: the file did not keep up with it.\n" : "The channel ended.\n");
-            status = exit_failure;
-            break;
-        }
+    if (ended) {
+        std::cerr << (*ended == qvntuner::StreamEnd::too_slow ? "The channel was cut off: the file did not keep up with it.\n" : "The channel ended.\n");
+        status = exit_failure;
     }
     file.close();
     if (!file) {

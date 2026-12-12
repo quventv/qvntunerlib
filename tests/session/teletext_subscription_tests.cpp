@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <latch>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -197,22 +199,25 @@ TEST_CASE("A session that is closed tells each subscription it was stopped, once
 {
     Table table;
     const auto sink = std::make_shared<Collector>();
+    sink->hold();
     const auto subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
+    auto watching = table.sessions.acquire(channel);
+    REQUIRE(watching);
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
-    REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextPageStored>(sink->events()).empty(); }));
+    // One event waits in the sink, the rest queue.
+    REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= 1; }, 10s));
 
-    subscription->close();
+    std::jthread closer([&] { subscription->close(); });
+    sink->release();
+    closer.join();
 
     const auto events = sink->events();
+    REQUIRE_FALSE(bodies_of<qvntuner::TeletextPageStored>(events).empty());
     const auto ended = bodies_of<qvntuner::TeletextEnded>(events);
     REQUIRE(ended.size() == 1);
     CHECK(ended[0]->reason == qvntuner::TeletextEndReason::stopped);
     CHECK(std::holds_alternative<qvntuner::TeletextEnded>(events.back().body));
     CHECK_FALSE(subscription->active());
-    const auto after = sink->count();
-    // Close joins the reader: nothing follows.
-    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
-    CHECK(sink->count() == after);
 }
 
 TEST_CASE("A channel whose source ends ends the subscription with the loss of the channel", "[session][teletext][subscription]")
@@ -248,7 +253,11 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
 
     const auto events = sink->events();
     const auto missed = bodies_of<qvntuner::TeletextMissed>(events);
-    CHECK(missed[0]->missed > 0);
+    CHECK(missed[0]->missed >= pages - session::TeletextSubscription::queue_capacity - 1);
+    // The numbers jump by the events that were replaced.
+    const auto replacing = std::ranges::find_if(events, [](const TeletextEvent& event) { return std::holds_alternative<qvntuner::TeletextMissed>(event.body); });
+    REQUIRE(replacing != events.begin());
+    CHECK(replacing->sequence - std::prev(replacing)->sequence - 1 == missed[0]->missed);
     CHECK(written->last_message("events.lagged") == "A subscription fell behind and its queue was emptied.");
     CHECK(written->count(application::DiagnosticLevel::error) == 0);
     for (std::size_t at = 1; at < events.size(); ++at) {
@@ -264,15 +273,14 @@ TEST_CASE("A sink that cancels its own subscription is not called again and noth
     std::shared_ptr<session::TeletextSubscription> subscription;
     sink->action = [&](const TeletextEvent&) { subscription->cancel(); };
     subscription = table.follow(qvntuner::TeletextPageChanges{}, sink);
-    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
+    // Several events queue behind the one that cancels.
+    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, 6));
     REQUIRE(testing::eventually([&] { return sink->count() >= 1; }));
     REQUIRE(testing::eventually([&] { return !subscription->active(); }));
 
-    const auto heard = sink->count();
-    // Destruction joins the reader: nothing follows.
+    // Destruction joins the reader: the count is final.
     subscription.reset();
-    table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
-    CHECK(sink->count() == heard);
+    CHECK(sink->count() == 1);
     CHECK(bodies_of<qvntuner::TeletextEnded>(sink->events()).empty());
 }
 
