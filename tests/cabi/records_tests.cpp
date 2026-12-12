@@ -1,5 +1,9 @@
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -283,4 +287,117 @@ TEST_CASE("A tuner that is not open has no reading, and one that is gives each m
     CHECK(present.has_quality == 1);
     CHECK(present.quality == 88);
     CHECK(present.quality_unit == QVN_UNIT_PERCENT);
+}
+
+TEST_CASE("A plan keeps its counts, clamps a count that does not fit and borrows its names", "[cabi][records][plans]")
+{
+    const qvntuner::PlanInfo plan{"europe", "Europe, DVB-T and DVB-T2", {"DE", "FR", "IT"}, {"DVB-T", "DVB-T2"}, 120, std::chrono::seconds(7200)};
+    const auto record = Records().of(plan);
+    CHECK(record.struct_size == sizeof(qvn_plan_info));
+    CHECK(record.carriers == 120);
+    CHECK(record.country_count == 3);
+    CHECK(record.system_count == 2);
+    CHECK(record.estimated_seconds == 7200);
+    CHECK(std::strcmp(record.name, "europe") == 0);
+    CHECK(record.name == plan.name.c_str());
+    CHECK(std::strcmp(record.title, "Europe, DVB-T and DVB-T2") == 0);
+
+    const qvntuner::PlanInfo none{"x", "X", {}, {}, std::numeric_limits<std::size_t>::max(), std::chrono::seconds(0)};
+    const auto clamped = Records().of(none);
+    CHECK(clamped.carriers == std::numeric_limits<std::uint32_t>::max());
+    CHECK(clamped.country_count == 0);
+    CHECK(clamped.system_count == 0);
+    CHECK(clamped.estimated_seconds == 0);
+}
+
+TEST_CASE("A logo gives its format, its media type and the bytes it borrows", "[cabi][records][logo]")
+{
+    const std::array<qvntuner::LogoFormat, 3> formats{qvntuner::LogoFormat::png, qvntuner::LogoFormat::jpeg, qvntuner::LogoFormat::webp};
+    const std::array<std::uint32_t, 3> codes{QVN_LOGO_PNG, QVN_LOGO_JPEG, QVN_LOGO_WEBP};
+    const std::array<const char*, 3> types{"image/png", "image/jpeg", "image/webp"};
+    for (std::size_t each = 0; each < formats.size(); ++each) {
+        const qvntuner::Logo logo{{formats[each], 3, "0123456789abcdef0123456789abcdef"}, {1, 2, 3}};
+        const auto record = Records().of(logo);
+        INFO(each);
+        CHECK(record.struct_size == sizeof(qvn_logo_info));
+        CHECK(record.format == codes[each]);
+        CHECK(record.size == 3);
+        CHECK(std::strcmp(record.content_type, types[each]) == 0);
+        CHECK(std::strcmp(record.version, "0123456789abcdef0123456789abcdef") == 0);
+        CHECK(record.bytes == logo.bytes.data());
+    }
+}
+
+TEST_CASE("A device says which of its identifiers it knows, and a tuner which of its places", "[cabi][records][devices]")
+{
+    qvntuner::Device usb;
+    usb.name = "Stick";
+    usb.detail = "bus 2";
+    usb.systems = {"DVB-T", "DVB-T2", "DVB-C"};
+    usb.vendor_id = 0x2013;
+    usb.product_id = 0;
+    usb.state = qvntuner::DeviceState::locked;
+    usb.connection = qvntuner::DeviceConnection::usb;
+    const auto known = Records().of(usb);
+    CHECK(known.has_vendor_id == 1);
+    CHECK(known.vendor_id == 0x2013);
+    CHECK(known.has_product_id == 1);
+    CHECK(known.product_id == 0);
+    CHECK(known.system_count == 3);
+    CHECK(known.state == QVN_DEVICE_LOCKED);
+    CHECK(known.connection == QVN_CONNECTION_USB);
+    CHECK(std::strcmp(known.detail, "bus 2") == 0);
+
+    const auto blank = Records().of(qvntuner::Device{});
+    CHECK(blank.has_vendor_id == 0);
+    CHECK(blank.has_product_id == 0);
+    CHECK(blank.system_count == 0);
+    CHECK(blank.connection == QVN_CONNECTION_UNKNOWN);
+    CHECK(std::strcmp(blank.name, "") == 0);
+
+    qvntuner::TunerOccupancy occupancy;
+    occupancy.index = 1;
+    occupancy.use = qvntuner::TunerUse::recording;
+    occupancy.device = 0;
+    occupancy.channel = 0;
+    occupancy.viewers = 2;
+    occupancy.leases = 1;
+    occupancy.bytes = std::numeric_limits<std::uint64_t>::max();
+    occupancy.continuity_errors = 9;
+    const auto held = Records().of(occupancy);
+    CHECK(held.has_device == 1);
+    CHECK(held.device == 0);
+    CHECK(held.has_channel == 1);
+    CHECK(held.channel == 0);
+    CHECK(held.use == QVN_TUNER_RECORDING);
+    CHECK(held.index == 1);
+    CHECK(held.viewers == 2);
+    CHECK(held.leases == 1);
+    CHECK(held.bytes == std::numeric_limits<std::uint64_t>::max());
+    CHECK(held.continuity_errors == 9);
+    CHECK(held.reserved == 0);
+
+    const auto free = Records().of(qvntuner::TunerOccupancy{});
+    CHECK(free.has_device == 0);
+    CHECK(free.has_channel == 0);
+    CHECK(free.use == QVN_TUNER_FREE);
+}
+
+TEST_CASE("A lease and a carrier group of a scan keep what they were given", "[cabi][records][leases]")
+{
+    const qvntuner::RecordingLeaseInfo lease{"lease-7", 12, 3};
+    const auto record = Records().of(lease);
+    CHECK(record.struct_size == sizeof(qvn_lease_info));
+    CHECK(record.channel == 12);
+    CHECK(record.tuner == 3);
+    CHECK(record.id == lease.id.c_str());
+
+    const auto asked = Records().of(qvntuner::ScanBand{474'000'000, 0});
+    CHECK(asked.has_services == 1);
+    CHECK(asked.services == 0);
+    CHECK(asked.frequency_hz == 474'000'000);
+    const auto waiting = Records().of(qvntuner::ScanBand{482'000'000, std::nullopt});
+    CHECK(waiting.has_services == 0);
+    CHECK(waiting.services == 0);
+    CHECK(waiting.frequency_hz == 482'000'000);
 }
