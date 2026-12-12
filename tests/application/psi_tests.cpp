@@ -4,6 +4,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -72,6 +73,76 @@ TEST_CASE("A private stream is classed by the first descriptor the table names, 
     CHECK(classifier.of(0x06, overruns) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x06, {}) == StreamClassifier::unlisted);
     CHECK(classifier.of(0x04, teletext) == ComponentClass::audio);
+}
+
+TEST_CASE("Each stream type names the codec of its class from the same rows that class it, and a type that names none stays unrecognised", "[psi][classifier][codec]")
+{
+    using qvn::domain::AudioCodec;
+    using qvn::domain::VideoCodec;
+    const StreamClassifier classifier;
+    const std::array<std::pair<std::uint8_t, VideoCodec>, 10> pictures{{{0x01, VideoCodec::mpeg2}, {0x02, VideoCodec::mpeg2}, {0x10, VideoCodec::unrecognised},
+        {0x1B, VideoCodec::h264}, {0x20, VideoCodec::unrecognised}, {0x21, VideoCodec::unrecognised}, {0x24, VideoCodec::hevc}, {0x32, VideoCodec::unrecognised},
+        {0x33, VideoCodec::vvc}, {0x42, VideoCodec::unrecognised}}};
+    const std::array<std::pair<std::uint8_t, AudioCodec>, 10> sounds{{{0x03, AudioCodec::mpeg}, {0x04, AudioCodec::mpeg}, {0x0F, AudioCodec::aac}, {0x11, AudioCodec::aac},
+        {0x1C, AudioCodec::unrecognised}, {0x81, AudioCodec::ac3}, {0x82, AudioCodec::dts}, {0x85, AudioCodec::dts}, {0x86, AudioCodec::dts}, {0x87, AudioCodec::eac3}}};
+    for (const auto& [type, codec] : pictures) {
+        INFO(static_cast<int>(type));
+        CHECK(classifier.of(type, {}) == ComponentClass::video);
+        CHECK(classifier.video_codec_of(type) == codec);
+    }
+    for (const auto& [type, codec] : sounds) {
+        INFO(static_cast<int>(type));
+        CHECK(classifier.of(type, {}) == ComponentClass::audio);
+        CHECK(classifier.audio_codec_of(type, {}) == codec);
+    }
+}
+
+TEST_CASE("A codec is named only by a stream of its own class, whatever the type and the descriptors", "[psi][classifier][codec]")
+{
+    using qvn::domain::AudioCodec;
+    using qvn::domain::VideoCodec;
+    const StreamClassifier classifier;
+    const std::array<std::uint8_t, 16> every_tag{0x46, 0x00, 0x56, 0x00, 0x59, 0x00, 0x6A, 0x00, 0x7A, 0x00, 0x7B, 0x00, 0x7C, 0x00, 0x05, 0x00};
+    for (unsigned type = 0; type < 256; ++type) {
+        const auto byte = static_cast<std::uint8_t>(type);
+        INFO(type);
+        if (classifier.of(byte, {}) != ComponentClass::video) { CHECK(classifier.video_codec_of(byte) == VideoCodec::unrecognised); }
+        if (classifier.of(byte, every_tag) != ComponentClass::audio) { CHECK(classifier.audio_codec_of(byte, every_tag) == AudioCodec::unrecognised); }
+        if (byte != 0x06) { CHECK(classifier.audio_codec_of(byte, every_tag) == classifier.audio_codec_of(byte, {})); }
+    }
+}
+
+TEST_CASE("A private stream is coded by the first descriptor the table lists, which is the one that classes it, and damage names no codec", "[psi][classifier][codec]")
+{
+    using qvn::domain::AudioCodec;
+    const StreamClassifier classifier;
+    const std::array<std::uint8_t, 2> ac3{0x6A, 0x00};
+    const std::array<std::uint8_t, 2> eac3{0x7A, 0x00};
+    const std::array<std::uint8_t, 2> dts{0x7B, 0x00};
+    const std::array<std::uint8_t, 2> aac{0x7C, 0x00};
+    const std::array<std::uint8_t, 8> language_then_ac3{0x0A, 0x04, 'i', 't', 'a', 0x00, 0x6A, 0x00};
+    const std::array<std::uint8_t, 4> ac3_then_eac3{0x6A, 0x00, 0x7A, 0x00};
+    const std::array<std::uint8_t, 4> teletext_then_dts{0x56, 0x00, 0x7B, 0x00};
+    const std::array<std::uint8_t, 6> unknown_tag{0x05, 0x04, 'C', 'U', 'E', 'I'};
+    const std::array<std::uint8_t, 4> teletext{0x56, 0x02, 0x00, 0x00};
+    const std::array<std::uint8_t, 3> overruns{0x6A, 0x09, 0x00};
+    const std::array<std::uint8_t, 3> cut{0x00, 0x00, 0x7A};
+
+    CHECK(classifier.audio_codec_of(0x06, ac3) == AudioCodec::ac3);
+    CHECK(classifier.audio_codec_of(0x06, eac3) == AudioCodec::eac3);
+    CHECK(classifier.audio_codec_of(0x06, dts) == AudioCodec::dts);
+    CHECK(classifier.audio_codec_of(0x06, aac) == AudioCodec::aac);
+    CHECK(classifier.audio_codec_of(0x06, language_then_ac3) == AudioCodec::ac3);
+    CHECK(classifier.audio_codec_of(0x06, ac3_then_eac3) == AudioCodec::ac3);
+    CHECK(classifier.of(0x06, teletext_then_dts) == ComponentClass::teletext);
+    CHECK(classifier.audio_codec_of(0x06, teletext_then_dts) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x06, unknown_tag) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x06, teletext) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x06, overruns) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x06, cut) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x06, {}) == AudioCodec::unrecognised);
+    CHECK(classifier.audio_codec_of(0x04, ac3) == AudioCodec::mpeg);
+    CHECK(classifier.audio_codec_of(0x1C, ac3) == AudioCodec::unrecognised);
 }
 
 namespace {

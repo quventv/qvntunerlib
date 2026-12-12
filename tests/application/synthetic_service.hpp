@@ -44,6 +44,8 @@ struct Source {
     std::vector<Entry> components;
     // Stream types that replace those the kinds give, by pid.
     std::map<std::uint16_t, std::uint8_t> stream_types{};
+    // Descriptors appended to those the kinds give, by pid.
+    std::map<std::uint16_t, std::vector<std::uint8_t>> extra_descriptors{};
 };
 
 inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
@@ -100,7 +102,10 @@ inline std::vector<std::uint8_t> stream_of(const Source& source, Build build = {
     std::vector<std::uint8_t> section{0x02, 0, 0, 0, 1, static_cast<std::uint8_t>(0xC0 | (build.version << 1) | (build.current_next ? 1 : 0)), 0, 0, static_cast<std::uint8_t>(0xE0 | (source.clock >> 8)),
         static_cast<std::uint8_t>(source.clock), 0xF0, 0};
     for (const auto& entry : source.components) {
-        const auto descriptors = descriptors_of(entry);
+        auto descriptors = descriptors_of(entry);
+        if (const auto extra = source.extra_descriptors.find(entry.pid); extra != source.extra_descriptors.end()) {
+            descriptors.insert(descriptors.end(), extra->second.begin(), extra->second.end());
+        }
         section.insert(section.end(), {stream_type_of(source, entry), static_cast<std::uint8_t>(0xE0 | (entry.pid >> 8)), static_cast<std::uint8_t>(entry.pid),
             static_cast<std::uint8_t>(0xF0 | (descriptors.size() >> 8)), static_cast<std::uint8_t>(descriptors.size())});
         section.insert(section.end(), descriptors.begin(), descriptors.end());
