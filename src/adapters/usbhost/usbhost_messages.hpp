@@ -233,5 +233,6 @@ inline std::optional<BridgeDescription> described(const Json& message)
         return std::nullopt;
     }
     return BridgeDescription{name->get<std::string>(), systems_of(*systems), capabilities_of(message)};
+}
 
 } // namespace qvn::adapters::usbhost
