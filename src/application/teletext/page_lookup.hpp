@@ -27,7 +27,8 @@ public:
     /// @param wanted The page; the sub-code counts for `TeletextPageMatch::exact` only.
     /// @param match Which transmission is asked for.
     /// @param wait How long to wait; zero looks once.
-    /// @param patience The longest one wait for a change lasts, so that a wait that has been given up is noticed.
+    /// @param patience The longest one wait for a change lasts, so that a wait that has been given up is noticed; zero or less sets no
+    /// limit short of `wait`.
     /// @return The page, or nothing when none arrived in time.
     [[nodiscard]] std::optional<TeletextPage> find(const TeletextPageCache& cache, const TeletextPageKey& wanted, TeletextPageMatch match,
         std::chrono::milliseconds wait, std::chrono::milliseconds patience) const;

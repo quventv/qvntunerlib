@@ -250,6 +250,26 @@ TEST_CASE("A page number that cannot be one is unknown without opening the chann
     CHECK(rig.streams.opens == 0);
 }
 
+TEST_CASE("A sub-code past the last is unknown at once, with no channel opened and no wait, and the last one is looked for", "[delivery][teletext][routes]")
+{
+    Rig rig;
+    Served served(rig.routes);
+
+    for (const char* subcode : {"3f80", "4000", "8000", "ffff", "FFFF"}) {
+        INFO("sub-code " << subcode);
+        const auto answer = served.get(std::string("/api/v1/channels/7/teletext/110/") + subcode + "?wait=10000");
+        REQUIRE(answer);
+        CHECK(answer->status == 404);
+        CHECK(answer->body == R"({"code":"teletext.page_unknown"})");
+        CHECK(rig.streams.opens == 0);
+    }
+
+    const auto last = served.get("/api/v1/channels/7/teletext/110/3f7f");
+    REQUIRE(last);
+    CHECK(last->status == 404);
+    CHECK(rig.streams.opens == 1);
+}
+
 TEST_CASE("A path that is no teletext route is not served and opens nothing", "[delivery][teletext][routes]")
 {
     Rig rig;

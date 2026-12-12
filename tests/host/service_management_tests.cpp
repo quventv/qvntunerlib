@@ -68,6 +68,36 @@ TEST_CASE("Service unit text is literal, manager paths are quoted, and system id
     CHECK_FALSE(ServiceDefinition::make(executable, root / "config*.ini").has_value());
 }
 
+#if defined(__linux__)
+namespace {
+
+/// @brief Takes a variable out of the environment of the process and puts it back when it goes out of scope, however the scope ends.
+class HiddenVariable final {
+public:
+    /// @brief Hides a variable.
+    /// @param name The name, which must outlive the object.
+    explicit HiddenVariable(const char* name) : name_(name)
+    {
+        if (const char* value = std::getenv(name)) { previous_ = value; }
+        REQUIRE(unsetenv(name) == 0);
+    }
+
+    HiddenVariable(const HiddenVariable&) = delete;
+    HiddenVariable& operator=(const HiddenVariable&) = delete;
+
+    ~HiddenVariable()
+    {
+        if (previous_) { static_cast<void>(setenv(name_, previous_->c_str(), 1)); }
+    }
+
+private:
+    const char* name_;
+    std::optional<std::string> previous_;
+};
+
+} // namespace
+#endif
+
 TEST_CASE("A service cannot run outside its manager", "[host][services]")
 {
 #ifdef _WIN32
@@ -78,13 +108,10 @@ TEST_CASE("A service cannot run outside its manager", "[host][services]")
     CHECK_FALSE(called);
     CHECK_THAT(outcome.error(), ContainsSubstring("SCM dispatcher"));
 #elif defined(__linux__)
-    const char* value = std::getenv("NOTIFY_SOCKET");
-    const auto previous = value ? std::optional<std::string>(value) : std::nullopt;
-    REQUIRE(unsetenv("NOTIFY_SOCKET") == 0);
+    const HiddenVariable notify_socket("NOTIFY_SOCKET");
     const std::atomic_bool stop = false;
     bool called = false;
     const auto outcome = qvn::host::PlatformService().run(stop, [&](qvn::application::HostLifecycle&) { called = true; return 0; });
-    if (previous) { REQUIRE(setenv("NOTIFY_SOCKET", previous->c_str(), 1) == 0); }
     CHECK_FALSE(outcome.has_value());
     CHECK_FALSE(called);
     CHECK_THAT(outcome.error(), ContainsSubstring("notification socket"));

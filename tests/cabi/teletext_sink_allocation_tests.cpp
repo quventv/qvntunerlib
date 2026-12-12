@@ -1,6 +1,5 @@
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <new>
 #include <string>
@@ -18,11 +17,17 @@ namespace {
 enum class Allocation { normal, poisoned, refused };
 
 thread_local Allocation allocation = Allocation::normal;
+/// @brief The arrays of this thread asked for without throwing since the scope began.
+thread_local std::size_t asked = 0;
 
 /// @brief Sets how the arrays of this thread are allocated for the scope.
 class Allocating final {
 public:
-    explicit Allocating(Allocation next) noexcept { allocation = next; }
+    explicit Allocating(Allocation next) noexcept
+    {
+        allocation = next;
+        asked = 0;
+    }
     ~Allocating() { allocation = Allocation::normal; }
     Allocating(const Allocating&) = delete;
     Allocating& operator=(const Allocating&) = delete;
@@ -66,13 +71,20 @@ public:
 
 } // namespace
 
-// The sink asks for this form of allocation.
+/// @brief Stands in for the allocation the sink asks for, with the plain `new[]` that the `delete[]` of the sink pairs with.
+/// @param size The bytes.
+/// @return The memory, or null when the case refuses it.
 void* operator new[](std::size_t size, const std::nothrow_t&) noexcept
 {
+    ++asked;
     if (allocation == Allocation::refused) { return nullptr; }
-    void* const memory = std::malloc(size == 0 ? 1 : size);
-    if (memory != nullptr && allocation == Allocation::poisoned) { std::memset(memory, 0xAB, size); }
-    return memory;
+    try {
+        void* const memory = ::operator new[](size);
+        if (allocation == Allocation::poisoned) { std::memset(memory, 0xAB, size); }
+        return memory;
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 TEST_CASE("The lines of a cue end in a null pointer whatever the memory held before", "[cabi][teletext][isolated]")
@@ -85,6 +97,8 @@ TEST_CASE("The lines of a cue end in a null pointer whatever the memory held bef
         sink.deliver({2, qvntuner::TeletextCueShown{90'000, 45'000, {}}});
     }
 
+    // Both cues asked for their lines.
+    CHECK(asked == 2);
     REQUIRE(heard.events.size() == 2);
     CHECK(heard.events[0].line_count == 3);
     CHECK(heard.events[0].terminated);
@@ -104,6 +118,7 @@ TEST_CASE("A cue whose lines cannot be allocated is told as one missed and warne
         sink.deliver({6, qvntuner::TeletextMissed{3}});
         sink.deliver({7, qvntuner::TeletextEnded{qvntuner::TeletextEndReason::stopped}});
     }
+    CHECK(asked == 1);
     sink.deliver({8, qvntuner::TeletextCueShown{90'000, 45'000, {"Una riga"}}});
 
     REQUIRE(heard.events.size() == 4);
@@ -130,6 +145,7 @@ TEST_CASE("A cue that cannot be allocated is told as one missed even when the ca
         sink.deliver({9, qvntuner::TeletextCueShown{0, 0, {"Una riga"}}});
     }
 
+    CHECK(asked == 1);
     REQUIRE(heard.events.size() == 1);
     CHECK(heard.events.front().kind == QVN_TELETEXT_EVENT_MISSED);
     CHECK(heard.events.front().missed == 1);

@@ -283,7 +283,8 @@ public:
     /// @param address The page.
     /// @param subcode The sub-code, or nothing for the latest transmission of any sub-code of the page.
     /// @param wait How long to wait for the page when the channel has not sent it; longer than ten seconds is ten seconds.
-    /// @return The page, `Error::teletext_page_unknown` when none arrived within the wait, or the errors of `teletext_pages`.
+    /// @return The page, `Error::teletext_page_unknown` when none arrived within the wait or the sub-code is past 0x3F7F,
+    /// or the errors of `teletext_pages`.
     [[nodiscard]] std::expected<TeletextPage, Error> teletext_page(std::uint32_t channel, TeletextAddress address,
         std::optional<std::uint16_t> subcode = std::nullopt, std::chrono::milliseconds wait = std::chrono::milliseconds{0});
 

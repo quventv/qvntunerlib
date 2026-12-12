@@ -158,6 +158,9 @@ TEST_CASE("The teletext of a channel the line-up does not hold is refused by eve
     REQUIRE(last.has_value());
     CHECK(rig.session->teletext_pages(99).error() == Error::unknown_channel);
     CHECK(rig.session->teletext_page(99, *first).error() == Error::unknown_channel);
+    // A sub-code past the last is no page anywhere.
+    CHECK(rig.session->teletext_page(99, *first, std::uint16_t{0x3F80}).error() == Error::teletext_page_unknown);
+    CHECK(rig.session->teletext_page(99, *first, std::uint16_t{0x3F7F}).error() == Error::unknown_channel);
     const auto sink = std::make_shared<QuietTeletext>();
     CHECK(rig.session->teletext_subscribe(99, TeletextPageChanges{}, sink).error() == Error::unknown_channel);
     CHECK(rig.session->teletext_subscribe(5, TeletextPageChanges{}, nullptr).error() == Error::invalid_option);

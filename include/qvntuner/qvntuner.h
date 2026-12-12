@@ -1813,11 +1813,11 @@ QVN_API void qvn_teletext_index_destroy(qvn_teletext_index* index);
 /// @param channel The number the line-up gives the channel.
 /// @param address The address of the page, as `qvn_teletext_entry::address` gives it, from 0x100 to 0x8FF.
 /// @param has_subcode Nonzero when `subcode` names the sub-code to get; zero for the latest transmission of any sub-code.
-/// @param subcode The sub-code, from 0x0000 to 0x3F7F, read only when `has_subcode` is nonzero.
+/// @param subcode The sub-code, from 0x0000 to 0x3F7F, read only when `has_subcode` is nonzero; a larger value names no page.
 /// @param wait_ms How long to wait for the page when the channel has not sent it; more than `QVN_TELETEXT_LONGEST_WAIT_MS` is cut to it.
 /// @param out Receives the snapshot, or null on failure.
-/// @return `QVN_STATUS_OK`, `QVN_STATUS_TELETEXT_PAGE_UNKNOWN` when none arrived within the wait, `QVN_STATUS_INVALID_ARGUMENT` for an
-/// address or a sub-code out of range, or the statuses of `qvn_session_teletext_index`.
+/// @return `QVN_STATUS_OK`, `QVN_STATUS_TELETEXT_PAGE_UNKNOWN` when none arrived within the wait or the sub-code is past 0x3F7F,
+/// `QVN_STATUS_INVALID_ARGUMENT` for an address out of range, or the statuses of `qvn_session_teletext_index`.
 [[nodiscard]] QVN_API qvn_status qvn_session_teletext_page(qvn_session* session, uint32_t channel, uint32_t address, uint32_t has_subcode, uint32_t subcode, uint32_t wait_ms, qvn_teletext_page** out);
 
 /// @brief Gets the header of a page.
