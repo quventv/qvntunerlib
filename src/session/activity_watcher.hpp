@@ -61,7 +61,7 @@ public:
     /// @details For diagnostics and tests; it only grows, and it is stale as soon as it is returned. A reading is counted once the
     /// watcher holds its lock again, so a wake made after the count is seen is never lost.
     /// @return The readings made since the watcher started.
-    [[nodiscard]] std::size_t readings() const noexcept { return readings_.load(); }
+    [[nodiscard]] std::size_t readings() const noexcept { return readings_.load(std::memory_order_relaxed); }
 
 private:
     void run(const std::stop_token& stop);

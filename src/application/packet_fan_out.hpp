@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -72,7 +71,8 @@ public:
 
         std::mutex mutex_;
         std::condition_variable arrived_;
-        std::atomic<unsigned> waiting_{0};
+        // Reads blocked in a wait, guarded by `mutex_`.
+        unsigned waiting_ = 0;
         std::vector<std::uint8_t> pending_;
         bool cut_off_ = false;
         bool ended_ = false;

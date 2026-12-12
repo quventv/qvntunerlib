@@ -61,7 +61,7 @@ void ActivityWatcher::run(const std::stop_token& stop)
             diagnostics_->warning("activity.reading", "A reading of the session for the events failed: {}.", application::HandledException().text());
         }
         lock.lock();
-        ++readings_;
+        readings_.fetch_add(1, std::memory_order_relaxed);
         static_cast<void>(wake_.wait_for(lock, stop, timing_.period, [this] { return woken_; }));
     }
 }
