@@ -35,6 +35,26 @@ function(qvn_tsduck_bridge_files result)
     set(${result} "${files}" PARENT_SCOPE)
 endfunction()
 
+# Copies files next to a target through one target for each folder and kind of file, and runs the copies of a folder one
+# after another: two targets of a folder that copy the same file at once fail on Windows.
+function(qvn_stage_beside target kind)
+    string(SHA1 folder "${CMAKE_CURRENT_BINARY_DIR}")
+    string(SUBSTRING "${folder}" 0 10 folder)
+    set(runtime_target "qvn_${kind}_runtime_${folder}")
+    if(NOT TARGET ${runtime_target})
+        add_custom_target(${runtime_target}
+            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ARGN} $<TARGET_FILE_DIR:${target}> VERBATIM)
+        get_property(earlier DIRECTORY PROPERTY QVN_STAGE_TARGET)
+        if(earlier)
+            add_dependencies(${runtime_target} ${earlier})
+        endif()
+        set_property(DIRECTORY PROPERTY QVN_STAGE_TARGET ${runtime_target})
+    endif()
+    add_dependencies(${target} ${runtime_target})
+    set(qvn_staged ${runtime_target} PARENT_SCOPE)
+endfunction()
+
 # Stages the replaceable decoder beside a host or a native interface test.
 function(qvn_stage_tsduck_runtime target)
     if(NOT WIN32 AND NOT APPLE)
@@ -44,14 +64,10 @@ function(qvn_stage_tsduck_runtime target)
     if(NOT files)
         return()
     endif()
-    set(runtime_target "${target}_tsduck_runtime")
-    add_custom_target(${runtime_target}
-        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${files} $<TARGET_FILE_DIR:${target}> VERBATIM)
+    qvn_stage_beside(${target} tsduck ${files})
     if(TARGET qvn_tsduck_bridge)
-        add_dependencies(${runtime_target} qvn_tsduck_bridge)
+        add_dependencies(${qvn_staged} qvn_tsduck_bridge)
     endif()
-    add_dependencies(${target} ${runtime_target})
 endfunction()
 
 # Stages and verifies all non-system imports of each MinGW executable.
@@ -80,11 +96,7 @@ endfunction()
 # Stages the C API DLL before any executable or test discovery runs.
 function(qvn_stage_sentry_runtime target)
     if(WIN32 AND QVN_SENTRY)
-        set(runtime_target "${target}_sentry_runtime")
-        add_custom_target(${runtime_target}
-            COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:sentry::sentry> $<TARGET_FILE_DIR:${target}> VERBATIM)
-        add_dependencies(${target} ${runtime_target})
+        qvn_stage_beside(${target} sentry $<TARGET_FILE:sentry::sentry>)
     endif()
 endfunction()
 
@@ -103,9 +115,5 @@ function(qvn_stage_satip_runtime target)
     if(NOT runtime)
         return()
     endif()
-    set(runtime_target "${target}_satip_runtime")
-    add_custom_target(${runtime_target}
-        COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:${target}>
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${runtime} $<TARGET_FILE_DIR:${target}> VERBATIM)
-    add_dependencies(${target} ${runtime_target})
+    qvn_stage_beside(${target} satip ${runtime})
 endfunction()
