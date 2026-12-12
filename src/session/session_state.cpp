@@ -87,7 +87,7 @@ std::expected<void, Error> Session::State::start_chosen_carriers(const ChosenCar
         for (const auto& carrier : chosen.carriers()) { texts.push_back(carrier.text()); }
         auto plan = qvn::application::ExplicitCarrierPlan::choose(texts);
         if (!plan) {
-            diagnostics->warning("session.chosen_carriers_refused", "A request of {} chosen carriers was refused.", texts.size());
+            diagnostics->debug("session.chosen_carriers_refused", "A request of {} chosen carriers was refused.", texts.size());
             return std::unexpected(Error::invalid_carrier);
         }
         diagnostics->info("session.chosen_carriers", "A scan of {} chosen carriers was accepted.", texts.size());

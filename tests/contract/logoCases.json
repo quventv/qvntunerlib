@@ -23,7 +23,7 @@
     "without": "\"logo\":null"
   },
   "put": {"name": "an accepted image", "body": "{\"version\":\"0123456789abcdef0123456789abcdef\",\"contentType\":\"image/png\",\"size\":67}"},
-  "headers": {"contentType": "image/png", "etag": "\"0123456789abcdef0123456789abcdef\"", "cacheControl": "max-age=86400", "nosniff": "X-Content-Type-Options: nosniff", "ifNoneMatch": 304},
+  "headers": {"contentType": "image/png", "etag": "\"0123456789abcdef0123456789abcdef\"", "cacheControl": "no-cache", "nosniff": "X-Content-Type-Options: nosniff", "ifNoneMatch": 304},
   "routes": {
     "refused": [
       {"name": "no token configured", "method": "PUT", "status": 403, "code": "logo.disabled"},

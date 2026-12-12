@@ -5,6 +5,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [Unreleased]
 
 ### Fixed
+- Answer a read of the logo of a channel with `Cache-Control: no-cache` in place of `max-age=86400`: the address is the same for every version of the image, so a browser or a proxy kept the old one for a day after a replacement or a removal; the entity tag now decides at each use, and a read that holds the old tag gets the new image.
+- Write at debug level, no longer at info or warning, the refusal of a logo and the refusal of chosen carriers that the input of a caller caused, so a client that sends a wrong image does not fill the log of the host.
 - Refuse a window of the guide whose ends lie at the limits of the 64-bit range as `guide.invalid_window`: the length of the window was a signed subtraction that overflowed for a pair such as the lowest and the highest instant, through `Session::guide_window` and `qvn_session_guide_window`.
 - Open a channel by the identity of its service from one reading of the line-up: a scan that renumbered the line-up between the search of the service and the opening of its number made `Session::open_channel(const ChannelIdentity&)` and `qvn_session_open_channel_by_identity` open another service.
 

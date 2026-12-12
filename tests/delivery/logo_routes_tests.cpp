@@ -18,6 +18,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "loopback_http_peer.hpp"
 #include "delivery/service_routes.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "resettable_logos.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
@@ -36,11 +37,12 @@ std::string png(std::size_t size = 40) { return qvn::testing::logo_text(qvn::tes
 std::string jpeg(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::jpeg, size, 'y'); }
 
 struct Served {
-    explicit Served(std::string token = secret, std::chrono::milliseconds read_bound = 2000ms)
-        : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::make_shared<application::SilentDiagnostics>(),
+    explicit Served(std::string token = secret, std::chrono::milliseconds read_bound = 2000ms,
+        std::shared_ptr<application::Diagnostics> written = std::make_shared<application::SilentDiagnostics>())
+        : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, written,
               delivery::NativeApiFrontend::default_signal_pace, {},
-              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::ServiceRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>()),
-                  std::make_shared<delivery::LogoRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>())})
+              delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::ServiceRoutes>(lineup, logos, written),
+                  std::make_shared<delivery::LogoRoutes>(lineup, logos, written)})
     {
         api.set_times(delivery::FrontendTimes{read_bound, 10000ms, 2000ms});
         reset();
@@ -110,8 +112,57 @@ TEST_CASE("A logo is set with the token and served to anyone with its validators
     CHECK(get->body == image);
     CHECK(get->get_header_value("Content-Type") == "image/png");
     CHECK(get->get_header_value("ETag") == "\"" + version + "\"");
-    CHECK(get->get_header_value("Cache-Control") == "max-age=86400");
+    CHECK(get->get_header_value("Cache-Control") == "no-cache");
     CHECK(get->get_header_value("X-Content-Type-Options") == "nosniff");
+}
+
+TEST_CASE("A cache asks again at every use, and a new image changes the tag, so the old tag no longer gives 304", "[delivery][logo]")
+{
+    auto& served = fresh();
+    auto client = served.client();
+    const auto first = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(80), "image/png")->body).at("version").get<std::string>();
+    const auto read = client.Get(logo_path);
+    REQUIRE(read);
+    CHECK(read->get_header_value("Cache-Control") == "no-cache");
+    const auto unchanged = client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"" + first + "\""}});
+    REQUIRE(unchanged);
+    CHECK(unchanged->status == 304);
+    CHECK(unchanged->get_header_value("Cache-Control") == "no-cache");
+
+    const auto replaced = client.Put(logo_path, Served::authorized(), jpeg(90), "image/jpeg");
+    REQUIRE(replaced);
+    const auto second = nlohmann::json::parse(replaced->body).at("version").get<std::string>();
+    REQUIRE(second != first);
+    const auto stale = client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"" + first + "\""}});
+    REQUIRE(stale);
+    CHECK(stale->status == 200);
+    CHECK(stale->get_header_value("ETag") == "\"" + second + "\"");
+    CHECK(stale->get_header_value("Content-Type") == "image/jpeg");
+    CHECK(stale->body == jpeg(90));
+    const auto current = client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"" + second + "\""}});
+    REQUIRE(current);
+    CHECK(current->status == 304);
+
+    REQUIRE(client.Delete(logo_path, Served::authorized())->status == 204);
+    const auto gone = client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"" + second + "\""}});
+    REQUIRE(gone);
+    CHECK(gone->status == 404);
+}
+
+TEST_CASE("A logo the archive refuses is a line at debug level and never above it", "[delivery][logo][logging]")
+{
+    const auto written = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    Served served(secret, 2000ms, written);
+    auto client = served.client();
+
+    CHECK(client.Put(logo_path, Served::authorized(), "<svg/>", "image/png")->status == 415);
+    CHECK(client.Put(logo_path, Served::authorized(), "", "image/png")->status == 413);
+
+    using application::DiagnosticLevel;
+    CHECK(written->count(DiagnosticLevel::debug, "logo.refused") == 2);
+    CHECK(written->count(DiagnosticLevel::info, "logo.refused") == 0);
+    CHECK(written->count(DiagnosticLevel::warning) == 0);
+    CHECK(written->count(DiagnosticLevel::error) == 0);
 }
 
 TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in any of its forms", "[delivery][logo]")
@@ -353,7 +404,8 @@ std::string raw_exchange(std::uint16_t port, const std::string& head, const std:
 
 TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
 {
-    auto& served = fresh();
+    // Its own server, so no other case shares its workers.
+    Served served;
     // Headers decide; a body left unread would reset.
     const std::string no_body;
     const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
@@ -370,7 +422,7 @@ TEST_CASE("A body with no declared length is refused with 411 on every route, th
 
 TEST_CASE("A coding and a length together are refused by the library with 400, before any route is reached", "[delivery][logo][framing]")
 {
-    auto& served = fresh();
+    Served served;
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nTransfer-Encoding: chunked\r\nContent-Length: 5";
 
     const auto answer = raw_exchange(served.port, head, "");
@@ -403,7 +455,7 @@ TEST_CASE("The next case that writes the same logo finds none there either", "[d
 }
 TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
 {
-    auto& served = fresh();
+    Served served;
     const auto image = png(40);
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 10";
 

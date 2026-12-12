@@ -1007,6 +1007,22 @@ TEST_CASE("A logo the archive cannot keep is refused with the error that names w
     CHECK(session.channel_logo(identity)->bytes.size() == qvntuner::max_logo_bytes);
 }
 
+TEST_CASE("A logo the caller sends and the archive refuses is a line at debug level and never above it", "[session][facade][logo][logging]")
+{
+    using qvn::application::DiagnosticLevel;
+    const auto state = new_state();
+    auto session = make_session(state);
+    const qvntuner::ChannelIdentity identity{1, 2, 3};
+
+    CHECK(session.set_channel_logo(identity, std::vector<std::uint8_t>{0x3C, 0x73, 0x76, 0x67}).error() == Error::logo_unsupported);
+    CHECK(session.set_channel_logo(identity, {}).error() == Error::logo_too_large);
+
+    CHECK(state->diagnostics->count(DiagnosticLevel::debug, "session.logo_refused") == 2);
+    CHECK(state->diagnostics->count(DiagnosticLevel::info, "session.logo_refused") == 0);
+    CHECK(state->diagnostics->count(DiagnosticLevel::warning) == 0);
+    CHECK(state->diagnostics->count(DiagnosticLevel::error) == 0);
+}
+
 TEST_CASE("A session whose archive holds the most logos refuses another service and replaces one it holds", "[session][facade][logo]")
 {
     auto session = make_session(new_state());
