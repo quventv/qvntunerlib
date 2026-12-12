@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <utility>
 #include <vector>
@@ -26,13 +27,17 @@ public:
     static constexpr std::chrono::seconds longest{std::chrono::days{14}};
 
     /// @brief Makes a window.
+    /// @details Any two instants the type holds are checked, `INT64_MIN` and `INT64_MAX` included: the length is the unsigned distance of
+    /// the two, which a pair that passed the order test cannot overflow.
     /// @param from The start, in universal time.
     /// @param to The end.
     /// @return The window, or why the two instants make none.
     [[nodiscard]] static constexpr std::expected<GuideWindow, GuideWindowError> make(std::chrono::sys_seconds from, std::chrono::sys_seconds to) noexcept
     {
         if (to <= from) { return std::unexpected(GuideWindowError::reversed); }
-        if (to - from > longest) { return std::unexpected(GuideWindowError::too_long); }
+        // Unsigned subtraction cannot overflow once to exceeds from.
+        const auto length = static_cast<std::uint64_t>(to.time_since_epoch().count()) - static_cast<std::uint64_t>(from.time_since_epoch().count());
+        if (length > static_cast<std::uint64_t>(longest.count())) { return std::unexpected(GuideWindowError::too_long); }
         return GuideWindow(from, to);
     }
 

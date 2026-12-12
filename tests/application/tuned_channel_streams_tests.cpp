@@ -909,3 +909,72 @@ TEST_CASE("A tuner that fails to start fails the viewer that asked and lets the 
     REQUIRE(retried.has_value());
     CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
 }
+
+TEST_CASE("A service is opened by its identity from one reading of the line-up", "[application][channels][identity]")
+{
+    Rig rig;
+    const qvn::domain::ServiceIdentity third{1, 1, ServiceId(3)};
+
+    const auto opened = rig.streams.open_identified(third, ComponentPicks{});
+
+    REQUIRE(opened.has_value());
+    CHECK(opened->channel.numbered.number == 3);
+    CHECK(opened->channel.numbered.service.service.value() == 3);
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{682'000'000});
+    rig.publish({1, 3, 2, 3});
+    CHECK(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3, 3});
+}
+
+TEST_CASE("A line-up renumbered while the tuner locks cannot make an identity open another service", "[application][channels][identity]")
+{
+    Rig rig;
+    rig.tuners.gate = [&rig] { rig.lineup.replace({channel(1, 3, rig.second), channel(2, 1, rig.first), channel(3, 2, rig.first)}); };
+
+    const auto opened = rig.streams.open_identified({1, 1, ServiceId(3)}, ComponentPicks{});
+
+    REQUIRE(opened.has_value());
+    REQUIRE(rig.lineup.channel(3).has_value());
+    CHECK(rig.lineup.channel(3)->numbered.service.service.value() == 2);
+    CHECK(opened->channel.numbered.number == 3);
+    CHECK(opened->channel.numbered.service.service.value() == 3);
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{682'000'000});
+    rig.publish({2, 3, 1});
+    CHECK(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3});
+}
+
+TEST_CASE("An identity the line-up lacks opens nothing and holds no tuner, and the lowest number opens when a service is numbered twice", "[application][channels][identity]")
+{
+    Rig rig;
+    const auto absent = rig.streams.open_identified({1, 1, ServiceId(9)}, ComponentPicks{});
+    REQUIRE_FALSE(absent.has_value());
+    CHECK(absent.error() == ChannelOpenError::unknown_channel);
+    CHECK(rig.streams.open_identified({2, 1, ServiceId(1)}, ComponentPicks{}).error() == ChannelOpenError::unknown_channel);
+    CHECK(rig.streams.open_identified({1, 2, ServiceId(1)}, ComponentPicks{}).error() == ChannelOpenError::unknown_channel);
+    CHECK_FALSE(rig.sharing.locked_to(0).has_value());
+    CHECK(rig.tuners.started.empty());
+
+    rig.lineup.replace({channel(7, 2, rig.second), channel(5, 2, rig.first), channel(9, 2, rig.second)});
+    const auto twice = rig.streams.open_identified({1, 1, ServiceId(2)}, ComponentPicks{});
+    REQUIRE(twice.has_value());
+    CHECK(twice->channel.numbered.number == 5);
+    CHECK(rig.tuners.started == std::vector<std::uint64_t>{546'000'000});
+}
+
+TEST_CASE("An identity opened while another thread renumbers the line-up always opens the service it names", "[application][channels][identity]")
+{
+    Rig rig;
+    const std::vector<Channel> straight{channel(1, 1, rig.first), channel(2, 2, rig.first), channel(3, 3, rig.second)};
+    const std::vector<Channel> shifted{channel(1, 3, rig.second), channel(2, 1, rig.first), channel(3, 2, rig.first)};
+    std::jthread renumbering([&](const std::stop_token& stop) {
+        for (bool flip = false; !stop.stop_requested(); flip = !flip) { rig.lineup.replace(flip ? shifted : straight); }
+    });
+
+    for (int round = 0; round < 300; ++round) {
+        auto opened = rig.streams.open_identified({1, 1, ServiceId(3)}, ComponentPicks{});
+        REQUIRE(opened.has_value());
+        REQUIRE(opened->channel.numbered.service.service.value() == 3);
+        REQUIRE(opened->channel.carrier == rig.second);
+        rig.publish({1, 3, 2});
+        REQUIRE(opened->stream->read(0ms).value() == std::vector<std::uint8_t>{3});
+    }
+}

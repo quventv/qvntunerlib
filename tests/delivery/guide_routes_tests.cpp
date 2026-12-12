@@ -261,4 +261,8 @@ TEST_CASE("The guide window lists the events of one channel that overlap it, in 
     const auto [status, body] = answer("channel=2&from=1700000000&to=1700000600");
     CHECK(status == 200);
     CHECK(body == "[]");
+    // The last instants of the type make a window.
+    const auto [last_status, last_body] = answer("channel=2&from=9223372036854775806&to=9223372036854775807");
+    CHECK(last_status == 200);
+    CHECK(last_body == "[]");
 }

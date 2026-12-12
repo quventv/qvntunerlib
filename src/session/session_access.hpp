@@ -4,10 +4,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "application/carrier_plan.hpp"
 #include "application/channel_streams.hpp"
 #include "application/event_dispatcher.hpp"
+#include "application/lineup.hpp"
 #include "application/recording_leases.hpp"
 #include "qvntuner/error.hpp"
 #include "qvntuner/session.hpp"
@@ -48,6 +50,15 @@ public:
     /// @return The public stream, or the refusal as a public error.
     [[nodiscard]] std::expected<ChannelStream, Error> stream_of(const Session& session, std::uint32_t channel,
         std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const;
+
+    /// @brief Wraps a stream an internal role opened for a channel it read from the line-up itself.
+    /// @details The streams the line-up describes are those of that channel, not of the channel the number names later, which a scan may have changed.
+    /// @param session The session that opened it.
+    /// @param channel The channel as the opener read it.
+    /// @param opened The stream.
+    /// @return The public stream.
+    [[nodiscard]] ChannelStream stream_of(const Session& session, const qvn::application::Channel& channel,
+        std::unique_ptr<qvn::application::ChannelStream> opened) const;
 
     /// @brief Makes the public lease of a recording an internal role held, which gives the tuner back when it is released.
     /// @param session The session that holds the recording.
@@ -93,6 +104,8 @@ public:
     };
 
 private:
+    /// @brief Registers a stream with the session and gives it the components its channel lists.
+    [[nodiscard]] ChannelStream wrap(const Session& session, std::unique_ptr<qvn::application::ChannelStream> opened, std::vector<Stream> known) const;
     /// @brief Makes the state of a session once the plan is chosen and the dependencies are known to be whole.
     [[nodiscard]] std::expected<Session, Error> compose(qvn::session::SessionDependencies dependencies, const Options& options,
         std::shared_ptr<const qvn::application::CarrierPlan> plan) const;

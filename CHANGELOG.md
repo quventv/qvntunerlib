@@ -6,6 +6,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Wake the reader of the events of a session whenever a subscription is made, whoever made it: the stream of GET /events of a server subscribed to the bus directly and never woke it, so it answered with its greeting and keep-alives and no scan, line-up, device, guide or tuner event. The bus now tells one observer of every subscription it admits, which wakes the reader, and Session::subscribe no longer does it by itself.
+- Refuse a window of the guide whose ends lie at the limits of the 64-bit range as `guide.invalid_window`: the length of the window was a signed subtraction that overflowed for a pair such as the lowest and the highest instant, through `Session::guide_window` and `qvn_session_guide_window`.
+- Open a channel by the identity of its service from one reading of the line-up: a scan that renumbered the line-up between the search of the service and the opening of its number made `Session::open_channel(const ChannelIdentity&)` and `qvn_session_open_channel_by_identity` open another service.
+
+- Give `tools/measure-scan-window.ps1` the arguments of the host quoted, so that a device name or a data folder with spaces reaches it whole, hand the host the token in `QVNTUNER_TOKEN`, wait for the host to end before removing its data folder, and remove the temporary log after the report.
 
 ## [1.1.1] - 2026-12-12
 

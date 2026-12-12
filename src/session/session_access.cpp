@@ -68,11 +68,20 @@ std::expected<ChannelStream, Error> SessionAccess::stream_of(const Session& sess
     std::expected<std::unique_ptr<qvn::application::ChannelStream>, qvn::application::ChannelOpenError> opened) const
 {
     if (!opened) { return std::unexpected(qvn::session::ErrorMapping().of(opened.error())); }
+    const auto found = session.state_->lineup.channel(channel);
+    return found ? stream_of(session, *found, std::move(*opened)) : wrap(session, std::move(*opened), {});
+}
+
+ChannelStream SessionAccess::stream_of(const Session& session, const qvn::application::Channel& channel, std::unique_ptr<qvn::application::ChannelStream> opened) const
+{
     std::vector<Stream> known;
-    if (const auto found = session.state_->lineup.channel(channel)) {
-        if (auto details = qvn::session::ValueMapping().of(found->numbered.service.details); details.streams) { known = std::move(*details.streams); }
-    }
-    auto stream = std::make_shared<qvn::session::OpenStream>(std::move(*opened), session.state_->diagnostics);
+    if (auto details = qvn::session::ValueMapping().of(channel.numbered.service.details); details.streams) { known = std::move(*details.streams); }
+    return wrap(session, std::move(opened), std::move(known));
+}
+
+ChannelStream SessionAccess::wrap(const Session& session, std::unique_ptr<qvn::application::ChannelStream> opened, std::vector<Stream> known) const
+{
+    auto stream = std::make_shared<qvn::session::OpenStream>(std::move(opened), session.state_->diagnostics);
     session.state_->streaming.registry->add(stream);
     return ChannelStream(std::make_unique<ChannelStream::State>(std::move(stream), session.state_->streaming.registry, std::move(known)));
 }

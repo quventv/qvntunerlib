@@ -22,6 +22,7 @@
 #include "application/recording_leases.hpp"
 #include "application/recording_lease_ids.hpp"
 #include "application/stream_observer.hpp"
+#include "domain/service_identity.hpp"
 
 namespace qvn::application {
 
@@ -69,6 +70,21 @@ public:
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open(std::uint32_t number) override;
     /// @inheritdoc
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_selected(std::uint32_t number, const ComponentPicks& picks) override;
+    /// @brief A stream with the channel of the line-up it was opened for.
+    struct IdentifiedStream {
+        /// @brief The stream.
+        std::unique_ptr<ChannelStream> stream;
+        /// @brief The channel as the line-up held it when the service was looked for.
+        Channel channel;
+    };
+
+    /// @brief Opens the channel of a service for one viewer, looking the service up and opening what it found in one reading of the line-up.
+    /// @details A scan that renumbers the line-up after the lookup cannot make it open another service: the channel read is the channel opened.
+    /// @param identity The identity of the service; the channel with the lowest number is opened when several carry it.
+    /// @param picks What to keep.
+    /// @return The stream with its channel, `ChannelOpenError::unknown_channel` when the line-up holds no such service, or why it was not opened.
+    [[nodiscard]] std::expected<IdentifiedStream, ChannelOpenError> open_identified(const domain::ServiceIdentity& identity, const ComponentPicks& picks);
+
     /// @inheritdoc
     /// @details Takes a tuner from a guide refresh when none is free, and then waits at most `scan_release_wait` for it to close.
     [[nodiscard]] std::expected<MultiplexView, ChannelOpenError> open_multiplex(const domain::Multiplex& multiplex) override;
@@ -92,6 +108,7 @@ private:
     class Stream;
     using Recording = RecordingBook::Entry;
 
+    [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_found(const Channel& channel, const ComponentPicks& picks);
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);

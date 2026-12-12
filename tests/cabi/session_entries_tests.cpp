@@ -2,9 +2,12 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -454,6 +457,20 @@ TEST_CASE("The events of a window of the guide are a snapshot, and a window or a
     CHECK(qvn_session_guide_window(session.get(), 999, from, from + 60, &events) == QVN_STATUS_UNKNOWN_CHANNEL);
     CHECK(qvn_session_guide_window(session.get(), 3, from, from + 14 * 86400, &events) == QVN_STATUS_OK);
     qvn_guide_events_destroy(events);
+    constexpr int64_t lowest = (std::numeric_limits<int64_t>::min)();
+    constexpr int64_t highest = (std::numeric_limits<int64_t>::max)();
+    using Span = std::pair<int64_t, int64_t>;
+    for (const auto [begin, end] : {Span{lowest, highest}, Span{lowest + 1, highest}, Span{lowest, 0}, Span{-1, highest}, Span{0, highest}}) {
+        INFO("from " << begin << " to " << end);
+        events = reinterpret_cast<qvn_guide_events*>(1);
+        CHECK(qvn_session_guide_window(session.get(), 3, begin, end, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+        CHECK(events == nullptr);
+    }
+    CHECK(qvn_session_guide_window(session.get(), 3, highest, lowest, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    CHECK(qvn_session_guide_window(session.get(), 3, highest, highest, &events) == QVN_STATUS_INVALID_GUIDE_WINDOW);
+    REQUIRE(qvn_session_guide_window(session.get(), 3, highest - 1, highest, &events) == QVN_STATUS_OK);
+    CHECK(qvn_guide_events_count(events) == 0);
+    qvn_guide_events_destroy(events);
     CHECK(qvn_session_guide_window(nullptr, 3, from, from + 60, &events) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_session_guide_window(session.get(), 3, from, from + 60, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
 }
@@ -512,4 +529,78 @@ TEST_CASE("A logo is read while another thread replaces it, and a snapshot taken
     threads.clear();
 
     CHECK(torn == 0);
+}
+
+TEST_CASE("A channel is opened by its identity, also after a scan renumbered the line-up, and a refusal leaves no handle", "[cabi][session][identity][stream]")
+{
+    const auto state = new_state();
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->lockable = {546'000'000, 682'000'000};
+        state->services = {qvn::application::ScannedService{1, 1, qvn::domain::ServiceId(3), std::nullopt, "Rete"}};
+    }
+    const auto session = open_handle(state, three_channels());
+    const auto number_of = [&] {
+        qvn_channels* found = nullptr;
+        REQUIRE(qvn_session_find_channel(session.get(), 1, 1, 3, &found) == QVN_STATUS_OK);
+        qvn_channel channel{};
+        channel.struct_size = sizeof channel;
+        REQUIRE(qvn_channels_get(found, 0, &channel) == QVN_STATUS_OK);
+        qvn_channels_destroy(found);
+        return channel.number;
+    };
+    REQUIRE(number_of() == 40);
+
+    qvn_stream* stream = reinterpret_cast<qvn_stream*>(1);
+    REQUIRE(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, nullptr, &stream) == QVN_STATUS_OK);
+    REQUIRE(stream != nullptr);
+    qvn_stream_destroy(stream);
+
+    REQUIRE(qvn_session_start_scan(session.get(), "one") == QVN_STATUS_OK);
+    REQUIRE(within_two_seconds([&] {
+        qvn_scan_report* report = nullptr;
+        qvn_scan_status status{};
+        status.struct_size = sizeof status;
+        const bool ended = qvn_session_scan_status(session.get(), &report) == QVN_STATUS_OK && qvn_scan_report_status(report, &status) == QVN_STATUS_OK &&
+            status.outcome != QVN_SCAN_NONE;
+        qvn_scan_report_destroy(report);
+        return ended;
+    }));
+    CHECK(number_of() != 40);
+    CHECK(qvn_session_open_channel(session.get(), 40, &stream) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(stream == nullptr);
+    REQUIRE(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, nullptr, &stream) == QVN_STATUS_OK);
+    REQUIRE(stream != nullptr);
+    qvn_stream_destroy(stream);
+
+    stream = reinterpret_cast<qvn_stream*>(1);
+    CHECK(qvn_session_open_channel_by_identity(session.get(), 1, 1, 99, nullptr, &stream) == QVN_STATUS_UNKNOWN_CHANNEL);
+    CHECK(stream == nullptr);
+    using Triple = std::tuple<uint32_t, uint32_t, uint32_t>;
+    const std::vector<Triple> past_the_range{Triple{65536, 1, 3}, Triple{1, 65536, 3}, Triple{1, 1, 65536}, Triple{0xFFFFFFFFu, 1, 3}};
+    for (const auto& [network, transport, service] : past_the_range) {
+        stream = reinterpret_cast<qvn_stream*>(1);
+        CHECK(qvn_session_open_channel_by_identity(session.get(), network, transport, service, nullptr, &stream) == QVN_STATUS_INVALID_ARGUMENT);
+        CHECK(stream == nullptr);
+    }
+    CHECK(qvn_session_open_channel_by_identity(nullptr, 1, 1, 3, nullptr, &stream) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, nullptr, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
+
+    qvn_open_options options{};
+    REQUIRE(qvn_open_options_init(&options) == QVN_STATUS_OK);
+    qvn_component_selector selector{};
+    selector.struct_size = sizeof selector;
+    selector.kind = 999;
+    options.selectors = &selector;
+    options.selector_count = 1;
+    stream = reinterpret_cast<qvn_stream*>(1);
+    CHECK(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, &options, &stream) == QVN_STATUS_INVALID_COMPONENT_SELECTION);
+    CHECK(stream == nullptr);
+    selector.kind = QVN_COMPONENT_AUDIO;
+    REQUIRE(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, &options, &stream) == QVN_STATUS_OK);
+    qvn_stream_destroy(stream);
+    options.struct_size = 4;
+    CHECK(qvn_session_open_channel_by_identity(session.get(), 1, 1, 3, &options, &stream) == QVN_STATUS_INVALID_ARGUMENT);
+    CHECK(stream == nullptr);
+    CHECK(state->publishing.load() == nullptr);
 }

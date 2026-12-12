@@ -1092,6 +1092,23 @@ TEST_CASE("A channel is found by its identity, and the lowest number wins when a
     CHECK(session.open_channel(qvntuner::ChannelIdentity{1, 1, 9}).error() == Error::unknown_channel);
 }
 
+TEST_CASE("A channel opened by its identity is the lowest-numbered one that carries the service, and a refusal holds no tuner", "[session][facade][identity][stream]")
+{
+    const auto state = new_state();
+    auto session = make_session(state, {restored_channel(12, 2, 546'000'000), restored_channel(5, 2, 682'000'000), restored_channel(40, 3, 682'000'000)});
+
+    CHECK(session.open_channel(qvntuner::ChannelIdentity{1, 1, 9}).error() == Error::unknown_channel);
+    CHECK(state->publishing.load() == nullptr);
+    {
+        auto stream = session.open_channel(qvntuner::ChannelIdentity{1, 1, 2});
+        REQUIRE(stream);
+        REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+        CHECK(session.tuners().front().channel == 5);
+    }
+    CHECK(state->publishing.load() == nullptr);
+    CHECK(session.open_channel(qvntuner::ChannelIdentity{1, 1, 3}));
+}
+
 TEST_CASE("A window of the guide is checked before the channel is looked for", "[session][facade][guide][window]")
 {
     auto session = make_session(new_state(), three_channels());
@@ -1102,6 +1119,15 @@ TEST_CASE("A window of the guide is checked before the channel is looked for", "
     CHECK(session.guide_window(999, from, from).error() == Error::invalid_guide_window);
     CHECK(session.guide_window(3, from, from + std::chrono::hours(24 * 14) + 1s).error() == Error::invalid_guide_window);
     CHECK(session.guide_window(999, from, from + 1h).error() == Error::unknown_channel);
+    using Seconds = std::chrono::sys_seconds;
+    constexpr auto lowest = Seconds::min();
+    constexpr auto highest = Seconds::max();
+    CHECK(session.guide_window(3, lowest, highest).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, lowest + 1s, highest).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, lowest, Seconds{}).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(999, lowest, highest).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, highest, lowest).error() == Error::invalid_guide_window);
+    CHECK(session.guide_window(3, highest - 1s, highest).has_value());
     const auto longest = session.guide_window(3, from, from + std::chrono::hours(24 * 14));
     REQUIRE(longest.has_value());
     CHECK(longest->empty());
