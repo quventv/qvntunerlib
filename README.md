@@ -30,7 +30,8 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 | HDHomeRun devices | Suites only, against a scripted protocol peer |
 | SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
 | Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
-| Plans, scans of chosen carriers, search by identity, the guide window with its CRIDs and running status, and the logos of channels | Suites only; none of them has been tried on a tuner |
+| Scans of chosen carriers, the components of a stream and the selection of them, the logo of a channel, the signal probe, the guide window with the running status, and the state and connection of a device | Verified with 1.1.0 on Windows with a Hauppauge WinTV-soloHD ([trials](docs/hardware-trials.md#version-110-windows)): 11 services found on one carrier and a carrier without signal reported as `tuner.no_signal`, a stream cut to video and audio with no continuity error, a logo set, read and removed, a probe that held the tuner and gave it back, windows of 22 and 35 events, and both twins of the stick listed |
+| Plans with their titles and countries, search and opening by the identity of a service, the CRIDs of the guide, the stream of events, and the removal of a device | Suites only. The multiplex of the trial carried no CRID, the capture of the trial had no token and so held no stream of events, and a fault the events had was corrected after it, so the stream has to be tried again; no device was removed |
 | Recorded transport stream (`--emulate`) | Replays a file; this is what the suites and the examples use without a tuner |
 
 The trials claim nothing about other hardware. On Windows the BDA driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone; on macOS the hosted driver reports both, but no quality.
