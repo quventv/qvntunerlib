@@ -128,7 +128,7 @@ struct qvntuner::Session::State {
     qvn::application::NetworkClock network{*wall, *diagnostics};
     std::unique_ptr<qvn::application::ReceptionFactory> receptions;
     std::unique_ptr<qvn::application::DeviceInventory> inventory;
-    // What the session does to learn what there is to watch, then what it does to let someone watch; each stopped before the other goes.
+    // Scanning, then streaming; each is stopped before the other goes.
     qvn::session::SessionScans scanning;
     qvn::session::SessionStreams streaming;
     std::function<std::uint64_t()> log_failures;
