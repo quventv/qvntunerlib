@@ -1,4 +1,6 @@
 #include "adapters/satip/satip_session.hpp"
+
+#include "adapters/failure_log_level.hpp"
 #include "adapters/satip/live555_environment.hpp"
 
 #include <algorithm>
@@ -423,8 +425,7 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     if (!result) {
         if (result.error() == TunerError::cancelled) { diagnostics_.debug("satip.session", "The reception was cancelled."); }
         else {
-            const auto level = result.error() == TunerError::busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::warning;
-            diagnostics_.say(level, "satip.session", "The reception was refused: {}.", application::code_of(result.error()));
+            diagnostics_.say(FailureLogLevel().of_refusal(result.error()), "satip.session", "The reception was refused: {}.", application::code_of(result.error()));
         }
         return result;
     }

@@ -30,6 +30,14 @@ public:
         if (reason == application::TunerError::busy) { return application::DiagnosticLevel::info; }
         return application::is_fault(reason) ? application::DiagnosticLevel::error : application::DiagnosticLevel::warning;
     }
+
+    /// @brief Gets the level of a refusal to start a reception on a server or a bridge.
+    /// @param reason The refusal.
+    /// @return Info for a busy tuner; otherwise, Warning, since the other side decided it.
+    [[nodiscard]] constexpr application::DiagnosticLevel of_refusal(application::TunerError reason) const noexcept
+    {
+        return reason == application::TunerError::busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::warning;
+    }
 };
 
 } // namespace qvn::adapters

@@ -49,7 +49,7 @@ public:
         if (status != QVN_SI_OK) {
             const auto error = SatIpStatus().tuner(status, diagnostics_);
             if (status == QVN_SI_CANCELLED) { diagnostics_.debug(site, "The tuning was cancelled."); }
-            else { diagnostics_.say(FailureLogLevel().diagnostic_of(error), site, "The tuning was refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
+            else { diagnostics_.say(FailureLogLevel().of_refusal(error), site, "The tuning was refused: {}.", bridge_.diagnostic(handle_.get(), nullptr)); }
             return std::unexpected(error);
         }
         return {};
