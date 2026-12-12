@@ -4,6 +4,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
 ### Added
 - List the plans of the plan table with their stable English title, the ISO 3166-1 alpha-2 codes of the countries they cover, their systems, their carrier groups and the longest a scan of each takes when nothing locks: `GET /scan/plans`, `Session::plan_infos` and `qvn_session_plans_info`.
 - Scan carriers the caller chose, up to 64, in the grammar of `--carrier`: `POST /scan` with `carriers`, `Session::start_scan(const ScanRequest&)`, `CarrierSpec::parse` and `qvn_session_start_scan_carriers`; the status of a scan says what it was asked to visit.
