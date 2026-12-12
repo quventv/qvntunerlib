@@ -1172,7 +1172,7 @@ TEST_CASE("A channel opened by its identity is the lowest-numbered one that carr
     {
         auto stream = session.open_channel(qvntuner::ChannelIdentity{1, 1, 2});
         REQUIRE(stream);
-        REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+        REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
         CHECK(session.tuners().front().channel == 5);
     }
     CHECK(state->publishing.load() == nullptr);
