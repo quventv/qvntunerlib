@@ -119,5 +119,6 @@ TEST_CASE("A tune opens the device the platform names, also when the caller name
 
     REQUIRE_FALSE(session.tune(carrier));
 
-    CHECK(platform.asked_for == std::vector<std::string>{""});
+    REQUIRE(platform.asked_for.size() == 1);
+    CHECK(platform.asked_for.front().empty());
 }
