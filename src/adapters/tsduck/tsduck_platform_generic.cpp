@@ -4,7 +4,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "application/device_source.hpp"
 #include "tsDuckContext.h"
 #include "tsNullReport.h"
 #include "tsSignalState.h"
@@ -49,12 +51,16 @@ class GenericPlatform final : public TsduckPlatform {
 public:
     std::string device_to_open(const std::string& asked) const override
     {
-        if (!asked.empty()) { return asked; }
-        // On Linux TSDuck refuses an empty name.
+        if (!asked.empty() && asked.front() != ':') { return asked; }
+        // On Linux TSDuck knows device paths only.
         ts::DuckContext duck(&NULLREP);
         ts::TunerPtrVector tuners;
-        if (!ts::TunerBase::GetAllTuners(duck, tuners) || tuners.empty()) { return asked; }
-        return tuners.front()->deviceName().toUTF8();
+        if (!ts::TunerBase::GetAllTuners(duck, tuners)) { return asked; }
+        std::vector<application::TunerDevice> listed;
+        listed.reserve(tuners.size());
+        for (const ts::TunerPtr& tuner : tuners) { listed.push_back({tuner->deviceName().toUTF8(), tuner->deviceInfo().toUTF8(), {}}); }
+        const auto position = application::DeviceSource::position_in(listed, asked);
+        return position ? listed[*position].name : asked;
     }
     std::optional<TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }

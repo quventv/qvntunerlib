@@ -122,3 +122,13 @@ TEST_CASE("A tune opens the device the platform names, also when the caller name
     REQUIRE(platform.asked_for.size() == 1);
     CHECK(platform.asked_for.front().empty());
 }
+
+#if !defined(_WIN32)
+TEST_CASE("The generic platform keeps a device path and a position no tuner holds", "[tsduck][platform]")
+{
+    const auto platform = adapters::TsduckPlatform::create();
+
+    CHECK(platform->device_to_open("/dev/dvb/adapter7") == "/dev/dvb/adapter7");
+    CHECK(platform->device_to_open(":200") == ":200");
+}
+#endif

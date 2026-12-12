@@ -7,7 +7,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [1.1.3] - 2026-12-12
 
 ### Fixed
-- Receive on Linux when no `--device` is given: the empty name reached TSDuck, which reads it as an unknown device there, so every scan, probe and stream ended with `tuner.failed`.
+- Receive on Linux when no `--device` is given: the position `:0` that the host names then, and an empty name, reached TSDuck, which knows device paths only there, so every scan, probe and stream ended with `tuner.failed`.
 
 ### Changed
 - Host the macOS tuner driver qvnusbdvblib 0.3.2 in the macOS packages, built from its revision b3692b6, which fixes the choice of an alternate interface setting and a write past the end of a resubmitted transfer in its hosted kernel code.
