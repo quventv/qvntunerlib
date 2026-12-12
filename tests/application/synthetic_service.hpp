@@ -43,7 +43,7 @@ struct Source {
     };
     std::vector<Entry> components;
     // Stream types that replace those the kinds give, by pid.
-    std::map<std::uint16_t, std::uint8_t> stream_types;
+    std::map<std::uint16_t, std::uint8_t> stream_types{};
 };
 
 inline std::vector<std::uint8_t> descriptors_of(const Source::Entry& entry)
