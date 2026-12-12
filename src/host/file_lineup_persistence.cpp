@@ -31,6 +31,12 @@ using Channel = application::Channel;
 constexpr unsigned legacy_version = 1;
 constexpr unsigned numbered_version = 2;
 constexpr unsigned version = 3;
+/// @brief The bounds of the fields a snapshot keeps in one and two bytes.
+constexpr std::uint64_t largest_byte = std::numeric_limits<std::uint8_t>::max();
+constexpr std::uint64_t largest_word = std::numeric_limits<std::uint16_t>::max();
+/// @brief The number a snapshot gives the second generation of a delivery, and the first.
+constexpr unsigned second_generation_number = 2;
+constexpr unsigned first_generation_number = 1;
 
 /// @brief Writes all tuning fields through the multiplex hierarchy's pure visitor.
 class CarrierDocument final : public domain::MultiplexVisitor<Json> {
@@ -40,7 +46,7 @@ public:
     {
         const auto pipe = carrier.plp();
         return {{"delivery", "terrestrial"}, {"frequency", carrier.frequency().hertz()}, {"bandwidth", carrier.bandwidth_hertz()},
-            {"generation", carrier.generation() == domain::TerrestrialGeneration::second ? 2u : 1u},
+            {"generation", carrier.generation() == domain::TerrestrialGeneration::second ? second_generation_number : first_generation_number},
             {"plp", pipe ? Json(pipe->value()) : Json(nullptr)}};
     }
     /// @inheritdoc
@@ -59,7 +65,7 @@ public:
         case domain::Polarisation::right: polarisation = "r"; break;
         }
         return {{"delivery", "satellite"}, {"frequency", carrier.frequency().hertz()}, {"symbolRate", carrier.symbol_rate()},
-            {"polarisation", polarisation}, {"generation", carrier.generation() == domain::SatelliteGeneration::second ? 2u : 1u}};
+            {"polarisation", polarisation}, {"generation", carrier.generation() == domain::SatelliteGeneration::second ? second_generation_number : first_generation_number}};
     }
     /// @inheritdoc
     Json visit(const domain::AtscMultiplex& carrier) override
@@ -178,8 +184,8 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
     const auto style = domain::ServiceVocabulary().subtitle_style(entry.at("style").get<std::string>());
     if (!style) { throw std::invalid_argument("subtitle style unknown to snapshot"); }
     return std::make_shared<const domain::SubtitleComponent>(pid, read_language(entry.at("language")), *style,
-        static_cast<std::uint16_t>(unsigned_value(entry.at("compositionPage"), 65535)),
-        static_cast<std::uint16_t>(unsigned_value(entry.at("ancillaryPage"), 65535)));
+        static_cast<std::uint16_t>(unsigned_value(entry.at("compositionPage"), largest_word)),
+        static_cast<std::uint16_t>(unsigned_value(entry.at("ancillaryPage"), largest_word)));
 }
 
 [[nodiscard]] ComponentPtr read_teletext(domain::PacketId pid, const Json& entry)
@@ -192,7 +198,7 @@ using ComponentReader = ComponentPtr (*)(domain::PacketId pid, const Json& entry
 
 [[nodiscard]] ComponentPtr read_data(domain::PacketId pid, const Json& entry)
 {
-    return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), 255)));
+    return std::make_shared<const domain::DataComponent>(pid, static_cast<std::uint8_t>(unsigned_value(entry.at("streamType"), largest_byte)));
 }
 
 // Each kind a snapshot names has its row.
@@ -213,7 +219,7 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
 {
     if (!document.is_object()) { throw std::invalid_argument("service details outside snapshot range"); }
     domain::ServiceDetails details;
-    if (const auto& type = document.at("serviceType"); !type.is_null()) { details.service_type = static_cast<std::uint8_t>(unsigned_value(type, 255)); }
+    if (const auto& type = document.at("serviceType"); !type.is_null()) { details.service_type = static_cast<std::uint8_t>(unsigned_value(type, largest_byte)); }
     const auto kind = domain::ServiceVocabulary().service_kind(document.at("kind").get<std::string>());
     if (!kind) { throw std::invalid_argument("service kind unknown to snapshot"); }
     details.kind = *kind;
@@ -241,7 +247,7 @@ constexpr std::array<std::pair<std::string_view, ComponentReader>, 5> component_
         const auto& plp = carrier.at("plp");
         if (!plp.is_null()) {
             if (generation != 2) { throw std::invalid_argument("pipe requires second generation"); }
-            text += std::format(":{}", unsigned_value(plp, 255));
+            text += std::format(":{}", unsigned_value(plp, largest_byte));
         }
     } else if (delivery == "cable") {
         text = std::format("c:{}:{}", hz, unsigned_value(carrier.at("symbolRate"), std::numeric_limits<std::uint32_t>::max()));
@@ -283,9 +289,9 @@ struct Snapshot {
     channels.reserve(entries.size());
     for (const auto& entry : entries) {
         const auto number = static_cast<std::uint32_t>(unsigned_value(entry.at("number"), std::numeric_limits<std::uint32_t>::max()));
-        const auto network = static_cast<std::uint16_t>(unsigned_value(entry.at("network"), 65535));
-        const auto transport = static_cast<std::uint16_t>(unsigned_value(entry.at("transport"), 65535));
-        const auto service = static_cast<std::uint16_t>(unsigned_value(entry.at("service"), 65535));
+        const auto network = static_cast<std::uint16_t>(unsigned_value(entry.at("network"), largest_word));
+        const auto transport = static_cast<std::uint16_t>(unsigned_value(entry.at("transport"), largest_word));
+        const auto service = static_cast<std::uint16_t>(unsigned_value(entry.at("service"), largest_word));
         if (number == 0 || !numbers.insert(number).second || !services.emplace(network, transport, service).second) {
             throw std::invalid_argument("duplicate or zero assigned channel number or identity");
         }
