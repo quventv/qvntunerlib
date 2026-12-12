@@ -35,7 +35,8 @@ AudioCodec audio_codec_of(std::uint8_t stream_type) noexcept
     case 0x03:
     case 0x04: return AudioCodec::mpeg;
     case 0x0F:
-    case 0x11: return AudioCodec::aac;
+    case 0x11:
+    case 0x1C: return AudioCodec::aac;
     case 0x81: return AudioCodec::ac3;
     case 0x87: return AudioCodec::eac3;
     case 0x82:
