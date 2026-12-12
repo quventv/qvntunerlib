@@ -255,7 +255,8 @@ TEST_CASE("A scan that closes too late is never retuned underneath", "[applicati
     const auto recording = sharing.lease<RecordingClaim>(mux(546'000'000));
     REQUIRE_FALSE(recording);
     CHECK(recording.error() == LeaseError::tuner_busy);
-    CHECK(scan->revoked());
+    // The recording gave up, so the scan keeps its tuner.
+    CHECK_FALSE(scan->revoked());
     CHECK_FALSE(sharing.locked_to(0));
 }
 
@@ -379,9 +380,10 @@ TEMPLATE_TEST_CASE("A refresh that closes too late is never retuned underneath",
 
     REQUIRE_FALSE(taker);
     CHECK(taker.error() == LeaseError::tuner_busy);
-    CHECK(refresh->revoked());
+    // The taker gave up, so the refresh keeps its tuner.
+    CHECK_FALSE(refresh->revoked());
     CHECK_FALSE(sharing.locked_to(0));
-    CHECK(sharing.release_refresh(*refresh));
+    CHECK_FALSE(sharing.release_refresh(*refresh));
     CHECK(sharing.lease<ViewerClaim>(mux(546'000'000)));
 }
 

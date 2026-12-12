@@ -10,7 +10,7 @@ function(qvn_fuzz_target name)
     if("TSDuck::tsduck" IN_LIST ARGN)
         qvn_stage_tsduck_libraries(${name})
     endif()
-    # Runs the corpus once; a harness that fails turns red.
+    # One run of the corpus.
     add_test(NAME fuzz_${name} COMMAND ${name} -runs=1 ${CMAKE_CURRENT_SOURCE_DIR}/corpus/${name})
     set_tests_properties(fuzz_${name} PROPERTIES LABELS fuzz TIMEOUT 90)
     if(MSVC)

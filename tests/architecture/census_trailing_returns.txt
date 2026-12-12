@@ -1,8 +1,6 @@
 # A return after a switch of code_of, name_of or of, as "<count> <file> [reason]". A row with a reason stays; one without only goes down.
 1 src/application/band_plan_error.hpp
-1 src/application/carrier_grammar.hpp
 1 src/application/listener_lifecycle.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
-1 src/application/multiplex_key.hpp
 1 src/application/multiplex_sharing.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
 1 src/application/packet_fan_out.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.
 2 src/application/scan_control.hpp a value outside the enumeration has no code, visibly, and is not undefined behaviour.

@@ -329,13 +329,15 @@ TEST_CASE("An entry of a reserved location and an entry cut short are told apart
     const Bytes cut{static_cast<std::uint8_t>(0x01 << 2), 9, 'a'};
 
     qvn::testing::RecordingDiagnostics reserved;
-    const auto first = adapters::split_descriptors(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), reserved_location})));
+    const auto reserved_bytes = descriptor(0x76, join({inline_crid(0x02, "a.b/s"), reserved_location}));
+    const auto first = adapters::split_descriptors(reserved_bytes);
     static_cast<void>(EventDescriptorReader(spelling.decoder(), reserved).read(first.descriptors));
     CHECK(reserved.count(DiagnosticLevel::warning, "event.crid_reserved") == 1);
     CHECK(reserved.count(DiagnosticLevel::warning, "event.crid_truncated") == 0);
 
     qvn::testing::RecordingDiagnostics torn;
-    const auto second = adapters::split_descriptors(descriptor(0x76, join({inline_crid(0x02, "a.b/s"), cut})));
+    const auto torn_bytes = descriptor(0x76, join({inline_crid(0x02, "a.b/s"), cut}));
+    const auto second = adapters::split_descriptors(torn_bytes);
     static_cast<void>(EventDescriptorReader(spelling.decoder(), torn).read(second.descriptors));
     CHECK(torn.count(DiagnosticLevel::warning, "event.crid_truncated") == 1);
     CHECK(torn.count(DiagnosticLevel::warning, "event.crid_reserved") == 0);

@@ -74,6 +74,8 @@ private:
     std::atomic<std::size_t> readings_{0};
     std::mutex mutex_;
     std::condition_variable_any wake_;
+    // Set by a wake, cleared by the next reading.
+    bool woken_ = false;
     std::jthread worker_;
 };
 

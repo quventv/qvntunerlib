@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <variant>
@@ -15,35 +17,31 @@ namespace {
 
 using qvn::application::ComponentClass;
 
-/// @brief Names how a picture is coded from the stream type of the programme map.
-VideoCodec video_codec_of(std::uint8_t stream_type) noexcept
-{
-    switch (stream_type) {
-    case 0x01:
-    case 0x02: return VideoCodec::mpeg2;
-    case 0x1B: return VideoCodec::h264;
-    case 0x24: return VideoCodec::hevc;
-    case 0x33: return VideoCodec::vvc;
-    default: return VideoCodec::unrecognised;
-    }
-}
+/// @brief Pairs a stream type of the programme map with the codec it names.
+/// @tparam Codec The kind of codec.
+template <class Codec>
+struct CodecRow {
+    std::uint8_t stream_type;
+    Codec codec;
+};
 
-/// @brief Names how a sound is coded from the stream type of the programme map.
-/// @details Type 0x1C is MPEG-4 audio with no transport syntax, which also carries ALS, SLS and DST, so it names no codec.
-AudioCodec audio_codec_of(std::uint8_t stream_type) noexcept
+constexpr std::array<CodecRow<VideoCodec>, 5> video_rows{{{0x01, VideoCodec::mpeg2}, {0x02, VideoCodec::mpeg2}, {0x1B, VideoCodec::h264},
+    {0x24, VideoCodec::hevc}, {0x33, VideoCodec::vvc}}};
+
+// 0x1C is absent: it may carry ALS, SLS or DST.
+constexpr std::array<CodecRow<AudioCodec>, 9> audio_rows{{{0x03, AudioCodec::mpeg}, {0x04, AudioCodec::mpeg}, {0x0F, AudioCodec::aac},
+    {0x11, AudioCodec::aac}, {0x81, AudioCodec::ac3}, {0x87, AudioCodec::eac3}, {0x82, AudioCodec::dts},
+    {0x85, AudioCodec::dts}, {0x86, AudioCodec::dts}}};
+
+/// @brief Names how a stream is coded from the stream type of the programme map.
+/// @param rows The types the kind of stream knows.
+/// @param stream_type The type.
+/// @param unknown What a type the rows do not list stands for.
+template <class Codec, std::size_t Count>
+Codec codec_of(const std::array<CodecRow<Codec>, Count>& rows, std::uint8_t stream_type, Codec unknown) noexcept
 {
-    switch (stream_type) {
-    case 0x03:
-    case 0x04: return AudioCodec::mpeg;
-    case 0x0F:
-    case 0x11: return AudioCodec::aac;
-    case 0x81: return AudioCodec::ac3;
-    case 0x87: return AudioCodec::eac3;
-    case 0x82:
-    case 0x85:
-    case 0x86: return AudioCodec::dts;
-    default: return AudioCodec::unrecognised;
-    }
+    const auto found = std::ranges::find(rows, stream_type, &CodecRow<Codec>::stream_type);
+    return found == rows.end() ? unknown : found->codec;
 }
 
 /// @brief Finds what the line-up knows of a component, when it knows it as the same kind of stream.
@@ -66,11 +64,11 @@ Stream described_by(const qvn::application::ListedComponent& listed, const std::
     switch (listed.kind) {
     case ComponentClass::video: {
         const auto* same = known_as<VideoStream>(listed, known);
-        return VideoStream{listed.pid, same != nullptr ? same->codec : video_codec_of(listed.stream_type)};
+        return VideoStream{listed.pid, same != nullptr ? same->codec : codec_of(video_rows, listed.stream_type, VideoCodec::unrecognised)};
     }
     case ComponentClass::audio: {
         const auto* same = known_as<AudioStream>(listed, known);
-        return AudioStream{listed.pid, same != nullptr ? same->codec : audio_codec_of(listed.stream_type), listed.language,
+        return AudioStream{listed.pid, same != nullptr ? same->codec : codec_of(audio_rows, listed.stream_type, AudioCodec::unrecognised), listed.language,
             same != nullptr ? same->purpose : AudioPurpose::unspecified};
     }
     case ComponentClass::subtitle: {
