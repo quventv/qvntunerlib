@@ -14,6 +14,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include "qvntuner/session.hpp"
 
+#include "application/logo_archive.hpp"
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
 #include "../support/discard.hpp"
@@ -1005,6 +1006,59 @@ TEST_CASE("A logo the archive cannot keep is refused with the error that names w
     CHECK(session.set_channel_logo(identity, logo_png(qvntuner::max_logo_bytes + 1)).error() == Error::logo_too_large);
     CHECK(session.set_channel_logo(identity, logo_png(qvntuner::max_logo_bytes)).has_value());
     CHECK(session.channel_logo(identity)->bytes.size() == qvntuner::max_logo_bytes);
+}
+
+namespace {
+
+/// @brief Keeps the images in memory and counts the reads that ask for one.
+class CountingStorage final : public application::LogoStorage {
+public:
+    std::expected<std::vector<application::LogoEntry>, application::LogoError> list() const override { return inner.list(); }
+    std::expected<std::vector<std::byte>, application::LogoError> read(const domain::ServiceIdentity& service, application::LogoKind kind) const override
+    {
+        ++reads;
+        return inner.read(service, kind);
+    }
+    std::expected<void, application::LogoError> write(const domain::ServiceIdentity& service, application::LogoKind kind, std::span<const std::byte> image) override
+    {
+        return inner.write(service, kind, image);
+    }
+    std::expected<void, application::LogoError> remove(const domain::ServiceIdentity& service) override { return inner.remove(service); }
+
+    application::MemoryLogoStorage inner;
+    mutable std::atomic<int> reads{0};
+};
+
+} // namespace
+
+TEST_CASE("The line-up of a session with many logos reads no image once the session is open", "[session][facade][logo][performance]")
+{
+    constexpr std::uint16_t services = 120;
+    auto storage = std::make_unique<CountingStorage>();
+    auto* counting = storage.get();
+    std::vector<application::Channel> restored;
+    for (std::uint16_t at = 1; at <= services; ++at) {
+        REQUIRE(counting->inner.write({1, 1, domain::ServiceId(at)}, application::LogoKind::png, qvn::testing::logo_image(qvn::testing::LogoImage::png, 64, 0x11)).has_value());
+        restored.push_back(restored_channel(at, at, 546'000'000));
+    }
+    auto dependencies = testing::dependencies_for(new_state(), std::move(restored));
+    dependencies.logo_storage = std::move(storage);
+    auto assembled = qvntuner::SessionAccess().assemble(std::move(dependencies), {});
+    REQUIRE(assembled);
+    auto& session = *assembled;
+
+    // Opening gave each logo its version, one read each.
+    REQUIRE(counting->reads == services);
+    for (int round = 0; round < 3; ++round) {
+        const auto listed = session.channels();
+        REQUIRE(listed.size() == services);
+        CHECK(std::ranges::count_if(listed, [](const qvntuner::Channel& channel) { return channel.logo.has_value(); }) == services);
+        REQUIRE(session.find_channel({1, 1, 7}).has_value());
+    }
+    CHECK(counting->reads == services);
+    REQUIRE(session.set_channel_logo({1, 1, 9}, logo_png(80)).has_value());
+    CHECK(session.channels().size() == services);
+    CHECK(counting->reads == services);
 }
 
 TEST_CASE("A logo the caller sends and the archive refuses is a line at debug level and never above it", "[session][facade][logo][logging]")

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -53,17 +54,28 @@ std::expected<std::vector<application::LogoEntry>, LogoError> FileLogoStorage::l
     const bool present = std::filesystem::exists(folder_, failure);
     if (failure) { return std::unexpected(LogoError::storage); }
     if (!present) { return entries; }
+    // Two files of one service: the newest is the logo.
+    std::map<domain::ServiceIdentity, std::pair<application::LogoEntry, std::filesystem::file_time_type>> newest;
     for (std::filesystem::directory_iterator at(folder_, failure), end; !failure && at != end; at.increment(failure)) {
         std::error_code inspected;
         if (!at->is_regular_file(inspected) || inspected) { continue; }
         const auto found = logo_of(at->path().filename().string());
         const auto size = at->file_size(inspected);
-        if (found && !inspected) { entries.push_back({found->first, found->second, static_cast<std::size_t>(size)}); }
+        const auto written = at->last_write_time(inspected);
+        if (!found || inspected) { continue; }
+        const application::LogoEntry entry{found->first, found->second, static_cast<std::size_t>(size)};
+        const auto held = newest.find(found->first);
+        if (held == newest.end()) {
+            newest.emplace(found->first, std::pair{entry, written});
+        } else if (written > held->second.second || (written == held->second.second && entry.kind > held->second.first.kind)) {
+            held->second = std::pair{entry, written};
+        }
     }
     if (failure) {
         log_.warn_once("folder could not be listed");
         return std::unexpected(LogoError::storage);
     }
+    for (const auto& [service, held] : newest) { entries.push_back(held.first); }
     return entries;
 }
 

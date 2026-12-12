@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -241,7 +242,8 @@ TEST_CASE("A file that vanished under the archive is dropped from it and the sto
     flaky->vanished = false;
     flaky->read_fails = true;
     CHECK(archive.get(service(2)).error() == LogoError::storage);
-    CHECK_FALSE(archive.info(service(2)).has_value());
+    // The archive keeps what it knows when the storage fails.
+    CHECK(archive.info(service(2)).has_value());
     CHECK(archive.remove(service(2)).has_value());
 }
 
@@ -266,12 +268,61 @@ TEST_CASE("The version is read once for a logo the archive found on disk", "[log
     auto* flaky = storage.get();
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
 
+    CHECK(flaky->reads == 1);
     const auto first = archive.info(service(1));
     const auto second = archive.info(service(1));
     REQUIRE(first.has_value());
     CHECK(first->version == second->version);
     CHECK(first->version.size() == 32);
     CHECK(flaky->reads == 1);
+}
+
+TEST_CASE("The archive reads each image once when it opens, and no question after that reads another", "[logo][performance]")
+{
+    constexpr std::uint16_t logos = 300;
+    constexpr std::uint16_t extra = logos + 1;
+    std::vector<application::LogoEntry> held;
+    for (std::uint16_t at = 1; at <= logos; ++at) { held.push_back({service(at), LogoKind::png, 40}); }
+    auto storage = std::make_unique<FlakyStorage>(std::move(held));
+    auto* flaky = storage.get();
+
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+
+    REQUIRE(flaky->reads == logos);
+    std::set<std::string> versions;
+    for (int round = 0; round < 3; ++round) {
+        for (std::uint16_t at = 1; at <= logos; ++at) {
+            const auto known = archive.info(service(at));
+            REQUIRE(known.has_value());
+            versions.insert(known->version);
+        }
+        CHECK_FALSE(archive.info(service(extra)).has_value());
+    }
+    CHECK(versions.size() == 1);
+    CHECK(flaky->reads == logos);
+    REQUIRE(archive.set(service(extra), png(60)).has_value());
+    CHECK(archive.info(service(extra)).has_value());
+    CHECK(flaky->reads == logos);
+}
+
+TEST_CASE("A logo whose image could not be read at opening is read again when it is asked for, once, and the others are not", "[logo][performance]")
+{
+    auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
+    auto* flaky = storage.get();
+    flaky->read_fails = true;
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    REQUIRE(flaky->reads == 2);
+
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(flaky->reads == 3);
+    flaky->read_fails = false;
+    const auto recovered = archive.info(service(1));
+    REQUIRE(recovered.has_value());
+    CHECK(flaky->reads == 4);
+    CHECK(archive.info(service(1))->version == recovered->version);
+    CHECK(flaky->reads == 4);
+    CHECK(archive.info(service(2)).has_value());
+    CHECK(flaky->reads == 5);
 }
 
 TEST_CASE("Readers and writers on one archive never see half a logo", "[logo][concurrency]")
@@ -350,14 +401,16 @@ TEST_CASE("The version a read gave is kept, so a later question about the logo r
     auto* flaky = storage.get();
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
 
+    // The opening read the image once to give its version.
+    REQUIRE(flaky->reads == 1);
     const auto first = archive.get(service(1));
     const auto second = archive.get(service(1));
 
     REQUIRE(first.has_value());
     CHECK(first->info.version == second->info.version);
-    CHECK(flaky->reads == 2);
+    CHECK(flaky->reads == 3);
     CHECK(archive.info(service(1))->version == first->info.version);
-    CHECK(flaky->reads == 2);
+    CHECK(flaky->reads == 3);
 }
 TEST_CASE("A storage that fails again and again is warned of five times a minute, and the rest are held back", "[logo][logging]")
 {

@@ -163,9 +163,14 @@ public:
             } else if (location == crid_location_reference && body.size() >= crid_reference_entry) {
                 left_out(context, facts, "content identifier", crid_reference_entry);
                 body = body.subspan(crid_reference_entry);
-            } else {
+            } else if (location == crid_location_reference) {
                 cut_short(context, facts, "content identifier", body.size());
                 context.diagnostics.warning("event.crid_truncated", "A content identifier descriptor ended inside an entry; the entries before it were kept.");
+                return;
+            } else {
+                // A reserved location gives no length to skip by.
+                left_out(context, facts, "content identifier", body.size());
+                context.diagnostics.warning("event.crid_reserved", "A content identifier descriptor held an entry of a reserved location; it and what follows were left out.");
                 return;
             }
         }

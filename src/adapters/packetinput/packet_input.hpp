@@ -62,6 +62,17 @@ public:
         : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), decoder_(request.decoding),
           timing_(timing) {}
 
+    /// @brief Tells once, at Warning, how many carriers ended their window with services and no programme map, which is once for a scan of a plan.
+    ~PacketInputTuner() override
+    {
+        if (unmapped_carriers_ == 0) { return; }
+        diagnostics_->warning(packet_input_site, "{} carriers ended their window with services and the programme map of none ({} services in all).",
+            unmapped_carriers_, unmapped_services_);
+    }
+
+    PacketInputTuner(const PacketInputTuner&) = delete;
+    PacketInputTuner& operator=(const PacketInputTuner&) = delete;
+
     /// @inheritdoc
     [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override
     {
@@ -102,7 +113,7 @@ public:
             if (*state.error == application::TunerError::no_signal && !state.bytes.empty()) { application::NoServiceTable().warn(*diagnostics_); }
             return std::unexpected(*state.error);
         }
-        warn_unmapped(state.services);
+        note_unmapped(state.services);
         return std::move(state.services);
     }
 private:
@@ -152,13 +163,13 @@ private:
         return static_cast<std::size_t>(std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); }));
     }
 
-    /// @brief Warns once when the window ended with services and the programme map of none of them.
-    /// @param services What the scan found.
-    void warn_unmapped(const std::vector<application::ScannedService>& services) const
+    /// @brief Counts a carrier that ended with services and the programme map of none of them, which the tuner tells once when it ends.
+    /// @param services What the scan of the carrier found.
+    void note_unmapped(const std::vector<application::ScannedService>& services)
     {
-        if (!services.empty() && mapped_in(services) == 0) {
-            diagnostics_->warning(packet_input_site, "The scan read no programme map of {} services within its window.", services.size());
-        }
+        if (services.empty() || mapped_in(services) != 0) { return; }
+        ++unmapped_carriers_;
+        unmapped_services_ += services.size();
     }
 
     /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.
@@ -271,6 +282,8 @@ private:
     std::shared_ptr<const application::MultiplexDecoding> decoder_;
     PacketInputTiming timing_;
     bool tuned_ = false;
+    std::size_t unmapped_carriers_ = 0;
+    std::size_t unmapped_services_ = 0;
 };
 
 /// @brief Publishes transport packets and guide readings from one concrete transport.

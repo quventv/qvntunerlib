@@ -118,6 +118,8 @@ LogoArchive::LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<D
         return;
     }
     for (const auto& entry : *listed) { held_.insert_or_assign(entry.service, Held{entry.kind, entry.size, {}}); }
+    // One read of each image gives its version for good.
+    for (auto& [service, held] : held_) { static_cast<void>(know_version(service, held)); }
     diagnostics_->info("logo.opened", "The archive holds {} logos.", held_.size());
 }
 
