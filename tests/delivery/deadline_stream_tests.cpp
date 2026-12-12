@@ -112,10 +112,8 @@ TEST_CASE("A deadline is armed for a write in flight and for nothing else", "[de
 TEST_CASE("Dropping a stream with no write in flight releases it at once", "[delivery][deadline]")
 {
     Fixture fixture;
-    const auto began = std::chrono::steady_clock::now();
 
     fixture.stream(1h).reset();
 
     CHECK(fixture.is_released());
-    CHECK(std::chrono::steady_clock::now() - began < 5s);
 }

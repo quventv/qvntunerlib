@@ -33,7 +33,7 @@ public:
     {
         ++calls;
         ++inside;
-        while (!released.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        released.wait(false);
         last_ordinal = ordinal;
         last_name = device.name;
         if (throws) { throw std::runtime_error("fixture probe failure"); }
@@ -298,6 +298,7 @@ TEST_CASE("Probes in progress are limited and a request past the limit lists and
     const auto refused = served.get("/api/v1/devices/1/capabilities");
     const auto unknown = served.get("/api/v1/devices/abc/capabilities");
     rig.probe.released = true;
+    rig.probe.released.notify_all();
     probing.join();
     const auto later = served.get("/api/v1/devices/1/capabilities");
 
