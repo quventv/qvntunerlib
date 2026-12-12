@@ -14,17 +14,27 @@
 #include <string_view>
 #include <system_error>
 
+#include "adapters/carrier_limits.hpp"
 #include "domain/transport_packet.hpp"
 
 namespace qvn::adapters {
 namespace {
+
+/// @brief The most digits of the whole part of a number in a query.
+constexpr std::size_t longest_whole_part = 10;
+/// @brief The longest query, in bytes.
+constexpr std::size_t longest_query = 1024;
+/// @brief The highest symbol rate of a cable carrier, in symbols per second.
+constexpr std::uint64_t highest_cable_symbol_rate = 20'000'000;
+/// @brief The most packet identifiers a request lists.
+constexpr unsigned most_pids = 32;
 
 [[nodiscard]] std::optional<std::uint64_t> decimal(std::string_view value, unsigned digits)
 {
     const auto dot = value.find('.');
     const auto whole = value.substr(0, dot);
     const auto fraction = dot == value.npos ? std::string_view{} : value.substr(dot + 1);
-    if (whole.empty() || whole.size() > 10 || fraction.size() > digits || (dot != value.npos && fraction.empty())) {
+    if (whole.empty() || whole.size() > longest_whole_part || fraction.size() > digits || (dot != value.npos && fraction.empty())) {
         return std::nullopt;
     }
     std::uint64_t number = 0;
@@ -49,7 +59,7 @@ public:
     /// @return The fields, or nothing for a query that is empty, too long, has a field with no key or value or a key twice.
     [[nodiscard]] static std::optional<QueryFields> split(std::string_view query)
     {
-        if (query.empty() || query.size() > 1024) { return std::nullopt; }
+        if (query.empty() || query.size() > longest_query) { return std::nullopt; }
         QueryFields result;
         while (!query.empty()) {
             const auto end = query.find('&');
@@ -94,8 +104,7 @@ std::optional<SatIpTuning> terrestrial_tuning(const QueryFields& fields, const d
 {
     if (fields.has("sr")) { return std::nullopt; }
     const auto width = decimal(fields.field("bw"), 6);
-    constexpr std::array<std::uint64_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
-    if (!width || !std::ranges::contains(widths, *width)) { return std::nullopt; }
+    if (!width || !std::ranges::contains(terrestrial_widths_hertz, *width)) { return std::nullopt; }
     std::optional<domain::Plp> pipe;
     if (fields.has("plp")) {
         const auto value = decimal(fields.field("plp"), 0);
@@ -112,7 +121,7 @@ std::optional<SatIpTuning> cable_tuning(const QueryFields& fields, const domain:
 {
     if (fields.has("bw") || fields.has("plp")) { return std::nullopt; }
     const auto symbols = decimal(fields.field("sr"), 3);
-    if (!symbols || *symbols == 0 || *symbols > 20'000'000) { return std::nullopt; }
+    if (!symbols || *symbols == 0 || *symbols > highest_cable_symbol_rate) { return std::nullopt; }
     return SatIpTuning{std::make_unique<domain::CableMultiplex>(frequency, static_cast<std::uint32_t>(*symbols)), pids,
         {"1.2", std::format("{},,dvbc,,{},,,,", fields.field("freq"), fields.field("sr")), std::string(fields.field("pids"))}};
 }
@@ -128,7 +137,7 @@ std::optional<SatIpPids> SatIpPids::read(std::string_view text)
     if (text == "none") {
         return result;
     }
-    for (unsigned count = 0; count < 32 && !text.empty(); ++count) {
+    for (unsigned count = 0; count < most_pids && !text.empty(); ++count) {
         const auto separator = text.find(',');
         const auto number = decimal(text.substr(0, separator), 0);
         if (!number || *number >= result.selected_.size() || result.selected_.test(static_cast<std::size_t>(*number))) {
@@ -157,7 +166,7 @@ std::optional<SatIpTuning> SatIpTuning::read(std::string_view query)
     const auto pids = SatIpPids::read(fields->field("pids"));
     if (!freq || !pids) { return std::nullopt; }
     const auto frequency = domain::Frequency::from_hertz(*freq);
-    if (!frequency || *freq > 1'002'000'000) { return std::nullopt; }
+    if (!frequency || *freq > highest_terrestrial_hertz) { return std::nullopt; }
     const auto system = fields->field("msys");
     if (system == "dvbt" || system == "dvbt2") { return terrestrial_tuning(*fields, *frequency, *pids, system); }
     if (system == "dvbc") { return cable_tuning(*fields, *frequency, *pids); }

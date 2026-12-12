@@ -48,7 +48,7 @@ private:
         switch (measure->unit) {
         case application::SignalUnit::counter: return {measure->value, QVN_NATIVE_COUNTER, write_scale(measure->scale)};
         case application::SignalUnit::percent:
-            if (measure->value < 0 || measure->value > 100) { return {0, QVN_NATIVE_ABSENT, QVN_NATIVE_SCALE_UNKNOWN}; }
+            if (!measure->in_range()) { return {0, QVN_NATIVE_ABSENT, QVN_NATIVE_SCALE_UNKNOWN}; }
             return {measure->value, QVN_NATIVE_PERCENT, QVN_NATIVE_SCALE_UNKNOWN};
         case application::SignalUnit::millidecibel: return {measure->value, QVN_NATIVE_MILLIDECIBEL, QVN_NATIVE_SCALE_UNKNOWN};
         }
@@ -60,8 +60,8 @@ private:
         switch (static_cast<qvn_native_unit>(measure.unit)) {
         case QVN_NATIVE_COUNTER: return application::SignalMeasure{measure.value, application::SignalUnit::counter, read_scale(measure.scale)};
         case QVN_NATIVE_PERCENT:
-            if (measure.value < 0 || measure.value > 100) { return std::nullopt; }
-            return application::SignalMeasure{measure.value, application::SignalUnit::percent};
+            const application::SignalMeasure percent{measure.value, application::SignalUnit::percent};
+            return percent.in_range() ? std::optional(percent) : std::nullopt;
         case QVN_NATIVE_MILLIDECIBEL: return application::SignalMeasure{measure.value, application::SignalUnit::millidecibel};
         case QVN_NATIVE_ABSENT: return std::nullopt;
         }

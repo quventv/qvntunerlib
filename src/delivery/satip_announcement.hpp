@@ -100,6 +100,14 @@ public:
     /// @return True once the first alive notification left.
     [[nodiscard]] bool started() const noexcept { return started_; }
 private:
+    /// @brief The most searches answered in one second.
+    static constexpr unsigned most_answers = 20;
+
+    /// @brief Sends text as one datagram.
+    /// @param text The datagram.
+    /// @param receiver Where it goes.
+    /// @return `true` when the whole datagram left.
+    [[nodiscard]] bool transmit(const std::string& text, const sockaddr_in& receiver) noexcept;
     void listen_and_announce(const std::stop_token& stop);
     void answer(const std::vector<std::uint8_t>& datagram, const sockaddr_in& sender);
 
@@ -109,7 +117,7 @@ private:
     UdpSocket search_socket_;
     bool searching_ = false;
     std::string location_;
-    application::RateWindow answers_{20, std::chrono::seconds(1)};
+    application::RateWindow answers_{most_answers, std::chrono::seconds(1)};
     std::string alive_;
     std::string byebye_;
     sockaddr_in peer_{};

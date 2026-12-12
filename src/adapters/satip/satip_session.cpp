@@ -28,6 +28,9 @@ using application::TunerError;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
+/// @brief Longest text of a server address, in bytes.
+constexpr std::size_t longest_server_text = 255;
+
 /// @brief Holds a configured RTSP origin and constructs its setup URI.
 class SatIpEndpoint final {
 public:
@@ -40,7 +43,7 @@ public:
         if (source.ends_with('/')) {
             source.remove_suffix(1);
         }
-        if (source.empty() || source.size() > 255 || !std::ranges::all_of(source, [](char c) {
+        if (source.empty() || source.size() > longest_server_text || !std::ranges::all_of(source, [](char c) {
                 return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                     c == '.' || c == '-' || c == ':' || c == '[' || c == ']';
             })) {
@@ -103,6 +106,16 @@ constexpr auto ts_description = "v=0\r\n"
     "c=IN IP4 0.0.0.0\r\n"
     "a=rtpmap:33 MP2T/90000\r\n";
 
+/// @brief Longest wait for the answer to an OPTIONS request, which probes the server or keeps the session alive.
+constexpr auto options_wait = 1s;
+/// @brief Longest wait for the answer to a TEARDOWN request.
+constexpr auto teardown_wait = 500ms;
+/// @brief The age at which the last signal announcement no longer counts.
+constexpr auto signal_staleness = 3s;
+/// @brief The RTSP status codes that name a busy server and a vanished session.
+constexpr int rtsp_busy = 503;
+constexpr int rtsp_no_stream_bandwidth = 453;
+constexpr int rtsp_session_not_found = 454;
 /// @brief Longest wait for the first frame.
 constexpr auto frame_wait = 5ms;
 /// @brief Wait for each further frame once some are in hand.
@@ -114,10 +127,10 @@ constexpr auto batch_limit = 20ms;
 
 [[nodiscard]] TunerError refused(int code)
 {
-    if (code == 503 || code == 453) {
+    if (code == rtsp_busy || code == rtsp_no_stream_bandwidth) {
         return TunerError::busy;
     }
-    return code < 0 || code == 454 ? TunerError::gone : TunerError::failed;
+    return code < 0 || code == rtsp_session_not_found ? TunerError::gone : TunerError::failed;
 }
 
 } // namespace
@@ -138,7 +151,7 @@ public:
             if (setup_ && session_) {
                 client_->reset_response();
                 client_->sendTeardownCommand(*session_, SatIpClient::answered);
-                static_cast<void>(wait_response(Clock::now() + 500ms, TunerError::gone));
+                static_cast<void>(wait_response(Clock::now() + teardown_wait, TunerError::gone));
             }
         } catch (...) { diagnostics_.debug("satip.session", "The teardown of the session failed."); }
     }
@@ -147,7 +160,7 @@ public:
     {
         client_->reset_response();
         client_->sendOptionsCommand(SatIpClient::answered);
-        return wait_response(Clock::now() + 1s, TunerError::gone);
+        return wait_response(Clock::now() + options_wait, TunerError::gone);
     }
 
     [[nodiscard]] std::expected<void, TunerError> start(Clock::time_point deadline)
@@ -221,7 +234,7 @@ public:
     {
         request_frame();
         while (Clock::now() < deadline && !ended_) {
-            pump(5ms);
+            pump(frame_wait);
             if (last_signal_ && last_signal_->locked) {
                 return {};
             }
@@ -277,13 +290,13 @@ public:
         if (now >= next_keepalive_) {
             client_->reset_response();
             client_->sendOptionsCommand(SatIpClient::answered);
-            if (const auto kept = wait_response(now + 1s, TunerError::gone); !kept) {
+            if (const auto kept = wait_response(now + options_wait, TunerError::gone); !kept) {
                 ended_ = true;
                 return std::unexpected(kept.error());
             }
             next_keepalive_ = Clock::now() + pace_.period();
         }
-        if (!last_signal_ || Clock::now() - signal_at_ > 3s) {
+        if (!last_signal_ || Clock::now() - signal_at_ > signal_staleness) {
             return std::unexpected(TunerError::gone);
         }
         return *last_signal_;
@@ -373,7 +386,7 @@ private:
     MediumOwner<SatIpClient> client_;
     MediumOwner<MediaSession> session_;
     FramedSource* source_{};
-    std::array<std::uint8_t, domain::transport_packet_size * 512> buffer_{};
+    std::array<std::uint8_t, PacketBatch::read_bytes> buffer_{};
     std::vector<std::uint8_t> batch_;
     std::size_t frame_size_ = 0;
     SatIpFrameCheck frames_;

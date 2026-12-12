@@ -111,6 +111,25 @@ public:
         say(DiagnosticLevel::error, site, format, std::forward<Arguments>(arguments)...);
     }
 
+    /// @brief Writes a line at a level chosen when the call runs.
+    /// @tparam Arguments The types of the values the message holds.
+    /// @param level The level of the line.
+    /// @param site The constant that names where the line arose.
+    /// @param format The message, in the format of `std::format`.
+    /// @param arguments The values.
+    template <typename... Arguments>
+        requires (std::formattable<std::remove_cvref_t<Arguments>, char> && ...)
+    void say(DiagnosticLevel level, std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) noexcept
+    {
+        if (!enabled(level)) { return; }
+        try {
+            const auto message = std::format(format, std::forward<Arguments>(arguments)...);
+            write(level, site, message);
+        } catch (...) {
+            lost_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
     /// @brief Tells whether a line of a level is taken.
     /// @param level The level.
     /// @return `true` if a line of the level would be delivered; `false` if it would be dropped before it is formatted.
@@ -131,18 +150,6 @@ protected:
     virtual void write(DiagnosticLevel level, std::string_view site, std::string_view message) noexcept = 0;
 
 private:
-    template <typename... Arguments>
-    void say(DiagnosticLevel level, std::string_view site, std::format_string<Arguments...> format, Arguments&&... arguments) noexcept
-    {
-        if (!enabled(level)) { return; }
-        try {
-            const auto message = std::format(format, std::forward<Arguments>(arguments)...);
-            write(level, site, message);
-        } catch (...) {
-            lost_.fetch_add(1, std::memory_order_relaxed);
-        }
-    }
-
     std::atomic<std::uint64_t> lost_{0};
 };
 

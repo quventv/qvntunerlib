@@ -11,6 +11,7 @@
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/tsduck/tsduck_event_wire.hpp"
+#include "adapters/tsduck/tsduck_limits.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/tsduck/tsduck_topology_reading.hpp"
@@ -227,8 +228,8 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
     });
 }
 
-/// @brief The longest text a callback may hand over, in bytes.
-constexpr std::uint64_t most_text_bytes = 1024ull * 1024ull;
+/// @brief The most systems one device of the inventory may name.
+constexpr std::uint64_t most_systems = 1024;
 /// @brief Names what a handle of the bridge reads: a device or a recording.
 enum class SourceKind { device, recording };
 
@@ -244,14 +245,11 @@ constexpr std::int32_t wire_of(SourceKind source) noexcept
     std::unreachable();
 }
 
-/// @brief The most bytes of packets one callback may hand over.
-constexpr std::uint64_t most_packet_bytes = 128ull * 1024ull * 1024ull;
-
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
 std::string as_string(qvn_td_text value)
 {
     if (value.size == 0) { return {}; }
-    if (!value.data || value.size > most_text_bytes) { throw std::invalid_argument("TSDuck text callback"); }
+    if (!value.data || value.size > tsduck_text_bytes) { throw std::invalid_argument("TSDuck text callback"); }
     return {value.data, static_cast<std::size_t>(value.size)};
 }
 
@@ -597,9 +595,9 @@ public:
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
                 try {
-                    if ((count != 0 && !systems) || count > 1024) { throw std::invalid_argument("TSDuck system callback"); }
+                    if ((count != 0 && !systems) || count > most_systems) { throw std::invalid_argument("TSDuck system callback"); }
                     TunerDevice device{as_string(name), as_string(detail), {}};
-                    if (vendor >= 0 && vendor <= UINT16_MAX && product >= 0 && product <= UINT16_MAX) {
+                    if (vendor >= 0 && vendor <= std::numeric_limits<uint16_t>::max() && product >= 0 && product <= std::numeric_limits<uint16_t>::max()) {
                         device.vendor_id = static_cast<uint16_t>(vendor);
                         device.product_id = static_cast<uint16_t>(product);
                         device.link = DeviceLink::usb;
@@ -637,7 +635,7 @@ public:
             [](void* context, const uint8_t* data, uint64_t size) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<uint8_t>*>*>(context);
                 if (out.failed || size == 0) { return; }
-                if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
+                if (!data || size > tsduck_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
@@ -750,7 +748,7 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (size == 0) { return; }
-            if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
+            if (!data || size > tsduck_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
             self.packets_.publish({data, static_cast<std::size_t>(size)});
         });
     }

@@ -47,6 +47,9 @@ private:
 };
 
 constexpr ULONG max_nodes = 32;
+/// @brief The pins a control node is asked for: the first input pin and the first output pin of the filter.
+constexpr ULONG first_input_pin = 0;
+constexpr ULONG first_output_pin = 1;
 
 /// @brief Names a failure at a step.
 /// @param step The step.
@@ -88,7 +91,7 @@ BdaTopology counted(IBDA_Topology& topology, const std::array<ULONG, max_nodes>&
     BdaTopology result;
     for (ULONG at = 0; at < count && at < max_nodes; ++at) {
         ComPtr<IUnknown> node;
-        if (FAILED(topology.GetControlNode(0, 1, types[at], &node))) { ++result.unreadable_nodes; continue; }
+        if (FAILED(topology.GetControlNode(first_input_pin, first_output_pin, types[at], &node))) { ++result.unreadable_nodes; continue; }
         ComPtr<IBDA_DigitalDemodulator> demodulator;
         if (SUCCEEDED(node.As(&demodulator))) { ++result.demodulator_nodes; }
         ComPtr<IBDA_SignalStatistics> statistics;

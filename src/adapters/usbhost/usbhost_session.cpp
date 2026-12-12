@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "adapters/carrier_limits.hpp"
 #include "application/hex_text.hpp"
 #include "application/transport_aligner.hpp"
 #include "domain/transport_packet.hpp"
@@ -50,6 +51,19 @@ using namespace std::chrono_literals;
 constexpr std::size_t max_line = 4096;
 /// @brief Longest wait for a connect, a greeting or an answer.
 constexpr auto control_wait = 2s;
+/// @brief The pause between two reads of the state of a tuner that has not locked.
+constexpr auto lock_poll = 50ms;
+/// @brief The hexadecimal digits of a USB identifier.
+constexpr std::size_t identifier_digits = 4;
+/// @brief The deepest port path of a USB device, in hubs.
+constexpr std::size_t deepest_port_path = 7;
+/// @brief The longest serial number an identity may carry, in characters.
+constexpr std::size_t longest_serial = 64;
+/// @brief The printable ASCII range of a serial number.
+constexpr char first_printable = 0x20;
+constexpr char last_printable = 0x7E;
+/// @brief The largest chunk read from the stream socket, in bytes.
+constexpr std::size_t stream_chunk_bytes = std::size_t{16} * 1024;
 
 #if defined(_WIN32)
 using NativeSocket = SOCKET;
@@ -324,9 +338,9 @@ private:
                 return false;
             }
 #if defined(_WIN32)
-            const int n = ::recv(socket_, chunk_.get(), static_cast<int>(chunk_size), 0);
+            const int n = ::recv(socket_, chunk_.get(), static_cast<int>(stream_chunk_bytes), 0);
 #else
-            const auto n = ::recv(socket_, chunk_.get(), chunk_size, 0);
+            const auto n = ::recv(socket_, chunk_.get(), stream_chunk_bytes, 0);
 #endif
             if (n < 0 && receive_again()) {
                 if (Clock::now() >= deadline) {
@@ -343,15 +357,13 @@ private:
         }
     }
 
-    static constexpr std::size_t chunk_size = std::size_t{16} * 1024;
-
     NativeSocket socket_ = invalid_socket;
 #if defined(_WIN32)
     bool initialized_ = false;
 #endif
     std::string pending_;
     // Unwritten: a receive fills it before it is read.
-    std::unique_ptr<char[]> chunk_ = std::make_unique_for_overwrite<char[]>(chunk_size);
+    std::unique_ptr<char[]> chunk_ = std::make_unique_for_overwrite<char[]>(stream_chunk_bytes);
     application::TransportAligner aligner_;
     std::vector<std::uint8_t> aligned_;
     bool ended_ = false;
@@ -368,8 +380,7 @@ public:
 private:
     std::optional<Json> visit(const domain::TerrestrialMultiplex& mux) override
     {
-        constexpr std::array<std::uint32_t, 6> widths{1'712'000, 5'000'000, 6'000'000, 7'000'000, 8'000'000, 10'000'000};
-        if (mux.frequency().hertz() > 1'002'000'000 || !std::ranges::contains(widths, mux.bandwidth_hertz())) {
+        if (mux.frequency().hertz() > highest_terrestrial_hertz || !std::ranges::contains(terrestrial_widths_hertz, mux.bandwidth_hertz())) {
             return std::nullopt;
         }
         Json request{{"command", "tune"}, {"delivery_system", mux.generation() == domain::TerrestrialGeneration::second ? "DVBT2" : "DVBT"},
@@ -383,7 +394,7 @@ private:
     {
         constexpr std::uint32_t lowest_rate = 100'000;
         constexpr std::uint32_t highest_rate = 12'000'000;
-        if (mux.frequency().hertz() > 1'002'000'000 || mux.symbol_rate() < lowest_rate || mux.symbol_rate() > highest_rate) {
+        if (mux.frequency().hertz() > highest_terrestrial_hertz || mux.symbol_rate() < lowest_rate || mux.symbol_rate() > highest_rate) {
             return std::nullopt;
         }
         return std::optional<Json>(std::in_place, Json{{"command", "tune"}, {"delivery_system", "DVBC"},
@@ -413,7 +424,7 @@ std::optional<application::SignalMeasure> decibels(const Json& status, const cha
 std::optional<application::SignalMeasure> percentage(const Json& status, const char* name)
 {
     const auto found = status.find(name);
-    if (found == status.end() || !found->is_number_unsigned() || found->get<std::uint64_t>() > 100) {
+    if (found == status.end() || !found->is_number_unsigned() || found->get<std::uint64_t>() > static_cast<std::uint64_t>(application::SignalMeasure::maximum_percent)) {
         return std::nullopt;
     }
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::percent};
@@ -466,7 +477,7 @@ std::optional<std::uint16_t> identifier_of(const Json& owner, const char* key)
     const auto found = owner.find(key);
     if (found == owner.end() || !found->is_string()) { return std::nullopt; }
     const auto text = found->get<std::string>();
-    if (text.size() != 4) { return std::nullopt; }
+    if (text.size() != identifier_digits) { return std::nullopt; }
     return application::HexText(text).as<std::uint16_t>();
 }
 
@@ -495,9 +506,8 @@ std::optional<std::uint8_t> byte_of(const Json& value)
 /// @return Whether it can; a colon would make the form `usb:<vendor>:<product>:<serial>` ambiguous.
 bool usable_serial(const std::string& serial) noexcept
 {
-    constexpr std::size_t longest = 64;
-    return !serial.empty() && serial.size() <= longest
-        && std::ranges::all_of(serial, [](const char each) { return each >= 0x20 && each <= 0x7E && each != ':'; });
+    return !serial.empty() && serial.size() <= longest_serial
+        && std::ranges::all_of(serial, [](const char each) { return each >= first_printable && each <= last_printable && each != ':'; });
 }
 
 /// @brief Reads where the device is plugged in and the serial number it states.
@@ -505,7 +515,6 @@ bool usable_serial(const std::string& serial) noexcept
 /// @param capabilities Receives what is read; a member that is not well formed is left out.
 void placement_of(const Json& usb, BridgeCapabilities& capabilities)
 {
-    constexpr std::size_t deepest = 7;
     // A null member is unknown; a malformed one is refused.
     const auto stated = [&usb](const char* key) { const auto found = usb.find(key); return found != usb.end() && !found->is_null(); };
     if (const auto bus = usb.find("bus"); stated("bus")) {
@@ -513,7 +522,7 @@ void placement_of(const Json& usb, BridgeCapabilities& capabilities)
         capabilities.placement_refused |= !capabilities.bus;
     }
     if (const auto ports = usb.find("port_path"); stated("port_path")) {
-        bool whole = ports->is_array() && ports->size() <= deepest;
+        bool whole = ports->is_array() && ports->size() <= deepest_port_path;
         for (const Json& port : *ports) {
             const auto number = whole ? byte_of(port) : std::nullopt;
             whole = whole && number;
@@ -632,31 +641,50 @@ struct UsbHostSession::Connection {
             if (reply->contains("event")) {
                 if ((*reply)["event"] == "stream.closed") {
                     stream_closed = true;
-                    if (reply->contains("reason")) {
-                        const auto& reason = (*reply)["reason"];
-                        if (reason == "slow_consumer") {
-                            diagnostics_.warning(site, "The bridge closed the stream: slow_consumer.");
-                        } else if (reason == "unexpected_data") {
-                            diagnostics_.warning(site, "The bridge closed the stream: unexpected_data.");
-                        } else if (reason == "client_left") {
-                            diagnostics_.debug(site, "The bridge closed the stream: client_left.");
-                        }
-                    }
+                    report_closure(*reply);
                 }
                 continue;
             }
             if (!reply->contains("id") || (*reply)["id"] != id || !reply->contains("ok")) {
+                diagnostics_.debug(site, "The bridge answered out of turn or without a verdict.");
                 return std::unexpected(TunerError::failed);
             }
             if ((*reply)["ok"] == true) {
                 return *reply;
             }
-            return std::unexpected(reply->contains("error") && (*reply)["error"] == "device.removed" ? TunerError::gone : TunerError::failed);
+            const bool removed = reply->contains("error") && (*reply)["error"] == "device.removed";
+            diagnostics_.debug(site, "The bridge refused the command: {}.", removed ? "device.removed" : "other");
+            return std::unexpected(removed ? TunerError::gone : TunerError::failed);
         }
+        diagnostics_.debug(site, "The bridge gave no answer within the wait.");
         return std::unexpected(TunerError::failed);
     }
 
 private:
+    /// @brief The reasons the bridge gives for closing a stream, and the level each is written at.
+    static constexpr std::array<std::pair<std::string_view, application::DiagnosticLevel>, 3> closure_reasons{{
+        {"slow_consumer", application::DiagnosticLevel::warning},
+        {"unexpected_data", application::DiagnosticLevel::warning},
+        {"client_left", application::DiagnosticLevel::debug}}};
+
+    /// @brief Writes why the bridge closed the stream, at the level the reason asks.
+    /// @param event The `stream.closed` event.
+    void report_closure(const Json& event) const
+    {
+        const auto reason = event.find("reason");
+        if (reason == event.end() || !reason->is_string()) {
+            diagnostics_.debug(site, "The bridge closed the stream and gave no reason.");
+            return;
+        }
+        const std::string_view text = reason->get_ref<const std::string&>();
+        const auto known = std::ranges::find_if(closure_reasons, [text](const auto& row) { return text == row.first; });
+        if (known == closure_reasons.end()) {
+            diagnostics_.warning(site, "The bridge closed the stream for a reason this client does not know.");
+            return;
+        }
+        diagnostics_.say(known->second, site, "The bridge closed the stream: {}.", known->first);
+    }
+
     Diagnostics& diagnostics_;
 };
 
@@ -700,7 +728,7 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
             }
             return {};
         }
-        std::this_thread::sleep_for(50ms);
+        std::this_thread::sleep_for(lock_poll);
     } while (Clock::now() < deadline);
     stop();
     return std::unexpected(TunerError::no_signal);
@@ -726,6 +754,7 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
         return std::unexpected(TunerError::gone);
     }
     if (!status->contains("state")) {
+        diagnostics_.debug(site, "The bridge answered a status request without a state.");
         return std::unexpected(TunerError::failed);
     }
     const auto& state = (*status)["state"];
@@ -737,6 +766,7 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
         return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb"),
             percentage(*status, "quality_percent")};
     }
+    diagnostics_.debug(site, "The bridge reported a state this client does not know.");
     return std::unexpected(TunerError::failed);
 }
 

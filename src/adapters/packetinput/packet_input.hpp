@@ -416,14 +416,7 @@ private:
     /// @brief Writes the end of a reception that failed, at the level its cause deserves.
     void say_failure(application::TunerError failure) const noexcept
     {
-        const auto code = application::code_of(failure);
-        switch (FailureLogLevel().diagnostic_of(failure)) {
-        case application::DiagnosticLevel::debug: diagnostics_->debug(packet_input_site, "Packet input reception failed: {}.", code); break;
-        case application::DiagnosticLevel::error: diagnostics_->error(packet_input_site, "Packet input reception failed: {}.", code); break;
-        case application::DiagnosticLevel::trace:
-        case application::DiagnosticLevel::info:
-        case application::DiagnosticLevel::warning: diagnostics_->warning(packet_input_site, "Packet input reception failed: {}.", code); break;
-        }
+        diagnostics_->say(FailureLogLevel().diagnostic_of(failure), packet_input_site, "Packet input reception failed: {}.", application::code_of(failure));
     }
 
     std::shared_ptr<application::Diagnostics> diagnostics_;

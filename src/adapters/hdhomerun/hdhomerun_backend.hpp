@@ -16,11 +16,14 @@ public:
     /// @brief The times the device is asked how many tuners it has before one is assumed.
     static constexpr unsigned count_attempts = 3;
 
+    /// @brief The wait between two asks of the tuner count unless the caller chooses another.
+    static constexpr std::chrono::milliseconds default_retry_pause{500};
+
     /// @brief Makes a backend for the configured network device.
     /// @param request The device source, lock wait and decoder.
     /// @param retry_pause The wait between two asks of the tuner count. A device that is slow to answer, as one that has
     /// just been plugged in or woken is, would otherwise count as one tuner for as long as the process lives.
-    explicit HdHomeRunBackend(application::BackendRequest request, std::chrono::milliseconds retry_pause = std::chrono::milliseconds(500));
+    explicit HdHomeRunBackend(application::BackendRequest request, std::chrono::milliseconds retry_pause = default_retry_pause);
 
     /// @inheritdoc
     [[nodiscard]] std::size_t tuners() const override;

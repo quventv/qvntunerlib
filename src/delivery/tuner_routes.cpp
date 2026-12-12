@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "delivery/json_reply.hpp"
+#include "delivery/json_text.hpp"
 #include "domain/contract.hpp"
 
 namespace qvn::delivery {
@@ -57,16 +58,14 @@ void TunerRoutes::serve(const httplib::Request& request, httplib::Response& resp
         return;
     }
     JsonReply(response).uncached();
-    std::string document = "[";
+    JsonArray document;
     for (const application::TunerUsage& tuner : usage_.read()) {
-        if (document.size() > 1) { document += ','; }
-        document += std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{}}})", tuner.index,
+        document.add(std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{}}})", tuner.index,
             number_or_null(tuner.device), code_of(tuner.use), tuner.channel ? std::to_string(*tuner.channel) : std::string("null"), tuner.viewers,
-            tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors);
+            tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors));
     }
-    document += ']';
     diagnostics_->trace("tuners.served", "The usage of the tuners was served.");
-    JsonReply(response).document(document);
+    JsonReply(response).document(std::move(document).close());
 }
 
 } // namespace qvn::delivery

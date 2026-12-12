@@ -7,6 +7,8 @@ namespace qvn::delivery {
 namespace {
 
 constexpr std::size_t largest_datagram = 2048;
+/// @brief The largest payload of one UDP datagram over IPv4, in bytes.
+constexpr std::size_t largest_udp_payload = 65507;
 
 #if defined(_WIN32)
 /// @brief Retains the process Winsock initialization.
@@ -171,7 +173,7 @@ std::optional<std::vector<std::uint8_t>> UdpSocket::receive(int wait_millisecond
 
 bool UdpSocket::send(std::span<const std::uint8_t> bytes, const sockaddr_in& receiver) noexcept
 {
-    if (!valid() || bytes.size() > 65507) {
+    if (!valid() || bytes.size() > largest_udp_payload) {
         return false;
     }
     const auto sent = sendto(handle_, reinterpret_cast<const char*>(bytes.data()), static_cast<Length>(bytes.size()), 0,

@@ -33,7 +33,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -46,7 +45,26 @@ namespace {
 
 using namespace std::chrono_literals;
 constexpr std::size_t packet_size = domain::transport_packet_size;
-constexpr std::size_t frame_size = 7 * packet_size;
+constexpr std::size_t frame_packets = 7;
+constexpr std::size_t frame_size = frame_packets * packet_size;
+/// @brief The wait before the source is asked again when it kept no packet, in microseconds.
+constexpr std::int64_t refill_delay_us = 5'000;
+/// @brief The bitrate a subsession states, in kilobits per second.
+constexpr unsigned stream_bitrate_kbps = 30'000;
+/// @brief The RTP payload type of an MPEG-2 transport stream and its clock rate, in hertz.
+constexpr unsigned char mp2t_payload_type = 33;
+constexpr unsigned mp2t_clock_hertz = 90'000;
+/// @brief The pace of the SES1 signal announcement, in microseconds.
+constexpr std::int64_t announcement_period_us = 500'000;
+/// @brief The longest SETUP line the server reads, in bytes.
+constexpr std::size_t longest_setup_line = 2048;
+/// @brief The most RTSP sessions the server holds at once.
+constexpr unsigned most_sessions = 64;
+/// @brief The send buffer of the listening socket, in bytes, and its backlog.
+constexpr int send_buffer_bytes = 50 * 1024;
+constexpr int listen_backlog = 20;
+/// @brief The longest time the event loop runs before it looks at the stop request, in microseconds.
+constexpr std::int64_t loop_watch_us = 10'000;
 
 class TransportSource final : public FramedSource {
 public:
@@ -71,43 +89,62 @@ private:
         handleClosure();
     }
 
+    /// @brief Names what became of the attempt to hand one frame to the sink.
+    enum class Frame { sent, waiting, closed };
+
+    /// @brief Takes the next batch of the stream when the kept packets are spent, keeping those the PID filter selects.
+    /// @return `false` when the stream ended or broke its contract.
+    [[nodiscard]] bool refill()
+    {
+        if (offset_ != kept_.size()) { return true; }
+        kept_.clear();
+        offset_ = 0;
+        const auto bytes = stream_->read(0ms);
+        if (!bytes) { return bytes.error() == application::StreamEnd::idle; }
+        if (bytes->size() % domain::transport_packet_size != 0) {
+            diagnostics_.error("satip.transport_read_failed", "SAT>IP transport read returned incomplete transport packets.");
+            return false;
+        }
+        for (std::size_t at = 0; at + domain::transport_packet_size <= bytes->size(); at += domain::transport_packet_size) {
+            const auto packet = std::span<const std::uint8_t, domain::transport_packet_size>(bytes->data() + at, domain::transport_packet_size);
+            if (pids_.keeps(packet)) { kept_.insert(kept_.end(), packet.begin(), packet.end()); }
+        }
+        return true;
+    }
+
+    /// @brief Copies the next whole packets into the buffer of the sink, or schedules another try when none is kept.
+    /// @return What became of the frame.
+    [[nodiscard]] Frame next_frame()
+    {
+        if (!refill()) { return Frame::closed; }
+        if (fMaxSize < domain::transport_packet_size) {
+            diagnostics_.error("satip.transport_read_failed", "SAT>IP transport has no room for a transport packet.");
+            return Frame::closed;
+        }
+        const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / domain::transport_packet_size * domain::transport_packet_size;
+        if (length == 0) {
+            nextTask() = envir().taskScheduler().scheduleDelayedTask(refill_delay_us, scheduled, this);
+            return Frame::waiting;
+        }
+        std::memcpy(fTo, kept_.data() + offset_, length);
+        offset_ += length;
+        fFrameSize = static_cast<unsigned>(length);
+        fNumTruncatedBytes = 0;
+        gettimeofday(&fPresentationTime, nullptr);
+        return Frame::sent;
+    }
+
     void deliver()
     {
         if (!stream_) { handleClosure(); return; }
-        bool closing = false;
-        try {
-            if (offset_ == kept_.size()) {
-                kept_.clear();
-                offset_ = 0;
-                auto bytes = stream_->read(0ms);
-                closing = !bytes && bytes.error() != application::StreamEnd::idle;
-                if (bytes) {
-                    if (bytes->size() % domain::transport_packet_size != 0) { throw std::logic_error("Incomplete transport packets"); }
-                    for (std::size_t at = 0; at + domain::transport_packet_size <= bytes->size(); at += domain::transport_packet_size) {
-                        const auto packet = std::span<const std::uint8_t, domain::transport_packet_size>(bytes->data() + at, domain::transport_packet_size);
-                        if (pids_.keeps(packet)) { kept_.insert(kept_.end(), packet.begin(), packet.end()); }
-                    }
-                }
-            }
-            if (!closing) {
-                if (fMaxSize < domain::transport_packet_size) { throw std::logic_error("Insufficient RTP packet capacity"); }
-                const auto length = (std::min)({kept_.size() - offset_, frame_size, static_cast<std::size_t>(fMaxSize)}) / domain::transport_packet_size * domain::transport_packet_size;
-                if (length == 0) {
-                    nextTask() = envir().taskScheduler().scheduleDelayedTask(5000, scheduled, this);
-                    return;
-                }
-                std::memcpy(fTo, kept_.data() + offset_, length);
-                offset_ += length;
-                fFrameSize = static_cast<unsigned>(length);
-                fNumTruncatedBytes = 0;
-                gettimeofday(&fPresentationTime, nullptr);
-            }
-        } catch (...) {
-            closing = true;
-            diagnostics_.error("satip.transport_read_failed", "SAT>IP transport reading failed.");
+        auto frame = Frame::closed;
+        try { frame = next_frame(); }
+        catch (...) { diagnostics_.error("satip.transport_read_failed", "SAT>IP transport reading failed."); }
+        switch (frame) {
+        case Frame::sent: afterGetting(this); return;
+        case Frame::waiting: return;
+        case Frame::closed: finish(); return;
         }
-        if (closing) { finish(); return; }
-        afterGetting(this);
     }
 
     std::unique_ptr<application::ChannelStream> stream_;
@@ -129,13 +166,13 @@ public:
 private:
     FramedSource* createNewStreamSource(unsigned session_id, unsigned& bitrate) override
     {
-        bitrate = 30'000;
+        bitrate = stream_bitrate_kbps;
         return new TransportSource(envir(), session_id == 0 ? nullptr : std::move(view_.stream), pids_, session_id == 0 ? std::function<void()>{} : ended_, diagnostics_);
     }
 
     RTPSink* createNewRTPSink(Groupsock* groupsock, unsigned char, FramedSource*) override
     {
-        return SimpleRTPSink::createNew(envir(), groupsock, 33, 90'000, "video", "MP2T", 1, True, False);
+        return SimpleRTPSink::createNew(envir(), groupsock, mp2t_payload_type, mp2t_clock_hertz, "video", "MP2T", 1, True, False);
     }
 
     void startStream(unsigned id, void* token, int tcp, TaskFunc* rr, void* rr_data, unsigned short& sequence,
@@ -182,7 +219,7 @@ private:
         try {
             auto packet = SatIpReceptionReport().packet(view_.tuner, signal_.read(view_.tuner), sink->SSRC(), report_);
             static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
-            announcement_ = envir().taskScheduler().scheduleDelayedTask(500'000, scheduled, this);
+            announcement_ = envir().taskScheduler().scheduleDelayedTask(announcement_period_us, scheduled, this);
         } catch (...) {
             diagnostics_.error("satip.signal_report_failed", "SAT>IP signal reporting failed.");
             cancel_announcement();
@@ -205,7 +242,7 @@ private:
     const auto line = request.substr(0, request.find("\r\n"));
     constexpr std::string_view prefix = "SETUP rtsp://";
     constexpr std::string_view suffix = " RTSP/1.0";
-    if (!line.starts_with(prefix) || !line.ends_with(suffix) || line.size() > 2048) {
+    if (!line.starts_with(prefix) || !line.ends_with(suffix) || line.size() > longest_setup_line) {
         return std::nullopt;
     }
     const auto question = line.find('?');
@@ -273,6 +310,7 @@ private:
         /// @brief Answers a request with a refusal and ends the session.
         void refuse(RTSPClientConnection* connection, const char* status)
         {
+            state_->diagnostics.debug("satip.setup_refused", "SAT>IP setup refused: {}.", status);
             setRTSPResponse(connection, status);
             schedule_end();
         }
@@ -298,7 +336,7 @@ private:
                 setRTSPResponse(connection, "455 Method Not Valid in This State");
                 return;
             }
-            if (state_->sessions > 64) { refuse(connection, "503 Service Unavailable"); return; }
+            if (state_->sessions > most_sessions) { refuse(connection, "503 Service Unavailable"); return; }
             if (!SatIpTransport::read(request)) { refuse(connection, "461 Unsupported Transport"); return; }
             const auto query = tuning_query(request);
             auto tuning = query ? SatIpTuning::read(*query) : std::nullopt;
@@ -425,7 +463,7 @@ private:
 #endif
     const int socket = static_cast<int>(handle);
     if (::bind(handle, reinterpret_cast<const sockaddr*>(&*address), sizeof(*address)) != 0 ||
-        !makeSocketNonBlocking(socket) || !increaseSendBufferTo(environment, socket, 50 * 1024) || ::listen(handle, 20) != 0 ||
+        !makeSocketNonBlocking(socket) || !increaseSendBufferTo(environment, socket, send_buffer_bytes) || ::listen(handle, listen_backlog) != 0 ||
         !getSourcePort(environment, socket, AF_INET, port)) {
         closeSocket(handle);
         return -1;
@@ -457,6 +495,7 @@ public:
         Port port(requested);
         const int socket = bind_socket(runtime_.environment(), host, port);
         if (socket < 0) {
+            diagnostics_.debug("satip.socket_refused", "SAT>IP could not open a listening socket on the address given.");
             return std::nullopt;
         }
         server_.reset(new SatIpServer(runtime_.environment(), socket, port, streams_, signal_, diagnostics_, static_cast<unsigned>(options_.reclamation.count())));
@@ -464,7 +503,7 @@ public:
             try {
                 while (!stop.stop_requested()) {
                     EventLoopWatchVariable watch{0};
-                    auto timer = runtime_.scheduler().scheduleDelayedTask(10'000, [](void* data) { *static_cast<EventLoopWatchVariable*>(data) = 1; }, &watch);
+                    auto timer = runtime_.scheduler().scheduleDelayedTask(loop_watch_us, [](void* data) { *static_cast<EventLoopWatchVariable*>(data) = 1; }, &watch);
                     try { runtime_.scheduler().doEventLoop(&watch); }
                     catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
                 }
@@ -495,6 +534,7 @@ SatIpFrontend::~SatIpFrontend() { stop(); }
 std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(const std::string& host, std::uint16_t port)
 {
     if (options_.reclamation.count() <= 0 || static_cast<std::uint64_t>(options_.reclamation.count()) > (std::numeric_limits<unsigned>::max)()) {
+        diagnostics().warning("satip.reclamation_refused", "SAT>IP bind refused: the session reclamation is outside the range LIVE555 takes.");
         return std::unexpected(application::FrontendError::bind_failed);
     }
     try {

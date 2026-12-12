@@ -4,6 +4,7 @@
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/tsduck/tsduck_observed_tune.hpp"
 #include "adapters/bounded_diagnostic.hpp"
+#include "adapters/tsduck/tsduck_limits.hpp"
 #include "adapters/bda/bda_vendor_extensions.hpp"
 #include "domain/transport_packet.hpp"
 
@@ -45,7 +46,7 @@ struct qvn_td_tuner {
     std::unique_ptr<application::Tuner> value;
     application::CarrierDiscovery* discovery;
     std::function<std::string_view()> failure;
-    adapters::BoundedDiagnostic<256> diagnostic;
+    adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
     // Services of the last read, described on request.
     std::vector<application::ScannedService> listed;
 };
@@ -107,7 +108,7 @@ struct TimeReceiver final : application::TimeObserver {
     }
 };
 struct qvn_td_stream {
-    adapters::BoundedDiagnostic<256> diagnostic;
+    adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
     std::shared_ptr<TimeReceiver> time;
     // Declared last: destroyed first, which joins its thread.
@@ -115,10 +116,10 @@ struct qvn_td_stream {
 };
 struct qvn_td_filter {
     adapters::TsduckServiceFilter value;
-    adapters::BoundedDiagnostic<256> diagnostic;
+    adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
 };
 struct qvn_td_event_reader {
-    adapters::BoundedDiagnostic<256> diagnostic;
+    adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> diagnostic;
     std::shared_ptr<DetailsReceiver> details;
     std::shared_ptr<TimeReceiver> time;
     // Declared last: destroyed before the receivers.
@@ -127,9 +128,9 @@ struct qvn_td_event_reader {
 
 namespace {
 
-using Diagnostic = adapters::BoundedDiagnostic<256>;
+using Diagnostic = adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes>;
 // A late static destructor may call after thread locals die.
-using ThreadDiagnostic = adapters::BoundedDiagnostic<256, adapters::Unshared>;
+using ThreadDiagnostic = adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes, adapters::Unshared>;
 static_assert(std::is_trivially_destructible_v<ThreadDiagnostic>);
 thread_local ThreadDiagnostic create_error;
 class BridgeStreamDiagnostic;
@@ -217,7 +218,7 @@ private:
     std::atomic<std::size_t> in_flight_{0};
     void* context_ = nullptr;
     qvn_td_notice_cb callback_ = nullptr;
-    adapters::BoundedDiagnostic<256> failure_;
+    adapters::BoundedDiagnostic<adapters::bridge_diagnostic_bytes> failure_;
 };
 
 struct BridgeComposition {
@@ -351,7 +352,7 @@ int32_t status(application::TunerError error)
 
 std::string text(qvn_td_text value)
 {
-    if ((!value.data && value.size != 0) || value.size > 1024u * 1024u) {
+    if ((!value.data && value.size != 0) || value.size > adapters::tsduck_text_bytes) {
         throw std::invalid_argument("text");
     }
     return value.size == 0 ? std::string{} : std::string(value.data, static_cast<std::size_t>(value.size));
@@ -366,7 +367,7 @@ std::filesystem::path file_path(const std::string& source)
 
 std::span<const uint8_t> packet_span(const uint8_t* data, uint64_t size)
 {
-    if ((!data && size != 0) || size > 128u * 1024u * 1024u || size % domain::transport_packet_size != 0) {
+    if ((!data && size != 0) || size > adapters::tsduck_packet_bytes || size % domain::transport_packet_size != 0) {
         throw std::invalid_argument("packets");
     }
     return {data, static_cast<std::size_t>(size)};

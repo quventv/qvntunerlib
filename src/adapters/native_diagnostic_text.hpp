@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+#include "adapters/bounded_diagnostic.hpp"
+
 namespace qvn::adapters {
 
 /// @brief Limits a bridge diagnostic to known non-sensitive messages for the host log.
@@ -20,7 +22,7 @@ public:
         requires std::invocable<Read, char*, std::uint64_t>
     [[nodiscard]] std::string read(Read&& copy) const
     {
-        std::array<char, 256> bytes{};
+        std::array<char, bridge_diagnostic_bytes> bytes{};
         const auto size = copy(bytes.data(), bytes.size());
         if (size == 0) { return "bridge.no_diagnostic"; }
         if (size > bytes.size()) { return "bridge.invalid_diagnostic"; }
@@ -40,13 +42,13 @@ public:
             std::string_view("tuner.failed"), std::string_view("tuner.plp_required"), std::string_view("tuner.plp_unsupported"),
             std::string_view("frontend.bind_failed"), std::string_view("frontend.already_started"), std::string_view("frequency"),
             std::string_view("pipe"), std::string_view("terrestrial parameters"), std::string_view("symbol rate"),
-            std::string_view("satellite parameters"), std::string_view("cable parameters"), std::string_view("ATSC parameters"), std::string_view("polarisation"), std::string_view("delivery"), std::string_view("text"), std::string_view("packets"),
+            std::string_view("satellite parameters"), std::string_view("cable parameters"), std::string_view("ATSC parameters"),
+            std::string_view("polarisation"), std::string_view("delivery"), std::string_view("text"), std::string_view("packets"),
             std::string_view("callback"), std::string_view("carrier"), std::string_view("inventory request"),
             std::string_view("tuner.invalid_request"), std::string_view("tuner.unknown"), std::string_view("tuner.unsupported_system"),
             std::string_view("tuner.no_service_table")};
         return std::ranges::find(known, text) != known.end() ? text : "bridge.foreign_diagnostic";
     }
 };
-
 
 } // namespace qvn::adapters

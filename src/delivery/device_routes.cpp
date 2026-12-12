@@ -18,27 +18,18 @@ namespace {
 
 constexpr const char* capabilities_path = R"(/api/v1/devices/(\d{1,4})/capabilities)";
 
-/// @brief Checks the port of the routes before anything is built on it.
-/// @param diagnostics The port.
-/// @return The port.
-/// @pre The port is not null.
-std::shared_ptr<application::Diagnostics> required(std::shared_ptr<application::Diagnostics> diagnostics)
-{
-    QVN_EXPECTS(diagnostics != nullptr);
-    return diagnostics;
-}
 } // namespace
 
 DeviceRoutes::DeviceRoutes(const application::DeviceInventory& devices, const application::DeviceCapabilityProbe& probe,
     std::shared_ptr<application::Diagnostics> diagnostics, std::size_t max_probes)
-    : diagnostics_(required(std::move(diagnostics))), owned_views_(std::make_unique<application::InventoryViews>(devices)), views_(*owned_views_),
+    : diagnostics_(domain::present(std::move(diagnostics))), owned_views_(std::make_unique<application::InventoryViews>(devices)), views_(*owned_views_),
       probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
 {
 }
 
 DeviceRoutes::DeviceRoutes(const application::DeviceViews& views, const application::DeviceCapabilityProbe& probe,
     std::shared_ptr<application::Diagnostics> diagnostics, std::size_t max_probes)
-    : diagnostics_(required(std::move(diagnostics))), views_(views), probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
+    : diagnostics_(domain::present(std::move(diagnostics))), views_(views), probe_(probe), capabilities_(capabilities_path), probes_(max_probes)
 {
 }
 
