@@ -22,6 +22,10 @@ SignalProbe::~SignalProbe() { stop(); }
 
 std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<const domain::Multiplex> carrier)
 {
+    if (on_worker_thread()) {
+        diagnostics_.debug("probe.reentrant", "A probe was refused: it was asked to start from its own thread.");
+        return std::unexpected(Refusal::tuner_busy);
+    }
     const std::scoped_lock control(control_);
     join_worker();
     auto lease = sharing_.reserve_for_probe();
@@ -36,8 +40,9 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
         tuner_ = tuner;
         last_read_ = clock_.now();
     }
+    stopping_ = std::stop_source{};
     try {
-        worker_ = std::jthread([this, held = std::move(*lease), carrier = std::move(carrier)](const std::stop_token& stop) mutable {
+        worker_ = std::jthread([this, stop = stopping_.get_token(), held = std::move(*lease), carrier = std::move(carrier)]() mutable {
             run(stop, std::move(held), *carrier);
         });
     } catch (...) {
@@ -52,19 +57,25 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
 
 void SignalProbe::stop() noexcept
 {
+    // Never wait for oneself or take a joiner's lock.
+    if (on_worker_thread()) {
+        stopping_.request_stop();
+        return;
+    }
     const std::scoped_lock control(control_);
     join_worker();
 }
 
+bool SignalProbe::on_worker_thread() const noexcept
+{
+    return worker_id_.load() == std::this_thread::get_id();
+}
+
 void SignalProbe::join_worker() noexcept
 {
-    try {
-        if (!worker_.joinable()) { return; }
-        worker_.request_stop();
-        worker_.join();
-    } catch (...) {
-        diagnostics_.warning("probe.stop_fault", "A probe could not be joined: {}.", HandledException().text());
-    }
+    if (!worker_.joinable()) { return; }
+    stopping_.request_stop();
+    worker_.join();
 }
 
 void SignalProbe::touch() noexcept
@@ -99,6 +110,7 @@ void SignalProbe::finish(std::size_t tuner, Lease<ProbeClaim> lease)
 void SignalProbe::run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier)
 {
     const std::size_t tuner = lease.tuner();
+    worker_id_.store(std::this_thread::get_id());
     try {
         PacketFanOut packets(no_reader_capacity);
         const auto stream = reception_.stream(tuner, packets);
@@ -133,6 +145,7 @@ void SignalProbe::run(const std::stop_token& stop, Lease<ProbeClaim> lease, cons
         diagnostics_.warning("probe.fault", "A probe ended on a fault: {}.", HandledException().text());
     }
     finish(tuner, std::move(lease));
+    worker_id_.store(std::thread::id{});
     diagnostics_.debug("probe.stopped", "A probe gave up tuner {}.", tuner);
 }
 
