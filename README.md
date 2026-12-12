@@ -26,7 +26,7 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 | DVB-C on a cable | Not tried |
 | Subtitles carried by teletext | Not tried; pages are served, cues are covered by the suites only |
 | Terrestrial reception on macOS through qvnusbdvb, with a Hauppauge WinTV-soloHD | Verified on 2026-12-11 with 0.9.9-rc03 and qvnusbdvb 0.2.2, the stick plugged in directly: scans of single carriers, a stream of 310 s, the guide and teletext pages ([trials](docs/hardware-trials.md)); behind two USB 2 hubs the reception failed. With 0.9.9-rc04 on the same day, a scan of five carriers found 87 services, all with their programme maps, and a stream of 311 s had no continuity error |
-| Tuners on Linux | Not tried; the Linux passport reader runs against scripted frontends |
+| Tuners on Linux | WinTV-soloHD under WSL: scan, probe, guide, stream, teletext and events; the Linux passport reader runs against scripted frontends |
 | HDHomeRun devices | Suites only, against a scripted protocol peer |
 | SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
 | Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
