@@ -39,9 +39,6 @@ public:
     using Now = std::function<Clock::time_point()>;
     /// @brief How long a lease that nothing opens, or that no stream reads any more, is kept.
     static constexpr Clock::duration default_lease_grace = std::chrono::seconds(60);
-    /// @brief The longest the reaper waits before it reads a clock it could not read: a lease past its deadline lives about a second more,
-    /// and a clock that stays down is asked about once a second at most.
-    static constexpr Clock::duration default_clock_retry = std::chrono::seconds(1);
 
     /// @brief Makes the opener of a line-up.
     /// @param lineup The channels that can be opened.
@@ -56,10 +53,6 @@ public:
         Now now = Clock::now, Clock::duration lease_grace = default_lease_grace);
 
     ~TunedChannelStreams() override;
-
-    /// @brief Gets how long the reaper waits before it reads again a clock it could not read.
-    /// @return The shorter of `default_clock_retry` and the lease grace, so that a test with a short grace is not made to wait a second.
-    [[nodiscard]] Clock::duration clock_retry() const noexcept { return clock_retry_; }
 
     /// @brief Tells an observer what happens to the leases and the receptions from now on.
     /// @details Called before the first stream is opened; the observer must outlive this object.
@@ -163,7 +156,6 @@ private:
     std::size_t viewer_backlog_;
     Now now_;
     Clock::duration grace_;
-    Clock::duration clock_retry_;
     mutable std::mutex mutex_;
     std::condition_variable_any changed_;
     std::size_t generation_ = 0;

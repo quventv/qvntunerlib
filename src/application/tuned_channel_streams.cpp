@@ -270,7 +270,7 @@ private:
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
     RecordingLeaseIds& ids, std::size_t viewer_backlog, Now now, Clock::duration lease_grace)
     : lineup_(lineup), sharing_(sharing), factory_(factory), ids_(ids), viewer_backlog_(viewer_backlog), now_(clock_required(std::move(now))),
-      grace_(grace_positive(lease_grace)), clock_retry_((std::min)(grace_, default_clock_retry)),
+      grace_(grace_positive(lease_grace)),
       reaper_([this](const std::stop_token& stop) { reap(stop); })
 {
 }
@@ -610,10 +610,8 @@ void TunedChannelStreams::reap(const std::stop_token& stop)
         if (earliest && now) {
             const auto wait = *earliest <= *now ? Clock::duration::zero() : (std::min)(*earliest, expires_after(*now)) - *now;
             changed_.wait_for(lock, stop, wait, changed);
-        } else if (earliest) {
-            // The clock failed: read it again soon.
-            changed_.wait_for(lock, stop, clock_retry_, changed);
         } else {
+            // No clock leaves no inactive lease to wait for.
             changed_.wait(lock, stop, changed);
         }
     }
