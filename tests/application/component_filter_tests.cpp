@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <latch>
 #include <map>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -496,6 +498,114 @@ TEST_CASE("Ten thousand packets of components that are dropped or kept make no a
         CHECK(counted.made() == 0);
     }
     CHECK(out.size() == packet_size);
+}
+
+namespace {
+
+/// @brief Makes the packets of a table of programmes that lists the entries given, each a programme and its map identifier.
+std::vector<std::uint8_t> programmes_with(std::initializer_list<std::pair<std::uint16_t, std::uint16_t>> entries, std::uint8_t counter = 0, std::uint8_t current = 0xC1,
+    std::size_t stray = 0)
+{
+    std::vector<std::uint8_t> section{0x00, 0, 0, 0, 1, current, 0, 0};
+    for (const auto& [programme, pid] : entries) {
+        section.insert(section.end(), {static_cast<std::uint8_t>(programme >> 8), static_cast<std::uint8_t>(programme), static_cast<std::uint8_t>(0xE0 | (pid >> 8)),
+            static_cast<std::uint8_t>(pid)});
+    }
+    section.insert(section.end(), stray, 0x55);
+    std::vector<std::uint8_t> packets;
+    packetise(packets, 0, section_with_crc(std::move(section)), counter);
+    return packets;
+}
+
+/// @brief Makes a stream whose table of programmes is the one given.
+std::vector<std::uint8_t> with_programmes(const std::vector<std::uint8_t>& stream, const std::vector<std::uint8_t>& programmes)
+{
+    std::vector<std::uint8_t> replaced = programmes;
+    replaced.insert(replaced.end(), stream.begin() + static_cast<std::ptrdiff_t>(packet_size), stream.end());
+    return replaced;
+}
+
+} // namespace
+
+TEST_CASE("The table of programmes names the map: the network entry is skipped, the first programme is taken, and a damaged or not yet current table names none", "[component][hostile]")
+{
+    const auto stream = stream_of(source_of(cases().at("source")));
+    const auto listed_after = [&](const std::vector<std::uint8_t>& programmes) {
+        ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
+        const auto out = run(filter, with_programmes(stream, programmes));
+        std::vector<std::uint16_t> pids;
+        for (const auto& component : filter.listed()) { pids.push_back(component.pid); }
+        CHECK((map_of(out).found == !pids.empty()));
+        return pids;
+    };
+
+    CHECK(listed_after(programmes_with({{0, 0x0010}, {1, map_pid}})) == std::vector<std::uint16_t>{257});
+    CHECK(listed_after(programmes_with({{0, 0x0010}})).empty());
+    // The first programme listed is the one served.
+    CHECK(listed_after(programmes_with({{2, 0x1200}, {1, map_pid}})).empty());
+    CHECK(listed_after(programmes_with({}, 0, 0xC1, 3)).empty());
+    CHECK(listed_after(programmes_with({{1, map_pid}}, 0, 0xC0)).empty());
+    CHECK(listed_after(programmes_with({{1, map_pid}}, 0, 0xC1, 3)) == std::vector<std::uint16_t>{257});
+}
+
+TEST_CASE("A table of programmes that moves the map says so once, forgets what the old map listed, and says nothing when it repeats", "[component][hostile]")
+{
+    const auto source = source_of(cases().at("source"));
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"), diagnostics);
+    run(filter, stream_of(source));
+    REQUIRE(filter.listed().size() == 1);
+
+    run(filter, programmes_with({{1, 0x1100}}, 1));
+    CHECK(filter.listed().empty());
+    CHECK(diagnostics->count(DiagnosticLevel::info, "component_filter.map_moved") == 1);
+    run(filter, programmes_with({{1, 0x1100}}, 2));
+    CHECK(diagnostics->count(DiagnosticLevel::info, "component_filter.map_moved") == 1);
+    run(filter, programmes_with({{1, map_pid}}, 3));
+    CHECK(diagnostics->count(DiagnosticLevel::info, "component_filter.map_moved") == 2);
+    CHECK(warnings_of(*diagnostics) == 0);
+}
+
+TEST_CASE("A selection that finds nothing still writes a map, which names no component, and keeps only the clock of the stream", "[component]")
+{
+    const auto source = source_of(cases().at("source"));
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:zzz"));
+    const auto out = run(filter, stream_of(source));
+
+    const auto map = map_of(out);
+    REQUIRE(map.found);
+    CHECK(map.crc_ok);
+    CHECK(map.pids.empty());
+    CHECK(map.clock == source.clock);
+    CHECK(filter.listed().empty());
+    for (const auto& component : source.components) {
+        if (component.pid != source.clock) { CHECK(pids_of(out).count(component.pid) == 0); }
+    }
+}
+
+TEST_CASE("A clock that the map does not list is the clock of the stream itself and passes whole", "[component]")
+{
+    Source source;
+    source.clock = 0x200;
+    source.components = {{0x100, "video", ""}, {0x101, "audio", "ita"}};
+    auto stream = stream_of(source);
+    std::array<std::uint8_t, packet_size> clock;
+    clock.fill(0xAA);
+    clock[0] = 0x47;
+    clock[1] = 0x02;
+    clock[2] = 0x00;
+    clock[3] = 0x10;
+    stream.insert(stream.end(), clock.begin(), clock.end());
+    ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("video"));
+
+    const auto out = run(filter, stream);
+
+    std::vector<std::uint8_t> kept;
+    for (std::size_t at = 0; at + packet_size <= out.size(); at += packet_size) {
+        if (pid_of(&out[at]) == 0x200) { kept.insert(kept.end(), out.begin() + static_cast<std::ptrdiff_t>(at), out.begin() + static_cast<std::ptrdiff_t>(at + packet_size)); }
+    }
+    CHECK(kept == std::vector<std::uint8_t>(clock.begin(), clock.end()));
+    CHECK(pids_of(out).count(0x101) == 0);
 }
 
 // Hidden: run it with the tag [.benchmark].

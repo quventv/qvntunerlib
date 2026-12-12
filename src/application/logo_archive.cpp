@@ -130,19 +130,6 @@ std::optional<LogoArchive::Held> LogoArchive::held_for(const domain::ServiceIden
     return found->second;
 }
 
-std::expected<void, LogoError> LogoArchive::learn(const domain::ServiceIdentity& service, Held& held) const
-{
-    const auto image = storage_->read(service, held.kind);
-    if (!image) {
-        if (image.error() != LogoError::absent) { warn("logo.read_failed", "The image of a logo could not be read to give its version: {}.", code_of(image.error())); }
-        return std::unexpected(image.error());
-    }
-    held.size = image->size();
-    held.version = version_of(*image);
-    diagnostics_->trace("logo.versioned", "The version of a logo of {} bytes was computed.", held.size);
-    return {};
-}
-
 void LogoArchive::publish(const domain::ServiceIdentity& service, const Held& seen) const
 {
     const std::scoped_lock lock(mutex_);
@@ -165,18 +152,17 @@ bool LogoArchive::drop(const domain::ServiceIdentity& service, const Held& seen)
     return true;
 }
 
-std::optional<std::expected<StoredLogo, LogoError>> LogoArchive::read_held(const domain::ServiceIdentity& service, Held seen) const
+LogoArchive::HeldRead LogoArchive::read_held(const domain::ServiceIdentity& service, Held seen) const
 {
-    using Answer = std::expected<StoredLogo, LogoError>;
     auto image = storage_->read(service, seen.kind);
     if (!image) {
         if (image.error() != LogoError::absent) {
             warn("logo.read_failed", "A logo could not be read: {}.", code_of(image.error()));
-            return Answer(std::unexpected(image.error()));
+            return image.error();
         }
         // A holding replaced meanwhile is asked again.
-        if (!drop(service, seen)) { return std::nullopt; }
-        return Answer(std::unexpected(LogoError::absent));
+        if (!drop(service, seen)) { return Replaced{}; }
+        return LogoError::absent;
     }
     // The image just read is the one that counts.
     auto version = version_of(*image);
@@ -187,31 +173,33 @@ std::optional<std::expected<StoredLogo, LogoError>> LogoArchive::read_held(const
         publish(service, seen);
     }
     diagnostics_->trace("logo.read", "A logo of {} bytes was read.", image->size());
-    return Answer(StoredLogo{LogoInfo{seen.kind, seen.size, seen.version}, std::move(*image)});
+    return StoredLogo{LogoInfo{seen.kind, seen.size, seen.version}, std::move(*image)};
 }
 
 std::expected<StoredLogo, LogoError> LogoArchive::get(const domain::ServiceIdentity& service) const
 {
+    static_assert(std::variant_size_v<HeldRead> == 3, "A new way for a read to end is told apart below.");
     for (unsigned attempt = 0; attempt < most_reads; ++attempt) {
         auto seen = held_for(service);
         if (!seen) { return std::unexpected(LogoError::absent); }
-        if (auto answer = read_held(service, std::move(*seen))) { return std::move(*answer); }
+        auto read = read_held(service, std::move(*seen));
+        if (auto* logo = std::get_if<StoredLogo>(&read)) { return std::move(*logo); }
+        if (const auto* refused = std::get_if<LogoError>(&read)) { return std::unexpected(*refused); }
+        // Replaced: the holding is looked up again.
     }
-    return std::unexpected(LogoError::absent);
+    warn("logo.contended", "A logo was replaced {} times while it was read, and the read gave up.", most_reads);
+    return std::unexpected(LogoError::storage);
 }
 
 std::optional<LogoInfo> LogoArchive::info(const domain::ServiceIdentity& service) const
 {
-    auto seen = held_for(service);
+    const auto seen = held_for(service);
     if (!seen) { return std::nullopt; }
-    if (seen->version.empty()) {
-        if (const auto learned = learn(service, *seen); !learned) {
-            if (learned.error() == LogoError::absent) { drop(service, *seen); }
-            return std::nullopt;
-        }
-        publish(service, *seen);
-    }
-    return LogoInfo{seen->kind, seen->size, seen->version};
+    if (!seen->version.empty()) { return LogoInfo{seen->kind, seen->size, seen->version}; }
+    // A logo never read takes its version from a read.
+    const auto read = get(service);
+    if (!read) { return std::nullopt; }
+    return read->info;
 }
 
 std::expected<LogoInfo, LogoError> LogoArchive::set(const domain::ServiceIdentity& service, std::span<const std::byte> image)

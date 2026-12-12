@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <memory>
 #include <set>
@@ -14,6 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "../support/logo_images.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
@@ -139,6 +141,22 @@ public:
 
     application::MemoryLogoStorage inner;
     mutable std::atomic<int> reads{0};
+};
+
+/// @brief A storage over memory that runs a hook before each read, which may replace the logo through the archive.
+class HookedStorage final : public application::LogoStorage {
+public:
+    std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner.list(); }
+    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
+    {
+        if (before_read) { before_read(); }
+        return inner.read(identity, kind);
+    }
+    std::expected<void, LogoError> write(const domain::ServiceIdentity& identity, LogoKind kind, std::span<const std::byte> bytes) override { return inner.write(identity, kind, bytes); }
+    std::expected<void, LogoError> remove(const domain::ServiceIdentity& identity) override { return inner.remove(identity); }
+
+    application::MemoryLogoStorage inner;
+    std::function<void()> before_read;
 };
 
 } // namespace
@@ -592,7 +610,7 @@ TEST_CASE("A read made while the logo is replaced by an image of the same size n
             });
         }
         threads.emplace_back([&] {
-            while (reads.load() < 10) { std::this_thread::yield(); }
+            static_cast<void>(qvn::testing::eventually([&] { return reads.load() >= 10; }));
             for (int round = 0; round < 400; ++round) {
                 if (!archive.set(service(1), round % 2 == 0 ? second : first)) { ++torn; }
             }
@@ -644,6 +662,57 @@ TEST_CASE("A read of a logo that was removed while its image was read is an abse
     REQUIRE_FALSE(read.has_value());
     CHECK(read.error() == LogoError::absent);
     CHECK_FALSE(archive.info(service(1)).has_value());
+}
+
+TEST_CASE("A read that meets a replacement at every try gives up with a storage refusal and a warning, never with an absence", "[logo][concurrency][logging]")
+{
+    auto storage = std::make_unique<HookedStorage>();
+    auto* hooked = storage.get();
+    const auto first = png(40);
+    const auto second = jpeg(40);
+    REQUIRE(hooked->inner.write(service(1), LogoKind::png, first).has_value());
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    application::LogoArchive archive(std::move(storage), diagnostics);
+    unsigned replacements = 0;
+    hooked->before_read = [&] {
+        ++replacements;
+        static_cast<void>(archive.set(service(1), replacements % 2 == 0 ? first : second));
+    };
+
+    const auto read = archive.get(service(1));
+
+    REQUIRE_FALSE(read.has_value());
+    CHECK(read.error() == LogoError::storage);
+    CHECK(replacements == application::LogoArchive::most_reads);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.contended") == 1);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "logo.file_missing") == 0);
+    hooked->before_read = nullptr;
+    CHECK(archive.get(service(1)).has_value());
+    CHECK(archive.info(service(1)).has_value());
+}
+
+TEST_CASE("A read that meets a few replacements follows them and gives the logo it ends on", "[logo][concurrency]")
+{
+    auto storage = std::make_unique<HookedStorage>();
+    auto* hooked = storage.get();
+    const auto first = png(40);
+    const auto second = jpeg(40);
+    REQUIRE(hooked->inner.write(service(1), LogoKind::png, first).has_value());
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    unsigned replacements = 0;
+    hooked->before_read = [&] {
+        if (replacements >= 5) { return; }
+        ++replacements;
+        static_cast<void>(archive.set(service(1), replacements % 2 == 0 ? first : second));
+    };
+
+    const auto read = archive.get(service(1));
+
+    REQUIRE(read.has_value());
+    CHECK(replacements == 5);
+    CHECK(read->info.kind == LogoKind::jpeg);
+    CHECK(read->bytes == second);
+    CHECK(read->info.version == archive.info(service(1))->version);
 }
 
 TEST_CASE("A storage that fails again and again is warned of five times a minute, and the rest are held back", "[logo][logging]")

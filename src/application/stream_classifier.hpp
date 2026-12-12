@@ -10,8 +10,8 @@ namespace qvn::application {
 
 /// @brief Classifies an elementary stream of a programme map by its stream type and its descriptors, and names how it is coded.
 /// @details The stream types and the descriptor tags that name a class are two constant tables, each sorted and searched, with one
-/// answer for a type or a tag the tables do not list. The same rows name the codec, so a type is never classed in one place and coded
-/// in another. A private stream carries its class and its codec in its descriptors, and when two of them are listed it takes the first, so a
+/// answer for a type or a tag the tables do not list. Each row is one of a few kinds of row, a picture, a sound or a private type, so a
+/// codec belongs to the class of its row by construction, and a type is never classed in one place and coded in another. A private stream carries its class and its codec in its descriptors, and when two of them are listed it takes the first, so a
 /// stream classed as teletext names no sound codec even when a later descriptor would.
 class StreamClassifier final {
 public:

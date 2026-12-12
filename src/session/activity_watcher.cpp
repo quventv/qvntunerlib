@@ -2,9 +2,9 @@
 
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include "application/handled_exception.hpp"
-#include "domain/contract.hpp"
 
 namespace qvn::session {
 
@@ -13,8 +13,7 @@ ActivityWatcher::ActivityWatcher(Reader reader, Publisher publisher, Subscribers
     : reader_(std::move(reader)), publisher_(std::move(publisher)), subscribers_(std::move(subscribers)),
       diagnostics_(std::move(diagnostics)), timing_(timing)
 {
-    QVN_EXPECTS(timing_.device_every > 0);
-    worker_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+    worker_ =std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
 ActivityWatcher::~ActivityWatcher() { stop(); }
@@ -52,19 +51,22 @@ void ActivityWatcher::run(const std::stop_token& stop)
         woken_ = false;
         lock.unlock();
         try {
-            auto reading = reader_(tick % timing_.device_every == 0 ? ActivityDepth::with_devices : ActivityDepth::without_devices);
+            auto reading = reader_(tick % timing_.device_every() == 0 ? ActivityDepth::with_devices : ActivityDepth::without_devices);
+            std::vector<qvntuner::EventBody> changes;
             if (baseline) {
                 if (!reading.devices) { reading.devices = baseline->devices; }
-                for (const auto& body : ActivityDiff::between(*baseline, reading)) { publisher_(body); }
+                changes = ActivityDiff::between(*baseline, reading);
             }
+            // Kept before publishing, so a publisher that throws repeats nothing.
             baseline = std::move(reading);
             ++tick;
+            for (const auto& body : changes) { publisher_(body); }
         } catch (...) {
             diagnostics_->warning("activity.reading", "A reading of the session for the events failed: {}.", application::HandledException().text());
         }
         lock.lock();
         readings_.fetch_add(1, std::memory_order_relaxed);
-        static_cast<void>(wake_.wait_for(lock, stop, timing_.period, [this] { return woken_; }));
+        static_cast<void>(wake_.wait_for(lock, stop, timing_.period(),[this] { return woken_; }));
     }
 }
 

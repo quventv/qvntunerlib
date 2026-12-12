@@ -10,23 +10,45 @@
 #include <thread>
 
 #include "application/diagnostics.hpp"
+#include "domain/contract.hpp"
 #include "qvntuner/events.hpp"
 #include "session/activity.hpp"
 
 namespace qvn::session {
 
-/// @brief The paces of the watcher of a session.
-struct ActivityTiming {
-    /// @brief How often the session is read while a subscription exists.
-    std::chrono::milliseconds period{250};
-    /// @brief The devices are asked of the machine once in this many readings, since enumerating them costs more than the rest.
-    unsigned device_every = 8;
+/// @brief The paces of the watcher of a session, valid by construction, so that none can be made that the watcher would divide by.
+class ActivityTiming final {
+public:
+    /// @brief Makes the usual paces: a reading every 250 milliseconds, and the devices asked once in eight readings.
+    ActivityTiming() noexcept = default;
+
+    /// @brief Makes paces.
+    /// @param period How often the session is read while a subscription exists.
+    /// @param device_every The devices are asked of the machine once in this many readings, since enumerating them costs more than the rest.
+    /// @pre `period` is positive and `device_every` is at least one.
+    ActivityTiming(std::chrono::milliseconds period, unsigned device_every) : period_(period), device_every_(device_every)
+    {
+        QVN_EXPECTS(period_ > std::chrono::milliseconds::zero() && device_every_ > 0);
+    }
+
+    /// @brief Gets how often the session is read while a subscription exists.
+    /// @return The period, positive.
+    [[nodiscard]] std::chrono::milliseconds period() const noexcept { return period_; }
+
+    /// @brief Gets how many readings pass between two that ask the machine for its devices.
+    /// @return The count, at least one.
+    [[nodiscard]] unsigned device_every() const noexcept { return device_every_; }
+
+private:
+    std::chrono::milliseconds period_{250};
+    unsigned device_every_ = 8;
 };
 
 /// @brief Reads a session at a pace and publishes what changed, for as long as someone listens.
 /// @details One thread does it. With no subscription it sleeps until woken, and drops what it knew, so the first reading after a
 /// quiet time is a baseline that publishes nothing. A reading that fails is skipped and logged; the next one compares with the last
-/// that worked. A reading that did not ask for the devices keeps the devices of the one before.
+/// that worked. A reading that did not ask for the devices keeps the devices of the one before. A reading becomes the baseline before its
+/// events are published, so a publisher that throws loses the rest of the events of that reading and repeats none of them.
 class ActivityWatcher final {
 public:
     /// @brief Reads the session; it may ask the machine for its devices.
@@ -41,8 +63,7 @@ public:
     /// @param publisher Publishes an event.
     /// @param subscribers Counts the subscriptions; the watcher sleeps while it says none.
     /// @param diagnostics Takes the lines about the watcher; not null.
-    /// @param timing The paces; `device_every` is at least one.
-    /// @pre `timing.device_every` is greater than zero.
+    /// @param timing The paces.
     ActivityWatcher(Reader reader, Publisher publisher, Subscribers subscribers, std::shared_ptr<application::Diagnostics> diagnostics,
         ActivityTiming timing = ActivityTiming{});
 
