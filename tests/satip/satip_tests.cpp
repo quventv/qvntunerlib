@@ -166,7 +166,7 @@ TEST_CASE("SAT>IP client preserves its named tuning refusal and tells it", "[sat
     const auto refused = session.start(carrier);
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
-    CHECK(diagnostics.count(application::DiagnosticLevel::warning) >= 1);
+    CHECK(diagnostics.count(application::DiagnosticLevel::info) >= 1);
     server.busy(false);
     REQUIRE(session.start(carrier));
     session.stop();

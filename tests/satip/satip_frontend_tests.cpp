@@ -22,6 +22,7 @@
 #include <httplib.h>
 
 #include "../support/eventually.hpp"
+#include "../support/precondition_trap.hpp"
 #include "../support/present.hpp"
 #include "adapters/satip/satip_session.hpp"
 #include "application/band_plan_registry.hpp"
@@ -976,7 +977,10 @@ TEST_CASE("The SAT>IP frontends of the build open nothing until started and keep
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     const adapters::SatIpFrontends frontends;
 
-    CHECK_THROWS_AS(frontends.make(rig.streams, rig.signal, nullptr, {}), std::invalid_argument);
+    {
+        const qvn::testing::PreconditionTrap trap;
+        CHECK_THROWS_AS(frontends.make(rig.streams, rig.signal, nullptr, {}), qvn::testing::PreconditionViolation);
+    }
     const auto made = frontends.make(rig.streams, rig.signal, diagnostics, {});
     REQUIRE(made);
     made->stop();
