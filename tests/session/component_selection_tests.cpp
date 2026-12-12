@@ -47,6 +47,19 @@ TEST_CASE("Every invalid selection of the shared cases is refused as an invalid 
     }
 }
 
+TEST_CASE("A kind this version does not name is refused whether it carries a language or not", "[selection]")
+{
+    for (const auto beyond : {qvntuner::component_kind_count, qvntuner::component_kind_count + 1, std::size_t{255}}) {
+        const auto kind = static_cast<ComponentKind>(beyond);
+        INFO(beyond);
+        for (const auto& selector : {ComponentSelector{kind, std::nullopt, std::nullopt}, ComponentSelector{kind, "ita", std::nullopt}, ComponentSelector{kind, std::nullopt, std::uint16_t{0x100}}}) {
+            const auto made = ComponentSelection::make({ComponentSelector{ComponentKind::video, std::nullopt, std::nullopt}, selector});
+            REQUIRE_FALSE(made);
+            CHECK(made.error() == Error::invalid_component_selection);
+        }
+    }
+}
+
 TEST_CASE("Sixteen entries are accepted and make refuses seventeen and none", "[selection]")
 {
     const auto sixteen = ComponentSelection::parse(cases().at("sixteenEntries").get<std::string>());

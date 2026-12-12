@@ -77,6 +77,7 @@ std::optional<ComponentPicks> ComponentPicks::make(std::vector<ComponentPick> pi
     if (picks.empty() || picks.size() > most) { return std::nullopt; }
     for (std::size_t index = 0; index < picks.size(); ++index) {
         const auto& pick = picks[index];
+        if (static_cast<std::size_t>(pick.kind) >= component_class_count) { return std::nullopt; }
         if (pick.language && (!declares_language(pick.kind) || !is_language(*pick.language))) { return std::nullopt; }
         if (pick.pid && (*pick.pid < lowest_pid || *pick.pid > highest_pid)) { return std::nullopt; }
         const auto earlier = picks.begin() + static_cast<std::ptrdiff_t>(index);

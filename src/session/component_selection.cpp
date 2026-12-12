@@ -1,5 +1,6 @@
 #include "qvntuner/selection.hpp"
 
+#include <algorithm>
 #include <utility>
 
 #include "application/component_pick.hpp"
@@ -56,8 +57,8 @@ std::vector<ComponentSelector> selectors_of(const std::vector<ComponentPick>& pi
 
 std::expected<ComponentSelection, Error> ComponentSelection::make(std::vector<ComponentSelector> selectors)
 {
-    const auto picks = ComponentPicks::make(picks_of(selectors));
-    if (!picks) { return std::unexpected(Error::invalid_component_selection); }
+    const auto named = std::ranges::all_of(selectors, [](const ComponentSelector& each) { return static_cast<std::size_t>(each.kind) < component_kind_count; });
+    if (!named || !ComponentPicks::make(picks_of(selectors))) { return std::unexpected(Error::invalid_component_selection); }
     return ComponentSelection(std::move(selectors));
 }
 
