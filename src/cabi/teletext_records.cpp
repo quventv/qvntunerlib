@@ -10,6 +10,23 @@ namespace {
 // A flag added to the header needs a bit below.
 static_assert(sizeof(qvntuner::TeletextHeaderFlags) == 8);
 
+// Colours and cell flags pass on as they are.
+static_assert(std::to_underlying(qvntuner::TeletextColour::black) == QVN_TELETEXT_COLOUR_BLACK);
+static_assert(std::to_underlying(qvntuner::TeletextColour::red) == QVN_TELETEXT_COLOUR_RED);
+static_assert(std::to_underlying(qvntuner::TeletextColour::green) == QVN_TELETEXT_COLOUR_GREEN);
+static_assert(std::to_underlying(qvntuner::TeletextColour::yellow) == QVN_TELETEXT_COLOUR_YELLOW);
+static_assert(std::to_underlying(qvntuner::TeletextColour::blue) == QVN_TELETEXT_COLOUR_BLUE);
+static_assert(std::to_underlying(qvntuner::TeletextColour::magenta) == QVN_TELETEXT_COLOUR_MAGENTA);
+static_assert(std::to_underlying(qvntuner::TeletextColour::cyan) == QVN_TELETEXT_COLOUR_CYAN);
+static_assert(std::to_underlying(qvntuner::TeletextColour::white) == QVN_TELETEXT_COLOUR_WHITE);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::flashing) == QVN_TELETEXT_CELL_FLASHING);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::boxed) == QVN_TELETEXT_CELL_BOXED);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::concealed) == QVN_TELETEXT_CELL_CONCEALED);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::mosaic) == QVN_TELETEXT_CELL_MOSAIC);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::separated_mosaic) == QVN_TELETEXT_CELL_SEPARATED_MOSAIC);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::double_height_upper) == QVN_TELETEXT_CELL_DOUBLE_HEIGHT_UPPER);
+static_assert(std::to_underlying(qvntuner::TeletextCellFlags::double_height_lower) == QVN_TELETEXT_CELL_DOUBLE_HEIGHT_LOWER);
+
 /// @brief Packs the flags of a header in the bits of the header of the C interface.
 uint32_t header_bits_of(const qvntuner::TeletextHeaderFlags& flags) noexcept
 {

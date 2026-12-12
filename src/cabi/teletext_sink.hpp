@@ -1,6 +1,10 @@
 #pragma once
 
+#include <memory>
+#include <utility>
+
 #include "qvntuner/qvntuner.h"
+#include "qvntuner/session.hpp"
 #include "qvntuner/teletext.hpp"
 
 namespace qvn::cabi {
@@ -12,7 +16,11 @@ public:
     /// @brief Keeps the function and the pointer of a caller.
     /// @param function Called for each event; not null.
     /// @param user Handed to the function.
-    TeletextCallbackSink(qvn_teletext_function function, void* user) noexcept : function_(function), user_(user) {}
+    /// @param log Told of a cue that could not be made; null when the caller gave no log function.
+    TeletextCallbackSink(qvn_teletext_function function, void* user, std::shared_ptr<qvntuner::LogSink> log = {}) noexcept
+        : function_(function), user_(user), log_(std::move(log))
+    {
+    }
 
     /// @brief Maps the event to its record and calls the function.
     /// @param event The event, valid during the call only.
@@ -21,6 +29,7 @@ public:
 private:
     qvn_teletext_function function_;
     void* user_;
+    std::shared_ptr<qvntuner::LogSink> log_;
 };
 
 } // namespace qvn::cabi

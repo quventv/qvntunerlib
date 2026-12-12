@@ -388,6 +388,26 @@ enum {
     QVN_TELETEXT_END_FAILED = 4
 };
 
+/// @brief The colour of a cell of a teletext page, in the order the standard numbers them.
+enum {
+    /// @brief Black.
+    QVN_TELETEXT_COLOUR_BLACK = 0,
+    /// @brief Red.
+    QVN_TELETEXT_COLOUR_RED = 1,
+    /// @brief Green.
+    QVN_TELETEXT_COLOUR_GREEN = 2,
+    /// @brief Yellow.
+    QVN_TELETEXT_COLOUR_YELLOW = 3,
+    /// @brief Blue.
+    QVN_TELETEXT_COLOUR_BLUE = 4,
+    /// @brief Magenta.
+    QVN_TELETEXT_COLOUR_MAGENTA = 5,
+    /// @brief Cyan.
+    QVN_TELETEXT_COLOUR_CYAN = 6,
+    /// @brief White.
+    QVN_TELETEXT_COLOUR_WHITE = 7
+};
+
 /// @brief How a cell of a teletext page is drawn; the values add up.
 enum {
     /// @brief The foreground flashes.
@@ -453,6 +473,8 @@ enum {
 #define QVN_SCAN_MOST_CARRIERS 64
 /// @brief The longest a wait of a teletext call lasts, in milliseconds; a longer one is cut to it.
 #define QVN_TELETEXT_LONGEST_WAIT_MS 10000
+/// @brief The last sub-code a teletext page can carry.
+#define QVN_TELETEXT_LAST_SUBCODE 0x3F7F
 
 /// @brief What a device is doing.
 enum {
@@ -912,9 +934,9 @@ typedef struct qvn_teletext_cell {
     uint32_t character;
     /// @brief The combining mark that goes with the character, or zero.
     uint32_t combining;
-    /// @brief The colour of the character, from 0 (black) to 7 (white) in the order black, red, green, yellow, blue, magenta, cyan, white.
+    /// @brief The colour of the character, a `QVN_TELETEXT_COLOUR_*` value.
     uint32_t foreground;
-    /// @brief The colour behind the character, in the same order.
+    /// @brief The colour behind the character, a `QVN_TELETEXT_COLOUR_*` value.
     uint32_t background;
     /// @brief A bit set of `QVN_TELETEXT_CELL_*` values.
     uint32_t flags;
@@ -940,7 +962,7 @@ typedef struct qvn_teletext_event {
     uint64_t start_ticks;
     /// @brief The duration of a cue, in 90 kHz ticks.
     uint64_t duration_ticks;
-    /// @brief The lines of a cue, `line_count` texts in UTF-8; null for any other kind.
+    /// @brief The lines of a cue, `line_count` texts in UTF-8 and then a null pointer, so that `lines[line_count]` is null; null for any other kind.
     const char* const* lines;
     /// @brief The number of the event within its subscription; a gap between two numbers delivered counts the events replaced while they waited.
     uint64_t event_sequence;
@@ -1778,7 +1800,7 @@ QVN_API uint64_t qvn_teletext_index_count(const qvn_teletext_index* index);
 /// @param index The snapshot.
 /// @param page The position of the page, from zero.
 /// @param position The position of the sub-code, from zero, below `qvn_teletext_entry::subcode_count`.
-/// @param subcode Receives the sub-code, from 0x0000 to 0x3F7F.
+/// @param subcode Receives the sub-code, from 0x0000 to 0x3F7F, or zero when the call is refused.
 /// @return `QVN_STATUS_OK` or `QVN_STATUS_INVALID_ARGUMENT`.
 [[nodiscard]] QVN_API qvn_status qvn_teletext_index_subcode(const qvn_teletext_index* index, uint64_t page, uint64_t position, uint32_t* subcode);
 

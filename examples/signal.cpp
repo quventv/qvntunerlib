@@ -36,7 +36,7 @@ int print_signal(const ExampleArguments& arguments)
             if (reading->quality) { std::cout << ", quality " << reading->quality->value; }
             std::cout << '\n';
         }
-        std::this_thread::sleep_for(std::chrono::seconds(1));
+        if (second + 1 < seconds) { std::this_thread::sleep_for(std::chrono::seconds(1)); }
     }
     return 0;
 }
