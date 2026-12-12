@@ -72,9 +72,17 @@ void TeletextCallbackSink::deliver(const qvntuner::TeletextEvent& event) noexcep
     std::visit(Filling(record), event.body);
     std::unique_ptr<const char*[]> lines;
     if (const auto* cue = std::get_if<qvntuner::TeletextCueShown>(&event.body)) {
-        // Lines that cannot be made drop the event.
         lines.reset(new (std::nothrow) const char*[cue->lines.size() + 1]);
-        if (!lines) { return; }
+        if (!lines) {
+            // The cue is told as lost.
+            qvn_teletext_event lost{};
+            lost.struct_size = sizeof(lost);
+            lost.kind = QVN_TELETEXT_EVENT_MISSED;
+            lost.event_sequence = event.sequence;
+            lost.missed = 1;
+            function_(user_, &lost);
+            return;
+        }
         for (std::size_t at = 0; at < cue->lines.size(); ++at) { lines[at] = cue->lines[at].c_str(); }
         record.lines = lines.get();
     }

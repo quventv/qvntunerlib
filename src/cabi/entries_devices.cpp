@@ -1,6 +1,5 @@
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <utility>
 
@@ -22,6 +21,27 @@ using qvn::cabi::Publication;
 using qvn::cabi::Records;
 using qvn::cabi::Statuses;
 
+namespace {
+
+/// @brief Reads the options a caller opened a stream with, opens it and hands it over.
+/// @param session The session whose sink the stream keeps.
+/// @param options What the stream is opened with, or null.
+/// @param out Receives the stream.
+/// @param open Opens the stream from the options of the C++ interface.
+/// @return `QVN_STATUS_OK`, the refusal of the options, or the status of the opening.
+template <typename Open>
+qvn_status open_stream(qvn_session& session, const qvn_open_options* options, qvn_stream** out, Open&& open)
+{
+    const auto read = qvn::cabi::OpenOptionsReader().read(options);
+    if (!read) { return read.error(); }
+    auto opened = std::forward<Open>(open)(*read);
+    if (!opened) { return Statuses().of(opened.error()); }
+    HandOver().give(out, std::make_unique<qvn_stream>(std::move(*opened), session.log));
+    return QVN_STATUS_OK;
+}
+
+} // namespace
+
 qvn_status qvn_session_devices(const qvn_session* session, qvn_devices** out)
 {
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
@@ -38,9 +58,6 @@ qvn_status qvn_session_passport(const qvn_session* session, uint64_t ordinal, qv
 {
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
-    if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t)) {
-        if (ordinal > (std::numeric_limits<std::size_t>::max)()) { return QVN_STATUS_UNKNOWN_DEVICE; }
-    }
     return Boundary(session->log.get()).run("passport read", [&]() -> qvn_status {
         auto document = session->session.passport_document(static_cast<std::size_t>(ordinal));
         if (!document) { return Statuses().of(document.error()); }
@@ -99,12 +116,7 @@ qvn_status qvn_session_open_recording(qvn_session* session, const qvn_lease* lea
     if (!Arguments().all(session, lease, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
     return Boundary(session->log.get()).run("recording opening", [&]() -> qvn_status {
-        const auto read = qvn::cabi::OpenOptionsReader().read(options);
-        if (!read) { return read.error(); }
-        auto opened = session->session.open_recording(lease->lease, *read);
-        if (!opened) { return Statuses().of(opened.error()); }
-        HandOver().give(out, std::make_unique<qvn_stream>(std::move(*opened), session->log));
-        return QVN_STATUS_OK;
+        return open_stream(*session, options, out, [&](const qvntuner::OpenOptions& read) { return session->session.open_recording(lease->lease, read); });
     });
 }
 
@@ -158,11 +170,6 @@ qvn_status qvn_session_open_channel_ex(qvn_session* session, uint32_t number, co
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
     return Boundary(session->log.get()).run("channel opening", [&]() -> qvn_status {
-        const auto read = qvn::cabi::OpenOptionsReader().read(options);
-        if (!read) { return read.error(); }
-        auto opened = session->session.open_channel(number, *read);
-        if (!opened) { return Statuses().of(opened.error()); }
-        HandOver().give(out, std::make_unique<qvn_stream>(std::move(*opened), session->log));
-        return QVN_STATUS_OK;
+        return open_stream(*session, options, out, [&](const qvntuner::OpenOptions& read) { return session->session.open_channel(number, read); });
     });
 }

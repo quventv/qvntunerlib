@@ -165,9 +165,9 @@ qvn_plan_info Records::of(const qvntuner::PlanInfo& plan) const
 {
     qvn_plan_info record{};
     record.struct_size = sizeof(qvn_plan_info);
-    record.carriers = static_cast<uint32_t>(plan.carriers);
-    record.country_count = static_cast<uint32_t>(plan.countries.size());
-    record.system_count = static_cast<uint32_t>(plan.systems.size());
+    record.carriers = count_of(plan.carriers);
+    record.country_count = count_of(plan.countries.size());
+    record.system_count = count_of(plan.systems.size());
     record.estimated_seconds = static_cast<uint64_t>(plan.estimated.count());
     record.name = plan.name.c_str();
     record.title = plan.title.c_str();
@@ -286,7 +286,7 @@ qvn_device Records::of(const qvntuner::Device& device) const
     record.vendor_id = device.vendor_id.value_or(0);
     record.has_product_id = flag(device.product_id.has_value());
     record.product_id = device.product_id.value_or(0);
-    record.system_count = static_cast<std::uint32_t>(device.systems.size());
+    record.system_count = count_of(device.systems.size());
     record.name = device.name.c_str();
     record.detail = device.detail.c_str();
     return record;
@@ -300,10 +300,10 @@ qvn_tuner Records::of(const qvntuner::TunerOccupancy& occupancy) const
     record.has_device = flag(occupancy.device.has_value());
     record.has_channel = flag(occupancy.channel.has_value());
     record.channel = occupancy.channel.value_or(0);
-    record.index = count_of(occupancy.index);
-    record.device = occupancy.device ? count_of(*occupancy.device) : 0;
-    record.viewers = count_of(occupancy.viewers);
-    record.leases = count_of(occupancy.leases);
+    record.index = occupancy.index;
+    record.device = occupancy.device.value_or(0);
+    record.viewers = occupancy.viewers;
+    record.leases = occupancy.leases;
     record.bytes = occupancy.bytes;
     record.continuity_errors = occupancy.continuity_errors;
     return record;
@@ -314,7 +314,7 @@ qvn_lease_info Records::of(const qvntuner::RecordingLeaseInfo& lease) const
     qvn_lease_info record{};
     record.struct_size = sizeof(qvn_lease_info);
     record.channel = lease.channel;
-    record.tuner = count_of(lease.tuner);
+    record.tuner = lease.tuner;
     record.id = lease.id.c_str();
     return record;
 }
@@ -324,7 +324,7 @@ qvn_lease_info Records::of(const qvntuner::RecordingLease& lease) const
     qvn_lease_info record{};
     record.struct_size = sizeof(qvn_lease_info);
     record.channel = lease.channel();
-    record.tuner = count_of(lease.tuner());
+    record.tuner = lease.tuner();
     record.id = lease.id().c_str();
     return record;
 }

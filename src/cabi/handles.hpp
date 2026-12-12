@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cabi/callback_sink.hpp"
@@ -26,19 +27,30 @@ struct qvn_catalog {
 };
 
 /// @brief A session, with the sink the caller gave it, which the session holds for as long as it lives.
+/// @details The relay is declared first, so that it is destroyed last: whatever the session writes while it ends still has a sink.
 struct qvn_session {
-    /// @brief The session.
-    qvntuner::Session session;
+    /// @brief Makes the handle of a session.
+    /// @param made The session.
+    /// @param relay The relay of the log, or null.
+    qvn_session(qvntuner::Session made, std::shared_ptr<qvntuner::LogSink> relay) : log(std::move(relay)), session(std::move(made)) {}
+
     /// @brief The relay of the log, or null when the caller gave no function.
     std::shared_ptr<qvntuner::LogSink> log;
+    /// @brief The session.
+    qvntuner::Session session;
 };
 
-/// @brief The stream of a channel, with the sink of the session that opened it.
+/// @brief The stream of a channel, with the sink of the session that opened it, which outlives the stream.
 struct qvn_stream {
-    /// @brief The stream.
-    qvntuner::ChannelStream stream;
+    /// @brief Makes the handle of a stream.
+    /// @param made The stream.
+    /// @param relay The relay of the log, or null.
+    qvn_stream(qvntuner::ChannelStream made, std::shared_ptr<qvntuner::LogSink> relay) : log(std::move(relay)), stream(std::move(made)) {}
+
     /// @brief The relay of the log, or null.
     std::shared_ptr<qvntuner::LogSink> log;
+    /// @brief The stream.
+    qvntuner::ChannelStream stream;
 };
 
 /// @brief A list of texts.
@@ -115,12 +127,17 @@ struct qvn_leases {
     std::vector<qvntuner::RecordingLeaseInfo> items;
 };
 
-/// @brief A recording lease, with the sink of the session that made it.
+/// @brief A recording lease, with the sink of the session that made it, which outlives the lease.
 struct qvn_lease {
-    /// @brief The lease.
-    qvntuner::RecordingLease lease;
+    /// @brief Makes the handle of a lease.
+    /// @param made The lease.
+    /// @param relay The relay of the log, or null.
+    qvn_lease(qvntuner::RecordingLease made, std::shared_ptr<qvntuner::LogSink> relay) : log(std::move(relay)), lease(std::move(made)) {}
+
     /// @brief The relay of the log, or null.
     std::shared_ptr<qvntuner::LogSink> log;
+    /// @brief The lease.
+    qvntuner::RecordingLease lease;
 };
 
 /// @brief The components a stream delivers, made once and never changed.
@@ -163,10 +180,15 @@ struct qvn_teletext_subscription {
     std::shared_ptr<qvntuner::LogSink> log;
 };
 
-/// @brief The frontends of a session, with the sink of the session that they serve.
+/// @brief The frontends of a session, with the sink of the session that they serve, which outlives them.
 struct qvn_server {
-    /// @brief The frontends.
-    qvntuner::Server server;
+    /// @brief Makes the handle of a server.
+    /// @param made The frontends.
+    /// @param relay The relay of the log, or null.
+    qvn_server(qvntuner::Server made, std::shared_ptr<qvntuner::LogSink> relay) : log(std::move(relay)), server(std::move(made)) {}
+
     /// @brief The relay of the log, or null.
     std::shared_ptr<qvntuner::LogSink> log;
+    /// @brief The frontends.
+    qvntuner::Server server;
 };
