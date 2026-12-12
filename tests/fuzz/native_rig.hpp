@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../application/teletext_session_fakes.hpp"
+#include "../support/device_passport_fixtures.hpp"
 #include "../support/memory_logos.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "application/band_plan_registry.hpp"
@@ -88,7 +89,7 @@ class BarePassport final : public application::DeviceCapabilityProbe {
 public:
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
-        return application::DevicePassport{};
+        return qvn::testing::bare_passport();
     }
 };
 
