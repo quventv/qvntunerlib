@@ -91,7 +91,7 @@ std::optional<std::size_t> DeviceDirectory::ordinal_of_tuner(std::size_t tuner) 
         const std::scoped_lock lock(mutex_);
         if (listed_once_) { return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt; }
     }
-    // Nothing was listed yet, so nobody could have learned which device a tuner is on.
+    // Nothing was listed yet, so no tuner has a device.
     static_cast<void>(list());
     const std::scoped_lock lock(mutex_);
     return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt;
