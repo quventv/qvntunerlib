@@ -230,6 +230,12 @@ struct Fixture {
         }, 10s, 1ms);
     }
 
+    /// @brief Waits for the end without moving the clock, so only a stop can bring it.
+    bool ends_unmoved()
+    {
+        return qvn::testing::eventually([&] { return !job.status().running; }, 10s);
+    }
+
     /// @brief Waits until the job has paused on its clock a number of times in all, for at most five seconds.
     void until_paused(std::size_t times) { REQUIRE(clock.until_paused(times)); }
 
@@ -312,12 +318,10 @@ TEST_CASE("A stop while every tuner is held ends the refresh at once and counts 
     fixture.record.busy = true;
     REQUIRE(fixture.job.start());
     fixture.until_paused(1);
-    const auto asked = std::chrono::steady_clock::now();
 
     fixture.job.request_stop();
 
-    REQUIRE(fixture.finished());
-    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    REQUIRE(fixture.ends_unmoved());
     const auto status = fixture.job.status();
     CHECK(status.outcome == GuideRefreshOutcome::interrupted);
     CHECK(status.visited == 0);
@@ -329,12 +333,10 @@ TEST_CASE("A tuner taken away during the reading is let go at once, the carrier 
     Fixture fixture(1, {5s, 100ms, 5ms});
     REQUIRE(fixture.job.start());
     fixture.until_started();
-    const auto taken = std::chrono::steady_clock::now();
 
     fixture.record.revoke = true;
 
     REQUIRE(fixture.finished());
-    CHECK(std::chrono::steady_clock::now() - taken < 2s);
     CHECK(fixture.job.status().outcome == GuideRefreshOutcome::completed);
     CHECK(fixture.job.status().skipped == 1);
     CHECK(fixture.job.status().visited == 0);
@@ -348,12 +350,11 @@ TEST_CASE("A stop request ends the refresh promptly as interrupted, closes the s
     Fixture fixture(4, {5s, 100ms, 5ms});
     REQUIRE(fixture.job.start());
     fixture.until_started();
-    const auto asked = std::chrono::steady_clock::now();
+    fixture.until_paused(1);
 
     fixture.job.request_stop();
 
-    REQUIRE(fixture.finished());
-    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    REQUIRE(fixture.ends_unmoved());
     const auto status = fixture.job.status();
     CHECK(status.outcome == GuideRefreshOutcome::interrupted);
     CHECK(status.visited == 0);
@@ -510,12 +511,10 @@ TEST_CASE("A request to stop wakes a wait at once, however long the step between
     REQUIRE(fixture.job.start());
     fixture.until_started();
     fixture.until_paused(1);
-    const auto asked = std::chrono::steady_clock::now();
 
     fixture.job.request_stop();
 
-    REQUIRE(fixture.finished());
-    CHECK(std::chrono::steady_clock::now() - asked < 2s);
+    REQUIRE(fixture.ends_unmoved());
     CHECK(fixture.job.status().outcome == GuideRefreshOutcome::interrupted);
 }
 

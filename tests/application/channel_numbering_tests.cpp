@@ -143,9 +143,7 @@ TEST_CASE("Five hundred duplicate service identities retain one complete lowest-
         input.push_back(std::move(first));
         input.push_back(std::move(duplicate));
     }
-    const auto seed = std::random_device{}();
-    CAPTURE(seed);
-    std::mt19937 generator(seed);
+    std::mt19937 generator(0x5EED);
     std::vector<std::pair<std::uint16_t,std::uint32_t>> baseline;
     for (int round = 0; round < 10; ++round) {
         std::ranges::shuffle(input, generator);

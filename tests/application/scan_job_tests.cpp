@@ -629,8 +629,7 @@ TEST_CASE("Discovered band entries append in order and stop at plan plus sixty-f
     RecordingTelemetry telemetry;
     ScanJob job(scan, sharing, lineup, signals, persistence, telemetry, two_carriers(), [](std::size_t) { return std::make_unique<DiscoveringBandTuner>(); });
     REQUIRE(job.start().has_value());
-    const auto deadline = std::chrono::steady_clock::now() + 2s;
-    while (job.status().running && std::chrono::steady_clock::now() < deadline) { std::this_thread::sleep_for(1ms); }
+    static_cast<void>(qvn::testing::eventually([&] { return !job.status().running; }, 2s));
     const auto status = job.status();
     REQUIRE_FALSE(status.running);
     REQUIRE(status.band.size() == 66);

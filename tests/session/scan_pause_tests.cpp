@@ -20,8 +20,7 @@ namespace {
 /// @brief Waits until a pause holds a given number of waits that have read their start, for at most five seconds.
 void await_waiting(const ScanPause& pause, std::size_t count)
 {
-    const auto limit = std::chrono::steady_clock::now() + 5s;
-    while (pause.waiting() < count && std::chrono::steady_clock::now() < limit) { std::this_thread::yield(); }
+    static_cast<void>(eventually([&] { return pause.waiting() >= count; }));
 }
 
 /// @brief Runs a wait on a thread and tells whether it has ended.
