@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../application/teletext_session_fakes.hpp"
+#include "../support/device_passport_fixtures.hpp"
 #include "../support/memory_logos.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "application/band_plan_registry.hpp"
@@ -88,7 +89,7 @@ class BarePassport final : public application::DeviceCapabilityProbe {
 public:
     [[nodiscard]] std::expected<application::DevicePassport, application::TunerError> probe(const application::TunerDevice&, std::size_t) const override
     {
-        return application::DevicePassport{};
+        return qvn::testing::bare_passport();
     }
 };
 
@@ -137,7 +138,7 @@ struct NativeRig {
         std::make_shared<TunerRoutes>(usage, quiet),
         std::make_shared<ProbeRoutes>(probe_control, quiet),
         std::make_shared<DeviceRoutes>(devices, passport, quiet),
-        std::make_shared<TeletextRoutes>(sessions, quiet)};
+        std::make_shared<TeletextRoutes>(sessions, quiet, TeletextRouteTimes{.longest_wait = std::chrono::milliseconds(5), .keep_alive = std::chrono::milliseconds::zero()})};
     NativeApiFrontend frontend{guide, lineup, logos, scans, recordings, std::string(token), signal, devices, quiet, std::chrono::milliseconds::zero(), {}, groups};
     FrontendProbe probe{frontend};
 };
