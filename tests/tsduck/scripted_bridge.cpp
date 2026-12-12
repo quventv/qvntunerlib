@@ -11,7 +11,7 @@
 namespace {
 
 /// @brief What the descriptions of services look like when a scripted tuner is asked for them.
-enum class Descriptions { complete, failing, malformed, null_description, unmatched, too_small };
+enum class Descriptions { complete, failing, malformed, null_description, unmatched, too_small, unmapped };
 
 /// @brief What one scripted tuner answers to each call.
 struct Script {
@@ -39,6 +39,7 @@ constexpr std::array scripts{
     Script{"null-description", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::null_description},
     Script{"unmatched-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::unmatched},
     Script{"too-small-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::too_small},
+    Script{"unmapped-descriptions", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, false, Descriptions::unmapped},
 };
 
 constexpr std::string_view diagnostic = "scripted bridge";
@@ -132,6 +133,16 @@ int32_t QVN_TD_CALL qvn_td_describe_services(qvn_td_tuner* tuner, void* context,
     case Descriptions::too_small:
         television.size = 8;
         break;
+    case Descriptions::unmapped: {
+        // Services the tables name, with no programme map read.
+        qvn_td_service_details named_television{sizeof(qvn_td_service_details), QVN_TD_SERVICE_HAS_TYPE, 1, 2, 101, 0x19, QVN_TD_SERVICE_TELEVISION,
+            {nullptr, 0}, nullptr, 0, 0, 0, sizeof(qvn_td_component)};
+        qvn_td_service_details named_radio{sizeof(qvn_td_service_details), QVN_TD_SERVICE_HAS_TYPE, 1, 2, 102, 0x02, QVN_TD_SERVICE_RADIO,
+            {nullptr, 0}, nullptr, 0, 0, 0, sizeof(qvn_td_component)};
+        found(context, &named_television);
+        found(context, &named_radio);
+        return QVN_TD_OK;
+    }
     }
     found(context, &television);
     found(context, &radio);
