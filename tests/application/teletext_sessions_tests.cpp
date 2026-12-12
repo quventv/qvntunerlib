@@ -256,11 +256,10 @@ TEST_CASE("Once its last user is gone a session ends as idle after the idle time
         CHECK(lease.value()->channel() == 7);
     }
     rig.clock.advance(500ms);
-    std::this_thread::sleep_for(30ms);
-    {
+    CHECK_FALSE(eventually([&] {
         const std::scoped_lock early(rig.reports.mutex);
-        CHECK(rig.reports.reports.empty());
-    }
+        return !rig.reports.reports.empty();
+    }, 20ms));
     rig.clock.advance(1000ms);
 
     REQUIRE(rig.reports.wait_for_count(1));
@@ -352,7 +351,7 @@ TEST_CASE("Many threads opening, using and leaving two channels while their stre
                 }
                 if (state) { state->end(StreamEnd::source_ended); }
             }
-            std::this_thread::sleep_for(1ms);
+            std::this_thread::yield();
         }
     });
 
@@ -388,7 +387,8 @@ TEST_CASE("Two requests for a channel being opened get its one session and one o
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
-    std::this_thread::sleep_for(30ms);
+    // The second request must wait behind the opening, not finish.
+    CHECK(second.wait_for(10ms) == std::future_status::timeout);
 
     rig.streams.release(7);
     auto one = first.get();
@@ -426,7 +426,8 @@ TEST_CASE("A refused opening is the answer of every request that waited for it",
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
-    std::this_thread::sleep_for(30ms);
+    // The second request must wait behind the opening, not finish.
+    CHECK(second.wait_for(10ms) == std::future_status::timeout);
 
     rig.streams.release(7);
     const auto one = first.get();
@@ -463,7 +464,7 @@ TEST_CASE("A session that retires as idle is never handed to a request that race
                 {
                     const auto lease = rig.sessions.acquire(7);
                     if (lease.has_value()) {
-                        std::this_thread::sleep_for(200us);
+                        std::this_thread::yield();
                         if (ended_as(*lease.value(), TeletextSessionEnd::idle)) { retired_under_a_lease = true; }
                     }
                 }
@@ -509,7 +510,8 @@ TEST_CASE("A request that waits for an opening that ends in time shares its sess
     auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
     REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
     auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(7); });
-    std::this_thread::sleep_for(30ms);
+    // The second request must wait behind the opening, not finish.
+    CHECK(second.wait_for(10ms) == std::future_status::timeout);
 
     rig.streams.release(7);
 
@@ -533,7 +535,7 @@ class ReadingObserver final : public application::teletext::TeletextSessionObser
 public:
     void ended(const TeletextSessionReport&) override
     {
-        std::this_thread::sleep_for(100ms);
+        std::this_thread::sleep_for(20ms);
         if (const TeletextSessions* const held = table.load()) { static_cast<void>(held->size()); }
     }
 

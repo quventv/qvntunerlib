@@ -564,7 +564,8 @@ TEST_CASE("A carrier that gives its programme table and no service table is skip
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::services);
     TestPlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
+    // Tables come from a file; the wait is spent twice.
+    adapters::TsduckTuner tuner(emulation.name(), 200ms, platform.value, diagnostics);
     REQUIRE(tuner.tune(requested, nullptr));
 
     const auto services = tuner.read_services();

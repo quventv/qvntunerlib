@@ -18,7 +18,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "loopback_http_peer.hpp"
 #include "delivery/service_routes.hpp"
-#include "memory_logos.hpp"
+#include "resettable_logos.hpp"
 #include "native_api_doubles.hpp"
 #include "settable_lineup.hpp"
 
@@ -44,9 +44,17 @@ struct Served {
     {
         // A short read bound ends a body that never completes.
         api.set_times(delivery::FrontendTimes{150ms, 10000ms, 2000ms});
+        reset();
+        port = api.start("127.0.0.1", 0).value();
+    }
+
+    /// @brief Makes the server as a case finds it: two channels and no logo.
+    void reset()
+    {
+        logos.reset();
+        const std::scoped_lock lock(lineup.mutex);
         lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1551), std::nullopt, "Rai 1"}, 1},
             NumberedService{ScannedService{8572, 203, ServiceId(1552), std::nullopt, "Rai 2"}, 2}};
-        port = api.start("127.0.0.1", 0).value();
     }
 
     [[nodiscard]] httplib::Client client() const
@@ -59,7 +67,7 @@ struct Served {
     [[nodiscard]] static httplib::Headers authorized() { return {{"Authorization", std::string("Bearer ") + secret}}; }
 
     testing::SettableGuide guide;
-    application::LogoArchive logos = testing::memory_logos();
+    testing::ResettableLogos logos;
     testing::SettableLineup lineup;
     testing::ScriptedScans scans;
     application::SignalBoard signal;
@@ -71,11 +79,20 @@ struct Served {
 
 constexpr const char* logo_path = "/api/v1/channels/1/logo";
 
+/// @brief Gets the server of the file, made once for the cases of a process and as new for each.
+/// @return The server.
+Served& fresh()
+{
+    static Served shared;
+    shared.reset();
+    return shared;
+}
+
 } // namespace
 
 TEST_CASE("A logo is set with the token and served to anyone with its validators", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     const auto image = png(300);
 
@@ -100,7 +117,7 @@ TEST_CASE("A logo is set with the token and served to anyone with its validators
 
 TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in any of its forms", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(), "image/png")->body);
     const std::string tag = "\"" + stored.at("version").get<std::string>() + "\"";
@@ -123,7 +140,7 @@ TEST_CASE("A conditional read answers 304 with no body for the tag it holds, in 
 
 TEST_CASE("The line-up and the channel name the logo of a service, and null once it is removed", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     const auto stored = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), jpeg(), "image/jpeg")->body);
 
@@ -141,7 +158,7 @@ TEST_CASE("The line-up and the channel name the logo of a service, and null once
 
 TEST_CASE("A request that changes a logo needs the token, and a host with none refuses it", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
 
     CHECK(client.Put(logo_path, png(), "image/png")->status == 401);
@@ -161,7 +178,7 @@ TEST_CASE("A request that changes a logo needs the token, and a host with none r
 
 TEST_CASE("A path that names no channel is refused before any logo is looked for", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
 
     for (const char* path : {"/api/v1/channels/one/logo", "/api/v1/channels/0/logo", "/api/v1/channels/99999999999/logo", "/api/v1/channels/-1/logo"}) {
@@ -185,7 +202,7 @@ TEST_CASE("A path that names no channel is refused before any logo is looked for
 
 TEST_CASE("An image the archive cannot keep is refused with its own status and changes nothing", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     const auto kept = nlohmann::json::parse(client.Put(logo_path, Served::authorized(), png(60), "image/png")->body);
 
@@ -206,7 +223,7 @@ TEST_CASE("An image the archive cannot keep is refused with its own status and c
 
 TEST_CASE("An image of the largest size is kept, past the ordinary body limit, and one byte more is refused", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
 
     const auto largest = client.Put(logo_path, Served::authorized(), png(application::LogoKinds::most_bytes), "image/png");
@@ -226,7 +243,7 @@ TEST_CASE("An image of the largest size is kept, past the ordinary body limit, a
 
 TEST_CASE("A body over the ordinary limit is still refused on a route that takes no image", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
 
     const auto scan = client.Post("/api/v1/scan", Served::authorized(), std::string(100 * 1024, ' '), "application/json");
@@ -236,7 +253,7 @@ TEST_CASE("A body over the ordinary limit is still refused on a route that takes
 
 TEST_CASE("A full archive refuses the logo of another service with 409 and still replaces one it holds", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     const auto nth = [](std::size_t at) { return domain::ServiceIdentity{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), ServiceId(1)}; };
     const auto image = png();
@@ -254,7 +271,7 @@ TEST_CASE("A full archive refuses the logo of another service with 409 and still
 
 TEST_CASE("A logo stays in the archive when its service leaves the line-up", "[delivery][logo]")
 {
-    Served served;
+    auto& served = fresh();
     auto client = served.client();
     REQUIRE(client.Put(logo_path, Served::authorized(), png(), "image/png")->status == 200);
     {
@@ -273,7 +290,7 @@ TEST_CASE("A logo stays in the archive when its service leaves the line-up", "[d
 
 TEST_CASE("A read made while the logo is replaced gets one image or the other, never a mixture", "[delivery][logo][concurrency]")
 {
-    Served served;
+    auto& served = fresh();
     const auto first = png(5000);
     const auto second = jpeg(7000);
     REQUIRE(served.client().Put(logo_path, Served::authorized(), first, "image/png")->status == 200);
@@ -302,7 +319,7 @@ TEST_CASE("A read made while the logo is replaced gets one image or the other, n
 
 TEST_CASE("The routes are the ones the contract names and the upload check reads only a put of a logo path", "[delivery][logo][isolated]")
 {
-    Served served;
+    auto& served = fresh();
     const auto request_for = [](const char* method, const char* path) {
         httplib::Request request;
         request.method = method;
@@ -337,7 +354,7 @@ std::string raw_exchange(std::uint16_t port, const std::string& head, const std:
 
 TEST_CASE("A body with no declared length is refused with 411 on every route, the logo included", "[delivery][logo][framing]")
 {
-    Served served;
+    auto& served = fresh();
     // Headers decide; a body left unread would reset.
     const std::string no_body;
     const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
@@ -354,7 +371,7 @@ TEST_CASE("A body with no declared length is refused with 411 on every route, th
 
 TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
 {
-    Served served;
+    auto& served = fresh();
     const auto image = png(40);
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 10";
 
@@ -366,7 +383,7 @@ TEST_CASE("A declared length shorter than the body is the length that counts, an
 
 TEST_CASE("A declared length longer than the body keeps the logo as it was", "[delivery][logo][framing]")
 {
-    Served served;
+    auto& served = fresh();
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 300";
 
     const auto answer = raw_exchange(served.port, head, png(40));
@@ -377,7 +394,7 @@ TEST_CASE("A declared length longer than the body keeps the logo as it was", "[d
 
 TEST_CASE("A declared length over the limit is refused from the headers, with the body never sent", "[delivery][logo][framing]")
 {
-    Served served;
+    auto& served = fresh();
     const std::string auth = "Authorization: Bearer " + std::string(secret);
 
     const auto image = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: 262145", "");
