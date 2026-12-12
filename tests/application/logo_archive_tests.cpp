@@ -124,6 +124,22 @@ private:
     std::shared_future<void> released_;
 };
 
+/// @brief A storage over memory that counts the images it reads and may be changed behind the archive.
+class CountingStorage final : public application::LogoStorage {
+public:
+    std::expected<std::vector<application::LogoEntry>, LogoError> list() const override { return inner.list(); }
+    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
+    {
+        ++reads;
+        return inner.read(identity, kind);
+    }
+    std::expected<void, LogoError> write(const domain::ServiceIdentity& identity, LogoKind kind, std::span<const std::byte> bytes) override { return inner.write(identity, kind, bytes); }
+    std::expected<void, LogoError> remove(const domain::ServiceIdentity& identity) override { return inner.remove(identity); }
+
+    application::MemoryLogoStorage inner;
+    mutable std::atomic<int> reads{0};
+};
+
 } // namespace
 
 TEST_CASE("The format of an image is read from its first bytes whatever it is named", "[logo]")
@@ -313,14 +329,15 @@ TEST_CASE("Removing a logo the storage cannot remove keeps it, and one it alread
     CHECK_FALSE(archive.info(service(2)).has_value());
 }
 
-TEST_CASE("The version is read once for a logo the archive found on disk", "[logo]")
+TEST_CASE("The version is read once for a logo the archive found on disk, when the first question asks for it", "[logo]")
 {
     auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}});
     auto* flaky = storage.get();
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
 
-    CHECK(flaky->reads == 1);
+    CHECK(flaky->reads == 0);
     const auto first = archive.info(service(1));
+    CHECK(flaky->reads == 1);
     const auto second = archive.info(service(1));
     REQUIRE(first.has_value());
     CHECK(first->version == second->version);
@@ -328,7 +345,7 @@ TEST_CASE("The version is read once for a logo the archive found on disk", "[log
     CHECK(flaky->reads == 1);
 }
 
-TEST_CASE("The archive reads each image once when it opens, and no question after that reads another", "[logo][performance]")
+TEST_CASE("The archive reads no image when it opens, and each logo is read once however many questions follow", "[logo][performance]")
 {
     constexpr std::uint16_t logos = 300;
     constexpr std::uint16_t extra = logos + 1;
@@ -339,7 +356,7 @@ TEST_CASE("The archive reads each image once when it opens, and no question afte
 
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
 
-    REQUIRE(flaky->reads == logos);
+    REQUIRE(flaky->reads == 0);
     std::set<std::string> versions;
     for (int round = 0; round < 3; ++round) {
         for (std::uint16_t at = 1; at <= logos; ++at) {
@@ -356,24 +373,24 @@ TEST_CASE("The archive reads each image once when it opens, and no question afte
     CHECK(flaky->reads == logos);
 }
 
-TEST_CASE("A logo whose image could not be read at opening is read again when it is asked for, once, and the others are not", "[logo][performance]")
+TEST_CASE("A logo whose image cannot be read when it is asked for is read again by the next question, once the storage recovers, and the others are not", "[logo][performance]")
 {
     auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
     auto* flaky = storage.get();
     flaky->read_fails = true;
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
-    REQUIRE(flaky->reads == 2);
+    REQUIRE(flaky->reads == 0);
 
     CHECK_FALSE(archive.info(service(1)).has_value());
-    CHECK(flaky->reads == 3);
+    CHECK(flaky->reads == 1);
     flaky->read_fails = false;
     const auto recovered = archive.info(service(1));
     REQUIRE(recovered.has_value());
-    CHECK(flaky->reads == 4);
+    CHECK(flaky->reads == 2);
     CHECK(archive.info(service(1))->version == recovered->version);
-    CHECK(flaky->reads == 4);
+    CHECK(flaky->reads == 2);
     CHECK(archive.info(service(2)).has_value());
-    CHECK(flaky->reads == 5);
+    CHECK(flaky->reads == 3);
 }
 
 TEST_CASE("Readers and writers on one archive never see half a logo", "[logo][concurrency]")
@@ -452,17 +469,70 @@ TEST_CASE("The version a read gave is kept, so a later question about the logo r
     auto* flaky = storage.get();
     application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
 
-    // The opening read the image once to give its version.
-    REQUIRE(flaky->reads == 1);
+    REQUIRE(flaky->reads == 0);
     const auto first = archive.get(service(1));
     const auto second = archive.get(service(1));
 
     REQUIRE(first.has_value());
     CHECK(first->info.version == second->info.version);
-    CHECK(flaky->reads == 3);
+    CHECK(flaky->reads == 2);
     CHECK(archive.info(service(1))->version == first->info.version);
-    CHECK(flaky->reads == 3);
+    CHECK(flaky->reads == 2);
 }
+TEST_CASE("An archive of the most logos a catalogue holds opens without reading one image and still knows that it is full", "[logo][performance]")
+{
+    auto storage = std::make_unique<CountingStorage>();
+    auto* counting = storage.get();
+    const auto bytes = png(40);
+    for (std::size_t at = 0; at < application::LogoCatalogue::most_logos; ++at) {
+        REQUIRE(counting->inner.write(service(static_cast<std::uint16_t>(at + 1)), LogoKind::png, bytes).has_value());
+    }
+    auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::trace);
+
+    application::LogoArchive archive(std::move(storage), diagnostics);
+
+    REQUIRE(counting->reads == 0);
+    CHECK(diagnostics->count(application::DiagnosticLevel::info, "logo.opened") == 1);
+    CHECK(archive.set(service(5000), png()).error() == LogoError::store_full);
+    CHECK(counting->reads == 0);
+    REQUIRE(archive.info(service(7)).has_value());
+    CHECK(counting->reads == 1);
+    REQUIRE(archive.info(service(7)).has_value());
+    CHECK(counting->reads == 1);
+}
+
+TEST_CASE("The version is that of the image the storage holds when it is first asked for, and a file that changes size is versioned again", "[logo]")
+{
+    auto storage = std::make_unique<CountingStorage>();
+    auto* counting = storage.get();
+    const auto before = png(40);
+    auto after = before;
+    after.back() ^= std::byte{0x01};
+    const auto longer = png(60);
+    REQUIRE(counting->inner.write(service(1), LogoKind::png, before).has_value());
+    application::LogoArchive archive(std::move(storage), std::make_shared<application::SilentDiagnostics>());
+    REQUIRE(counting->inner.write(service(1), LogoKind::png, after).has_value());
+
+    application::LogoArchive scratch(std::make_unique<application::MemoryLogoStorage>(), std::make_shared<application::SilentDiagnostics>());
+    const auto version_before = scratch.set(service(1), before)->version;
+    const auto version_after = scratch.set(service(1), after)->version;
+    const auto version_longer = scratch.set(service(1), longer)->version;
+    REQUIRE(version_before != version_after);
+
+    const auto asked = archive.info(service(1));
+    REQUIRE(asked.has_value());
+    CHECK(asked->version == version_after);
+    CHECK(asked->version != version_before);
+
+    REQUIRE(counting->inner.write(service(1), LogoKind::png, longer).has_value());
+    const auto grown = archive.get(service(1));
+    REQUIRE(grown.has_value());
+    CHECK(grown->info.size == 60);
+    CHECK(grown->info.version == version_longer);
+    CHECK(archive.info(service(1))->version == version_longer);
+}
+
 TEST_CASE("A storage that fails again and again is warned of five times a minute, and the rest are held back", "[logo][logging]")
 {
     auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
@@ -507,7 +577,7 @@ TEST_CASE("A slow read of one logo delays no other question about the archive", 
     CHECK(archive.info(service(3))->size == 60);
 }
 
-TEST_CASE("A logo the storage lists but has lost is dropped when the archive opens and takes no place", "[logo]")
+TEST_CASE("A logo the storage lists but has lost is dropped by the first question about it and takes no place after that", "[logo]")
 {
     auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}, {service(2), LogoKind::png, 40}});
     auto* flaky = storage.get();
@@ -515,6 +585,9 @@ TEST_CASE("A logo the storage lists but has lost is dropped when the archive ope
     auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     application::LogoArchive archive(std::move(storage), diagnostics);
 
+    CHECK(flaky->reads == 0);
+    CHECK_FALSE(archive.info(service(1)).has_value());
+    CHECK(archive.get(service(2)).error() == LogoError::absent);
     CHECK(flaky->reads == 2);
     CHECK_FALSE(archive.info(service(1)).has_value());
     CHECK(archive.get(service(2)).error() == LogoError::absent);
@@ -527,13 +600,14 @@ TEST_CASE("A logo the storage lists but has lost is dropped when the archive ope
     CHECK(archive.set(service(9), png()).error() == LogoError::store_full);
 }
 
-TEST_CASE("A question about a logo whose image could not be read at opening drops it once the image is gone", "[logo]")
+TEST_CASE("A question about a logo whose last read failed drops it once the image is gone", "[logo]")
 {
     auto storage = std::make_unique<FlakyStorage>(std::vector<application::LogoEntry>{{service(1), LogoKind::png, 40}});
     auto* flaky = storage.get();
     flaky->read_fails = true;
     auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     application::LogoArchive archive(std::move(storage), diagnostics);
+    CHECK_FALSE(archive.info(service(1)).has_value());
     REQUIRE(flaky->reads == 1);
 
     flaky->read_fails = false;

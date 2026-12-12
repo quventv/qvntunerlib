@@ -119,17 +119,7 @@ LogoArchive::LogoArchive(std::unique_ptr<LogoStorage> storage, std::shared_ptr<D
         return;
     }
     for (const auto& entry : *listed) { held_.insert_or_assign(entry.service, Held{entry.kind, entry.size, {}, ++generations_}); }
-    // A lost image is dropped; a failed read is retried.
-    for (auto at = held_.begin(); at != held_.end();) {
-        const auto learned = learn(at->first, at->second);
-        if (!learned && learned.error() == LogoError::absent) {
-            warn("logo.file_missing", "A logo the storage listed was gone when it was read and was dropped.");
-            at = held_.erase(at);
-        } else {
-            ++at;
-        }
-    }
-    diagnostics_->info("logo.opened", "The archive holds {} logos.", held_.size());
+    diagnostics_->info("logo.opened", "The archive lists {} logos.", held_.size());
 }
 
 std::optional<LogoArchive::Held> LogoArchive::held_for(const domain::ServiceIdentity& service) const
