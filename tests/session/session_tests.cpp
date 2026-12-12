@@ -16,6 +16,9 @@
 
 #include "application/scan_job.hpp"
 #include "application/tuned_channel_streams.hpp"
+#include "../support/eventually.hpp"
+#include "../support/manual_steady_clock.hpp"
+#include "../application/synthetic_service.hpp"
 #include "../support/discard.hpp"
 #include "../support/logo_images.hpp"
 #include "../support/present.hpp"
@@ -50,19 +53,12 @@ std::vector<application::Channel> three_channels()
 }
 
 Session make_session(const std::shared_ptr<testing::FakeBackendState>& state, std::vector<application::Channel> restored = {}, std::size_t tuners = 1,
-    const qvntuner::Options& options = {})
+    const qvntuner::Options& options = {}, std::shared_ptr<const application::SteadyClock> clock = std::make_shared<const application::SystemSteadyClock>())
 {
-    auto session = qvntuner::SessionAccess().assemble(testing::dependencies_for(state, std::move(restored), tuners), options);
+    auto session = qvntuner::SessionAccess().assemble(
+        testing::dependencies_for(state, std::move(restored), tuners, "one terrestrial 546000000/8000000*1\n", std::move(clock)), options);
     REQUIRE(session);
     return std::move(*session);
-}
-
-template <typename Condition>
-bool within_two_seconds(Condition condition)
-{
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!condition() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(2ms); }
-    return condition();
 }
 
 } // namespace
@@ -170,7 +166,7 @@ TEST_CASE("A scan of a named plan fills the line-up and says how it ended", "[se
     auto session = make_session(state);
 
     REQUIRE(session.start_scan("one"));
-    REQUIRE(within_two_seconds([&] { return session.scan_status().outcome != qvntuner::ScanOutcome::none; }));
+    REQUIRE(qvn::testing::eventually([&] { return session.scan_status().outcome != qvntuner::ScanOutcome::none; }));
 
     const auto status = session.scan_status();
     CHECK(status.outcome == qvntuner::ScanOutcome::completed);
@@ -213,7 +209,7 @@ TEST_CASE("A viewer reads the bytes of its channel and the tuner is free again o
     {
         auto stream = session.open_channel(3);
         REQUIRE(stream);
-        REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+        REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
         const std::vector<std::uint8_t> bytes{1, 2, 3};
         state->publishing.load()->publish(bytes);
 
@@ -250,7 +246,7 @@ TEST_CASE("A stream is ended for good by the end of its source", "[session][faca
     auto session = make_session(state, three_channels());
     auto stream = session.open_channel(3);
     REQUIRE(stream);
-    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
 
     state->publishing.load()->close();
 
@@ -457,7 +453,7 @@ TEST_CASE("A filter that throws while a stream is read ends the stream and does 
     auto session = make_session(state, three_channels());
     auto stream = session.open_channel(3);
     REQUIRE(stream);
-    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
     state->filter_run_fault = fault;
     state->publishing.load()->publish(std::vector<std::uint8_t>{1, 2, 3});
 
@@ -482,15 +478,15 @@ TEST_CASE("Destroying a session does not wait for the long read of a viewer", "[
         reading = true;
         result = stream->read(30s);
     });
-    REQUIRE(within_two_seconds([&] { return reading.load(); }));
-    std::this_thread::sleep_for(150ms);
+    REQUIRE(qvn::testing::eventually([&] { return reading.load(); }));
 
     const auto began = std::chrono::steady_clock::now();
     session.reset();
     const auto took = std::chrono::steady_clock::now() - began;
     reader.join();
 
-    CHECK(took < 2s);
+    // Far under the thirty seconds of the read, and far over what a loaded machine takes.
+    CHECK(took < 10s);
     REQUIRE_FALSE(result);
     CHECK(result.error() == qvntuner::StreamEnd::source_ended);
 }
@@ -499,27 +495,30 @@ TEST_CASE("Destroying a session does not wait for the pause of a scan whose tune
 {
     const auto state = new_state();
     state->tune_busy = true;
-    auto session = std::make_unique<Session>(make_session(state));
+    const auto clock = std::make_shared<testing::ManualSteadyClock>();
+    auto session = std::make_unique<Session>(make_session(state, {}, 1, {}, clock));
     REQUIRE(session->start_scan("one"));
-    std::this_thread::sleep_for(200ms);
+    // The scan is in its pause when the clock counts one, and the clock moves only when the case moves it.
+    REQUIRE(clock->until_paused(1, 10s));
 
     const auto began = std::chrono::steady_clock::now();
     session.reset();
 
-    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    CHECK(std::chrono::steady_clock::now() - began < 10s);
 }
 
 TEST_CASE("Stopping a scan that waits for a busy tuner ends it without the whole pause", "[session][facade][scan]")
 {
     const auto state = new_state();
     state->tune_busy = true;
-    auto session = make_session(state);
+    const auto clock = std::make_shared<testing::ManualSteadyClock>();
+    auto session = make_session(state, {}, 1, {}, clock);
     REQUIRE(session.start_scan("one"));
-    std::this_thread::sleep_for(200ms);
+    REQUIRE(clock->until_paused(1, 10s));
 
     session.stop_scan();
 
-    CHECK(within_two_seconds([&] { return !session.scan_status().running; }));
+    CHECK(qvn::testing::eventually([&] { return !session.scan_status().running; }));
 }
 
 namespace {
@@ -548,7 +547,7 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
     give_one_service(scan_state);
     auto scanner = make_session(scan_state, {}, 2);
     REQUIRE(scanner.start_scan("one"));
-    REQUIRE(within_two_seconds([&] { return !scanner.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !scanner.scan_status().running; }));
     const auto scanned = scanner.channels();
     REQUIRE(scanned.size() == 1);
 
@@ -588,7 +587,7 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
     CHECK(mixed == 0);
     CHECK(strange_origin == 0);
     session.stop_scan();
-    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.scan_status().running; }));
     const auto last = session.channels();
     if (session.lineup_origin() == LineupOrigin::scanned) {
         CHECK(same_line_up(last, scanned));
@@ -598,7 +597,7 @@ TEST_CASE("Many threads using one session at once break nothing, and every line-
     }
 
     REQUIRE(session.start_scan("one"));
-    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.scan_status().running; }));
     CHECK(session.scan_status().outcome == qvntuner::ScanOutcome::completed);
     CHECK(session.lineup_origin() == LineupOrigin::scanned);
     CHECK(same_line_up(session.channels(), scanned));
@@ -871,7 +870,7 @@ TEST_CASE("A refresh of the guide runs, is refused a second start, and stops on 
     REQUIRE_FALSE(again);
     CHECK(again.error() == Error::guide_refresh_running);
     session.stop_guide_refresh();
-    CHECK(within_two_seconds([&] { return !session.guide_refresh_status().running; }));
+    CHECK(qvn::testing::eventually([&] { return !session.guide_refresh_status().running; }));
     CHECK(session.guide_refresh_status().outcome == qvntuner::GuideRefreshOutcome::interrupted);
 }
 
@@ -883,7 +882,7 @@ TEST_CASE("A refresh whose receptions fault gives up each carrier and ends", "[s
 
     REQUIRE(session.start_guide_refresh());
 
-    REQUIRE(within_two_seconds([&] { return !session.guide_refresh_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.guide_refresh_status().running; }));
     const auto status = session.guide_refresh_status();
     CHECK(status.outcome == qvntuner::GuideRefreshOutcome::completed);
     CHECK(status.visited == 0);
@@ -893,14 +892,15 @@ TEST_CASE("A refresh whose receptions fault gives up each carrier and ends", "[s
 TEST_CASE("Destroying a session does not wait for the dwell of a refresh of the guide", "[session][facade][guide]")
 {
     const auto state = new_state();
-    auto session = std::make_unique<Session>(make_session(state, three_channels()));
+    const auto clock = std::make_shared<testing::ManualSteadyClock>();
+    auto session = std::make_unique<Session>(make_session(state, three_channels(), 1, {}, clock));
     REQUIRE(session->start_guide_refresh());
-    std::this_thread::sleep_for(200ms);
+    REQUIRE(clock->until_paused(1, 10s));
 
     const auto began = std::chrono::steady_clock::now();
     session.reset();
 
-    CHECK(std::chrono::steady_clock::now() - began < 2s);
+    CHECK(std::chrono::steady_clock::now() - began < 10s);
 }
 
 namespace {
@@ -1049,22 +1049,22 @@ TEST_CASE("A scan says what it was asked to visit", "[session][facade][scan][req
     const auto finished = [&] { return session.scan_status().outcome != qvntuner::ScanOutcome::none; };
 
     REQUIRE(session.start_scan(qvntuner::ScanRequest{qvntuner::NamedPlan("one")}));
-    REQUIRE(within_two_seconds(finished));
+    REQUIRE(qvn::testing::eventually(finished));
     CHECK(session.scan_status().origin == qvntuner::ScanOrigin::named_plan);
     CHECK(session.scan_status().plan == "one");
 
     const auto chosen = qvntuner::ChosenCarriers::make({qvntuner::CarrierSpec::parse("546000000").value()});
     REQUIRE(chosen.has_value());
-    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.scan_status().running; }));
     REQUIRE(session.start_scan(qvntuner::ScanRequest{*chosen}));
-    REQUIRE(within_two_seconds(finished));
+    REQUIRE(qvn::testing::eventually(finished));
     CHECK(session.scan_status().origin == qvntuner::ScanOrigin::chosen_carriers);
     CHECK(session.scan_status().plan.empty());
     CHECK(session.channels().size() == 1);
 
-    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.scan_status().running; }));
     REQUIRE(session.start_scan(qvntuner::ScanRequest{qvntuner::ConfiguredPlan{}}));
-    REQUIRE(within_two_seconds(finished));
+    REQUIRE(qvn::testing::eventually(finished));
     CHECK(session.scan_status().origin == qvntuner::ScanOrigin::configured_plan);
 }
 
@@ -1121,6 +1121,7 @@ TEST_CASE("Readers of the line-up, the status and the plans never see a half-mad
     auto session = make_session(state);
     std::atomic<bool> stop{false};
     std::atomic<int> torn{0};
+    std::atomic<int> unfinished{0};
 
     std::vector<std::jthread> readers;
     for (int reader = 0; reader < 3; ++reader) {
@@ -1130,7 +1131,7 @@ TEST_CASE("Readers of the line-up, the status and the plans never see a half-mad
                 if (status.origin == qvntuner::ScanOrigin::named_plan && status.plan != "one") { ++torn; }
                 if (status.origin == qvntuner::ScanOrigin::chosen_carriers && !status.plan.empty()) { ++torn; }
                 for (const auto& channel : session.channels()) {
-                    if (channel.name.empty() && channel.number == 0) { ++torn; }
+                    if (channel.name != "Prova" || channel.number == 0 || channel.frequency_hz != 546'000'000 || channel.original_network != 1) { ++torn; }
                 }
                 if (session.plan_infos().size() != session.plans().size()) { ++torn; }
                 testing::discard(session.find_channel({1, 1, 0x10}));
@@ -1141,12 +1142,13 @@ TEST_CASE("Readers of the line-up, the status and the plans never see a half-mad
         const auto chosen = qvntuner::ChosenCarriers::make({qvntuner::CarrierSpec::parse("546000000").value()});
         for (int round = 0; round < 6; ++round) {
             (void)session.start_scan(round % 2 == 0 ? qvntuner::ScanRequest{qvntuner::NamedPlan("one")} : qvntuner::ScanRequest{*chosen});
-            within_two_seconds([&] { return !session.scan_status().running; });
+            if (!qvn::testing::eventually([&] { return !session.scan_status().running; }, 10s)) { ++unfinished; }
         }
         stop = true;
     });
     readers.clear();
 
+    CHECK(unfinished == 0);
     CHECK(torn == 0);
 }
 TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and nothing at Warning or Error", "[session][facade][scan][logging]")
@@ -1165,7 +1167,7 @@ TEST_CASE("A scan of chosen carriers writes how many it accepted at Info and not
     CHECK(state->diagnostics->count(DiagnosticLevel::error) == 0);
     // No line names a carrier, which is no personal datum.
     CHECK(state->diagnostics->last_message("session.chosen_carriers").find("546000000") == std::string::npos);
-    REQUIRE(within_two_seconds([&] { return !session.scan_status().running; }));
+    REQUIRE(qvn::testing::eventually([&] { return !session.scan_status().running; }));
 }
 
 TEST_CASE("A session with a refresh, a lease, a stream and a subscription ends every part in order and tells its end once", "[session][facade][teardown]")
@@ -1195,11 +1197,69 @@ TEST_CASE("A session with a refresh, a lease, a stream and a subscription ends e
     session.reset();
 
     CHECK(std::chrono::steady_clock::now() - began < 2s);
-    CHECK(within_two_seconds([&] { return sink->ended.load() == 1; }));
+    CHECK(qvn::testing::eventually([&] { return sink->ended.load() == 1; }));
     const auto read = stream->read(10ms);
     REQUIRE_FALSE(read);
     CHECK(read.error() == qvntuner::StreamEnd::source_ended);
     CHECK(lease->release().has_value());
     CHECK_FALSE(subscription->active());
     CHECK(sink->ended == 1);
+}
+
+namespace {
+
+qvn::testing::synthetic::Source service_with(std::uint16_t audio_pid, const std::string& audio_language)
+{
+    qvn::testing::synthetic::Source source;
+    source.clock = 0x100;
+    source.components = {{0x100, "video", ""}, {audio_pid, "audio", audio_language}, {0x102, "subtitle", "eng"}, {0x103, "teletext", "deu"}, {0x104, "data", ""}};
+    return source;
+}
+
+} // namespace
+
+TEST_CASE("The components of an open channel are those of the programme map being read, with kind and language, though the line-up knows nothing of them", "[session][facade][components]")
+{
+    const auto state = new_state();
+    auto session = make_session(state, {restored_channel(5, 1, 546'000'000)});
+    auto stream = session.open_channel(5);
+    REQUIRE(stream.has_value());
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
+    state->publishing.load()->publish(qvn::testing::synthetic::stream_of(service_with(0x101, "ita")));
+    std::vector<std::uint8_t> buffer(188 * 64);
+    static_cast<void>(stream->read(buffer, 5s));
+
+    const auto described = stream->components();
+    REQUIRE(described.size() == 5);
+    REQUIRE(std::holds_alternative<qvntuner::VideoStream>(described[0]));
+    REQUIRE(std::holds_alternative<qvntuner::AudioStream>(described[1]));
+    REQUIRE(std::holds_alternative<qvntuner::SubtitleStream>(described[2]));
+    REQUIRE(std::holds_alternative<qvntuner::TeletextStream>(described[3]));
+    REQUIRE(std::holds_alternative<qvntuner::DataStream>(described[4]));
+    CHECK(std::get<qvntuner::AudioStream>(described[1]).language == "ita");
+    CHECK(std::get<qvntuner::AudioStream>(described[1]).pid == 0x101);
+    CHECK(std::get<qvntuner::SubtitleStream>(described[2]).language == "eng");
+    CHECK(std::get<qvntuner::TeletextStream>(described[3]).language == "deu");
+}
+
+TEST_CASE("The components follow a programme map that changes during the stream", "[session][facade][components]")
+{
+    const auto state = new_state();
+    auto session = make_session(state, {restored_channel(5, 1, 546'000'000)});
+    auto stream = session.open_channel(5);
+    REQUIRE(stream.has_value());
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
+    std::vector<std::uint8_t> buffer(188 * 64);
+    state->publishing.load()->publish(qvn::testing::synthetic::stream_of(service_with(0x101, "ita")));
+    static_cast<void>(stream->read(buffer, 5s));
+    REQUIRE(stream->components().size() == 5);
+    CHECK(std::get<qvntuner::AudioStream>(stream->components()[1]).language == "ita");
+
+    state->publishing.load()->publish(qvn::testing::synthetic::stream_of(service_with(0x111, "fra"), qvn::testing::synthetic::Build{.version = 1, .first_counter = 1}));
+    static_cast<void>(stream->read(buffer, 5s));
+    const auto after = stream->components();
+    REQUIRE(after.size() == 5);
+    REQUIRE(std::holds_alternative<qvntuner::AudioStream>(after[1]));
+    CHECK(std::get<qvntuner::AudioStream>(after[1]).language == "fra");
+    CHECK(std::get<qvntuner::AudioStream>(after[1]).pid == 0x111);
 }

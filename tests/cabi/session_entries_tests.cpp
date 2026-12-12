@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "../support/logo_images.hpp"
+#include "../support/eventually.hpp"
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
@@ -21,14 +22,6 @@ namespace {
 std::shared_ptr<qvn::testing::FakeBackendState> new_state()
 {
     return std::make_shared<qvn::testing::FakeBackendState>();
-}
-
-template <typename Condition>
-bool within_two_seconds(Condition condition)
-{
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!condition() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(2ms); }
-    return condition();
 }
 
 } // namespace
@@ -90,7 +83,7 @@ TEST_CASE("A scan runs, reports its bands and its preview, and ends with the lin
     qvn_scan_status status{};
     status.struct_size = sizeof status;
     qvn_scan_report* report = nullptr;
-    REQUIRE(within_two_seconds([&] {
+    REQUIRE(qvn::testing::eventually([&] {
         qvn_scan_report_destroy(report);
         report = nullptr;
         return qvn_session_scan_status(session.get(), &report) == QVN_STATUS_OK && qvn_scan_report_status(report, &status) == QVN_STATUS_OK &&
@@ -470,8 +463,10 @@ TEST_CASE("A carrier is checked and written in its full spelling, and a text out
     for (const char* bad : {"", "abc", "0", "t:", "t:546000000:9000000", "546000000 ", "-546000000", "x:546000000"}) {
         INFO(bad);
         canonical = reinterpret_cast<qvn_text*>(1);
+        hertz = 777;
         CHECK(qvn_carrier_parse(bad, &canonical, &hertz) == QVN_STATUS_INVALID_CARRIER);
         CHECK(canonical == nullptr);
+        CHECK(hertz == 0);
     }
     CHECK(qvn_carrier_parse(nullptr, &canonical, &hertz) == QVN_STATUS_INVALID_ARGUMENT);
     CHECK(qvn_carrier_parse("546000000", nullptr, nullptr) == QVN_STATUS_OK);

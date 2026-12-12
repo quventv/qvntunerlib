@@ -168,7 +168,7 @@ std::expected<Subscription, Error> Session::teletext_subscribe(std::uint32_t cha
         if (const auto* cues = std::get_if<TeletextSubtitleCues>(&feed); cues != nullptr && cues->address.page() == TeletextAddress::last_page) {
             return std::unexpected(Error::teletext_page_unknown);
         }
-        // The place is taken first and given back if none is made.
+        // The place goes back if none is made.
         auto place = state_->streaming.teletext_subscriptions.reserve();
         if (!place) { return std::unexpected(Error::teletext_busy); }
         auto lease = state_->open_teletext(channel);

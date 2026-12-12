@@ -175,6 +175,7 @@ qvn_status qvn_carrier_parse(const char* text, qvn_text** canonical, uint64_t* f
 {
     if (!Arguments().all(text)) { return QVN_STATUS_INVALID_ARGUMENT; }
     if (canonical != nullptr) { *canonical = nullptr; }
+    if (frequency_hz != nullptr) { *frequency_hz = 0; }
     return Boundary().run("carrier check", [&]() -> qvn_status {
         const auto parsed = qvntuner::CarrierSpec::parse(text);
         if (!parsed) { return Statuses().of(parsed.error()); }

@@ -285,8 +285,10 @@ private:
 /// @param restored The channels the persistence restores.
 /// @param tuners The number of tuners.
 /// @param table The text of the plan table.
+/// @param clock The monotonic clock of the session, the system one unless a case moves a clock by hand.
 inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeBackendState>& state, std::vector<application::Channel> restored = {},
-    std::size_t tuners = 1, std::string_view table = "one terrestrial 546000000/8000000*1\n")
+    std::size_t tuners = 1, std::string_view table = "one terrestrial 546000000/8000000*1\n",
+    std::shared_ptr<const application::SteadyClock> clock = std::make_shared<const application::SystemSteadyClock>())
 {
     using namespace session;
     return SessionDependencies{
@@ -297,7 +299,7 @@ inline session::SessionDependencies dependencies_for(const std::shared_ptr<FakeB
         .plans = NotNull<std::shared_ptr<const application::BandPlanRegistry>>(
             std::make_shared<const application::BandPlanRegistry>(application::BandPlanRegistry::parse(table).value())),
         .diagnostics = NotNull<std::shared_ptr<application::Diagnostics>>(state->diagnostics),
-        .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::make_shared<const application::SystemSteadyClock>()),
+        .clock = NotNull<std::shared_ptr<const application::SteadyClock>>(std::move(clock)),
         .wall = NotNull<std::shared_ptr<const application::WallClock>>(state->wall)};
 }
 /// @brief Opens a session over dependencies, and stops the case when that fails.

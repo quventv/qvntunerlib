@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
@@ -20,14 +21,6 @@ namespace {
 constexpr std::size_t packet = QVN_TRANSPORT_PACKET_SIZE;
 
 using StreamHandle = std::unique_ptr<qvn_stream, decltype(&qvn_stream_destroy)>;
-
-template <typename Condition>
-bool within_two_seconds(Condition condition)
-{
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!condition() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(2ms); }
-    return condition();
-}
 
 StreamHandle open_stream(qvn_session* session, std::uint32_t number)
 {
@@ -44,7 +37,7 @@ TEST_CASE("A viewer reads the bytes of its channel, an empty wait says idle, and
     const auto session = open_handle(state, three_channels());
     {
         const auto stream = open_stream(session.get(), 3);
-        REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+        REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
         const std::vector<std::uint8_t> bytes{1, 2, 3};
         state->publishing.load()->publish(bytes);
         std::array<std::uint8_t, 2 * packet> buffer{};
@@ -68,7 +61,7 @@ TEST_CASE("The end of the source is final and says so", "[cabi][stream]")
     const auto state = std::make_shared<qvn::testing::FakeBackendState>();
     const auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
-    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
     std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
     std::uint32_t end = 99;
@@ -85,7 +78,7 @@ TEST_CASE("A read with no wait returns at once, idle when nothing is there and w
     const auto state = std::make_shared<qvn::testing::FakeBackendState>();
     const auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
-    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
     std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
     std::uint32_t end = 99;
@@ -117,7 +110,7 @@ TEST_CASE("A read that may wait as long as a read can returns when the source en
     const auto state = std::make_shared<qvn::testing::FakeBackendState>();
     const auto session = open_handle(state, three_channels());
     const auto stream = open_stream(session.get(), 3);
-    REQUIRE(within_two_seconds([&] { return state->publishing.load() != nullptr; }));
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
     auto* const source = state->publishing.load();
     std::array<std::uint8_t, packet> buffer{};
     std::uint64_t written = 99;
