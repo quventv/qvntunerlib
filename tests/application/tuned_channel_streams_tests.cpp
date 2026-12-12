@@ -90,7 +90,7 @@ private:
     std::optional<std::uint64_t> hertz_;
 };
 
-// Holds the start of a tuner until released, and frees it and joins its thread when the case ends however it ends.
+// Holds a tuner start, and frees and joins it when the case ends.
 class HeldStart {
 public:
     explicit HeldStart(Tuners& tuners) : released_(release_.get_future().share())
