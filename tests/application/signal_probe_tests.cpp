@@ -225,7 +225,7 @@ TEST_CASE("Touching a probe that does not run changes nothing", "[application][p
     CHECK_FALSE(rig.probe.tuner().has_value());
 }
 
-TEST_CASE("A probe stopped from its own thread logs the join it could not make and still ends when stopped from outside", "[application][probe]")
+TEST_CASE("A probe stopped from its own thread asks to end, does not wait for itself and is joined by a stop from outside", "[application][probe]")
 {
     Rig rig;
     rig.reception.locks = true;
@@ -236,12 +236,33 @@ TEST_CASE("A probe stopped from its own thread logs the join it could not make a
     };
     REQUIRE(rig.probe.start(rig.carrier).has_value());
     REQUIRE(qvn::testing::eventually([&] { return asked.load(); }));
-    CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);
-    CHECK(rig.diagnostics.last_message("probe.stop_fault").starts_with("A probe could not be joined: "));
-    // The refused join still asked the thread to stop.
+    // The request to end was made.
     REQUIRE(qvn::testing::eventually([&] { return !rig.probe.tuner().has_value(); }));
     CHECK(rig.sharing.reserve().has_value());
     rig.probe.stop();
-    CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);
+    CHECK(rig.reception.stops.load() == 1);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::error) == 0);
     CHECK(rig.diagnostics.dropped() == 0);
+}
+
+TEST_CASE("A probe asked to start from its own thread is refused as busy and keeps the tuner it holds until it ends", "[application][probe]")
+{
+    Rig rig;
+    rig.reception.locks = true;
+    std::atomic<bool> asked{false};
+    std::atomic<bool> refused{false};
+    rig.reception.on_start = [&] {
+        if (asked.exchange(true)) { return; }
+        const auto again = rig.probe.start(rig.carrier);
+        refused = !again.has_value() && again.error() == SignalProbe::Refusal::tuner_busy;
+    };
+    REQUIRE(rig.probe.start(rig.carrier).has_value());
+    REQUIRE(qvn::testing::eventually([&] { return asked.load(); }));
+    CHECK(refused.load());
+    CHECK(rig.probe.tuner() == 0);
+    rig.probe.stop();
+    CHECK_FALSE(rig.probe.tuner().has_value());
+    CHECK(rig.sharing.reserve().has_value());
+    CHECK(rig.reception.starts.load() == 1);
 }

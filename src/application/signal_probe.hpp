@@ -1,11 +1,13 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <expected>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <thread>
 
 #include "application/diagnostics.hpp"
@@ -33,10 +35,13 @@ public:
 
     /// @brief Starts a probe on a carrier, after stopping the one that runs.
     /// @param carrier The carrier to receive.
-    /// @return The index of the tuner the probe holds, or why it did not start.
+    /// @return The index of the tuner the probe holds, or why it did not start; a call made on the thread of the probe is refused as busy,
+    /// since the probe cannot wait for itself to end.
     [[nodiscard]] virtual std::expected<std::size_t, ProbeRefusal> start(std::shared_ptr<const domain::Multiplex> carrier) = 0;
 
     /// @brief Gives the tuner up and waits for the probe to end; does nothing when none runs.
+    /// @details Called on the thread of the probe, it asks the probe to end and returns without waiting; the thread ends by itself and
+    /// the next stop from another thread, or the destructor, joins it.
     virtual void stop() noexcept = 0;
 
 protected:
@@ -106,6 +111,7 @@ public:
 private:
     void run(const std::stop_token& stop, Lease<ProbeClaim> lease, const domain::Multiplex& carrier);
     void join_worker() noexcept;
+    [[nodiscard]] bool on_worker_thread() const noexcept;
     [[nodiscard]] bool idle_for_too_long() const;
     void finish(std::size_t tuner, Lease<ProbeClaim> lease);
 
@@ -121,6 +127,10 @@ private:
     bool running_ = false;
     std::size_t tuner_ = 0;
     SteadyClock::time_point last_read_{};
+    // Asked to end by anyone, the probe thread included.
+    std::stop_source stopping_;
+    // The running probe thread, or none.
+    std::atomic<std::thread::id> worker_id_{};
     std::jthread worker_;
 };
 
