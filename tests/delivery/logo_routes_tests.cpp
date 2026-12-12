@@ -360,7 +360,7 @@ TEST_CASE("A body with no declared length is refused with 411 on every route, th
     const std::string auth = std::string("Authorization: Bearer ") + secret + "\r\n";
 
     for (const std::string& head : {"PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked",
-             "POST /api/v1/scan HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked", "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked\r\nContent-Length: 5"}) {
+             "POST /api/v1/scan HTTP/1.1\r\n" + auth + "Transfer-Encoding: chunked"}) {
         INFO(head);
         const auto answer = raw_exchange(served.port, head, no_body);
         CHECK(answer.find("HTTP/1.1 411") != std::string::npos);
@@ -369,6 +369,39 @@ TEST_CASE("A body with no declared length is refused with 411 on every route, th
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
 }
 
+TEST_CASE("A coding and a length together are refused by the library with 400, before any route is reached", "[delivery][logo][framing]")
+{
+    auto& served = fresh();
+    const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nTransfer-Encoding: chunked\r\nContent-Length: 5";
+
+    const auto answer = raw_exchange(served.port, head, "");
+
+    // The library refuses it first; ours would say 411.
+    CHECK(answer.find("HTTP/1.1 400") != std::string::npos);
+    CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+}
+
+/// @brief Writes a logo to the first channel after proving the server held none, which a reset that leaves a logo behind would fail.
+/// @param served The server of the case.
+void write_to_a_clean_archive(Served& served)
+{
+    auto client = served.client();
+    const auto identity = domain::ServiceIdentity{8572, 203, ServiceId(1551)};
+    REQUIRE_FALSE(served.logos.info(identity).has_value());
+    CHECK(client.Get(logo_path)->status == 404);
+    REQUIRE(client.Put(logo_path, Served::authorized(), png(60), "image/png")->status == 200);
+    CHECK(served.logos.info(identity)->size == 60);
+}
+
+TEST_CASE("A case that writes the logo of a channel finds none there", "[delivery][logo][fixture]")
+{
+    write_to_a_clean_archive(fresh());
+}
+
+TEST_CASE("The next case that writes the same logo finds none there either", "[delivery][logo][fixture]")
+{
+    write_to_a_clean_archive(fresh());
+}
 TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
 {
     auto& served = fresh();
