@@ -76,7 +76,7 @@ private:
     std::optional<std::uint64_t> hertz_;
 };
 
-// Emits the tables and components of one service whatever it is given.
+// Emits the tables and components of one service.
 class TableFilter final : public ServiceFilter {
 public:
     explicit TableFilter(const qvn::testing::synthetic::Source& source) : stream_(qvn::testing::synthetic::stream_of(source)) {}

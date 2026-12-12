@@ -173,15 +173,18 @@ TEST_CASE("Listing the components while another thread feeds the filter is safe"
     const auto stream = stream_of(source);
     ComponentFilter filter(std::make_unique<PassThrough>(), picks_of("audio:ita"));
     std::atomic<bool> stop{false};
+    std::atomic<int> fed{0};
     std::thread feeder([&] {
         std::vector<std::uint8_t> kept;
         while (!stop.load()) {
             kept.clear();
             filter.filter(stream, kept);
+            ++fed;
         }
     });
     std::size_t largest = 0;
-    for (int round = 0; round < 2000; ++round) { largest = (std::max)(largest, filter.listed().size()); }
+    // Read until the feeder has fed the filter three times.
+    for (int round = 0; round < 2000 || fed.load() < 3; ++round) { largest = (std::max)(largest, filter.listed().size()); }
     stop = true;
     feeder.join();
     CHECK(largest <= 1);

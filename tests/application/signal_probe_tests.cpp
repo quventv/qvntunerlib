@@ -79,7 +79,7 @@ struct Rig {
         return false;
     }
 
-    // Moves the clock and waits until the probe has looked at it.
+    // Moves the clock and waits for the probe to look.
     void advance(std::chrono::milliseconds total)
     {
         const auto before = clock.pauses();
@@ -149,7 +149,7 @@ TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[app
     REQUIRE(rig.probe.start(rig.carrier).has_value());
     REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
     std::atomic<bool> served{false};
-    // The probe gives the tuner up when it looks at the clock again, so the clock moves until the viewer is served.
+    // The clock moves until the viewer is served.
     std::thread clock_thread([&] {
         while (!served.load()) {
             const auto before = rig.clock.pauses();

@@ -75,7 +75,7 @@ public:
     MultiplexKey key;
     PacketFanOut packets;
     std::unique_ptr<MultiplexStream> stream;
-    // Guarded by the opener lock: the phase, and whether a stop was asked while the tuner was starting.
+    // Guarded by the opener lock.
     Phase phase = Phase::running;
     bool abandoned = false;
     // Viewer channels, oldest first; guarded by the opener lock.
@@ -354,7 +354,7 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (found == recordings_.end()) {
         return std::unexpected(ChannelOpenError::lease_unknown);
     }
-    // The lock is released while the tuner starts, so the recording is held by this call and read again afterwards.
+    // Held by this call, since the lock is released meanwhile.
     const auto recording = found->second;
     if (recording->info.channel != number) {
         return std::unexpected(ChannelOpenError::lease_channel_mismatch);
@@ -386,7 +386,7 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     }
     for (auto existing = receptions_[tuner].lock(); existing; existing = receptions_[tuner].lock()) {
         if (existing->phase == Reception::Phase::starting) {
-            // Another viewer of the multiplex is starting the tuner; wait for it, then look again.
+            // Another viewer is starting it; wait, then look again.
             changed_.wait(lock, [&] { return existing->phase != Reception::Phase::starting; });
             continue;
         }
@@ -400,7 +400,7 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     if (!reception->stream) { return std::unexpected(ChannelOpenError::failed); }
     reception->phase = Reception::Phase::starting;
     receptions_[tuner] = reception;
-    // The tuner may take seconds to lock, and nothing that reads the activity or closes a stream should wait for it.
+    // The tuner may be slow, so the lock is released.
     lock.unlock();
     const auto started = reception->stream->start(multiplex);
     lock.lock();
@@ -414,7 +414,7 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
         return std::unexpected(refusal_of(started.error()));
     }
     if (!wanted) {
-        // A stop was asked while the tuner started; the thread that started it is the one that may stop it.
+        // A stop came during the start; the starter stops it.
         reception->stop();
         return std::unexpected(ChannelOpenError::cancelled);
     }
@@ -435,7 +435,7 @@ void TunedChannelStreams::stop_reception(std::size_t tuner)
     if (tuner < receptions_.size()) {
         if (auto reception = receptions_[tuner].lock()) {
             if (reception->phase == Reception::Phase::starting) {
-                // It stays registered, so that the next open of the tuner waits for the thread that is starting it.
+                // It stays registered; the next open waits for it.
                 reception->abandoned = true;
                 return;
             }
