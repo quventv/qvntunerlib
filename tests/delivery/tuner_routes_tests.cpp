@@ -180,9 +180,9 @@ TEST_CASE("A probe route on a host with no token refuses without touching the pr
 TEST_CASE("A probe starts on the carrier of the grammar and a malformed body starts nothing", "[delivery][probe]")
 {
     Served served;
-    const auto refused = served.send("POST", "/api/v1/signal/probe", R"({"carrier":"546000000","extra":1})", bearer(secret));
-    REQUIRE(refused);
-    CHECK(refused->status == 202);
+    const auto accepted = served.send("POST", "/api/v1/signal/probe", R"({"carrier":"546000000","extra":1})", bearer(secret));
+    REQUIRE(accepted);
+    CHECK(accepted->status == 202);
     CHECK(served.probe.last_hertz.load() == 546'000'000);
     for (const char* body : {"", "null", "{}", R"({"carrier":null})", R"({"carrier":["546000000"]})", "{\"carrier\":", "[]"}) {
         INFO(body);

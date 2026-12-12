@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 
 #include "application/silent_diagnostics.hpp"
 #include "application/teletext/page_assembler.hpp"
@@ -31,11 +32,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     TeletextRenderStats rendering;
     qvn::application::SilentDiagnostics diagnostics;
     TeletextPageAssembler assembler(sink, assembly, rendering, diagnostics);
-    constexpr std::size_t unit = 2 + TeletextPacket::data_size;
+    // A unit is magazine, row, flags and the data block.
+    constexpr std::size_t unit = 3 + TeletextPacket::data_size;
     for (std::size_t at = 0; at + unit <= size; at += unit) {
+        const std::uint8_t flags = data[at + 2];
         TeletextPacket packet{.magazine = static_cast<std::uint8_t>(1 + (data[at] & 7U)), .row = static_cast<std::uint8_t>(data[at + 1] & 31U),
-            .subtitle = false, .data = {}, .pts = std::nullopt};
-        for (std::size_t each = 0; each < TeletextPacket::data_size; ++each) { packet.data[each] = data[at + 2 + each]; }
+            .subtitle = (flags & 1U) != 0, .data = {}, .pts = (flags & 2U) != 0 ? std::optional<std::uint64_t>(static_cast<std::uint64_t>(data[at]) << 25 | at) : std::nullopt};
+        for (std::size_t each = 0; each < TeletextPacket::data_size; ++each) { packet.data[each] = data[at + 3 + each]; }
         assembler.packet(packet);
     }
     assembler.flush();

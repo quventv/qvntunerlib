@@ -9,7 +9,7 @@ namespace qvn::application {
 
 /// @brief Classifies an elementary stream of a programme map by its stream type and its descriptors.
 /// @details The stream types and the descriptor tags that name a class are two constant tables, each sorted and searched, with one
-/// answer for a type or a tag the tables do not list. A private stream carries its class in its descriptors.
+/// answer for a type or a tag the tables do not list. A private stream carries its class in its descriptors, and when two of them name a class it takes the class of the first.
 class StreamClassifier final {
 public:
     /// @brief The class of a stream whose type or descriptors the tables do not name.

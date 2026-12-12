@@ -49,9 +49,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const qvn::domain::ServiceIdentity service{1, 2, qvn::domain::ServiceId(3)};
     const auto stored = archive.set(service, bytes);
     if (size == 0 || size > LogoKinds::most_bytes) {
-        if (stored.error() != LogoError::too_large) { std::abort(); }
+        if (stored || stored.error() != LogoError::too_large) { std::abort(); }
     } else if (!kind) {
-        if (stored.error() != LogoError::unsupported) { std::abort(); }
+        if (stored || stored.error() != LogoError::unsupported) { std::abort(); }
     } else {
         const auto held = archive.get(service);
         if (!stored || !held || held->bytes.size() != size || !std::equal(held->bytes.begin(), held->bytes.end(), bytes.begin()) || stored->version.size() != 32 ||

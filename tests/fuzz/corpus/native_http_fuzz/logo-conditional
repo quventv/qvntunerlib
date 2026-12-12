@@ -1,0 +1,6 @@
+GET /api/v1/channels/1/logo HTTP/1.1
+Host: localhost:5005
+Authorization: Bearer fuzz-only-token!
+If-None-Match: "0123456789abcdef0123456789abcdef"
+Connection: close
+

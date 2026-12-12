@@ -330,4 +330,17 @@ TEST_CASE("The tuner of the backend is on the device its source names, among dev
     const adapters::TsduckDeviceInventory beyond(platform, ":2");
     CHECK_FALSE(beyond.device_of_tuner(0, twins).has_value());
     CHECK_FALSE(by_name.device_of_tuner(0, std::span<const application::TunerDevice>{}).has_value());
+
+    // Three devices of one name: the name finds the first.
+    const std::vector<application::TunerDevice> triplets{
+        application::TunerDevice{"Twin", "a", {}}, application::TunerDevice{"Twin", "b", {}}, application::TunerDevice{"Twin", "c", {}}};
+    const adapters::TsduckDeviceInventory named(platform, "twin");
+    CHECK(named.device_of_tuner(0, triplets) == std::optional<std::size_t>{0});
+    for (std::size_t position = 0; position < triplets.size(); ++position) {
+        const adapters::TsduckDeviceInventory counted(platform, ":" + std::to_string(position));
+        CHECK(counted.device_of_tuner(0, triplets) == std::optional<std::size_t>{position});
+        CHECK_FALSE(counted.device_of_tuner(1, triplets).has_value());
+    }
+    const adapters::TsduckDeviceInventory past(platform, ":3");
+    CHECK_FALSE(past.device_of_tuner(0, triplets).has_value());
 }

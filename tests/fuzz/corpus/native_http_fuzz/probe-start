@@ -1,0 +1,7 @@
+POST /api/v1/signal/probe HTTP/1.1
+Host: localhost:5005
+Authorization: Bearer fuzz-only-token!
+Content-Length: 23
+Connection: close
+
+{"carrier":"546000000"}

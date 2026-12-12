@@ -3,6 +3,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -227,7 +228,8 @@ TEST_CASE("The guide window lists the events of one channel that overlap it, in 
         described.details.episode_crid = "crid://example.org/series-7/3";
         described.details.running_status = domain::RunningStatus::running;
         served.events.held = {event(1, 14, base + 24h, 30min, "Alla fine"), event(1, 10, base - 2h, 1h, "Prima"), event(1, 11, base - 30min, 1h, "Inizia prima"),
-            described, event(1, 12, base + 24h - 30min, 30min, "Fino al bordo"), event(2, 20, base + 1h, 1h, "Altro canale")};
+            described, event(1, 12, base + 24h - 30min, 30min, "Fino al bordo"), event(2, 20, base + 1h, 1h, "Altro canale"),
+            event(1, 15, base - 1h, 1h, "Finisce al via")};
     }
     const auto answer = [&](const std::string& query) {
         const auto reply = httplib::Client("127.0.0.1", served.port).Get("/api/v1/guide?" + query);
@@ -248,9 +250,22 @@ TEST_CASE("The guide window lists the events of one channel that overlap it, in 
         CHECK(events[1].at("runningStatus") == "running");
         CHECK(events[0].at("seriesCrid").is_null());
         CHECK(events[0].at("runningStatus") == "undefined");
-        for (const auto& each : events) { CHECK(each.at("title") != "Altro canale"); CHECK(each.at("title") != "Prima"); }
+        std::vector<std::string> titles;
+        for (const auto& each : events) { titles.push_back(each.at("title")); }
+        for (const auto* out : {"Altro canale", "Prima"}) { CHECK(std::ranges::find(titles, out) == titles.end()); }
         const bool longest = entry.at("name") == "the longest window";
         CHECK((events.back().at("title") == "Alla fine") == longest);
+    }
+    // The edges the shared file declares: open at its end.
+    const auto& edges = shared.at("window").at("edges");
+    const auto [edge_status, edge_body] = answer(edges.at("window").get<std::string>());
+    REQUIRE(edge_status == 200);
+    std::vector<std::string> edge_titles;
+    for (const auto& each : nlohmann::json::parse(edge_body)) { edge_titles.push_back(each.at("title")); }
+    for (const auto& edge : edges.at("cases")) {
+        INFO(edge.at("name").get<std::string>());
+        const bool listed = std::ranges::find(edge_titles, edge.at("title").get<std::string>()) != edge_titles.end();
+        CHECK(listed == edge.at("listed").get<bool>());
     }
     for (const auto& entry : shared.at("window").at("refused")) {
         INFO(entry.at("name").get<std::string>());

@@ -841,12 +841,13 @@ TEST_CASE("An event whose broadcaster states a running status sends it as a deta
         static_cast<std::vector<unsigned>*>(raw)->push_back(sent->running_status);
     }) == QVN_TD_OK);
 
-    for (const uint8_t status : {uint8_t{1}, uint8_t{4}, uint8_t{5}}) {
+    // All eight values: zero and the two reserved send nothing.
+    for (uint8_t status = 0; status < 8; ++status) {
         const auto packet = announced_event(static_cast<uint16_t>(1551 + status), {'T', 'V'}, status, status);
         CHECK(qvn_td_event_reader_read(reader, packet.data(), packet.size()) == QVN_TD_OK);
     }
 
-    CHECK(states == std::vector<unsigned>{1, 4, 5});
+    CHECK(states == std::vector<unsigned>{1, 2, 3, 4, 5});
     qvn_td_event_reader_destroy(reader);
 }
 

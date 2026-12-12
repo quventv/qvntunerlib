@@ -1,3 +1,5 @@
+#include <memory>
+
 #include "application/silent_diagnostics.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "frontend_probe.hpp"
@@ -20,7 +22,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             std::make_shared<qvn::application::SilentDiagnostics>()};
         FrontendProbe probe{frontend};
     };
-    static Rig rig;
-    rig.probe.exercise({data, size});
+    // A rig for each input, so a crash replays.
+    const auto rig = std::make_unique<Rig>();
+    static_cast<void>(rig->probe.exercise({data, size}));
     return 0;
 }

@@ -49,6 +49,38 @@ TEST_CASE("Every roster scenario of the shared cases keeps the positions it stat
     const auto shared = nlohmann::json::parse(file).at("deviceRoster");
     bool replayed = false;
     for (const auto& scenario : shared) {
+        if (scenario.contains("limitSteps")) {
+            INFO(scenario.at("name").get<std::string>());
+            const auto limit = scenario.at("limit").get<std::size_t>();
+            CHECK(limit == DeviceRoster::most);
+            DeviceRoster roster;
+            std::vector<std::string> originals;
+            for (std::size_t index = 0; index < limit; ++index) { originals.push_back("D" + std::to_string(index)); }
+            std::vector<TunerDevice> all;
+            for (const auto& name : originals) { all.push_back(device(name)); }
+            (void)roster.merge(all);
+            for (const auto& step : scenario.at("limitSteps")) {
+                const auto gone = step.at("gone").get<std::vector<std::size_t>>();
+                std::vector<TunerDevice> listed;
+                for (std::size_t index = 0; index < originals.size(); ++index) {
+                    if (std::ranges::find(gone, index) == gone.end()) { listed.push_back(device(originals[index])); }
+                }
+                for (const auto& name : step.value("added", std::vector<std::string>{})) { listed.push_back(device(name)); }
+                (void)roster.merge(listed);
+                const auto entries = roster.entries();
+                CHECK(entries.size() == limit);
+                for (const auto& [name, position] : step.value("takes", nlohmann::json::object()).items()) {
+                    REQUIRE(position.get<std::size_t>() < entries.size());
+                    CHECK(entries[position.get<std::size_t>()].device.name == name);
+                    CHECK(entries[position.get<std::size_t>()].present);
+                }
+                for (const auto& name : step.value("refused", std::vector<std::string>{})) {
+                    CHECK(std::ranges::none_of(entries, [&](const DeviceRoster::Entry& entry) { return entry.device.name == name; }));
+                }
+            }
+            replayed = true;
+            continue;
+        }
         if (!scenario.contains("steps")) { continue; }
         INFO(scenario.at("name").get<std::string>());
         DeviceRoster roster;

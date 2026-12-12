@@ -15,6 +15,15 @@
     "seriesNum": "<episode-num system=\"crid-series\">crid://example.org/series-7</episode-num>"
   },
   "window": {
+    "edges": {
+      "window": "channel=1&from=1700000000&to=1700086400",
+      "cases": [
+        {"name": "an event that ends as the window starts", "title": "Finisce al via", "listed": false},
+        {"name": "an event that starts before the window and ends inside it", "title": "Inizia prima", "listed": true},
+        {"name": "an event that starts as the window ends", "title": "Alla fine", "listed": false},
+        {"name": "an event that starts before the window ends and ends at its end", "title": "Fino al bordo", "listed": true}
+      ]
+    },
     "accepted": [
       {"name": "a day", "query": "channel=1&from=1700000000&to=1700086400"},
       {"name": "the longest window", "query": "channel=1&from=1700000000&to=1701209600"}

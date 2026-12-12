@@ -56,9 +56,9 @@ bool acceptable(const std::vector<ComponentPick>& picks)
     for (std::size_t index = 0; index < picks.size(); ++index) {
         const auto& pick = picks[index];
         const auto kind = static_cast<int>(pick.kind);
-        if (kind < 0 || kind > 4) { return false; }
+        if (kind < 0 || kind >= static_cast<int>(qvn::application::component_class_count)) { return false; }
         if (pick.language) {
-            const bool declares = kind == 1 || kind == 2 || kind == 3;
+            const bool declares = pick.kind == ComponentClass::audio || pick.kind == ComponentClass::subtitle || pick.kind == ComponentClass::teletext;
             const bool letters = pick.language->size() == 3 && std::ranges::all_of(*pick.language, [](char letter) { return letter >= 'a' && letter <= 'z'; });
             if (!declares || !letters) { return false; }
         }

@@ -1,3 +1,4 @@
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -272,6 +273,10 @@ TEST_CASE("An image the archive cannot keep is refused with its own status and c
     CHECK(after->get_header_value("ETag") == "\"" + kept.at("version").get<std::string>() + "\"");
 }
 
+namespace {
+std::string raw_exchange(std::uint16_t port, const std::string& head, const std::string& body);
+} // namespace
+
 TEST_CASE("An image of the largest size is kept, past the ordinary body limit, and one byte more is refused", "[delivery][logo]")
 {
     auto& served = fresh();
@@ -283,12 +288,12 @@ TEST_CASE("An image of the largest size is kept, past the ordinary body limit, a
     CHECK(client.Get(logo_path)->body.size() == application::LogoKinds::most_bytes);
     CHECK(client.Put(logo_path, Served::authorized(), png(100 * 1024), "image/png")->status == 200);
 
-    const auto over = client.Put(logo_path, Served::authorized(), png(application::LogoKinds::most_bytes + 1), "image/png");
-    // The reply may be lost when the server closes.
-    if (over) {
-        CHECK(over->status == 413);
-        CHECK(over->body == R"({"code":"logo.too_large"})");
-    }
+    // Declared and never sent, so the refusal is read whole.
+    const auto head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) +
+        "\r\nContent-Length: " + std::to_string(application::LogoKinds::most_bytes + 1);
+    const auto over = raw_exchange(served.port, head, "");
+    CHECK(over.find("HTTP/1.1 413") != std::string::npos);
+    CHECK(over.find(R"({"code":"logo.too_large"})") != std::string::npos);
     CHECK(client.Get(logo_path)->body.size() == 100 * 1024);
 }
 
@@ -297,8 +302,10 @@ TEST_CASE("A body over the ordinary limit is still refused on a route that takes
     auto& served = fresh();
     auto client = served.client();
 
-    const auto scan = client.Post("/api/v1/scan", Served::authorized(), std::string(100 * 1024, ' '), "application/json");
-    if (scan) { CHECK(scan->status == 413); }
+    const auto head = "POST /api/v1/scan HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: " + std::to_string(100 * 1024);
+    const auto scan = raw_exchange(served.port, head, "");
+    CHECK(scan.find("HTTP/1.1 413") != std::string::npos);
+    CHECK(scan.find(R"({"code":"request.too_large"})") != std::string::npos);
     CHECK(client.Get("/api/v1/health")->status == 200);
 }
 
@@ -347,14 +354,19 @@ TEST_CASE("A read made while the logo is replaced gets one image or the other, n
     REQUIRE(served.client().Put(logo_path, Served::authorized(), first, "image/png")->status == 200);
     std::atomic<bool> stop{false};
     std::atomic<int> torn{0};
+    std::array<std::atomic<int>, 3> answered{};
 
     std::vector<std::jthread> threads;
-    for (int reader = 0; reader < 3; ++reader) {
-        threads.emplace_back([&] {
+    for (std::size_t reader = 0; reader < answered.size(); ++reader) {
+        threads.emplace_back([&, reader] {
             auto client = served.client();
-            while (!stop) {
+            const auto limit = std::chrono::steady_clock::now() + 30s;
+            // Each reader goes on until it has had one image.
+            while ((!stop || answered[reader] == 0) && std::chrono::steady_clock::now() < limit) {
                 const auto reply = client.Get(logo_path);
-                if (reply && reply->status == 200 && reply->body != first && reply->body != second) { ++torn; }
+                if (!reply || reply->status != 200) { continue; }
+                ++answered[reader];
+                if (reply->body != first && reply->body != second) { ++torn; }
             }
         });
     }
@@ -366,6 +378,7 @@ TEST_CASE("A read made while the logo is replaced gets one image or the other, n
     threads.clear();
 
     CHECK(torn == 0);
+    for (const auto& count : answered) { CHECK(count > 0); }
 }
 
 TEST_CASE("The routes are the ones the contract names and the upload check reads only a put of a logo path", "[delivery][logo][isolated]")
@@ -386,6 +399,7 @@ TEST_CASE("The routes are the ones the contract names and the upload check reads
     const qvn::testing::PreconditionTrap trap;
     CHECK_THROWS_AS(delivery::LogoRoutes(served.lineup, served.logos, nullptr), qvn::testing::PreconditionViolation);
 }
+
 namespace {
 
 /// @brief Sends one raw request on its own connection and reads the answer.
@@ -450,6 +464,7 @@ TEST_CASE("A fixture that is reset after a write finds no logo left for the next
     write_to_a_clean_archive(fresh());
     write_to_a_clean_archive(fresh());
 }
+
 TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
 {
     Served served;
@@ -594,11 +609,15 @@ TEST_CASE("Every refusal of the shared logo cases is answered with its status an
             CHECK(answer.find(body) != std::string::npos);
         } else {
             if (refused.contains("storeSize")) { fill_archive(served, refused.at("storeSize").get<std::size_t>() - 1); }
-            const auto image = refused.contains("pngWithSize") ? png(refused.at("pngWithSize").get<std::size_t>())
-                : bytes_of(refused.value("bytes", std::string()));
-            const auto reply = client.Put(logo_path, Served::authorized(), image, "image/png");
-            // The reply to an oversize image may be lost.
-            if (reply || !refused.contains("pngWithSize")) {
+            if (refused.contains("pngWithSize")) {
+                // Declared and never sent, so the refusal is read whole.
+                const auto head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) +
+                    "\r\nContent-Length: " + std::to_string(refused.at("pngWithSize").get<std::size_t>());
+                const auto answer = raw_exchange(served.port, head, "");
+                CHECK(answer.find("HTTP/1.1 " + std::to_string(status)) != std::string::npos);
+                CHECK(answer.find(body) != std::string::npos);
+            } else {
+                const auto reply = client.Put(logo_path, Served::authorized(), bytes_of(refused.value("bytes", std::string())), "image/png");
                 REQUIRE(reply);
                 CHECK(reply->status == status);
                 CHECK(reply->body == body);

@@ -1,4 +1,5 @@
 #include <chrono>
+#include <utility>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -36,7 +37,6 @@ TEST_CASE("The plans of the compiled table are served as the shared case states 
     REQUIRE(answer);
     CHECK(answer->status == 200);
     CHECK(answer->body == cases().at("plans").at("body").get<std::string>());
-    CHECK(nlohmann::json::parse(answer->body) == nlohmann::json::parse(cases().at("plans").at("body").get<std::string>()));
 }
 
 TEST_CASE("A plan of a replaced table that names no country has an empty list and its own estimate", "[delivery][plans][contract]")
@@ -56,13 +56,18 @@ TEST_CASE("The estimate follows the wait for a lock and rounds up to the second"
 {
     const auto parsed = application::BandPlanRegistry::parse("lab terrestrial 474000000/8000000*1");
     REQUIRE(parsed.has_value());
-    delivery::PlanRoutes routes(*parsed, 1ms, std::make_shared<application::SilentDiagnostics>());
-    testing::Served served(routes);
+    // One candidate: the estimate is the wait rounded up.
+    const std::pair<std::chrono::milliseconds, int> waits[] = {{1ms, 1}, {999ms, 1}, {1000ms, 1}, {1001ms, 2}, {2000ms, 2}, {2001ms, 3}};
+    for (const auto& [wait, seconds] : waits) {
+        INFO(wait.count());
+        delivery::PlanRoutes routes(*parsed, wait, std::make_shared<application::SilentDiagnostics>());
+        testing::Served served(routes);
 
-    const auto document = nlohmann::json::parse(served.get("/api/v1/scan/plans")->body);
+        const auto document = nlohmann::json::parse(served.get("/api/v1/scan/plans")->body);
 
-    CHECK(document.at(0).at("carriers") == 1);
-    CHECK(document.at(0).at("estimatedSeconds") == 1);
+        CHECK(document.at(0).at("carriers") == 1);
+        CHECK(document.at(0).at("estimatedSeconds") == seconds);
+    }
 }
 
 TEST_CASE("The route names itself in the log and needs a diagnostics port", "[delivery][plans][isolated]")

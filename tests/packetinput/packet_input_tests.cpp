@@ -282,6 +282,13 @@ const domain::AtscMultiplex carrier(*domain::Frequency::from_hertz(546'000'000))
 
 }
 
+/// @brief Counts the lines a port recorded that hold a text.
+static std::size_t told(const qvn::testing::RecordingDiagnostics& diagnostics, std::string_view text)
+{
+    const auto lines = diagnostics.lines();
+    return static_cast<std::size_t>(std::ranges::count_if(lines, [&](const auto& line) { return line.message.contains(text); }));
+}
+
 TEST_CASE("A scan and a reception that drop batches say so and keep their results")
 {
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
@@ -293,7 +300,8 @@ TEST_CASE("A scan and a reception that drop batches say so and keep their result
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
-    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 2);
+    CHECK(told(*diagnostics, "during scan") == 1);
+    CHECK(told(*diagnostics, "A carrier scan ended by") == 1);
 
     const auto decoder = std::make_shared<Decoder>();
     const auto outcome = std::make_shared<StreamOutcome>();
@@ -308,7 +316,8 @@ TEST_CASE("A scan and a reception that drop batches say so and keep their result
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(1s));
     stream.stop();
-    CHECK(diagnostics->count(application::DiagnosticLevel::debug, "packetinput") == 3);
+    CHECK(told(*diagnostics, "during reception") == 1);
+    CHECK(told(*diagnostics, "A carrier scan ended by") == 1);
     CHECK(outcome->normal == 1);
     CHECK(outcome->failures == 0);
     CHECK_FALSE(board.read(0));
@@ -430,9 +439,9 @@ TEST_CASE("A carrier without signal or without packets says nothing of a missing
 
 TEST_CASE("A scan says what ended it, how long it took and when its services and their programme maps appeared")
 {
-    struct Case { ScanDecoder::Mode mode; std::chrono::milliseconds window; std::string_view ended; std::string_view counted; };
-    for (const auto& [mode, window, ended, counted] : {Case{ScanDecoder::Mode::mapped, 10s, "mapped", "1 services, 1 with a programme map"}, Case{ScanDecoder::Mode::mapped_later, 10s, "mapped", "1 services, 1 with a programme map"},
-        Case{ScanDecoder::Mode::found, 120ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 120ms, "window", "0 services, 0 with a programme map; the first at -1 ms, the last change at -1 ms"}}) {
+    struct Case { ScanDecoder::Mode mode; std::chrono::milliseconds window; std::string_view ended; std::string_view counted; bool timed = true; };
+    for (const auto& [mode, window, ended, counted, timed] : {Case{ScanDecoder::Mode::mapped, 10s, "mapped", "1 services, 1 with a programme map"}, Case{ScanDecoder::Mode::mapped_later, 10s, "mapped", "1 services, 1 with a programme map"},
+        Case{ScanDecoder::Mode::found, 120ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 120ms, "window", "0 services, 0 with a programme map", false}}) {
         INFO(static_cast<int>(mode));
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
         adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(mode)}, 0, {window, 2ms, 5ms, 1ms});
@@ -445,6 +454,9 @@ TEST_CASE("A scan says what ended it, how long it took and when its services and
         CHECK(report->level == application::DiagnosticLevel::debug);
         CHECK(report->message.starts_with(std::format("A carrier scan ended by {} after ", ended)));
         CHECK(report->message.contains(std::format(": {}", counted)));
+        // No service, no times, and no marker in the log.
+        CHECK(report->message.contains("the first at") == timed);
+        CHECK_FALSE(report->message.contains("-1"));
         CHECK(std::ranges::count_if(lines, [](const auto& line) { return line.message.starts_with("A carrier scan ended by"); }) == 1);
     }
 }

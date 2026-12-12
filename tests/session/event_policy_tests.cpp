@@ -61,6 +61,26 @@ DeviceState state_of(const std::string& code)
     return named<DeviceState>(code, {DeviceState::ready, DeviceState::tuning, DeviceState::locked, DeviceState::removed, DeviceState::error});
 }
 
+LineupOrigin origin_of(const std::string& code)
+{
+    if (code == "empty") { return LineupOrigin::empty; }
+    if (code == "restored") { return LineupOrigin::restored; }
+    if (code == "scanned") { return LineupOrigin::scanned; }
+    throw std::invalid_argument("the cases name a line-up origin this build does not know: " + code);
+}
+
+GuideChange guide_change_of(const std::string& code)
+{
+    if (code == "updated") { return GuideChange::updated; }
+    if (code == "refresh_finished") { return GuideChange::refresh_finished; }
+    throw std::invalid_argument("the cases name a guide change this build does not know: " + code);
+}
+
+TunerUse use_of(const std::string& code)
+{
+    return named<TunerUse>(code, {TunerUse::free, TunerUse::viewing, TunerUse::recording, TunerUse::scanning, TunerUse::refreshing, TunerUse::probing});
+}
+
 EventKind kind_named(const std::string& code)
 {
     for (std::size_t index = 0; index < event_kind_count; ++index) {
@@ -80,6 +100,14 @@ Event event_of(const json& stated)
         event.body = DeviceEvent{change_of(stated.at("change")), stated.at("ordinal"), state_of(stated.at("state"))};
     } else if (kind == "lease") {
         event.body = LeaseEvent{lease_change_of(stated.at("change")), stated.at("channel"), stated.at("tuner")};
+    } else if (kind == "lineup") {
+        event.body = LineupEvent{origin_of(stated.at("origin")), stated.at("channels")};
+    } else if (kind == "guide") {
+        event.body = GuideUpdateEvent{guide_change_of(stated.at("change")), stated.at("events"), GuideRefreshOutcome::none};
+    } else if (kind == "tuner") {
+        std::optional<std::uint32_t> channel;
+        if (!stated.at("channel").is_null()) { channel = stated.at("channel").get<std::uint32_t>(); }
+        event.body = TunerEvent{stated.at("index"), use_of(stated.at("use")), channel};
     } else {
         throw std::invalid_argument("the cases offer a kind this test does not make: " + kind);
     }
@@ -107,6 +135,19 @@ json described(const Event& event)
                 shown["channel"] = body.channel;
                 shown["tuner"] = body.tuner;
                 shown["change"] = body.change == LeaseChange::taken ? "taken" : body.change == LeaseChange::released ? "released" : "expired";
+            } else if constexpr (std::same_as<Body, LineupEvent>) {
+                shown["kind"] = "lineup";
+                shown["origin"] = body.origin == LineupOrigin::empty ? "empty" : body.origin == LineupOrigin::restored ? "restored" : "scanned";
+                shown["channels"] = body.channels;
+            } else if constexpr (std::same_as<Body, GuideUpdateEvent>) {
+                shown["kind"] = "guide";
+                shown["change"] = body.change == GuideChange::updated ? "updated" : "refresh_finished";
+                shown["events"] = body.events;
+            } else if constexpr (std::same_as<Body, TunerEvent>) {
+                shown["kind"] = "tuner";
+                shown["index"] = body.index;
+                shown["use"] = std::string(code_of(body.use));
+                shown["channel"] = body.channel ? json(*body.channel) : json(nullptr);
             } else if constexpr (std::same_as<Body, LaggedEvent>) {
                 shown["kind"] = "lagged";
                 shown["missed"] = body.missed;

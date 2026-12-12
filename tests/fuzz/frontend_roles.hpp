@@ -32,14 +32,19 @@ public:
     application::LineupOrigin origin() const override { return application::LineupOrigin::scanned; }
 };
 
+/// @brief Starts a scan on every second request and refuses the others as busy, so that both answers are reached.
 class Scans final : public application::ScanControl {
 public:
     std::expected<void, application::ScanStartError> start() override
     {
+        if (++starts_ % 2 == 0) { return {}; }
         return std::unexpected(application::ScanStartError::tuner_busy);
     }
     void request_stop() noexcept override {}
     application::ScanStatus status() const override { return {}; }
+
+private:
+    unsigned starts_ = 0;
 };
 
 class Devices final : public application::DeviceInventory {

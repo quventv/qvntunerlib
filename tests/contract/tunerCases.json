@@ -29,7 +29,14 @@
     },
     {
       "name": "past 64 devices a new one takes the position of the removed one gone longest",
-      "limit": 64
+      "limit": 64,
+      "listing": "D0, D1 and so on up to the limit; each step lists them again, without those named in gone and with those named in added at the end",
+      "limitSteps": [
+        {"gone": [3]},
+        {"gone": [3, 7], "added": ["New"], "takes": {"New": 3}},
+        {"gone": [3, 7], "added": ["New", "Next"], "takes": {"Next": 7}},
+        {"gone": [3, 7], "added": ["New", "Next", "Nowhere"], "refused": ["Nowhere"]}
+      ]
     }
   ],
   "passportDevice": {
@@ -204,6 +211,42 @@
           {"sequence": 1, "kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
           {"sequence": 2, "kind": "lease", "change": "taken", "channel": 5, "tuner": 0},
           {"sequence": 3, "kind": "lease", "change": "released", "channel": 5, "tuner": 0}
+        ]
+      },
+      {
+        "name": "a change of the line-up is replaced by a newer one, whatever its origin",
+        "kinds": ["lineup"],
+        "offer": [
+          {"kind": "lineup", "origin": "restored", "channels": 10},
+          {"kind": "lineup", "origin": "scanned", "channels": 20},
+          {"kind": "lineup", "origin": "scanned", "channels": 30}
+        ],
+        "delivered": [{"sequence": 3, "kind": "lineup", "origin": "scanned", "channels": 30}]
+      },
+      {
+        "name": "an update of the guide is replaced by any newer guide event, and the end of a refresh never is",
+        "kinds": ["guide"],
+        "offer": [
+          {"kind": "guide", "change": "updated", "events": 1},
+          {"kind": "guide", "change": "refresh_finished", "events": 2},
+          {"kind": "guide", "change": "updated", "events": 3}
+        ],
+        "delivered": [
+          {"sequence": 2, "kind": "guide", "change": "refresh_finished", "events": 2},
+          {"sequence": 3, "kind": "guide", "change": "updated", "events": 3}
+        ]
+      },
+      {
+        "name": "a change of a tuner is replaced by a newer one of the same index and by none of another",
+        "kinds": ["tuner"],
+        "offer": [
+          {"kind": "tuner", "index": 0, "use": "viewing", "channel": 5},
+          {"kind": "tuner", "index": 1, "use": "recording", "channel": 7},
+          {"kind": "tuner", "index": 0, "use": "free", "channel": null}
+        ],
+        "delivered": [
+          {"sequence": 2, "kind": "tuner", "index": 1, "use": "recording", "channel": 7},
+          {"sequence": 3, "kind": "tuner", "index": 0, "use": "free", "channel": null}
         ]
       },
       {

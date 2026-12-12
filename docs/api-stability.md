@@ -73,7 +73,7 @@ Each structure of the header starts with `struct_size`, which is its only versio
 | `qvn_teletext_info` | 32 | `pts` |
 | `qvn_teletext_cell` | 24 | `flags` |
 
-`qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. `qvn_channel` grew to 96 bytes, with the logo at its end, `qvn_scan_status` to 80, with the origin and the plan, and `qvn_guide_event` to 80, with the CRIDs and the running status; their first versions are the sizes above. The structures from `qvn_device` down to `qvn_logo_info` in the table were released with 1.1 and carry their first size from it.
+`qvn_signal_reading` grew in interface 1.1 to 72 bytes, with `probe` and a reserved field after `quality`; its first version is still the 64 bytes above, so a caller built against 1.0 keeps working. `qvn_channel` grew to 96 bytes, with the logo at its end, `qvn_scan_status` to 80, with the origin and the plan, and `qvn_guide_event` to 80, with the CRIDs and the running status; their first versions are the sizes above. The structures from `qvn_device` down to `qvn_teletext_cell` in the table were released with 1.1 and carry their first size from it. `qvn_teletext_event` is filled by the library alone and a caller never sets its size, so it has no first version.
 
 The header asserts each size and the offset of each field added in 1.1 with `static_assert`, and `src/cabi/first_version.hpp` checks each first-version size against the end of the field named above.
 
@@ -158,7 +158,7 @@ The guarantee on GCC 16.2 is the one the C++ interface needs, since its binary f
 
 ## Deprecation
 
-A function, constant or field is deprecated in a minor release: the header marks it, the changelog names it under Deprecated, and it keeps working until the next major release removes it. Nothing a documented use depends on is removed in a minor release. A deprecated item is removed no sooner than the next major version, whose changelog lists it under Removed. Nothing is deprecated in 0.9.0.
+A function, constant or field is deprecated in a minor release: the header marks it, the changelog names it under Deprecated, and it keeps working until the next major release removes it. Nothing a documented use depends on is removed in a minor release. A deprecated item is removed no sooner than the next major version, whose changelog lists it under Removed. Nothing is deprecated in 1.1.
 
 ## What the C interface leaves out
 
