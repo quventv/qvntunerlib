@@ -36,14 +36,13 @@ std::string png(std::size_t size = 40) { return qvn::testing::logo_text(qvn::tes
 std::string jpeg(std::size_t size = 40) { return qvn::testing::logo_text(qvn::testing::LogoImage::jpeg, size, 'y'); }
 
 struct Served {
-    explicit Served(std::string token = secret)
+    explicit Served(std::string token = secret, std::chrono::milliseconds read_bound = 2000ms)
         : signal(1), api(guide, lineup, logos, scans, recordings, std::move(token), signal, devices, std::make_shared<application::SilentDiagnostics>(),
               delivery::NativeApiFrontend::default_signal_pace, {},
               delivery::NativeApiFrontend::RouteGroups{std::make_shared<delivery::ServiceRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>()),
                   std::make_shared<delivery::LogoRoutes>(lineup, logos, std::make_shared<application::SilentDiagnostics>())})
     {
-        // A short read bound ends a body that never completes.
-        api.set_times(delivery::FrontendTimes{150ms, 10000ms, 2000ms});
+        api.set_times(delivery::FrontendTimes{read_bound, 10000ms, 2000ms});
         reset();
         port = api.start("127.0.0.1", 0).value();
     }
@@ -416,7 +415,8 @@ TEST_CASE("A declared length shorter than the body is the length that counts, an
 
 TEST_CASE("A declared length longer than the body keeps the logo as it was", "[delivery][logo][framing]")
 {
-    auto& served = fresh();
+    // A short read bound ends an unfinished body.
+    Served served(secret, 150ms);
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 300";
 
     const auto answer = raw_exchange(served.port, head, png(40));

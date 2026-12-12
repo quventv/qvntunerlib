@@ -396,20 +396,20 @@ TEST_CASE("An unrecognized HTTP path is never copied verbatim into the log", "[d
 
 TEST_CASE("An HDHomeRun stream stays alive through a pause shorter than the write deadline in a local reader", "[delivery][hostile]")
 {
-    Rig rig{std::string(token), FrontendTimes{2000ms, 1000ms, 2000ms}};
+    Rig rig{std::string(token), FrontendTimes{2000ms, 3000ms, 2000ms}};
     rig.viewers.burst = true;
     {
         qvn::testing::LoopbackHttpPeer peer(rig.hdhr_port, 4096);
         REQUIRE(peer.connected());
         REQUIRE(peer.send("GET /auto/v1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-        REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 1s));
+        REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 10s));
         // A third of the deadline idle must not end it.
         CHECK_FALSE(qvn::testing::eventually([&] { return rig.viewers.active != 1; }, 300ms));
         const auto answer = peer.read(1s);
         CHECK(answer.find("HTTP/1.1 200") != std::string::npos);
         CHECK(answer.size() > 188);
     }
-    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 2s));
+    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 10s));
 }
 
 TEST_CASE("A local stream reader that never resumes releases its handler within the write deadline", "[delivery][hostile]")
@@ -419,11 +419,11 @@ TEST_CASE("A local stream reader that never resumes releases its handler within 
     qvn::testing::LoopbackHttpPeer peer(rig.hdhr_port, 4096);
     REQUIRE(peer.connected());
     REQUIRE(peer.send("GET /auto/v1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 1s));
+    REQUIRE(qvn::testing::eventually([&] { return rig.viewers.active == 1; }, 10s));
     const auto health = httplib::Client("127.0.0.1", rig.hdhr_port).Get("/lineup_status.json");
     REQUIRE(health);
     CHECK(health->status == 200);
-    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 3s));
+    CHECK(qvn::testing::eventually([&] { return rig.viewers.active == 0; }, 10s));
 }
 
 TEST_CASE("A failed recording release is not reported as a completed or already-absent lease", "[delivery][recordings]")

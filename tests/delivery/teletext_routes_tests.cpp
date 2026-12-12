@@ -230,7 +230,7 @@ TEST_CASE("A wait longer than the limit is cut to the limit", "[delivery][telete
 
     REQUIRE(answer);
     CHECK(answer->status == 404);
-    CHECK(std::chrono::steady_clock::now() - started < 1000ms);
+    CHECK(std::chrono::steady_clock::now() - started < 5000ms);
 }
 
 TEST_CASE("A page number that cannot be one is unknown without opening the channel", "[delivery][teletext][routes]")

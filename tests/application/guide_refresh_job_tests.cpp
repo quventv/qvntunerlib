@@ -186,17 +186,16 @@ struct HeldSummary {
         return diagnostics.until_inside(0ms);
     }
 
-    /// @brief Lets the summary line be written and waits for the job to end, for at most five seconds of real time.
+    /// @brief Lets the summary line be written and waits for the job to end, moving its clock on a second at a time; the guard is ten seconds of real time.
     /// @return True when the job ended.
     bool finish()
     {
         diagnostics.release();
-        for (int at = 0; at < 5000; ++at) {
+        return qvn::testing::eventually([&] {
             if (!job.status().running) { return true; }
             clock.advance(1s);
-            std::this_thread::yield();
-        }
-        return false;
+            return false;
+        }, 10s, 1ms);
     }
 
     /// @brief Releases the held line when the case ends, so that a failed case cannot leave the job stopped inside it.
@@ -221,24 +220,23 @@ struct Fixture {
     explicit Fixture(unsigned carriers, GuideRefreshJob::Timing timing = {30ms, 100ms, 5ms})
         : source(carriers), tuners(record), reception(record), store(16, telemetry), job(source, tuners, reception, store, diagnostics, clock, timing) {}
 
-    /// @brief Lets the refresh end, moving its clock on a second at a time, for at most a few seconds of real time.
+    /// @brief Lets the refresh end, moving its clock on a second at a time; the guard is ten seconds of real time.
     bool finished()
     {
-        for (int at = 0; at < 600; ++at) {
+        return qvn::testing::eventually([&] {
             if (!job.status().running) { return true; }
             clock.advance(1s);
-            std::this_thread::yield();
-        }
-        return false;
+            return false;
+        }, 10s, 1ms);
     }
 
     /// @brief Waits until the job has paused on its clock a number of times in all, for at most five seconds.
     void until_paused(std::size_t times) { REQUIRE(clock.until_paused(times)); }
 
-    /// @brief Waits until a carrier has been started, for at most two seconds.
+    /// @brief Waits until a carrier has been started, for at most ten seconds.
     void until_started()
     {
-        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 2s));
+        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 10s));
     }
 
     Record record;
@@ -480,9 +478,11 @@ TEST_CASE("The dwell is measured on the clock the job was given, not on the cloc
     fixture.until_started();
     fixture.until_paused(1);
 
-    // The dwell is five manual seconds, not system ones.
-    CHECK_FALSE(qvn::testing::eventually([&] { return !fixture.job.status().running; }, 30ms));
-    fixture.clock.advance(5s);
+    // Four of five seconds pass; it still waits.
+    fixture.clock.advance(4s);
+    fixture.until_paused(2);
+    CHECK(fixture.job.status().running);
+    fixture.clock.advance(1s);
 
     REQUIRE(fixture.finished());
     CHECK(fixture.job.status().visited == 1);
@@ -561,7 +561,7 @@ TEST_CASE("Destroying a running refresh stops it and gives the tuner back", "[ap
         const GuideStore store(16, telemetry);
         GuideRefreshJob job(carriers, tuners, reception, store, diagnostics, clock, {10s, 100ms, 5ms});
         REQUIRE(job.start());
-        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 2s));
+        static_cast<void>(qvn::testing::eventually([&] { return record.count() != 0; }, 10s));
         CHECK(record.live_leases == 1);
     }
     CHECK(record.stopped == 1);

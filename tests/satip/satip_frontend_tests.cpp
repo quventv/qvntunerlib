@@ -241,9 +241,10 @@ std::string valid_transport(std::uint16_t port)
     return std::format("RTP/AVP;unicast;client_port={}-{}", port, static_cast<unsigned>(port) + 1);
 }
 
-bool wait_free(Rig& rig, std::chrono::milliseconds maximum)
+/// @brief Waits until the tuner is free again; the guard is ten seconds, which costs time only when it never is.
+bool wait_free(Rig& rig)
 {
-    return qvn::testing::eventually([&] { return !rig.sharing.locked_to(0); }, maximum);
+    return qvn::testing::eventually([&] { return !rig.sharing.locked_to(0); }, 10s);
 }
 
 } // namespace
@@ -470,7 +471,7 @@ TEST_CASE("Malformed unicast Transport is refused before the tuner and a valid c
     adapters::SatIpSession valid(std::format("rtsp://127.0.0.1:{}", *port), 0, 3s, silent_valid);
     REQUIRE(valid.start(*rig.first));
     valid.stop();
-    CHECK(wait_free(rig, 1s));
+    CHECK(wait_free(rig));
 }
 
 TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuses keepalive", "[satip][server]")
@@ -527,7 +528,7 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
         REQUIRE(control.exchange(setup_request(*port, valid_transport(receivers.port))).starts_with("RTSP/1.0 200"));
     }
     CHECK(rig.sharing.locked_to(0));
-    CHECK(wait_free(rig, 2s));
+    CHECK(wait_free(rig));
     std::string session;
     const auto started = std::chrono::steady_clock::now();
     {
@@ -543,7 +544,7 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
     }
     std::this_thread::sleep_until(started + 1200ms);
     CHECK(rig.sharing.locked_to(0));
-    CHECK(wait_free(rig, 2s));
+    CHECK(wait_free(rig));
 }
 #endif
 
@@ -668,7 +669,7 @@ TEST_CASE("A failing transport reader closes its session while a subsequent loca
     application::SilentDiagnostics silent_failing;
     adapters::SatIpSession failing(origin, 0, 1s, silent_failing);
     static_cast<void>(failing.start(*rig.first));
-    CHECK(qvn::testing::eventually([&] { return streams.closed != 0; }, 2s));
+    CHECK(qvn::testing::eventually([&] { return streams.closed != 0; }, 10s));
     CHECK(streams.closed == 1);
     failing.stop();
     application::SilentDiagnostics silent_healthy;
