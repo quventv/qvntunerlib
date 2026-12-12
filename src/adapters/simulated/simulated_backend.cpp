@@ -104,7 +104,9 @@ public:
     }
 
 private:
-    /// A model one device has is its name; a model more than one has is told apart by position, as the real inventory tells devices apart.
+    /// @brief Names a device by its model, or by model and position when two devices share the model.
+    /// @param index The tuner index.
+    /// @return The name, as the real inventory tells devices apart.
     std::string named(std::size_t index) const
     {
         const std::string model(air_->passport(index).device.model.view());
@@ -129,6 +131,7 @@ std::expected<std::unique_ptr<SimulatedBackend>, SimulationFault> SimulatedBacke
 }
 
 SimulatedBackend::SimulatedBackend(std::shared_ptr<SimulatedAir> air) : air_(std::move(air)) {}
+
 std::size_t SimulatedBackend::tuners() const
 {
     return air_->tuners();

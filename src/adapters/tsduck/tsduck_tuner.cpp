@@ -100,7 +100,17 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
     scanned_ = std::move(scanned->scanner);
     programmes_ = std::move(scanned->programmes);
     CarrierWireWriter writer;
-    actual_ = carrier_from_wire(multiplex.accept(writer));
+    return take_carrier(multiplex.accept(writer));
+}
+
+std::expected<void, TunerError> TsduckTuner::take_carrier(const qvn_native_carrier& wire)
+{
+    auto carrier = carrier_from_wire(wire);
+    if (!carrier) {
+        diagnostics_->error("tsduck.carrier_refused", "A carrier cannot be read from its fields: {}.", code_of(carrier.error()));
+        return std::unexpected(TunerError::failed);
+    }
+    actual_ = std::move(*carrier);
     return {};
 }
 
@@ -114,13 +124,13 @@ std::expected<std::vector<application::ScannedService>, TunerError> TsduckTuner:
     ts::ModulationArgs observed;
     scanner.getTunerParameters(observed);
     if (wire.delivery == QVN_NATIVE_TERRESTRIAL && wire.plp == -1) {
-        if (observed.delivery_system == ts::DS_DVB_T2) { wire.second_generation = 1; }
-        else if (observed.delivery_system == ts::DS_DVB_T) { wire.second_generation = 0; }
+        if (observed.delivery_system == ts::DS_DVB_T2) { wire.second_generation = adapters::second_generation; }
+        else if (observed.delivery_system == ts::DS_DVB_T) { wire.second_generation = adapters::first_generation; }
     }
     auto announced = NitCarrierReader().read(session_->duck(), scanner, *actual_);
     discoveries_ = std::move(announced.carriers);
-    if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = 1; }
-    actual_ = carrier_from_wire(wire);
+    if (wire.delivery == QVN_NATIVE_TERRESTRIAL && announced.current_t2) { wire.second_generation = adapters::second_generation; }
+    if (const auto taken = take_carrier(wire); !taken) { return std::unexpected(taken.error()); }
     const auto selected = wire.plp == -1 ? std::nullopt : std::optional(domain::Plp::from(wire.plp).value());
     if (const auto verified = verify_pipe(selected, announced, session_->pipe_confirmation()); !verified) {
         return std::unexpected(verified.error());

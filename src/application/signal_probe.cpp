@@ -25,7 +25,7 @@ std::expected<std::size_t, ProbeRefusal> SignalProbe::start(std::shared_ptr<cons
     join_worker();
     auto lease = sharing_.reserve_for_probe();
     if (!lease) {
-        diagnostics_.debug("probe.busy", "A probe was refused: every tuner is held.");
+        diagnostics_.info("probe.busy", "A probe was refused: every tuner is held.");
         return std::unexpected(Refusal::tuner_busy);
     }
     const std::size_t tuner = lease->tuner();

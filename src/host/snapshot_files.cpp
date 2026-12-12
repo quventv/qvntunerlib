@@ -40,11 +40,18 @@ void SnapshotFiles::make_folder(const std::filesystem::path& file) const
     std::filesystem::create_directories(folder, error);
 }
 
+namespace {
+
+/// @brief The most refused snapshots kept beside the file.
+constexpr unsigned most_rejected = 100;
+
+} // namespace
+
 bool SnapshotFiles::set_aside(const std::filesystem::path& path) const noexcept
 {
     try {
         std::error_code error;
-        for (unsigned attempt = 0; attempt < 100; ++attempt) {
+        for (unsigned attempt = 0; attempt < most_rejected; ++attempt) {
             auto rejected = path;
             rejected += attempt == 0 ? ".rejected" : ".rejected." + std::to_string(attempt);
             if (!std::filesystem::exists(std::filesystem::symlink_status(rejected, error))

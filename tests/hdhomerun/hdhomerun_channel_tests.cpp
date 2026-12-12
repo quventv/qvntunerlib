@@ -118,7 +118,7 @@ TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a sc
     using namespace std::chrono_literals;
     qvn::testing::FakeHdHomeRun fake;
     REQUIRE(fake.ready());
-    CHECK((adapters::HdHomeRunSession::count(qvn::testing::FakeHdHomeRun::address) == 2));
+    CHECK((adapters::HdHomeRunDiscovery().tuners(qvn::testing::FakeHdHomeRun::address) == 2));
     qvn::testing::RecordingDiagnostics diagnostics;
     adapters::HdHomeRunSession session(qvn::testing::FakeHdHomeRun::address, 0, 500ms, diagnostics);
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);

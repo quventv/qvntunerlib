@@ -34,6 +34,12 @@ namespace {
 using namespace qvn;
 using namespace qvn::adapters;
 
+/// @brief The longest server address, and the longest address to bind, a caller hands over, in bytes.
+constexpr std::uint64_t longest_source_bytes = 2048;
+constexpr std::uint64_t longest_host_bytes = 64;
+/// @brief The most tuners a server stands for.
+constexpr std::uint64_t most_tuners = 65535;
+
 [[nodiscard]] std::shared_ptr<spdlog::logger> quiet_log()
 {
     return std::make_shared<spdlog::logger>("SAT>IP bridge", std::make_shared<spdlog::sinks::null_sink_mt>());
@@ -53,7 +59,7 @@ thread_local SatIpLastError create_error;
 void notice(qvn_si_callbacks callbacks, SatIpLastError& error, std::int32_t status, std::string_view message) noexcept
 {
     error.fail(status, message);
-    const auto count = (std::min)(message.size(), std::size_t{256});
+    const auto count = (std::min)(message.size(), bridge_diagnostic_bytes);
     try { callbacks.notice(callbacks.context, status, {message.data(), count}); }
     catch (...) { error.fail(QVN_SI_FAILED, "bridge.notice_failed"); }
 }
@@ -203,7 +209,7 @@ qvn_si_client* QVN_SI_CALL qvn_si_client_create(qvn_native_text source, uint64_t
 {
     qvn_si_client* client = nullptr;
     create_error.call([&] {
-        auto address = text(source, 2048);
+        auto address = text(source, longest_source_bytes);
         if (!address || index >= SatIpSession::tuner_count || wait_ms == 0 || wait_ms > qvn::application::maximum_lock_wait_ms) {
             return create_error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request");
         }
@@ -231,7 +237,9 @@ int32_t QVN_SI_CALL qvn_si_client_start(qvn_si_client* client, const qvn_native_
     if (!client) { return create_error.fail(QVN_SI_FAILED, "bridge.invalid_handle"); }
     return client->error.call([&] {
         if (!carrier) { return client->error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request"); }
-        const auto result = client->session.start(*carrier_from_wire(*carrier));
+        const auto tuning = carrier_from_wire(*carrier);
+        if (!tuning) { return client->error.fail(QVN_SI_INVALID_REQUEST, code_of(tuning.error())); }
+        const auto result = client->session.start(**tuning);
         return result ? static_cast<std::int32_t>(QVN_SI_OK)
             : client->error.fail(SatIpStatus().write(result.error()), qvn::application::code_of(result.error()));
     });
@@ -277,7 +285,7 @@ qvn_si_server* QVN_SI_CALL qvn_si_server_create(qvn_si_callbacks callbacks, uint
     qvn_si_server* server = nullptr;
     create_error.call([&] {
         if (!callbacks.open || !callbacks.read || !callbacks.close || !callbacks.signal || !callbacks.notice ||
-            tuners == 0 || tuners > 65535) {
+            tuners == 0 || tuners > most_tuners) {
             return create_error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request");
         }
         server = new qvn_si_server(callbacks, static_cast<std::size_t>(tuners));
@@ -290,7 +298,7 @@ int32_t QVN_SI_CALL qvn_si_server_start(qvn_si_server* server, qvn_native_text h
 {
     if (!server) { return create_error.fail(QVN_SI_FAILED, "bridge.invalid_handle"); }
     return server->error.call([&] {
-        const auto address = text(host, 64);
+        const auto address = text(host, longest_host_bytes);
         if (!address || !bound) { return server->error.fail(QVN_SI_INVALID_REQUEST, "bridge.invalid_request"); }
         const auto result = server->frontend.start(*address, port);
         if (!result) { return server->error.fail(QVN_SI_FAILED, qvn::application::code_of(result.error())); }

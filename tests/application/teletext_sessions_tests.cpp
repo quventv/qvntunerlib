@@ -344,7 +344,7 @@ TEST_CASE("A table and a session refuse what they cannot work with", "[teletext]
     CHECK_THROWS_AS(TeletextSessions(streams, pids, clock, none, silent, diagnostics), qvn::testing::PreconditionViolation);
     CHECK_THROWS_AS(TeletextSession(7, pid, nullptr, clock, limits(), silent, diagnostics), qvn::testing::PreconditionViolation);
     CHECK_THROWS_AS(TeletextSession(7, 0x2000, std::make_unique<ScriptedStream>(std::make_shared<StreamState>()), clock, limits(), silent, diagnostics),
-        std::invalid_argument);
+        qvn::testing::PreconditionViolation);
 }
 
 TEST_CASE("Many threads opening, using and leaving two channels while their streams end do not break the table", "[teletext][sessions]")

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
-#include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "adapters/native_carrier_wire.hpp"
 
@@ -30,7 +31,8 @@ TEST_CASE("Every polarisation goes to the wire and comes back as itself", "[adap
     const auto wire = multiplex.accept(writer);
     const auto back = adapters::carrier_from_wire(wire);
 
-    const auto* const restored = dynamic_cast<const domain::SatelliteMultiplex*>(back.get());
+    REQUIRE(back);
+    const auto* const restored = dynamic_cast<const domain::SatelliteMultiplex*>(back->get());
     REQUIRE(restored != nullptr);
     CHECK(restored->polarisation() == polarisation);
     CHECK(restored->symbol_rate() == 27'500'000);
@@ -68,10 +70,14 @@ TEST_CASE("A carrier of each system is read from its fields", "[adapters][wire]"
     const auto from_satellite = adapters::carrier_from_wire(satellite);
     const auto from_atsc = adapters::carrier_from_wire(atsc);
 
-    CHECK(dynamic_cast<const domain::TerrestrialMultiplex*>(from_terrestrial.get()) != nullptr);
-    CHECK(dynamic_cast<const domain::CableMultiplex*>(from_cable.get()) != nullptr);
-    CHECK(dynamic_cast<const domain::SatelliteMultiplex*>(from_satellite.get()) != nullptr);
-    CHECK(dynamic_cast<const domain::AtscMultiplex*>(from_atsc.get()) != nullptr);
+    REQUIRE(from_terrestrial);
+    REQUIRE(from_cable);
+    REQUIRE(from_satellite);
+    REQUIRE(from_atsc);
+    CHECK(dynamic_cast<const domain::TerrestrialMultiplex*>(from_terrestrial->get()) != nullptr);
+    CHECK(dynamic_cast<const domain::CableMultiplex*>(from_cable->get()) != nullptr);
+    CHECK(dynamic_cast<const domain::SatelliteMultiplex*>(from_satellite->get()) != nullptr);
+    CHECK(dynamic_cast<const domain::AtscMultiplex*>(from_atsc->get()) != nullptr);
 }
 
 TEST_CASE("A terrestrial carrier with a pipe is second generation and one without a pipe may be either", "[adapters][wire]")
@@ -85,9 +91,12 @@ TEST_CASE("A terrestrial carrier with a pipe is second generation and one withou
     const auto piped_carrier = adapters::carrier_from_wire(piped);
     const auto first_carrier = adapters::carrier_from_wire(terrestrial);
     const auto second_carrier = adapters::carrier_from_wire(second);
-    const auto* const with_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(piped_carrier.get());
-    const auto* const first = dynamic_cast<const domain::TerrestrialMultiplex*>(first_carrier.get());
-    const auto* const without_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(second_carrier.get());
+    REQUIRE(piped_carrier);
+    REQUIRE(first_carrier);
+    REQUIRE(second_carrier);
+    const auto* const with_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(piped_carrier->get());
+    const auto* const first = dynamic_cast<const domain::TerrestrialMultiplex*>(first_carrier->get());
+    const auto* const without_pipe = dynamic_cast<const domain::TerrestrialMultiplex*>(second_carrier->get());
 
     REQUIRE(with_pipe != nullptr);
     REQUIRE(first != nullptr);
@@ -103,35 +112,38 @@ TEST_CASE("A field that cannot describe its system is refused", "[adapters][wire
         change(base);
         return base;
     };
-    const std::vector<qvn_native_carrier> refused{
-        make(terrestrial, [](auto& each) { each.delivery = 99; }),
-        make(terrestrial, [](auto& each) { each.delivery = 0; }),
-        make(terrestrial, [](auto& each) { each.hz = 1; }),
-        make(terrestrial, [](auto& each) { each.hz = 20'000'000'000; }),
-        make(terrestrial, [](auto& each) { each.plp = 256; }),
-        make(terrestrial, [](auto& each) { each.plp = -2; }),
-        make(terrestrial, [](auto& each) { each.plp = 3; each.second_generation = 0; }),
-        make(terrestrial, [](auto& each) { each.bandwidth = 0; }),
-        make(terrestrial, [](auto& each) { each.second_generation = 2; }),
-        make(terrestrial, [](auto& each) { each.polarisation = 1; }),
-        make(terrestrial, [](auto& each) { each.symbol_rate = 1; }),
-        make(cable, [](auto& each) { each.symbol_rate = 0; }),
-        make(cable, [](auto& each) { each.bandwidth = 8'000'000; }),
-        make(cable, [](auto& each) { each.polarisation = 1; }),
-        make(cable, [](auto& each) { each.second_generation = 1; }),
-        make(satellite, [](auto& each) { each.polarisation = 4; }),
-        make(satellite, [](auto& each) { each.polarisation = -1; }),
-        make(satellite, [](auto& each) { each.symbol_rate = 0; }),
-        make(satellite, [](auto& each) { each.second_generation = 2; }),
-        make(satellite, [](auto& each) { each.plp = 0; }),
-        make(atsc, [](auto& each) { each.bandwidth = 6'000'000; }),
-        make(atsc, [](auto& each) { each.symbol_rate = 1; }),
-        make(atsc, [](auto& each) { each.plp = 0; }),
-        make(atsc, [](auto& each) { each.polarisation = 1; }),
-        make(atsc, [](auto& each) { each.second_generation = 1; })};
+    using Refusal = adapters::CarrierRefusal;
+    const std::vector<std::pair<qvn_native_carrier, Refusal>> refused{
+        {make(terrestrial, [](auto& each) { each.delivery = 99; }), Refusal::delivery},
+        {make(terrestrial, [](auto& each) { each.delivery = 0; }), Refusal::delivery},
+        {make(terrestrial, [](auto& each) { each.hz = 1; }), Refusal::frequency},
+        {make(terrestrial, [](auto& each) { each.hz = 20'000'000'000; }), Refusal::frequency},
+        {make(terrestrial, [](auto& each) { each.plp = 256; }), Refusal::pipe},
+        {make(terrestrial, [](auto& each) { each.plp = -2; }), Refusal::pipe},
+        {make(terrestrial, [](auto& each) { each.plp = 3; each.second_generation = 0; }), Refusal::terrestrial},
+        {make(terrestrial, [](auto& each) { each.bandwidth = 0; }), Refusal::terrestrial},
+        {make(terrestrial, [](auto& each) { each.second_generation = 2; }), Refusal::terrestrial},
+        {make(terrestrial, [](auto& each) { each.polarisation = 1; }), Refusal::terrestrial},
+        {make(terrestrial, [](auto& each) { each.symbol_rate = 1; }), Refusal::terrestrial},
+        {make(cable, [](auto& each) { each.symbol_rate = 0; }), Refusal::symbol_rate},
+        {make(cable, [](auto& each) { each.bandwidth = 8'000'000; }), Refusal::cable},
+        {make(cable, [](auto& each) { each.polarisation = 1; }), Refusal::cable},
+        {make(cable, [](auto& each) { each.second_generation = 1; }), Refusal::cable},
+        {make(satellite, [](auto& each) { each.polarisation = 4; }), Refusal::polarisation},
+        {make(satellite, [](auto& each) { each.polarisation = -1; }), Refusal::polarisation},
+        {make(satellite, [](auto& each) { each.symbol_rate = 0; }), Refusal::satellite},
+        {make(satellite, [](auto& each) { each.second_generation = 2; }), Refusal::satellite},
+        {make(satellite, [](auto& each) { each.plp = 0; }), Refusal::satellite},
+        {make(atsc, [](auto& each) { each.bandwidth = 6'000'000; }), Refusal::atsc},
+        {make(atsc, [](auto& each) { each.symbol_rate = 1; }), Refusal::atsc},
+        {make(atsc, [](auto& each) { each.plp = 0; }), Refusal::atsc},
+        {make(atsc, [](auto& each) { each.polarisation = 1; }), Refusal::atsc},
+        {make(atsc, [](auto& each) { each.second_generation = 1; }), Refusal::atsc}};
 
     for (std::size_t at = 0; at < refused.size(); ++at) {
         INFO("case " << at);
-        CHECK_THROWS_AS(adapters::carrier_from_wire(refused[at]), std::invalid_argument);
+        const auto read = adapters::carrier_from_wire(refused[at].first);
+        REQUIRE_FALSE(read);
+        CHECK(read.error() == refused[at].second);
     }
 }

@@ -6,6 +6,7 @@
 #include <concepts>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <set>
 
@@ -22,6 +23,15 @@ constexpr std::string_view emulated_carrier = "474000000";
 // The plan a host scans when it names none.
 constexpr std::string_view default_plan = "europe";
 constexpr std::uint16_t longest_guide_listen = 600;
+/// @brief The parts of an IPv4 address, and the most digits of one.
+constexpr int ipv4_parts = 4;
+constexpr std::size_t longest_ipv4_part = 3;
+/// @brief The hexadecimal digits of a device identifier, and the one the discovery asks every device with.
+constexpr std::size_t device_id_digits = 8;
+constexpr std::uint32_t discovery_wildcard = 0xFFFFFFFF;
+/// @brief The printable ASCII range of a name.
+constexpr char first_printable = 0x20;
+constexpr char delete_character = 0x7F;
 
 /// @brief Parses an entire unsigned integer.
 /// @tparam Number The unsigned result type.
@@ -46,12 +56,12 @@ template <std::integral Number>
         const std::size_t dot = text.find('.');
         const std::string_view part = text.substr(0, dot);
         const auto value = whole<std::uint16_t>(part);
-        if (part.size() > 3 || !value || *value > 255) {
+        if (part.size() > longest_ipv4_part || !value || *value > std::numeric_limits<std::uint8_t>::max()) {
             return false;
         }
         ++parts;
         if (dot == std::string_view::npos) {
-            return parts == 4;
+            return parts == ipv4_parts;
         }
         text.remove_prefix(dot + 1);
     }
@@ -154,13 +164,12 @@ constexpr std::array value_options{
     }},
     ValueOption{"--device-id", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
         const auto id = whole<std::uint32_t>(value, 16);
-        // All ones is the discovery wildcard.
-        if (value.size() != 8 || !id || *id == 0 || *id == 0xFFFFFFFF) { return std::unexpected(ValueRefusal{}); }
+        if (value.size() != device_id_digits || !id || *id == 0 || *id == discovery_wildcard) { return std::unexpected(ValueRefusal{}); }
         draft.options.device_id = *id;
         return {};
     }},
     ValueOption{"--name", [](Draft& draft, std::string_view value) -> std::expected<void, ValueRefusal> {
-        const bool plain = std::ranges::all_of(value, [](char each) { return each >= 0x20 && each < 0x7F && each != '"' && each != '\\'; });
+        const bool plain = std::ranges::all_of(value, [](char each) { return each >= first_printable && each < delete_character && each != '"' && each != '\\'; });
         if (value.empty() || value.size() > longest_name || !plain) { return std::unexpected(ValueRefusal{}); }
         draft.options.name = value;
         return {};
@@ -261,6 +270,7 @@ struct Collected {
     options.quirks = std::move(*quirks);
     return {};
 }
+
 /// @brief Settles `--emulate`, which takes the place of the carriers and of the backend.
 /// @return Nothing, or the refusal when it is asked beside a carrier or a named backend.
 [[nodiscard]] std::expected<void, std::string> settle_emulation(HostOptions& options, std::vector<std::string>& carrier_specs, BackendChoice backend_choice)
@@ -333,6 +343,7 @@ struct Collected {
     if (const auto settled = settle_ports(options); !settled) { return std::unexpected(settled.error()); }
     return std::move(options);
 }
+
 constexpr std::size_t maximum_configuration_bytes = 65536;
 
 /// @brief Reads a file of the host up to a limit.

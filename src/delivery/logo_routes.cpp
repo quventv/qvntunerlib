@@ -11,10 +11,13 @@
 
 #include "application/channel_number.hpp"
 #include "delivery/channel_lookup.hpp"
+#include "delivery/delivery_frontend.hpp"
 #include "delivery/json_reply.hpp"
 #include "domain/contract.hpp"
 
 namespace qvn::delivery {
+
+static_assert(application::LogoKinds::most_bytes < HttpDeliveryFrontend::largest_request, "a logo must fit the largest request");
 
 namespace {
 
@@ -81,9 +84,16 @@ LogoRoutes::LogoRoutes(const application::LineupSource& lineup, application::Log
     QVN_EXPECTS(diagnostics_ != nullptr);
 }
 
-bool LogoRoutes::uploads_image(const httplib::Request& request) { return request.method == "PUT" && number_in(request.path).has_value(); }
+std::optional<std::size_t> LogoRoutes::body_limit(const httplib::Request& request) const
+{
+    if (request.method != "PUT" || !number_in(request.path).has_value()) { return std::nullopt; }
+    return application::LogoKinds::most_bytes;
+}
 
-void LogoRoutes::refuse_oversized(httplib::Response& response) { JsonReply(response).refuse(httplib::StatusCode::PayloadTooLarge_413, "logo.too_large"); }
+void LogoRoutes::refuse_oversized(httplib::Response& response) const
+{
+    JsonReply(response).refuse(httplib::StatusCode::PayloadTooLarge_413, "logo.too_large");
+}
 
 void LogoRoutes::mount(httplib::Server& server, const BearerToken& token)
 {
@@ -108,7 +118,7 @@ std::optional<domain::ServiceIdentity> LogoRoutes::service_of(const httplib::Req
         JsonReply(response).refuse(httplib::StatusCode::NotFound_404, "channel.unknown");
         return std::nullopt;
     }
-    return ChannelLookup::identity_of(*listed);
+    return listed->service.identity();
 }
 
 bool LogoRoutes::permits(const httplib::Request& request, httplib::Response& response) const

@@ -15,6 +15,15 @@
 
 namespace qvn::adapters {
 
+/// @brief Asks the network for a configured HDHomeRun device.
+class HdHomeRunDiscovery final {
+public:
+    /// @brief Counts tuners of the configured device presently found.
+    /// @param source The address or identifier.
+    /// @return Zero when not found, or a named discovery failure.
+    [[nodiscard]] std::expected<std::size_t, application::TunerError> tuners(const std::string& source) const;
+};
+
 /// @brief Owns a libhdhomerun device, its lock and its streaming target.
 class HdHomeRunSession final {
 public:
@@ -40,11 +49,6 @@ public:
     /// @brief Reads the device's lock and percentage measures.
     /// @return The reading, or the communication failure.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
-    /// @brief Counts tuners of the configured device presently found.
-    /// @param source The address or identifier.
-    /// @return Zero when not found, or a named discovery failure.
-    [[nodiscard]] static std::expected<std::size_t, application::TunerError> count(const std::string& source);
-
 private:
     struct Device;
 

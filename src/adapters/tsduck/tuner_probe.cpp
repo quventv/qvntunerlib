@@ -76,6 +76,13 @@ private:
     std::shared_ptr<spdlog::logger> logger_;
 };
 
+/// @brief The bounds of the probe: what a reader keeps, the events kept, the waits and the channel width.
+constexpr std::size_t reader_capacity = 64 * 1024 * 1024;
+constexpr std::size_t guide_capacity = 4096;
+constexpr std::chrono::seconds lock_wait{8};
+constexpr std::chrono::milliseconds read_wait{500};
+constexpr std::uint32_t probe_bandwidth_hertz = 8'000'000;
+
 /// @brief Reads a multiplex and reports packet synchronization.
 /// @param device The device name.
 /// @param frequency The carrier frequency.
@@ -87,16 +94,16 @@ private:
 int stream(const char* device, const domain::Frequency frequency, int seconds, std::shared_ptr<const adapters::TsduckPlatform> platform,
     std::shared_ptr<application::StreamDiagnostic> diagnostic, application::Telemetry& telemetry)
 {
-    application::PacketFanOut packets(64 * 1024 * 1024);
+    application::PacketFanOut packets(reader_capacity);
     const auto reader = packets.subscribe();
-    application::GuideStore events(4096, telemetry);
+    application::GuideStore events(guide_capacity, telemetry);
     application::SignalBoard signal(1);
     application::IgnoredTime time;
     application::SilentDiagnostics quiet;
     const application::SystemWallClock wall_clock;
-    adapters::TsduckMultiplexStream source(device, std::chrono::seconds(8), packets,
+    adapters::TsduckMultiplexStream source(device, lock_wait, packets,
         {.events = events, .signal = signal, .time = time, .clock = wall_clock, .diagnostics = quiet}, 0, platform, std::move(diagnostic));
-    const domain::TerrestrialMultiplex multiplex(frequency, 8'000'000u, std::nullopt);
+    const domain::TerrestrialMultiplex multiplex(frequency, probe_bandwidth_hertz, std::nullopt);
     if (const auto started = source.start(multiplex); !started) {
         std::cout << "not started: " << application::code_of(started.error()) << '\n';
         return 1;
@@ -108,7 +115,7 @@ int stream(const char* device, const domain::Frequency frequency, int seconds, s
     const auto began = std::chrono::steady_clock::now();
     const auto until = began + std::chrono::seconds(seconds);
     while (std::chrono::steady_clock::now() < until) {
-        const auto got = reader->read(std::chrono::milliseconds(500));
+        const auto got = reader->read(read_wait);
         if (!got) {
             if (got.error() != application::StreamEnd::idle) {
                 ended_early = std::chrono::steady_clock::now() < until;

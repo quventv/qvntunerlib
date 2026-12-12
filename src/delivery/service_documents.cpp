@@ -6,7 +6,6 @@
 #include <variant>
 #include <vector>
 
-#include "delivery/channel_lookup.hpp"
 #include "delivery/hdhomerun_codecs.hpp"
 #include "delivery/json_text.hpp"
 #include "domain/service_vocabulary.hpp"
@@ -67,7 +66,7 @@ std::string ServiceDocuments::members(const application::NumberedService& listed
     const auto& service = listed.service;
     const auto& details = service.details;
     std::string logo(JsonText::null);
-    if (const auto held = logos.info(ChannelLookup::identity_of(listed))) {
+    if (const auto held = logos.info(listed.service.identity())) {
         logo = std::format(R"({{"version":"{}","contentType":"{}"}})", held->version, application::LogoKinds::media_type_of(held->kind));
     }
     return std::format(R"("number":{},"name":{},"originalNetwork":{},"transportStream":{},"service":{},"kind":"{}","provider":{},"scrambled":{},"highDefinition":{},"logo":{})",
@@ -85,13 +84,10 @@ std::string ServiceDocuments::channel(const application::NumberedService& listed
     const auto& details = listed.service.details;
     std::string streams(JsonText::null);
     if (details.components) {
-        streams = "[";
+        JsonArray components;
         ComponentDocument document;
-        for (const auto& component : *details.components) {
-            if (streams.size() > 1) { streams += ','; }
-            streams += component->accept(document);
-        }
-        streams += ']';
+        for (const auto& component : *details.components) { components.add(component->accept(document)); }
+        streams = std::move(components).close();
     }
     return std::format(R"({{{},"serviceType":{},"components":{}}})", members(listed, logos),
         JsonText().number(details.service_type ? std::optional<std::int64_t>(*details.service_type) : std::nullopt), streams);

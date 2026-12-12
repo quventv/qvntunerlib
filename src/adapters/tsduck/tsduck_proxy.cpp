@@ -11,10 +11,12 @@
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/tsduck/tsduck_event_wire.hpp"
+#include "adapters/tsduck/tsduck_limits.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/tsduck/tsduck_topology_reading.hpp"
 #include "adapters/failure_log_level.hpp"
+#include "adapters/unmapped_carriers.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/native_bridge_library.hpp"
@@ -227,8 +229,8 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
     });
 }
 
-/// @brief The longest text a callback may hand over, in bytes.
-constexpr std::uint64_t most_text_bytes = 1024ull * 1024ull;
+/// @brief The most systems one device of the inventory may name.
+constexpr std::uint64_t most_systems = 1024;
 /// @brief Names what a handle of the bridge reads: a device or a recording.
 enum class SourceKind { device, recording };
 
@@ -244,14 +246,11 @@ constexpr std::int32_t wire_of(SourceKind source) noexcept
     std::unreachable();
 }
 
-/// @brief The most bytes of packets one callback may hand over.
-constexpr std::uint64_t most_packet_bytes = 128ull * 1024ull * 1024ull;
-
 qvn_td_text as_text(const std::string& value) { return {value.data(), value.size()}; }
 std::string as_string(qvn_td_text value)
 {
     if (value.size == 0) { return {}; }
-    if (!value.data || value.size > most_text_bytes) { throw std::invalid_argument("TSDuck text callback"); }
+    if (!value.data || value.size > tsduck_text_bytes) { throw std::invalid_argument("TSDuck text callback"); }
     return {value.data, static_cast<std::size_t>(value.size)};
 }
 
@@ -470,8 +469,11 @@ void QVN_TD_CALL on_carrier(void* context, const qvn_td_carrier* carrier) noexce
     auto& output = *static_cast<CallbackOutput<std::vector<std::shared_ptr<const domain::Multiplex>>>*>(context);
     if (output.failed) { return; }
     if (!carrier) { output.failed = true; return; }
-    try { output.value.push_back(carrier_from_wire(*carrier)); }
-    catch (...) { output.failed = true; }
+    try {
+        auto read = carrier_from_wire(*carrier);
+        if (read) { output.value.push_back(std::move(*read)); }
+        else { output.failed = true; }
+    } catch (...) { output.failed = true; }
 }
 class TunerProxy final : public Tuner, public CarrierDiscovery {
 public:
@@ -486,9 +488,9 @@ public:
     /// @brief Tells once, at Warning, the carriers whose whole read gave services and no programme map, which is once for a scan of a plan.
     ~TunerProxy() override
     {
-        if (unmapped_carriers_ == 0) { return; }
+        if (unmapped_.carriers() == 0) { return; }
         bridge().report([&](spdlog::logger& logger) {
-            SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map on {} carriers, {} services in all.", unmapped_carriers_, unmapped_services_);
+            SPDLOG_LOGGER_WARN(&logger, "TSDuck read no programme map on {} carriers, {} services in all.", unmapped_.carriers(), unmapped_.services());
         });
     }
 
@@ -515,9 +517,10 @@ public:
         const auto status = bridge().services(handle_.get(), &output, on_service);
         auto services = services_of(std::move(output), status);
         if (!services) { report_refusal("service read", services.error()); return services; }
-        note_unmapped(attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
+        const auto attached = attach_descriptions(*services, [&](void* context, qvn_td_service_details_cb callback) {
             return bridge().describe_services(handle_.get(), context, callback);
-        }, [&] { return bridge().diagnostic(handle_.get()); }));
+        }, [&] { return bridge().diagnostic(handle_.get()); });
+        unmapped_.note(attached.described, attached.mapped);
         return services;
     }
     [[nodiscard]] std::shared_ptr<const domain::Multiplex> actual_carrier() const override
@@ -542,14 +545,6 @@ public:
         return std::move(output.value);
     }
 private:
-    // Counts a carrier read with services and no programme map.
-    void note_unmapped(const Attached& attached) noexcept
-    {
-        if (attached.described == 0 || attached.mapped != 0) { return; }
-        ++unmapped_carriers_;
-        unmapped_services_ += attached.described;
-    }
-
     // A band scan expects silent carriers and its own cancellation.
     void report_refusal(std::string_view operation, TunerError reason) const noexcept
     {
@@ -560,7 +555,8 @@ private:
                 SPDLOG_LOGGER_WARN(&logger, "{} ({})", application::NoServiceTable::text, application::NoServiceTable::code);
                 return;
             }
-            SPDLOG_LOGGER_CALL(&logger, expected ? spdlog::level::debug : spdlog::level::warn, "TSDuck {} refused ({}): {}.",
+            const auto level = expected ? spdlog::level::debug : FailureLogLevel().of(reason);
+            SPDLOG_LOGGER_CALL(&logger, level, "TSDuck {} refused ({}): {}.",
                 operation, code_of(reason), diagnostic);
         });
     }
@@ -574,8 +570,7 @@ private:
     }
 
     NativeHandle<qvn_td_tuner, &Bridge::tuner_destroy> handle_;
-    std::size_t unmapped_carriers_ = 0;
-    std::size_t unmapped_services_ = 0;
+    UnmappedCarriers unmapped_;
 };
 
 class InventoryProxy final : public DeviceInventory {
@@ -597,9 +592,9 @@ public:
                 auto& out = *static_cast<CallbackOutput<std::vector<TunerDevice>>*>(context);
                 if (out.failed) { return; }
                 try {
-                    if ((count != 0 && !systems) || count > 1024) { throw std::invalid_argument("TSDuck system callback"); }
+                    if ((count != 0 && !systems) || count > most_systems) { throw std::invalid_argument("TSDuck system callback"); }
                     TunerDevice device{as_string(name), as_string(detail), {}};
-                    if (vendor >= 0 && vendor <= UINT16_MAX && product >= 0 && product <= UINT16_MAX) {
+                    if (vendor >= 0 && vendor <= std::numeric_limits<uint16_t>::max() && product >= 0 && product <= std::numeric_limits<uint16_t>::max()) {
                         device.vendor_id = static_cast<uint16_t>(vendor);
                         device.product_id = static_cast<uint16_t>(product);
                         device.link = DeviceLink::usb;
@@ -637,7 +632,7 @@ public:
             [](void* context, const uint8_t* data, uint64_t size) noexcept {
                 auto& out = *static_cast<CallbackOutput<std::vector<uint8_t>*>*>(context);
                 if (out.failed || size == 0) { return; }
-                if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
+                if (!data || size > tsduck_packet_bytes || size % domain::transport_packet_size != 0) { out.failed = true; return; }
                 try { out.value->insert(out.value->end(), data, data + size); }
                 catch (...) { out.failed = true; }
             });
@@ -750,7 +745,7 @@ private:
         auto& self = *static_cast<StreamProxy*>(context);
         self.deliver([&] {
             if (size == 0) { return; }
-            if (!data || size > most_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
+            if (!data || size > tsduck_packet_bytes || size % domain::transport_packet_size != 0) { throw std::invalid_argument("TSDuck packet callback"); }
             self.packets_.publish({data, static_cast<std::size_t>(size)});
         });
     }

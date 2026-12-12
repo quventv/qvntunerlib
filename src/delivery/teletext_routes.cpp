@@ -33,6 +33,8 @@ constexpr const char* stream_type = "text/event-stream";
 
 constexpr std::string_view channel_path = R"(/api/v1/channels/([^/]+)/teletext)";
 constexpr std::string_view page_label = "([1-8][0-9a-fA-F]{2})";
+/// @brief The page number of the filler page, which no stream shows.
+constexpr std::uint8_t filler_page = 0xFF;
 
 /// @brief Gets the status a refusal of a session answers with.
 /// @param error The refusal.
@@ -54,7 +56,7 @@ int status_of(TeletextOpenError error) noexcept
     std::unreachable();
 }
 
-/// @brief Gets how loud a refusal of a session is logged: what a client causes is Debug, what the device causes is Warning.
+/// @brief Gets how loud a refusal is logged: Debug for the client, Info for busy tuners, Warning for the device.
 /// @param error The refusal.
 /// @return The level.
 application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
@@ -63,9 +65,9 @@ application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
     case TeletextOpenError::absent:
     case TeletextOpenError::unknown_channel:
     case TeletextOpenError::cancelled:
-    case TeletextOpenError::tuner_busy:
     case TeletextOpenError::plp_required:
     case TeletextOpenError::plp_unsupported: return application::DiagnosticLevel::debug;
+    case TeletextOpenError::tuner_busy: return application::DiagnosticLevel::info;
     case TeletextOpenError::session_limit:
     case TeletextOpenError::no_signal:
     case TeletextOpenError::opening:
@@ -82,24 +84,7 @@ application::DiagnosticLevel level_of(TeletextOpenError error) noexcept
 void write_refusal(application::Diagnostics& diagnostics, application::DiagnosticLevel level, std::uint32_t channel, std::string_view code)
 {
     constexpr std::string_view site = "teletext.channel_refused";
-    switch (level) {
-    case application::DiagnosticLevel::trace: diagnostics.trace(site, "Teletext of channel {} was refused: {}.", channel, code); return;
-    case application::DiagnosticLevel::debug: diagnostics.debug(site, "Teletext of channel {} was refused: {}.", channel, code); return;
-    case application::DiagnosticLevel::info: diagnostics.info(site, "Teletext of channel {} was refused: {}.", channel, code); return;
-    case application::DiagnosticLevel::warning: diagnostics.warning(site, "Teletext of channel {} was refused: {}.", channel, code); return;
-    case application::DiagnosticLevel::error: diagnostics.error(site, "Teletext of channel {} was refused: {}.", channel, code); return;
-    }
-    std::unreachable();
-}
-
-/// @brief Checks the port of the routes before anything is built on it.
-/// @param diagnostics The port.
-/// @return The port.
-/// @pre The port is not null.
-std::shared_ptr<application::Diagnostics> required(std::shared_ptr<application::Diagnostics> diagnostics)
-{
-    QVN_EXPECTS(diagnostics != nullptr);
-    return diagnostics;
+    diagnostics.say(level, site, "Teletext of channel {} was refused: {}.", channel, code);
 }
 
 /// @brief Refuses a page number that cannot exist.
@@ -121,7 +106,7 @@ void refuse_busy(httplib::Response& response)
 std::optional<TeletextPageKey> page_of(std::string_view text, std::uint16_t subcode)
 {
     const auto number = application::HexText(text.substr(1)).as<std::uint8_t>();
-    if (!number.has_value() || *number == 0xFF) { return std::nullopt; }
+    if (!number.has_value() || *number == filler_page) { return std::nullopt; }
     return TeletextPageKey{static_cast<std::uint8_t>(text.front() - '0'), *number, subcode};
 }
 
@@ -168,7 +153,7 @@ void PageWait::refuse(httplib::Response& response) const
 }
 
 TeletextRoutes::TeletextRoutes(application::teletext::TeletextSessions& sessions, std::shared_ptr<application::Diagnostics> diagnostics, TeletextRouteTimes times)
-    : diagnostics_(required(std::move(diagnostics))), sessions_(sessions), times_(times), streams_(times.max_streams), waits_(times.max_waits)
+    : diagnostics_(domain::present(std::move(diagnostics))), sessions_(sessions), times_(times), streams_(times.max_streams), waits_(times.max_waits)
 {
     const std::string channel(channel_path);
     routes_.emplace_back(channel, "/api/v1/channels/<n>/teletext", &TeletextRoutes::list);
@@ -299,7 +284,7 @@ void TeletextRoutes::open_stream(const httplib::Request& request, httplib::Respo
 
 void TeletextRoutes::stream(httplib::Response& response, TeletextLease lease, SeatLimit::Seat seat, std::unique_ptr<TeletextFeed> feed) const
 {
-    /// What an open stream holds: the session, the seat and the feed, given up in that order backwards when the response is destroyed.
+    /// @brief Holds the session, the seat and the feed of an open stream, given up in reverse order.
     struct Held {
         TeletextLease lease;
         SeatLimit::Seat seat;

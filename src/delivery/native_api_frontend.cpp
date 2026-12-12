@@ -14,7 +14,6 @@
 #include "delivery/json_reply.hpp"
 #include "delivery/json_text.hpp"
 #include "delivery/lineup_origin_text.hpp"
-#include "delivery/logo_routes.hpp"
 #include "delivery/recording_lease_documents.hpp"
 #include "delivery/route_group.hpp"
 #include "delivery/scan_request_documents.hpp"
@@ -28,33 +27,24 @@ namespace {
 
 std::string described(const application::ScanStatus& status)
 {
-    std::string issues = "[";
+    JsonArray issues;
     for (const auto& issue : status.issues) {
-        if (issues.size() > 1) {
-            issues += ',';
-        }
         const auto plp = issue.multiplex.plp ? std::to_string(static_cast<unsigned>(issue.multiplex.plp->value())) : "null";
-        issues += std::format(R"({{"frequency":{},"delivery":"{}","plp":{},"code":"{}"}})",
-            issue.multiplex.frequency.hertz(), application::code_of(issue.multiplex.delivery), plp, application::code_of(issue.reason));
+        issues.add(std::format(R"({{"frequency":{},"delivery":"{}","plp":{},"code":"{}"}})",
+            issue.multiplex.frequency.hertz(), application::code_of(issue.multiplex.delivery), plp, application::code_of(issue.reason)));
     }
-    issues += ']';
-    std::string band = "[";
+    JsonArray band;
     for (const auto& entry : status.band) {
-        if (band.size() > 1) { band += ','; }
-        band += std::format(R"({{"frequency":{},"channels":{}}})", entry.frequency.hertz(),
-            entry.channels ? std::to_string(*entry.channels) : "null");
+        band.add(std::format(R"({{"frequency":{},"channels":{}}})", entry.frequency.hertz(),
+            entry.channels ? std::to_string(*entry.channels) : "null"));
     }
-    band += ']';
-    std::string preview = "[";
-    for (const auto& name : status.preview) {
-        if (preview.size() > 1) { preview += ','; }
-        preview += JsonText().quoted(name);
-    }
-    preview += ']';
+    JsonArray preview;
+    for (const auto& name : status.preview) { preview.add(JsonText().quoted(name)); }
     const auto resumed = status.resumed_from ? std::to_string(*status.resumed_from) : "null";
     const auto plan = status.source.plan.empty() ? std::string(JsonText::null) : JsonText().quoted(status.source.plan);
     return std::format(R"({{"running":{},"asked":{},"total":{},"services":{},"outcome":"{}","resumedFrom":{},"issues":{},"band":{},"preview":{},"generation":{},"origin":"{}","plan":{}}})",
-        status.running, status.asked, status.total, status.services, application::code_of(status.outcome), resumed, issues, band, preview, status.generation,
+        status.running, status.asked, status.total, status.services, application::code_of(status.outcome), resumed, std::move(issues).close(), std::move(band).close(),
+        std::move(preview).close(), status.generation,
         application::code_of(status.source.origin), plan);
 }
 
@@ -75,7 +65,7 @@ int status_of(application::ScanStartError error) noexcept
     case ScanStartError::worker_unavailable:
         return httplib::StatusCode::ServiceUnavailable_503;
     }
-    return httplib::StatusCode::ServiceUnavailable_503;
+    std::unreachable();
 }
 
 /// @brief The plan a request chose and what it named, or the refusal that answers it.
@@ -83,8 +73,6 @@ struct ChosenPlan {
     std::shared_ptr<const application::CarrierPlan> plan;
     application::ScanSource source;
 };
-
-static_assert(application::LogoKinds::most_bytes < HttpDeliveryFrontend::largest_request, "a logo must fit the largest request");
 
 /// @brief Why a request named no plan.
 struct PlanRefusal {
@@ -145,7 +133,7 @@ int status_of(application::BandPlanError error) noexcept
     case BandPlanError::too_large:
         return httplib::StatusCode::BadRequest_400;
     }
-    return httplib::StatusCode::BadRequest_400;
+    std::unreachable();
 }
 
 } // namespace
@@ -193,14 +181,19 @@ std::string_view NativeApiFrontend::log_route(const httplib::Request& request) c
 
 std::size_t NativeApiFrontend::body_limit(const httplib::Request& request) const noexcept
 {
-    return LogoRoutes::uploads_image(request) ? application::LogoKinds::most_bytes : HttpDeliveryFrontend::body_limit(request);
+    for (const auto& group : groups_) {
+        if (const auto limit = group->body_limit(request)) { return *limit; }
+    }
+    return HttpDeliveryFrontend::body_limit(request);
 }
 
 void NativeApiFrontend::refuse_oversized(const httplib::Request& request, httplib::Response& response) const
 {
-    if (LogoRoutes::uploads_image(request)) {
-        LogoRoutes::refuse_oversized(response);
-        return;
+    for (const auto& group : groups_) {
+        if (group->body_limit(request)) {
+            group->refuse_oversized(response);
+            return;
+        }
     }
     HttpDeliveryFrontend::refuse_oversized(request, response);
 }
@@ -252,15 +245,9 @@ void NativeApiFrontend::serve_health(httplib::Response& response) const
 
 void NativeApiFrontend::serve_lineup(httplib::Response& response) const
 {
-    std::string document = "[";
-    for (const application::NumberedService& listed : lineup_.services()) {
-        if (document.size() > 1) {
-            document += ',';
-        }
-        document += ServiceDocuments().entry(listed, logos_);
-    }
-    document += ']';
-    JsonReply(response).document(document);
+    JsonArray document;
+    for (const application::NumberedService& listed : lineup_.services()) { document.add(ServiceDocuments().entry(listed, logos_)); }
+    JsonReply(response).document(std::move(document).close());
 }
 
 void NativeApiFrontend::serve_devices(httplib::Response& response) const
@@ -274,22 +261,18 @@ void NativeApiFrontend::serve_devices(httplib::Response& response) const
         return;
     }
     diagnostics().debug("native.tuners_listed", "{} tuners were listed.", devices->size());
-    std::string document = "[";
+    JsonArray document;
     for (const application::DeviceView& view : *devices) {
-        if (document.size() > 1) {
-            document += ',';
-        }
         const application::TunerDevice& device = view.device;
         std::string systems;
         for (const std::string& system : device.systems) {
             systems += (systems.empty() ? "" : ",") + JsonText().quoted(system);
         }
-        document += std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{},"state":"{}","connection":"{}"}})", JsonText().quoted(device.name),
+        document.add(std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{},"state":"{}","connection":"{}"}})", JsonText().quoted(device.name),
             JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id), application::code_of(view.status),
-            application::code_of(device.link));
+            application::code_of(device.link)));
     }
-    document += ']';
-    JsonReply(response).document(document);
+    JsonReply(response).document(std::move(document).close());
 }
 
 void NativeApiFrontend::serve_signal(const httplib::Request& request, httplib::Response& response) const
@@ -326,15 +309,9 @@ void NativeApiFrontend::serve_leases(const httplib::Request& request, httplib::R
     if (!permits_recordings(request, response)) {
         return;
     }
-    std::string document = "[";
-    for (const auto& lease : recordings_.list()) {
-        if (document.size() > 1) {
-            document += ',';
-        }
-        document += RecordingLeaseDocuments().render(lease);
-    }
-    document += ']';
-    JsonReply(response).document(document);
+    JsonArray document;
+    for (const auto& lease : recordings_.list()) { document.add(RecordingLeaseDocuments().render(lease)); }
+    JsonReply(response).document(std::move(document).close());
 }
 
 void NativeApiFrontend::serve_lease_taken(const httplib::Request& request, httplib::Response& response) const
@@ -395,6 +372,7 @@ void NativeApiFrontend::serve_scan_stopped(const httplib::Request& request, http
     scans_.control().request_stop();
     response.status = httplib::StatusCode::NoContent_204;
 }
+
 bool NativeApiFrontend::start_scan(const ScanBody& asked, httplib::Response& response) const
 {
     std::expected<void, application::ScanStartError> started;
@@ -435,7 +413,7 @@ std::string NativeApiFrontend::signal_document() const
         if (!value || (percent_only && value->unit != SignalUnit::percent)) { return std::string("null"); }
         switch (value->unit) {
         case SignalUnit::percent:
-            if (value->value < 0 || value->value > 100) { return std::string("null"); }
+            if (!value->in_range()) { return std::string("null"); }
             [[fallthrough]];
         case SignalUnit::counter:
         case SignalUnit::millidecibel:

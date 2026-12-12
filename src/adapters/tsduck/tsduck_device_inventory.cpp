@@ -142,8 +142,6 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
                 for (auto& candidate : *result) { candidate.topology = platform_->topology(candidate.path); }
                 number_groups(*result);
             }
-        } catch (const std::exception&) {
-            result = std::unexpected(application::TunerError::failed);
         } catch (...) {
             result = std::unexpected(application::TunerError::failed);
         }

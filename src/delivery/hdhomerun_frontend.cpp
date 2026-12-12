@@ -4,6 +4,8 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -19,6 +21,8 @@ namespace {
 
 constexpr auto json = "application/json";
 constexpr std::size_t longest_host = 255;
+/// @brief The longest label of a DNS name, in characters.
+constexpr std::size_t longest_dns_label = 63;
 constexpr auto transport_stream = "video/mp2t";
 constexpr std::chrono::milliseconds longest_read{1000};
 
@@ -26,7 +30,7 @@ bool valid_port(std::string_view text)
 {
     unsigned port = 0;
     const auto parsed = std::from_chars(text.data(), text.data() + text.size(), port);
-    return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && port > 0 && port <= 65535;
+    return parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && port > 0 && port <= std::numeric_limits<std::uint16_t>::max();
 }
 
 bool valid_dns(std::string_view name)
@@ -40,7 +44,7 @@ bool valid_dns(std::string_view name)
     while (!name.empty()) {
         const auto dot = name.find('.');
         const auto label = name.substr(0, dot);
-        if (label.empty() || label.size() > 63 || !alnum(label.front()) || !alnum(label.back())
+        if (label.empty() || label.size() > longest_dns_label || !alnum(label.front()) || !alnum(label.back())
             || !std::ranges::all_of(label, [&](char c) { return alnum(c) || c == '-'; })) {
             return false;
         }
@@ -73,6 +77,7 @@ bool valid_authority(std::string_view host)
     const auto colon = host.find(':');
     return valid_dns(host.substr(0, colon)) && (colon == std::string_view::npos || valid_port(host.substr(colon + 1)));
 }
+
 /// @brief Reads the number of a channel from the digits of its path.
 /// @return The number, or nothing for text that is not one or for zero.
 std::optional<std::uint32_t> channel_number_of(const std::string& digits)
@@ -81,6 +86,7 @@ std::optional<std::uint32_t> channel_number_of(const std::string& digits)
     if (!number) { return std::nullopt; }
     return number->value();
 }
+
 } // namespace
 
 HdHomeRunFrontend::HdHomeRunFrontend(DeviceIdentity device, const application::LineupSource& lineup,
@@ -211,7 +217,8 @@ void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, appl
     if (error == application::ChannelOpenError::tuner_busy) {
         response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
     }
-    diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
+    const auto level = error == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::warning;
+    diagnostics().say(level, "hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
 }
 
 void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_ptr<application::ChannelStream> opened, std::uint32_t number,
@@ -254,6 +261,7 @@ void HdHomeRunFrontend::stream_channel(httplib::Response& response, std::unique_
             diagnostics().debug("hdhomerun.stream_closed", "Channel {} stream closed for a {}.", number, audience);
         });
 }
+
 std::optional<DeviceIdentity> HdHomeRunFrontend::device_reached_by(const httplib::Request& request) const
 {
     const std::string host = request.get_header_value("Host");

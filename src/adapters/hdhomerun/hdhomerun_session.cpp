@@ -8,6 +8,7 @@
 
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
+#include "adapters/packetinput/packet_batch.hpp"
 #include "adapters/socket_runtime.hpp"
 #include "domain/transport_packet.hpp"
 
@@ -20,12 +21,14 @@ using application::TunerError;
 using DeviceHandle = std::unique_ptr<hdhomerun_device_t, decltype(&hdhomerun_device_destroy)>;
 using DiscoveryHandle = std::unique_ptr<hdhomerun_discover_t, decltype(&hdhomerun_discover_destroy)>;
 
-/// @brief How many bytes one read of the stream asks for: 512 packets.
-constexpr std::size_t stream_batch_bytes = domain::transport_packet_size * 512;
+/// @brief Longest source text of a device, in bytes.
+constexpr std::size_t longest_source = 64;
+/// @brief The pause between two reads of the lock state.
+constexpr std::chrono::milliseconds lock_poll{100};
 
 DeviceHandle make_device(const std::string& source)
 {
-    const bool valid = !source.empty() && source.size() < 64 && !source.contains('\0');
+    const bool valid = !source.empty() && source.size() < longest_source && !source.contains('\0');
     return DeviceHandle(valid ? hdhomerun_device_create_from_str(source.c_str(), nullptr) : nullptr, hdhomerun_device_destroy);
 }
 
@@ -100,7 +103,7 @@ std::expected<void, TunerError> HdHomeRunSession::await_lock()
         if (!reading) { return std::unexpected(reading.error()); }
         if (reading->locked) { return {}; }
         if (std::chrono::steady_clock::now() >= until) { return std::unexpected(TunerError::no_signal); }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(lock_poll);
     }
 }
 
@@ -112,6 +115,7 @@ std::expected<void, TunerError> HdHomeRunSession::start_stream()
     hdhomerun_device_stream_flush(device_->handle.get());
     return {};
 }
+
 void HdHomeRunSession::stop() noexcept
 {
     if (device_) {
@@ -131,7 +135,7 @@ std::span<const std::uint8_t> HdHomeRunSession::packets()
         return {};
     }
     std::size_t size = 0;
-    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), stream_batch_bytes, &size);
+    const auto* bytes = hdhomerun_device_stream_recv(device_->handle.get(), PacketBatch::read_bytes, &size);
     if (!bytes) { return {}; }
     if (size % domain::transport_packet_size != 0) {
         ++dropped_batches_;
@@ -157,7 +161,7 @@ std::expected<application::SignalReading, TunerError> HdHomeRunSession::signal()
     return HdHomeRunSignal().read(status.lock_supported && status.lock_str[0] != '\0', reported ? std::string_view(reported) : std::string_view{});
 }
 
-std::expected<std::size_t, TunerError> HdHomeRunSession::count(const std::string& source)
+std::expected<std::size_t, TunerError> HdHomeRunDiscovery::tuners(const std::string& source) const
 {
     const SocketRuntime runtime;
     if (!runtime.ready()) {

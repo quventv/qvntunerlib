@@ -49,6 +49,13 @@ using namespace qvn;
 // Polled: signal handlers set flags and sessions give no signal.
 constexpr std::chrono::milliseconds stop_step{200};
 constexpr std::size_t shortest_token = delivery::BearerToken::shortest_secret;
+/// @brief The exit statuses of the host: a failure of its work, a refused request and a parent that went away.
+constexpr int exit_failed = 1;
+constexpr int exit_refused = 2;
+constexpr int exit_orphaned = 3;
+/// @brief The size and the number of the rotating log files of the data folder.
+constexpr std::size_t log_file_bytes = 5 * 1024 * 1024;
+constexpr std::size_t log_files = 3;
 
 static_assert(std::atomic_bool::is_always_lock_free);
 std::atomic_bool stop_asked = false;
@@ -80,7 +87,7 @@ Logging open_logging(const host::HostOptions& options)
         } else {
             try {
                 const auto path = std::filesystem::path(options.data) / "qvntuner.log";
-                sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path.string(), 5 * 1024 * 1024, 3));
+                sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(path.string(), log_file_bytes, log_files));
             } catch (const spdlog::spdlog_ex&) {
                 data_log_failed = true;
             }
@@ -128,7 +135,7 @@ std::expected<host::DeviceChoice::Chosen, int> source_of(const session::BackendC
     const auto chosen = host::DeviceChoice().of(options, inventory);
     if (!chosen) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}", chosen.error());
-        return std::unexpected(2);
+        return std::unexpected(exit_refused);
     }
     if (!chosen->notice.empty()) { SPDLOG_LOGGER_WARN(logging.log, "{}", chosen->notice); }
     return *chosen;
@@ -145,12 +152,12 @@ std::expected<Opened, int> open_session(const host::HostOptions& options, const 
     const auto composed = built_in.add_to(catalogue, logging.failures);
     if (!composed) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}", composed.error());
-        return std::unexpected(1);
+        return std::unexpected(exit_failed);
     }
     if (!*composed) { SPDLOG_LOGGER_INFO(logging.log, "This build holds no multiplex decoder."); }
     if (!catalogue.holds(options.backend)) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}: {} (this build holds: {})", session::code_of(session::BackendRefusal::unknown), options.backend, catalogue.listing());
-        return std::unexpected(2);
+        return std::unexpected(exit_refused);
     }
     const auto source = source_of(catalogue, options, logging);
     if (!source) { return std::unexpected(source.error()); }
@@ -166,7 +173,7 @@ std::expected<Opened, int> open_session(const host::HostOptions& options, const 
     auto opened = host::SessionOpener(std::move(catalogue), built_in.satip_frontends()).open(opening, parts);
     if (!opened) {
         SPDLOG_LOGGER_ERROR(logging.log, "{}: {}", qvntuner::code_of(opened.error()), options.backend);
-        return std::unexpected(2);
+        return std::unexpected(exit_refused);
     }
     return Opened{std::move(*opened), source->unfit};
 }
@@ -262,7 +269,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     const Logging& logging, std::string token, bool tuner_unfit)
 {
     const auto held = qvntuner::SessionAccess().hold(session);
-    if (!held) { return 1; }
+    if (!held) { return exit_failed; }
     const auto& roles = *held->roles;
     const auto initial = host::InitialScanChoice().of(mode, roles.lineup.origin());
     if (initial == host::InitialScan::before_serving) { scan_first(session, lifecycle, *logging.log); }
@@ -270,7 +277,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     const std::size_t channels = session.channels().size();
     if (channels == 0 && initial == host::InitialScan::before_serving) {
         SPDLOG_LOGGER_ERROR(logging.log, "The scan found no channel: {}", tuner_unfit ? "no carrier was tried: the tuner does not receive the systems the plan asks for." : "nothing to serve.");
-        return 1;
+        return exit_failed;
     }
     SPDLOG_LOGGER_INFO(logging.log, "The line-up holds {} channels.", channels);
     host::GuideKeeper keeper(session, logging.log, {.data = options.data});
@@ -281,7 +288,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     const auto server = qvntuner::Server::start(session, server_options_of(options, std::move(token)));
     if (!server) {
         SPDLOG_LOGGER_ERROR(logging.log, "The frontends could not be served: {}.", qvntuner::code_of(server.error()));
-        return server.error() == qvntuner::Error::invalid_option ? 2 : 1;
+        return server.error() == qvntuner::Error::invalid_option ? exit_refused : exit_failed;
     }
     lifecycle.ready(application::ReadyNotice{delivery::NativeApiFrontend::version, server->port(), server->api_port()});
     serve_until_stopped(session, roles, lifecycle, initial, *logging.log);
@@ -294,7 +301,7 @@ int serve(const host::HostOptions& options, application::HostLifecycle& lifecycl
     std::string token = token_from_environment(*logging.log);
     if (mode == host::HostMode::child && token.empty()) {
         SPDLOG_LOGGER_ERROR(logging.log, "Child mode requires QVNTUNER_TOKEN.");
-        return 2;
+        return exit_refused;
     }
     auto opened = open_session(options, logging);
     if (!opened) { return opened.error(); }
@@ -302,6 +309,7 @@ int serve(const host::HostOptions& options, application::HostLifecycle& lifecycl
 }
 
 } // namespace
+
 int main(int argc, char* argv[]) try
 {
     const std::vector<std::string_view> arguments(argv + (argc > 0 ? 1 : 0), argv + argc);
@@ -317,7 +325,7 @@ int main(int argc, char* argv[]) try
         const auto quiet = std::make_shared<spdlog::logger>("runtime-probe", std::make_shared<spdlog::sinks::null_sink_mt>());
         if (const auto runtime = host::BuiltInBackends(quiet).verify_runtime(QVN_SOURCE_COMMIT); !runtime) {
             std::cerr << runtime.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         std::cout << "runtime ready\n";
         return 0;
@@ -325,14 +333,14 @@ int main(int argc, char* argv[]) try
     const auto command = host::ServiceCommandReader().read(arguments);
     if (!command) {
         std::cerr << command.error() << '\n';
-        return 2;
+        return exit_refused;
     }
     const host::PlatformService platform_service;
     if (command->action == host::ServiceAction::remove) {
         const auto removed = platform_service.remove(command->scope);
         if (!removed) {
             std::cerr << removed.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         return 0;
     }
@@ -342,52 +350,52 @@ int main(int argc, char* argv[]) try
         const auto configured = host::HostOptionsReader().read_with_file(config_arguments);
         if (!configured || configured->parent != 0) {
             std::cerr << (configured ? "service configuration must not name a child parent" : configured.error()) << '\n';
-            return 2;
+            return exit_refused;
         }
         if (!command->data.empty() && std::filesystem::path(configured->data).lexically_normal() != command->data.lexically_normal()) {
             std::cerr << "--data must match data= in the service configuration\n";
-            return 2;
+            return exit_refused;
         }
 #if defined(__linux__)
         if (command->scope == host::ServiceScope::system && std::filesystem::path(configured->data).lexically_normal() != "/var/lib/qvntuner") {
             std::cerr << "systemd system service requires data=/var/lib/qvntuner; use --user for other folders\n";
-            return 2;
+            return exit_refused;
         }
 #endif
         const auto executable = platform_service.executable_path();
         if (!executable) {
             std::cerr << executable.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         const auto definition = host::ServiceDefinition::make(*executable, command->configuration);
         if (!definition) {
             std::cerr << definition.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         const auto installed = platform_service.install(*definition, command->scope);
         if (!installed) {
             std::cerr << installed.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         return 0;
     }
     const auto options = host::HostOptionsReader().read_with_file(command->host_arguments);
     if (!options) {
         std::cerr << options.error() << '\n' << host::HostOptionsReader::usage;
-        return 2;
+        return exit_refused;
     }
     host::install_stop_handlers(stop_asked);
     if (command->action == host::ServiceAction::run) {
         if (options->parent != 0) {
             std::cerr << "--service and --child are mutually exclusive\n";
-            return 2;
+            return exit_refused;
         }
         const auto outcome = platform_service.run(stop_asked, [&options](application::HostLifecycle& lifecycle) {
             return serve(*options, lifecycle, host::HostMode::service);
         });
         if (!outcome) {
             std::cerr << outcome.error() << '\n';
-            return 2;
+            return exit_refused;
         }
         return *outcome;
     }
@@ -398,14 +406,14 @@ int main(int argc, char* argv[]) try
     auto child = host::ChildLifecycle::watch(options->parent, stop_asked, std::cout);
     if (!child) {
         std::cerr << child.error() << '\n';
-        return 3;
+        return exit_orphaned;
     }
     // A stuck driver must not leave an orphan process.
-    const host::StopDeadline watchdog([&child] { return (**child).parent_gone(); }, [] { std::_Exit(3); });
+    const host::StopDeadline watchdog([&child] { return (**child).parent_gone(); }, [] { std::_Exit(exit_orphaned); });
     const int outcome = serve(*options, **child, host::HostMode::child);
-    return (**child).parent_gone() ? 3 : outcome;
+    return (**child).parent_gone() ? exit_orphaned : outcome;
 } catch (...) {
     try { std::cerr << "The tuner host failed: " << qvn::application::HandledException().text() << '\n'; }
     catch (...) { std::cerr << "The tuner host failed.\n"; }
-    return 1;
+    return exit_failed;
 }

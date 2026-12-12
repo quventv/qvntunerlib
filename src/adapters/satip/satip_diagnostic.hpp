@@ -3,13 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <string_view>
-#include <exception>
-#include <stdexcept>
 #include <cstdint>
 #include <cstddef>
 #include <mutex>
 
 #include "adapters/satip/satip_c.h"
+#include "adapters/boundary_guard.hpp"
 #include "adapters/bounded_diagnostic.hpp"
 
 namespace qvn::adapters {
@@ -38,10 +37,8 @@ public:
     std::int32_t call(Function&& function) noexcept
     {
         clear();
-        try { return function(); }
-        catch (const std::invalid_argument& error) { return fail(QVN_SI_INVALID_REQUEST, error.what()); }
-        catch (const std::exception& error) { return fail(QVN_SI_FAILED, error.what()); }
-        catch (...) { return fail(QVN_SI_FAILED, "bridge.unknown_failure"); }
+        return guarded(BoundaryStatuses<std::int32_t>{QVN_SI_INVALID_REQUEST, QVN_SI_FAILED}, function,
+            [this](std::int32_t status, std::string_view text) noexcept { return fail(status, text); });
     }
 
     /// @brief Copies at most the bounded diagnostic into caller-owned memory.
@@ -54,7 +51,7 @@ public:
     }
 
 private:
-    BoundedDiagnostic<256> diagnostic_;
+    BoundedDiagnostic<bridge_diagnostic_bytes> diagnostic_;
 };
 
 } // namespace qvn::adapters

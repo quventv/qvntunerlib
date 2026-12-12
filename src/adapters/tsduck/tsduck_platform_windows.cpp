@@ -73,9 +73,9 @@ private:
     std::optional<application::SignalMeasure> quality_of(const State& state) const
     {
         if constexpr (QualityState<State>) {
-            if (state.signal_quality && state.signal_quality->unit == ts::SignalState::Unit::PERCENT &&
-                state.signal_quality->value >= 0 && state.signal_quality->value <= 100) {
-                return application::SignalMeasure{state.signal_quality->value, application::SignalUnit::percent};
+            if (state.signal_quality && state.signal_quality->unit == ts::SignalState::Unit::PERCENT) {
+                const application::SignalMeasure measure{state.signal_quality->value, application::SignalUnit::percent};
+                if (measure.in_range()) { return measure; }
             }
         }
         return std::nullopt;

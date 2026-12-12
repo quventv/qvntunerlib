@@ -16,7 +16,7 @@ public:
 
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override
     {
-        const auto count = HdHomeRunSession::count(source_);
+        const auto count = HdHomeRunDiscovery().tuners(source_);
         if (!count) { return std::unexpected(count.error()); }
         std::vector<application::TunerDevice> devices;
         for (std::size_t index = 0; index < *count; ++index) {
@@ -43,7 +43,9 @@ private:
 std::size_t tuner_count(const application::BackendRequest& request, std::chrono::milliseconds pause)
 {
     for (unsigned attempt = 1; attempt <= HdHomeRunBackend::count_attempts; ++attempt) {
-        if (const auto count = HdHomeRunSession::count(request.source); count && *count > 0) { return *count; }
+        const auto count = HdHomeRunDiscovery().tuners(request.source);
+        if (count && *count > 0) { return *count; }
+        if (!count) { request.diagnostics->debug("hdhomerun.tuners", "An ask of the tuner count failed: {}.", application::code_of(count.error())); }
         if (attempt < HdHomeRunBackend::count_attempts) { std::this_thread::sleep_for(pause); }
     }
     request.diagnostics->warning("hdhomerun.tuners", "The device did not say how many tuners it has; one is used.");

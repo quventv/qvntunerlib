@@ -15,14 +15,6 @@ public:
     /// @param lineup The line-up read; it outlives this object.
     explicit ChannelLookup(const application::LineupSource& lineup) noexcept : lineup_(lineup) {}
 
-    /// @brief Gets the identity of a numbered service.
-    /// @param listed The service.
-    /// @return Its network, stream and service.
-    [[nodiscard]] static domain::ServiceIdentity identity_of(const application::NumberedService& listed) noexcept
-    {
-        return {listed.service.original_network, listed.service.transport_stream, listed.service.service};
-    }
-
     /// @brief Finds a service by its number.
     /// @param number The number.
     /// @return The service, or nothing when the line-up holds none with that number.
@@ -41,7 +33,7 @@ public:
     {
         std::optional<application::NumberedService> found;
         for (auto& listed : lineup_.services()) {
-            if (identity_of(listed) == identity && (!found || listed.number < found->number)) { found = std::move(listed); }
+            if (listed.service.identity() == identity && (!found || listed.number < found->number)) { found = std::move(listed); }
         }
         return found;
     }

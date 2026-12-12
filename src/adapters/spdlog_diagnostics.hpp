@@ -30,6 +30,10 @@ public:
     /// @brief The site a line is written under once the set is full.
     static constexpr std::string_view overflow_site = "diagnostics.overflow";
 
+    /// @brief The line and the function the logger is told, since a site names no source line.
+    static constexpr int source_line = 1;
+    static constexpr const char* source_function = "Diagnostics";
+
     /// @brief Makes the port of a logger.
     /// @param logger Takes the lines.
     /// @param failures Counts the lines the logger refused.
@@ -50,7 +54,7 @@ public:
     void record(application::DiagnosticLevel level, std::string_view site, std::string_view message) noexcept
     {
         try {
-            const spdlog::source_loc source(kept(site), 1, "Diagnostics");
+            const spdlog::source_loc source(kept(site), source_line, source_function);
             logger_->log(source, level_of(level), "{}: {}", site, message);
         } catch (...) {
             failures_->record();

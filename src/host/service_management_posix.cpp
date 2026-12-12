@@ -40,6 +40,11 @@ namespace {
 
 constexpr std::string_view service_name = "qvntuner.service";
 constexpr std::string_view marker = "# qvntuner managed service";
+/// @brief The longest the service manager may take to answer, and the pause between two looks at it.
+constexpr std::chrono::seconds manager_wait{20};
+constexpr std::chrono::milliseconds manager_poll{100};
+/// @brief The permissions of a unit file, readable by every user.
+constexpr mode_t unit_mode = 0644;
 
 [[nodiscard]] std::expected<std::filesystem::path, std::string> unit_path(ServiceScope scope)
 {
@@ -109,7 +114,7 @@ constexpr std::string_view marker = "# qvntuner managed service";
     if (spawned != 0) {
         return std::unexpected("systemctl could not start: " + std::string(std::strerror(spawned)));
     }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    const auto deadline = std::chrono::steady_clock::now() + manager_wait;
     int status{};
     while (true) {
         const pid_t waited = waitpid(process, &status, WNOHANG);
@@ -127,7 +132,7 @@ constexpr std::string_view marker = "# qvntuner managed service";
             while (waitpid(process, &status, 0) < 0 && errno == EINTR) {}
             return std::unexpected("systemctl timed out");
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(manager_poll);
     }
 }
 
@@ -188,7 +193,7 @@ private:
 /// @return Nothing, or the refusal; a file that could not be written completely is removed.
 [[nodiscard]] std::expected<void, std::string> write_unit(const std::filesystem::path& path, const std::string& unit)
 {
-    const int file = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+    const int file = open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, unit_mode);
     if (file < 0) { return std::unexpected("systemd unit creation refused: " + std::string(std::strerror(errno))); }
     const bool complete = write_all(file, unit) && fsync(file) == 0;
     const bool closed = close(file) == 0;

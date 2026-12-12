@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
-#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "adapters/native_bridge_wire.h"
@@ -10,30 +12,36 @@
 
 namespace qvn::adapters {
 
+/// @brief The pipe field of a carrier that selects no DVB-T2 pipe.
+inline constexpr std::int32_t no_pipe = -1;
+/// @brief The generation field of a carrier of the second generation, and of the first.
+inline constexpr std::int32_t second_generation = 1;
+inline constexpr std::int32_t first_generation = 0;
+
 /// @brief Writes every multiplex leaf to the fixed-width carrier boundary.
 class CarrierWireWriter final : public domain::MultiplexVisitor<qvn_native_carrier> {
 public:
     qvn_native_carrier visit(const domain::TerrestrialMultiplex& mux) override
     {
         return {mux.frequency().hertz(), mux.bandwidth_hertz(), 0, QVN_NATIVE_TERRESTRIAL,
-            mux.plp() ? static_cast<int32_t>(mux.plp()->value()) : -1, 0,
-            mux.generation() == domain::TerrestrialGeneration::second ? 1 : 0};
+            mux.plp() ? static_cast<int32_t>(mux.plp()->value()) : no_pipe, 0,
+            mux.generation() == domain::TerrestrialGeneration::second ? second_generation : first_generation};
     }
 
     qvn_native_carrier visit(const domain::CableMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_CABLE, -1, 0, 0};
+        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_CABLE, no_pipe, 0, first_generation};
     }
 
     qvn_native_carrier visit(const domain::SatelliteMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, -1,
-            wire_of(mux.polarisation()), mux.generation() == domain::SatelliteGeneration::second ? 1 : 0};
+        return {mux.frequency().hertz(), 0, mux.symbol_rate(), QVN_NATIVE_SATELLITE, no_pipe,
+            wire_of(mux.polarisation()), mux.generation() == domain::SatelliteGeneration::second ? second_generation : first_generation};
     }
 
     qvn_native_carrier visit(const domain::AtscMultiplex& mux) override
     {
-        return {mux.frequency().hertz(), 0, 0, QVN_NATIVE_ATSC, -1, 0, 0};
+        return {mux.frequency().hertz(), 0, 0, QVN_NATIVE_ATSC, no_pipe, 0, first_generation};
     }
 
 private:
@@ -50,73 +58,99 @@ private:
     }
 };
 
+/// @brief Names the field that cannot describe the delivery system of a carrier.
+enum class CarrierRefusal { frequency, delivery, pipe, terrestrial, symbol_rate, cable, satellite, atsc, polarisation };
+
+/// @brief Gets the diagnostic text of a refusal, one the bridge diagnostics know.
+/// @param refusal The refusal.
+/// @return The text.
+[[nodiscard]] constexpr std::string_view code_of(CarrierRefusal refusal) noexcept
+{
+    switch (refusal) {
+    case CarrierRefusal::frequency: return "frequency";
+    case CarrierRefusal::delivery: return "delivery";
+    case CarrierRefusal::pipe: return "pipe";
+    case CarrierRefusal::terrestrial: return "terrestrial parameters";
+    case CarrierRefusal::symbol_rate: return "symbol rate";
+    case CarrierRefusal::cable: return "cable parameters";
+    case CarrierRefusal::satellite: return "satellite parameters";
+    case CarrierRefusal::atsc: return "ATSC parameters";
+    case CarrierRefusal::polarisation: return "polarisation";
+    }
+    std::unreachable();
+}
+
+/// @brief A carrier read from the boundary, or why it could not be.
+using CarrierRead = std::expected<std::shared_ptr<const domain::Multiplex>, CarrierRefusal>;
+
 /// @brief Restores a carrier from fixed-width boundary fields, one step for each delivery system.
-/// @exception std::invalid_argument A field cannot describe its delivery system.
 class CarrierWireReader final {
 public:
     /// @brief Reads a carrier.
     /// @param value The fields.
-    /// @return The carrier.
-    [[nodiscard]] std::shared_ptr<const domain::Multiplex> read(const qvn_native_carrier& value) const
+    /// @return The carrier, or the field that cannot describe its delivery system.
+    [[nodiscard]] CarrierRead read(const qvn_native_carrier& value) const
     {
         const auto frequency = domain::Frequency::from_hertz(value.hz);
-        if (!frequency) { throw std::invalid_argument("frequency"); }
+        if (!frequency) { return std::unexpected(CarrierRefusal::frequency); }
         switch (static_cast<qvn_native_delivery>(value.delivery)) {
         case QVN_NATIVE_TERRESTRIAL: return terrestrial(*frequency, value);
         case QVN_NATIVE_CABLE: return cable(*frequency, value);
         case QVN_NATIVE_SATELLITE: return satellite(*frequency, value);
         case QVN_NATIVE_ATSC: return atsc(*frequency, value);
         }
-        throw std::invalid_argument("delivery");
+        return std::unexpected(CarrierRefusal::delivery);
     }
 
 private:
-    [[nodiscard]] static bool is_flag(int32_t field) noexcept { return field == 0 || field == 1; }
+    [[nodiscard]] static bool is_flag(int32_t field) noexcept { return field == first_generation || field == second_generation; }
 
-    [[nodiscard]] std::shared_ptr<const domain::Multiplex> terrestrial(domain::Frequency frequency, const qvn_native_carrier& value) const
+    [[nodiscard]] CarrierRead terrestrial(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
         std::optional<domain::Plp> pipe;
-        if (value.plp != -1) {
+        if (value.plp != no_pipe) {
             const auto selected = domain::Plp::from(value.plp);
-            if (!selected) { throw std::invalid_argument("pipe"); }
+            if (!selected) { return std::unexpected(CarrierRefusal::pipe); }
             pipe = *selected;
         }
         if (value.bandwidth == 0 || value.symbol_rate != 0 || value.polarisation != 0 || !is_flag(value.second_generation) ||
-            (pipe && value.second_generation != 1)) {
-            throw std::invalid_argument("terrestrial parameters");
+            (pipe && value.second_generation != second_generation)) {
+            return std::unexpected(CarrierRefusal::terrestrial);
         }
         return std::make_shared<domain::TerrestrialMultiplex>(frequency, value.bandwidth, pipe,
-            value.second_generation == 1 ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first);
+            value.second_generation == second_generation ? domain::TerrestrialGeneration::second : domain::TerrestrialGeneration::first);
     }
 
-    [[nodiscard]] std::shared_ptr<const domain::Multiplex> cable(domain::Frequency frequency, const qvn_native_carrier& value) const
+    [[nodiscard]] CarrierRead cable(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
-        if (value.symbol_rate == 0) { throw std::invalid_argument("symbol rate"); }
-        if (value.bandwidth != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
-            throw std::invalid_argument("cable parameters");
+        if (value.symbol_rate == 0) { return std::unexpected(CarrierRefusal::symbol_rate); }
+        if (value.bandwidth != 0 || value.plp != no_pipe || value.polarisation != 0 || value.second_generation != first_generation) {
+            return std::unexpected(CarrierRefusal::cable);
         }
         return std::make_shared<domain::CableMultiplex>(frequency, value.symbol_rate);
     }
 
-    [[nodiscard]] std::shared_ptr<const domain::Multiplex> satellite(domain::Frequency frequency, const qvn_native_carrier& value) const
+    [[nodiscard]] CarrierRead satellite(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
-        if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != -1 || !is_flag(value.second_generation)) {
-            throw std::invalid_argument("satellite parameters");
+        if (value.symbol_rate == 0 || value.bandwidth != 0 || value.plp != no_pipe || !is_flag(value.second_generation)) {
+            return std::unexpected(CarrierRefusal::satellite);
         }
-        return std::make_shared<domain::SatelliteMultiplex>(frequency, polarisation_of(value.polarisation), value.symbol_rate,
-            value.second_generation == 1 ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
+        const auto polarisation = polarisation_of(value.polarisation);
+        if (!polarisation) { return std::unexpected(polarisation.error()); }
+        return std::make_shared<domain::SatelliteMultiplex>(frequency, *polarisation, value.symbol_rate,
+            value.second_generation == second_generation ? domain::SatelliteGeneration::second : domain::SatelliteGeneration::first);
     }
 
-    [[nodiscard]] std::shared_ptr<const domain::Multiplex> atsc(domain::Frequency frequency, const qvn_native_carrier& value) const
+    [[nodiscard]] CarrierRead atsc(domain::Frequency frequency, const qvn_native_carrier& value) const
     {
-        if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != -1 || value.polarisation != 0 || value.second_generation != 0) {
-            throw std::invalid_argument("ATSC parameters");
+        if (value.bandwidth != 0 || value.symbol_rate != 0 || value.plp != no_pipe || value.polarisation != 0 || value.second_generation != first_generation) {
+            return std::unexpected(CarrierRefusal::atsc);
         }
         return std::make_shared<domain::AtscMultiplex>(frequency);
     }
 
     /// @brief Reads the polarisation field, the one place a value the boundary does not name is refused.
-    [[nodiscard]] static domain::Polarisation polarisation_of(int32_t field)
+    [[nodiscard]] static std::expected<domain::Polarisation, CarrierRefusal> polarisation_of(int32_t field)
     {
         switch (static_cast<qvn_native_polarisation>(field)) {
         case QVN_NATIVE_HORIZONTAL: return domain::Polarisation::horizontal;
@@ -124,15 +158,14 @@ private:
         case QVN_NATIVE_LEFT: return domain::Polarisation::left;
         case QVN_NATIVE_RIGHT: return domain::Polarisation::right;
         }
-        throw std::invalid_argument("polarisation");
+        return std::unexpected(CarrierRefusal::polarisation);
     }
 };
 
 /// @brief Restores a carrier from fixed-width boundary fields.
 /// @param value The fields.
-/// @return The carrier.
-/// @exception std::invalid_argument A field cannot describe its delivery system.
-[[nodiscard]] inline std::shared_ptr<const domain::Multiplex> carrier_from_wire(const qvn_native_carrier& value)
+/// @return The carrier, or the field that cannot describe its delivery system.
+[[nodiscard]] inline CarrierRead carrier_from_wire(const qvn_native_carrier& value)
 {
     return CarrierWireReader().read(value);
 }

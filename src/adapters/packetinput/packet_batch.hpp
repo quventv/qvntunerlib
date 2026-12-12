@@ -13,6 +13,10 @@ class PacketBatch final {
 public:
     /// @brief The size in bytes of an MPEG transport packet.
     static constexpr std::size_t packet_size = domain::transport_packet_size;
+    /// @brief The packets one read of a transport source asks for.
+    static constexpr std::size_t read_packets = 512;
+    /// @brief The bytes one read of a transport source asks for.
+    static constexpr std::size_t read_bytes = packet_size * read_packets;
 
     /// @brief Determines whether a batch contains whole, aligned transport packets.
     /// @param bytes The bytes received.

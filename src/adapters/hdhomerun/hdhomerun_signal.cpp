@@ -21,10 +21,11 @@ std::optional<application::SignalMeasure> percent(std::string_view status, std::
             const auto digits = field.substr(key.size());
             unsigned value{};
             const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-            if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || value > 100) {
+            const application::SignalMeasure measure{value, application::SignalUnit::percent};
+            if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || !measure.in_range()) {
                 return std::nullopt;
             }
-            reading = application::SignalMeasure{value, application::SignalUnit::percent};
+            reading = measure;
         }
         if (end == status.npos) { break; }
         status.remove_prefix(end);
