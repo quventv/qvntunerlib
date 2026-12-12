@@ -6,26 +6,16 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "manual_steady_clock.hpp"
 #include "session/scan_pause.hpp"
 
 using namespace std::chrono_literals;
 using qvn::session::ScanPause;
+using qvn::testing::eventually;
 using qvn::testing::ManualSteadyClock;
 
 namespace {
-
-/// @brief Waits until a condition holds, for at most two seconds of real time.
-template <typename Condition>
-bool within_two_seconds(Condition condition)
-{
-    const auto limit = std::chrono::steady_clock::now() + 2s;
-    while (!condition()) {
-        if (std::chrono::steady_clock::now() > limit) { return false; }
-        std::this_thread::sleep_for(1ms);
-    }
-    return true;
-}
 
 /// @brief Waits until a pause holds a given number of waits that have read their start, for at most five seconds.
 void await_waiting(const ScanPause& pause, std::size_t count)
@@ -72,7 +62,7 @@ TEST_CASE("A wait ends when the clock has moved the whole length, and not before
     CHECK_FALSE(waiter.ended());
 
     clock.advance(1ms);
-    CHECK(within_two_seconds([&] { return waiter.ended(); }));
+    CHECK(eventually([&] { return waiter.ended(); }));
     CHECK(pause.waiting() == 0);
 }
 
@@ -86,7 +76,7 @@ TEST_CASE("A wake ends the wait at once, however far the clock is from its end",
 
     pause.wake();
 
-    CHECK(within_two_seconds([&] { return waiter.ended(); }));
+    CHECK(eventually([&] { return waiter.ended(); }));
 }
 
 TEST_CASE("A wake that came before the wait began does not end it", "[session][pause]")
@@ -99,7 +89,7 @@ TEST_CASE("A wake that came before the wait began does not end it", "[session][p
     REQUIRE(clock.until_paused(1));
     CHECK_FALSE(waiter.ended());
     clock.advance(4s);
-    CHECK(within_two_seconds([&] { return waiter.ended(); }));
+    CHECK(eventually([&] { return waiter.ended(); }));
 }
 
 TEST_CASE("A pause that was closed ends the waits under way and the waits to come at once", "[session][pause]")
@@ -116,8 +106,8 @@ TEST_CASE("A pause that was closed ends the waits under way and the waits to com
         to_come_ended = true;
     });
 
-    CHECK(within_two_seconds([&] { return under_way.ended(); }));
-    CHECK(within_two_seconds([&] { return to_come_ended.load(); }));
+    CHECK(eventually([&] { return under_way.ended(); }));
+    CHECK(eventually([&] { return to_come_ended.load(); }));
     CHECK(pause.waiting() == 0);
 }
 
@@ -131,7 +121,7 @@ TEST_CASE("One wake ends every wait under way", "[session][pause]")
 
     pause.wake();
 
-    CHECK(within_two_seconds([&] { return first.ended() && second.ended() && third.ended(); }));
+    CHECK(eventually([&] { return first.ended() && second.ended() && third.ended(); }));
 }
 
 TEST_CASE("A pause of zero length ends at once and a pause called as a function waits as wait does", "[session][pause]")
@@ -151,6 +141,6 @@ TEST_CASE("A pause of zero length ends at once and a pause called as a function 
 
     four.wake();
 
-    CHECK(within_two_seconds([&] { return ended.load(); }));
+    CHECK(eventually([&] { return ended.load(); }));
     CHECK(four.waiting() == 0);
 }

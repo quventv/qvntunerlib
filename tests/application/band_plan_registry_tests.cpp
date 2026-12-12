@@ -386,7 +386,8 @@ TEST_CASE("A table the host reads is described as the compiled one is, once, and
     REQUIRE(first.size() == 2);
     CHECK(first[0].name == "local");
     CHECK(first[0].groups == 2);
-    CHECK(first[0].candidates == 2);
+    // Two channels, each tried as T and T2.
+    CHECK(first[0].candidates == 4);
     CHECK(first[0].description.countries == std::vector<std::string>{"CH", "IT"});
     CHECK(first[1].deliveries == std::vector{application::MultiplexDelivery::atsc});
     CHECK(second.size() == first.size());

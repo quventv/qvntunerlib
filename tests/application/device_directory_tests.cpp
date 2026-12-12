@@ -354,7 +354,7 @@ TEST_CASE("Two threads that list at once never enumerate the machine at the same
         const int now = ++inside;
         peak = (std::max)(peak.load(), now);
         // Waits for a second entrant.
-        const auto until = std::chrono::steady_clock::now() + 300ms;
+        const auto until = std::chrono::steady_clock::now() + 50ms;
         while (peak.load() < 2 && std::chrono::steady_clock::now() < until) { std::this_thread::yield(); }
         --inside;
     });

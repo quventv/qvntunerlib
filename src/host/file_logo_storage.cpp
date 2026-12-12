@@ -60,9 +60,10 @@ std::expected<std::vector<application::LogoEntry>, LogoError> FileLogoStorage::l
         std::error_code inspected;
         if (!at->is_regular_file(inspected) || inspected) { continue; }
         const auto found = logo_of(at->path().filename().string());
+        std::error_code timed;
         const auto size = at->file_size(inspected);
-        const auto written = at->last_write_time(inspected);
-        if (!found || inspected) { continue; }
+        const auto written = at->last_write_time(timed);
+        if (!found || inspected || timed) { continue; }
         const application::LogoEntry entry{found->first, found->second, static_cast<std::size_t>(size)};
         const auto held = newest.find(found->first);
         if (held == newest.end()) {

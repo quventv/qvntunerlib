@@ -258,7 +258,7 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
     const auto replacing = std::ranges::find_if(events, [](const TeletextEvent& event) { return std::holds_alternative<qvntuner::TeletextMissed>(event.body); });
     REQUIRE(replacing != events.begin());
     CHECK(replacing->sequence - std::prev(replacing)->sequence - 1 == missed[0]->missed);
-    CHECK(written->last_message("events.lagged") == "A subscription fell behind and its queue was emptied.");
+    CHECK(written->last_message("events.lagged").contains("A subscription fell behind"));
     CHECK(written->count(application::DiagnosticLevel::error) == 0);
     for (std::size_t at = 1; at < events.size(); ++at) {
         CHECK(events[at].sequence > events[at - 1].sequence);

@@ -58,7 +58,8 @@ using ProbeQueue = EventQueue<Probe, ProbePolicy>;
 Probe progress(int subject, int value) { return Probe{0, Probe::Kind::progress, subject, value, 0}; }
 Probe fact(int value) { return Probe{0, Probe::Kind::fact, 0, value, 0}; }
 
-std::vector<Probe> drain(ProbeQueue& queue)
+template <class Queue>
+std::vector<Probe> drain(Queue& queue)
 {
     std::vector<Probe> taken;
     while (auto event = queue.take()) { taken.push_back(*event); }
@@ -633,6 +634,107 @@ TEST_CASE("An overflow whose marker cannot be made leaves the queue as it was an
     CHECK(taken[0].lost == 4);
     // The failed offer took no number.
     CHECK(taken[0].sequence == 5);
+}
+
+TEST_CASE("An overflow whose marker cannot be made keeps the progress and the facts in their order, and a later replacement still finds them", "[events][queue]")
+{
+    EventQueue<Probe, FailingMissedPolicy> queue(3);
+    CHECK_FALSE(queue.offer(progress(1, 1)));
+    CHECK_FALSE(queue.offer(fact(10)));
+    CHECK_FALSE(queue.offer(progress(2, 1)));
+    FailingMissedPolicy::fail = true;
+    CHECK_THROWS_AS(queue.offer(progress(3, 1)), std::bad_alloc);
+    FailingMissedPolicy::fail = false;
+    REQUIRE(queue.size() == 3);
+
+    CHECK_FALSE(queue.offer(progress(1, 2)));
+    const auto taken = drain(queue);
+    REQUIRE(taken.size() == 3);
+    CHECK(taken[0].kind == Probe::Kind::fact);
+    CHECK(taken[0].sequence == 2);
+    CHECK(taken[1].subject == 2);
+    CHECK(taken[1].sequence == 3);
+    CHECK(taken[2].subject == 1);
+    CHECK(taken[2].value == 2);
+    // The failed offer took no number.
+    CHECK(taken[2].sequence == 4);
+}
+
+namespace {
+
+// Subject zero replaces every pending progress.
+struct SweepPolicy : ProbePolicy {
+    [[nodiscard]] static bool replaces(const Probe& older, const Probe& newer) noexcept
+    {
+        return older.kind == Probe::Kind::progress && newer.kind == Probe::Kind::progress && (newer.subject == 0 || older.subject == newer.subject);
+    }
+};
+
+static_assert(EventPolicy<SweepPolicy, Probe>);
+
+} // namespace
+
+TEST_CASE("An event that replaces several pending events at other places removes each, and the others keep their order and numbers", "[events][queue]")
+{
+    SECTION("The replaced events are spread among the facts")
+    {
+        EventQueue<Probe, SweepPolicy> queue(8);
+        CHECK_FALSE(queue.offer(progress(1, 1)));
+        CHECK_FALSE(queue.offer(fact(10)));
+        CHECK_FALSE(queue.offer(progress(2, 1)));
+        CHECK_FALSE(queue.offer(fact(11)));
+        CHECK_FALSE(queue.offer(progress(3, 1)));
+        CHECK_FALSE(queue.offer(fact(12)));
+        CHECK_FALSE(queue.offer(progress(0, 9)));
+        const auto taken = drain(queue);
+        REQUIRE(taken.size() == 4);
+        CHECK(taken[0].value == 10);
+        CHECK(taken[0].sequence == 2);
+        CHECK(taken[1].value == 11);
+        CHECK(taken[1].sequence == 4);
+        CHECK(taken[2].value == 12);
+        CHECK(taken[2].sequence == 6);
+        CHECK(taken[3].value == 9);
+        CHECK(taken[3].sequence == 7);
+    }
+    SECTION("The replaced events are the first, the second and the last of a full queue, which does not overflow")
+    {
+        EventQueue<Probe, SweepPolicy> queue(4);
+        CHECK_FALSE(queue.offer(progress(1, 1)));
+        CHECK_FALSE(queue.offer(progress(2, 1)));
+        CHECK_FALSE(queue.offer(fact(10)));
+        CHECK_FALSE(queue.offer(progress(3, 1)));
+        REQUIRE(queue.size() == 4);
+        CHECK_FALSE(queue.offer(progress(0, 9)));
+        const auto taken = drain(queue);
+        REQUIRE(taken.size() == 2);
+        CHECK(taken[0].value == 10);
+        CHECK(taken[0].sequence == 3);
+        CHECK(taken[1].value == 9);
+        CHECK(taken[1].sequence == 5);
+    }
+    SECTION("Every pending event is replaced")
+    {
+        EventQueue<Probe, SweepPolicy> queue(2);
+        CHECK_FALSE(queue.offer(progress(1, 1)));
+        CHECK_FALSE(queue.offer(progress(2, 1)));
+        CHECK_FALSE(queue.offer(progress(0, 9)));
+        const auto taken = drain(queue);
+        REQUIRE(taken.size() == 1);
+        CHECK(taken[0].value == 9);
+        CHECK(taken[0].sequence == 3);
+    }
+    SECTION("A newer progress of another subject replaces none of them")
+    {
+        EventQueue<Probe, SweepPolicy> queue(8);
+        CHECK_FALSE(queue.offer(progress(1, 1)));
+        CHECK_FALSE(queue.offer(progress(0, 5)));
+        CHECK_FALSE(queue.offer(progress(2, 1)));
+        const auto taken = drain(queue);
+        REQUIRE(taken.size() == 2);
+        CHECK(taken[0].value == 5);
+        CHECK(taken[1].subject == 2);
+    }
 }
 
 TEST_CASE("A subscription that falls behind again and again is told once a minute with its count, the first at once", "[events][dispatcher][logging]")

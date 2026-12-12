@@ -126,8 +126,9 @@ TEST_CASE("A probe that does not let go leaves the taker refused, and the tuner 
     const auto refused = sharing.lease<ViewerClaim>(mux(546'000'000));
     REQUIRE_FALSE(refused.has_value());
     CHECK(refusal_of(refused) == LeaseError::tuner_busy);
-    CHECK(probe->revoked());
-    CHECK(sharing.release_probe(*probe));
+    // The taker gave up, so the probe keeps its tuner.
+    CHECK_FALSE(probe->revoked());
+    CHECK_FALSE(sharing.release_probe(*probe));
     const auto after = sharing.lease<ViewerClaim>(mux(546'000'000));
     CHECK(after.has_value());
 }

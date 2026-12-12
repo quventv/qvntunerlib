@@ -56,8 +56,8 @@ TEST_CASE("The estimate follows the wait for a lock and rounds up to the second"
 {
     const auto parsed = application::BandPlanRegistry::parse("lab terrestrial 474000000/8000000*1");
     REQUIRE(parsed.has_value());
-    // One candidate: the estimate is the wait rounded up.
-    const std::pair<std::chrono::milliseconds, int> waits[] = {{1ms, 1}, {999ms, 1}, {1000ms, 1}, {1001ms, 2}, {2000ms, 2}, {2001ms, 3}};
+    // One channel, two candidates: twice the wait, rounded up.
+    const std::pair<std::chrono::milliseconds, int> waits[] = {{1ms, 1}, {500ms, 1}, {501ms, 2}, {1000ms, 2}, {1001ms, 3}};
     for (const auto& [wait, seconds] : waits) {
         INFO(wait.count());
         delivery::PlanRoutes routes(*parsed, wait, std::make_shared<application::SilentDiagnostics>());

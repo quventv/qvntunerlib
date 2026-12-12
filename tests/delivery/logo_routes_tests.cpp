@@ -617,7 +617,9 @@ TEST_CASE("Every refusal of the shared logo cases is answered with its status an
                 CHECK(answer.find("HTTP/1.1 " + std::to_string(status)) != std::string::npos);
                 CHECK(answer.find(body) != std::string::npos);
             } else {
-                const auto reply = client.Put(logo_path, Served::authorized(), bytes_of(refused.value("bytes", std::string())), "image/png");
+                // A full archive refuses a good image.
+                const auto sent = refused.contains("storeSize") ? png() : bytes_of(refused.value("bytes", std::string()));
+                const auto reply = client.Put(logo_path, Served::authorized(), sent, "image/png");
                 REQUIRE(reply);
                 CHECK(reply->status == status);
                 CHECK(reply->body == body);

@@ -553,7 +553,7 @@ TEST_CASE("A channel is opened by its identity, also after a scan renumbered the
     qvn_stream_destroy(stream);
 
     REQUIRE(qvn_session_start_scan(session.get(), "one") == QVN_STATUS_OK);
-    REQUIRE(within_two_seconds([&] {
+    REQUIRE(qvn::testing::eventually([&] {
         qvn_scan_report* report = nullptr;
         qvn_scan_status status{};
         status.struct_size = sizeof status;
