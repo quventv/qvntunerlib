@@ -520,7 +520,7 @@ TEST_CASE("The USB identity is the model and the serial number, else the bus and
         std::string_view usb;
         std::string_view identity;
     };
-    const std::array<Described, 10> cases{{
+    const std::array<Described, 15> cases{{
         {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":null})", "usb:2-1.3"},
         {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1B2"})", "usb:2040:8268:A1B2"},
         {R"({"vendor":"2040","product":"8268","bus":1,"port_path":null,"serial":null})", ""},
@@ -530,7 +530,14 @@ TEST_CASE("The USB identity is the model and the serial number, else the bus and
         {R"({"vendor":"2040","product":"8268","bus":3,"port_path":[1,2,3,4,5,6,7],"serial":null})", "usb:3-1.2.3.4.5.6.7"},
         {R"({"vendor":"0fe9","product":"00a1","bus":2,"port_path":[1],"serial":"A1B2"})", "usb:0fe9:00a1:A1B2"},
         {R"({"vendor":null,"product":"8268","bus":2,"port_path":[1],"serial":"A1B2"})", "usb:A1B2"},
-        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1B2","extra":1})", "usb:2040:8268:A1B2"}}};
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1B2","extra":1})", "usb:2040:8268:A1B2"},
+        // An unusable serial is left out.
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1:B2"})", "usb:2-1.3"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"A1\u0007B2"})", "usb:2-1.3"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"0123456789012345678901234567890123456789012345678901234567890123"})",
+         "usb:2040:8268:0123456789012345678901234567890123456789012345678901234567890123"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"01234567890123456789012345678901234567890123456789012345678901234"})", "usb:2-1.3"},
+        {R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"caf\u00e9"})", "usb:2-1.3"}}};
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
     peer.run([&](testing::FakeBridge& fake) {
@@ -562,11 +569,12 @@ TEST_CASE("The USB identity is the model and the serial number, else the bus and
     CHECK(identities[1] == identities[9]);
 }
 
-TEST_CASE("A place that is not well formed is a warning, a place that is null is not, and no line holds the serial number", "[usbhost][identity][log]")
+TEST_CASE("A place that is not well formed is a warning told once, a place that is null is not, and no line holds the serial number", "[usbhost][identity][log]")
 {
-    const std::array<std::string_view, 3> usb_members{
+    const std::array<std::string_view, 4> usb_members{
         R"({"vendor":"2040","product":"8268","bus":2,"port_path":[1,3],"serial":"SECRET-77"})",
         R"({"vendor":"2040","product":"8268","bus":null,"port_path":null,"serial":null})",
+        R"({"vendor":"2040","product":"8268","bus":"2","port_path":[1,3],"serial":"SECRET-77"})",
         R"({"vendor":"2040","product":"8268","bus":"2","port_path":[1,3],"serial":"SECRET-77"})"};
     testing::FakeBridge peer;
     REQUIRE(peer.listening());
@@ -580,25 +588,31 @@ TEST_CASE("A place that is not well formed is a warning, a place that is null is
             fake.close(control);
         }
     });
-    testing::RecordingDiagnostics diagnostics;
-    diagnostics.take_from(application::DiagnosticLevel::trace);
-    adapters::UsbHostSession bridge(peer.path(), 0, 500ms, diagnostics);
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::trace);
+    const adapters::UsbHostBackend backend(application::BackendRequest{diagnostics, peer.path(), 500ms});
+    const auto inventory = backend.inventory();
+    const auto warnings = [&] { return diagnostics->count(application::DiagnosticLevel::warning, "usbhost.backend"); };
 
-    const auto whole = bridge.device();
-    const auto after_whole = diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge");
-    const auto unknown = bridge.device();
-    const auto after_unknown = diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge");
-    const auto refused = bridge.device();
+    const auto whole = inventory->list();
+    const auto after_whole = warnings();
+    const auto unknown = inventory->list();
+    const auto after_unknown = warnings();
+    const auto refused = inventory->list();
+    const auto after_refused = warnings();
+    const auto refused_again = inventory->list();
     peer.join();
 
-    REQUIRE((whole && unknown && refused));
+    REQUIRE((whole && unknown && refused && refused_again));
+    REQUIRE((whole->size() == 1 && refused->size() == 1));
     CHECK(after_whole == 0);
     CHECK(after_unknown == 0);
-    CHECK(diagnostics.count(application::DiagnosticLevel::warning, "usbhost.bridge") == 1);
-    const auto lines = diagnostics.lines();
-    CHECK(std::ranges::count_if(lines, [](const auto& line) { return line.message.find("is named by") != std::string::npos; }) == 3);
-    CHECK(qvn::testing::present(*whole).identity == "usb:2040:8268:SECRET-77");
-    CHECK(qvn::testing::present(*refused).identity == "usb:2040:8268:SECRET-77");
+    CHECK(after_refused == 1);
+    CHECK(warnings() == 1);
+    const auto lines = diagnostics->lines();
+    CHECK(std::ranges::count_if(lines, [](const auto& line) { return line.message.find("is named by") != std::string::npos; }) == 4);
+    CHECK(whole->front().identity == "usb:2040:8268:SECRET-77");
+    CHECK(refused->front().identity == "usb:2040:8268:SECRET-77");
     for (const auto& line : lines) {
         CHECK(line.message.find("SECRET") == std::string::npos);
     }
