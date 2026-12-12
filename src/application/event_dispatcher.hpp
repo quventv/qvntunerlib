@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -54,16 +55,20 @@ concept EventPolicy = requires(TEvent& event, const TEvent& older, const TEvent&
 /// is emptied and one event that says how many were lost takes its place; an overflow while such an event waits adds to it. The end
 /// of the subscription is queued past the capacity, once, and nothing is accepted after it. Every event the queue makes or accepts
 /// takes the next number, so a gap between two numbers delivered counts the events replaced.
-/// @tparam TEvent The type of event.
+/// @tparam TEvent The type of event; it moves without throwing when assigned, so that removing the replaced events cannot fail halfway.
 /// @tparam Policy The rules of the kind of event.
 template <class TEvent, EventPolicy<TEvent> Policy>
 class EventQueue {
+    static_assert(std::is_nothrow_move_assignable_v<TEvent>, "The events replaced are removed by moving the others over them, which must not throw.");
+
 public:
     /// @brief Makes an empty queue.
     /// @param capacity The events it holds before it overflows; at least one.
     explicit EventQueue(std::size_t capacity) : capacity_(std::max<std::size_t>(capacity, 1)) {}
 
     /// @brief Accepts an event.
+    /// @details Before the end the queue holds at most its capacity, so an event that finds it full replaces nothing: the replaced events
+    /// are removed only after the new one is placed, and the overflow event is made before the queue is changed.
     /// @param event The event; its number is written into it.
     /// @return True when the queue overflowed and was emptied; false otherwise, also when the event was dropped for the end.
     /// @exception std::bad_alloc The queue could not grow; no number is taken then and the queue is as it was, replaced events included.
@@ -82,7 +87,7 @@ public:
             next_ = number + 1;
             return false;
         }
-        std::erase_if(queue_, [&](const TEvent& pending) { return Policy::replaces(pending, event); });
+        // Nothing is replaced here, since the queue never exceeds capacity.
         std::uint64_t lost = 1;
         for (const TEvent& pending : queue_) { lost += Policy::missed_count(pending).value_or(1); }
         // Built first, then put in place of the first event.

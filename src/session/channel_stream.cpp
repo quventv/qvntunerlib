@@ -29,14 +29,14 @@ VideoCodec video_codec_of(std::uint8_t stream_type) noexcept
 }
 
 /// @brief Names how a sound is coded from the stream type of the programme map.
+/// @details Type 0x1C is MPEG-4 audio with no transport syntax, which also carries ALS, SLS and DST, so it names no codec.
 AudioCodec audio_codec_of(std::uint8_t stream_type) noexcept
 {
     switch (stream_type) {
     case 0x03:
     case 0x04: return AudioCodec::mpeg;
     case 0x0F:
-    case 0x11:
-    case 0x1C: return AudioCodec::aac;
+    case 0x11: return AudioCodec::aac;
     case 0x81: return AudioCodec::ac3;
     case 0x87: return AudioCodec::eac3;
     case 0x82:
