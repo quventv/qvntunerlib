@@ -698,3 +698,31 @@ TEST_CASE("Every refusal of the routes in the shared logo cases is answered with
         CHECK(reply->body == body);
     }
 }
+
+TEST_CASE("A logo whose image vanished from the storage is absent at its address, leaves the line-up with the first question and takes a new image after", "[delivery][logo][storage]")
+{
+    auto& served = fresh();
+    auto client = served.client();
+    REQUIRE(client.Put(logo_path, Served::authorized(), png(80), "image/png")->status == 200);
+    REQUIRE(nlohmann::json::parse(client.Get("/api/v1/lineup")->body)[0]["logo"].is_object());
+
+    served.logos.lose_images();
+    const auto gone = client.Get(logo_path);
+
+    REQUIRE(gone);
+    CHECK(gone->status == 404);
+    CHECK(gone->body == R"({"code":"logo.absent"})");
+    // The first question dropped it from the line-up.
+    CHECK(nlohmann::json::parse(client.Get("/api/v1/lineup")->body)[0]["logo"].is_null());
+    CHECK(client.Delete(logo_path, Served::authorized())->status == 404);
+    CHECK(client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"anything\""}})->status == 404);
+
+    const auto again = client.Put(logo_path, Served::authorized(), jpeg(60), "image/jpeg");
+    REQUIRE(again);
+    CHECK(again->status == 200);
+    const auto read = client.Get(logo_path);
+    REQUIRE(read);
+    CHECK(read->status == 200);
+    CHECK(read->get_header_value("Content-Type") == "image/jpeg");
+    CHECK(read->body == jpeg(60));
+}

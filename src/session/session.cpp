@@ -151,7 +151,7 @@ std::expected<TeletextPage, Error> Session::teletext_page(std::uint32_t channel,
         if (!lease) { return std::unexpected(lease.error()); }
         const qvn::application::teletext::TeletextPageKey wanted{address.magazine(), address.page(), subcode.value_or(0)};
         const auto asked = std::clamp(wait, std::chrono::milliseconds::zero(), TeletextPageLookup::longest_wait);
-        const auto found = TeletextPageLookup().find((*lease)->cache(), wanted, subcode ? TeletextPageMatch::exact : TeletextPageMatch::latest, asked,
+        const auto found = TeletextPageLookup(*state_->clock).find((*lease)->cache(), wanted, subcode ? TeletextPageMatch::exact : TeletextPageMatch::latest, asked,
             qvn::application::teletext::TeletextSessionLimits{}.read_wait);
         if (!found) { return std::unexpected(Error::teletext_page_unknown); }
         return ValueMapping().of(*found);

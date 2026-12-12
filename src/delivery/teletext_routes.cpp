@@ -258,7 +258,7 @@ void TeletextRoutes::page(const httplib::Request& request, httplib::Response& re
     if (!wanted.has_value()) { return page_unknown(response); }
     const auto admitted = admit(request, response);
     if (!admitted.has_value()) { return; }
-    const auto found = application::teletext::TeletextPageLookup().find(admitted->lease->cache(), *wanted, match, admitted->wait.duration(), times_.keep_alive);
+    const auto found = application::teletext::TeletextPageLookup(sessions_.clock()).find(admitted->lease->cache(), *wanted, match, admitted->wait.duration(), times_.keep_alive);
     if (!found.has_value()) { return page_unknown(response); }
     JsonReply(response).document(*rendered_.page(*found));
 }

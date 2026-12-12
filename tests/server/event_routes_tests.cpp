@@ -6,6 +6,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <algorithm>
+#include <functional>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -532,5 +534,68 @@ TEST_CASE("A client that takes nothing is told how many events it lost and then 
         const auto next = handoff->take(5s);
         REQUIRE(next.has_value());
         if (const auto* lease = std::get_if<qvntuner::LeaseEvent>(&next->body); lease != nullptr && lease->channel == 99) { break; }
+    }
+}
+
+TEST_CASE("Two producers racing for the slot of the handoff lose no event, repeat none and keep the order of each", "[server][events]")
+{
+    constexpr std::uint64_t each = 300;
+    server::EventHandoff handoff;
+    std::vector<std::uint64_t> taken;
+    {
+        std::jthread first([&] { for (std::uint64_t at = 0; at < each; ++at) { handoff.deliver(qvntuner::Event{at, qvntuner::LaggedEvent{at}}); } });
+        std::jthread second([&] { for (std::uint64_t at = 0; at < each; ++at) { handoff.deliver(qvntuner::Event{1000 + at, qvntuner::LaggedEvent{at}}); } });
+        while (taken.size() < 2 * each) {
+            const auto event = handoff.take(5s);
+            if (!event) { break; }
+            taken.push_back(event->sequence);
+        }
+    }
+
+    REQUIRE(taken.size() == 2 * each);
+    std::vector<std::uint64_t> low;
+    std::vector<std::uint64_t> high;
+    for (const auto sequence : taken) { (sequence < 1000 ? low : high).push_back(sequence); }
+    CHECK(low.size() == each);
+    CHECK(high.size() == each);
+    // Strictly ascending: in order, and none twice.
+    CHECK(std::ranges::adjacent_find(low, std::ranges::greater_equal{}) == low.end());
+    CHECK(std::ranges::adjacent_find(high, std::ranges::greater_equal{}) == high.end());
+}
+
+TEST_CASE("A list of kinds that is not exactly the grammar is refused, whatever the case, the blanks and the commas", "[server][events]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+    auto server = Server::start(session, loopback());
+    REQUIRE(server);
+    httplib::Client client("127.0.0.1", server->api_port());
+
+    for (const char* list : {"SCAN", "Scan", "scan,", ",scan", "scan,,tuner", "scan,%20tuner", "scan%20", "%20scan", "scan;tuner", "scan,scan,weather"}) {
+        INFO("kinds " << list);
+        const auto answer = client.Get(std::string("/api/v1/events?kinds=") + list, bearer());
+        REQUIRE(answer);
+        CHECK(answer->status == 400);
+        CHECK(answer->body == R"({"code":"events.invalid"})");
+    }
+}
+
+TEST_CASE("A kind named twice in one list is served once, with one frame for each change", "[server][events]")
+{
+    const auto state = std::make_shared<testing::FakeBackendState>();
+    auto session = testing::session_from(testing::dependencies_for(state, {channel(5)}));
+    auto server = std::make_optional(Server::start(session, loopback()).value());
+    {
+        Reader reader(server->api_port(), "/api/v1/events?kinds=lease,lease", bearer());
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), "event: open"); }));
+        auto lease = session.take_recording(5);
+        REQUIRE(lease);
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), R"("change":"taken","channel":5)"); }));
+        REQUIRE(lease->release());
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), R"("change":"released","channel":5)"); }));
+
+        CHECK(occurrences(reader.body(), "event: lease\n") == 2);
+        server.reset();
+        REQUIRE(ended(reader));
     }
 }

@@ -1,0 +1,12 @@
+# HDHomeRun frontend
+
+Served by `HdHomeRunFrontend` on `--port` (5004 by default), for the programs that read an HDHomeRun device. JSON is UTF-8. Every route is a `GET` and asks for no token.
+
+| Path | Answer | Refusals |
+|---|---|---|
+| `/discover.json` | `{"FriendlyName","ModelNumber":"QVNTUNER","FirmwareName":"qvntuner","FirmwareVersion","DeviceID","TunerCount","BaseURL","LineupURL"}`; `FriendlyName` is `--name`, `DeviceID` is `--device-id` as eight hexadecimal digits, `BaseURL` is `http://` and the `Host` header of the request, `LineupURL` is `BaseURL` and `/lineup.json` | 400 when the request has no `Host` header, has more than one, or names no address |
+| `/lineup.json` | `[{"GuideNumber":"<number>","GuideName","URL"}]` with `VideoCodec` and `AudioCodec` for the first video and the first audio component of the programme map when it was read, `"HD":1` when the service is high definition and `"DRM":1` when it is scrambled, each left out when it does not apply; `GuideName` is the service name, or `<onid>.<tsid>.<sid>` when it has none; `URL` is `BaseURL` and `/auto/v<number>` | 400 as `/discover.json` |
+| `/lineup_status.json` | with no scan running `{"ScanInProgress":0,"ScanPossible":1,"Source":"Antenna","SourceList":["Antenna"]}`; while one runs `{"ScanInProgress":1,"Progress":<0 to 100>,"Found":<services>}` | |
+| `/auto/v<number>` | the channel as `video/mp2t`, the number of one to ten digits; `?lease=<id>` reads the channel a recording lease holds, and `?components=<list>` picks its components, both as described in `docs/native-api.md` | 404 for a number the line-up does not hold; 503 with `X-HDHomeRun-Error: 805 All Tuners In Use` when no tuner is free; 503 `tuner.plp_required` or `tuner.plp_unsupported` and 409 `tuner.cancelled` as JSON; 400 `stream.invalid_components` for a list that is not valid |
+
+A viewer that has just left is noticed late, so a request that finds the tuners busy asks again for a short grace before it is refused. A stream that delivers nothing for thirty seconds ends, and one whose reader takes nothing for the write deadline is released. The frontend writes at `Debug` what a client causes, at `Info` a channel opened and ended, and at `Warn` a host or a channel it refused.

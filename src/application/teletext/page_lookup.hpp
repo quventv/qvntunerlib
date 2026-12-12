@@ -3,6 +3,7 @@
 #include <chrono>
 #include <optional>
 
+#include "application/steady_clock.hpp"
 #include "application/teletext/page_cache.hpp"
 
 namespace qvn::application::teletext {
@@ -19,6 +20,10 @@ enum class TeletextPageMatch {
 /// @details The one wait for a page that a request of the HTTP interface and a call of the library share.
 class TeletextPageLookup final {
 public:
+    /// @brief Makes a lookup that measures its wait on a clock.
+    /// @param clock Gives the instants the wait is measured between; it must outlive the lookup.
+    explicit TeletextPageLookup(const SteadyClock& clock) noexcept : clock_(clock) {}
+
     /// @brief The longest a lookup may be asked to wait.
     static constexpr std::chrono::milliseconds longest_wait{10'000};
 
@@ -32,6 +37,9 @@ public:
     /// @return The page, or nothing when none arrived in time.
     [[nodiscard]] std::optional<TeletextPage> find(const TeletextPageCache& cache, const TeletextPageKey& wanted, TeletextPageMatch match,
         std::chrono::milliseconds wait, std::chrono::milliseconds patience) const;
+
+private:
+    const SteadyClock& clock_;
 };
 
 } // namespace qvn::application::teletext

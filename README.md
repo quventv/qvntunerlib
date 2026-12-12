@@ -84,10 +84,14 @@ The main options follow; service installation, the configuration file and the re
 | `--port`, `--api-port` | HDHomeRun port and HTTP interface port | 5004, 5005 |
 | `--discovery` | Answer HDHomeRun discovery on every interface, whatever `--listen` says | off |
 | `--satip` | Also serve SAT>IP | off |
+| `--name <text>` | Friendly name the HDHomeRun frontend reports: one to 64 printable ASCII characters, no `"` and no `\` | `Quven tuner` |
+| `--device-id <hex>` | HDHomeRun device identifier: eight hexadecimal digits, neither zero nor `FFFFFFFF`, the discovery wildcard | `10AB12CD` |
+| `--guide-seconds <n>` | Seconds each carrier is listened to for its guide, from 0 to 600; 0 skips the reading before the device is served | 20 |
+| `--version`, `--build-info`, `--check-runtime` | Alone on the command line: print the version; print `{"version","sourceCommit"}`; check that the runtime the build needs is present and print `runtime ready`, or exit 2 with the reason | |
 | `--config <file>` | `key=value` file; the command line takes precedence | |
 | `--verbose` | Trace and debug logging | off |
 
-A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`, `t2:<hz>:<bandwidth>[:<plp>]`, `c:<hz>:<symbols/s>`, `s:<hz>:<h|v|l|r>:<symbols/s>[:2]` and `a:<hz>`. The HTTP interface is specified in [docs/native-api.md](docs/native-api.md), with the HDHomeRun routes on port 5004 (`discover.json`, `lineup.json`, `lineup_status.json`, `/auto/v<channel>`) and the interface under `/api/v1/` on port 5005, XMLTV at `/api/v1/guide.xml` included.
+A carrier is a frequency in hertz (DVB-T, 8 MHz) or one of `t:<hz>:<bandwidth>`, `t2:<hz>:<bandwidth>[:<plp>]`, `c:<hz>:<symbols/s>`, `s:<hz>:<h|v|l|r>:<symbols/s>[:2]` and `a:<hz>`. The HDHomeRun frontend is specified in [docs/hdhomerun-frontend.md](docs/hdhomerun-frontend.md) and the HTTP interface in [docs/native-api.md](docs/native-api.md), with the HDHomeRun routes on port 5004 (`discover.json`, `lineup.json`, `lineup_status.json`, `/auto/v<channel>`) and the interface under `/api/v1/` on port 5005, XMLTV at `/api/v1/guide.xml` included.
 
 Viewers of channels on the same multiplex share one tuner, and a recording lease has priority over a viewer. A stream that has delivered nothing for thirty seconds ends, so a silent carrier does not hold the tuner.
 
