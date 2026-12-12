@@ -21,21 +21,18 @@ std::string HdHomeRunDocuments::discover(const DeviceIdentity& device) const
 
 std::string HdHomeRunDocuments::lineup(const DeviceIdentity& device, std::span<const application::NumberedService> services) const
 {
-    std::string document = "[";
+    JsonArray document;
     for (const application::NumberedService& given : services) {
         const application::ScannedService& service = given.service;
         const std::string name = service.name.empty()
             ? std::format("{}.{}.{}", service.original_network, service.transport_stream, service.service.value())
             : service.name;
-        if (document.size() > 1) {
-            document += ',';
-        }
-        document += std::format("{{\"GuideNumber\":\"{}\",\"GuideName\":{}", given.number, JsonText().quoted(name));
-        for (const auto& member : ServiceDocuments().hdhomerun(service.details)) { document += ',' + member; }
-        document += std::format(",\"URL\":{}}}", JsonText().quoted(std::format("{}/auto/v{}", device.base_url, given.number)));
+        std::string entry = std::format("{{\"GuideNumber\":\"{}\",\"GuideName\":{}", given.number, JsonText().quoted(name));
+        for (const auto& member : ServiceDocuments().hdhomerun(service.details)) { entry += ',' + member; }
+        entry += std::format(",\"URL\":{}}}", JsonText().quoted(std::format("{}/auto/v{}", device.base_url, given.number)));
+        document.add(entry);
     }
-    document += ']';
-    return document;
+    return std::move(document).close();
 }
 
 std::string HdHomeRunDocuments::lineup_status(const application::ScanStatus& scan) const

@@ -54,14 +54,12 @@ std::string GuideDocuments::event(const application::GuideEvent& held) const
 
 std::string GuideDocuments::now(std::span<const application::ChannelNow> answers) const
 {
-    std::string document = "[";
+    JsonArray document;
     for (const auto& answer : answers) {
-        if (document.size() > 1) { document += ','; }
-        document += std::format(R"({{"number":{},"name":{},"now":{},"next":{}}})", answer.channel.number, JsonText().quoted(answer.channel.service.name),
-            event(answer.now), event(answer.next));
+        document.add(std::format(R"({{"number":{},"name":{},"now":{},"next":{}}})", answer.channel.number, JsonText().quoted(answer.channel.service.name),
+            event(answer.now), event(answer.next)));
     }
-    document += ']';
-    return document;
+    return std::move(document).close();
 }
 
 std::string GuideDocuments::refresh(const application::GuideRefreshStatus& status) const

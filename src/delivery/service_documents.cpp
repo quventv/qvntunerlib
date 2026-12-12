@@ -85,13 +85,10 @@ std::string ServiceDocuments::channel(const application::NumberedService& listed
     const auto& details = listed.service.details;
     std::string streams(JsonText::null);
     if (details.components) {
-        streams = "[";
+        JsonArray components;
         ComponentDocument document;
-        for (const auto& component : *details.components) {
-            if (streams.size() > 1) { streams += ','; }
-            streams += component->accept(document);
-        }
-        streams += ']';
+        for (const auto& component : *details.components) { components.add(component->accept(document)); }
+        streams = std::move(components).close();
     }
     return std::format(R"({{{},"serviceType":{},"components":{}}})", members(listed, logos),
         JsonText().number(details.service_type ? std::optional<std::int64_t>(*details.service_type) : std::nullopt), streams);

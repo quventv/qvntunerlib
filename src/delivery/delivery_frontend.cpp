@@ -47,6 +47,17 @@ httplib::Server::HandlerResponse HttpDeliveryFrontend::admit_body(const httplib:
     return Answer::Handled;
 }
 
+namespace {
+
+/// @brief The requests one kept connection serves before it is closed.
+constexpr std::size_t keep_alive_requests = 16;
+/// @brief The workers kept, the most workers, and the most requests queued behind them.
+constexpr std::size_t base_workers = 8;
+constexpr std::size_t most_workers = 32;
+constexpr std::size_t most_queued = 64;
+
+} // namespace
+
 void HttpDeliveryFrontend::configure(httplib::Server& server)
 {
     server.set_payload_max_length(largest_request);
@@ -54,8 +65,8 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
     server.set_read_timeout(times_.read);
     server.set_write_timeout(times_.write);
     server.set_keep_alive_timeout(times_.keep_alive);
-    server.set_keep_alive_max_count(16);
-    server.new_task_queue = [] { return new httplib::ThreadPool(8, 32, 64); };
+    server.set_keep_alive_max_count(keep_alive_requests);
+    server.new_task_queue = [] { return new httplib::ThreadPool(base_workers, most_workers, most_queued); };
     server.set_socket_options([](socket_t socket) {
 #if defined(_WIN32)
         const int exclusive = 1;

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -56,3 +57,19 @@ private:
 /// throws, and a throw leaving a `noexcept` function ends the process. `noexcept` stays where the contract is wide, as in
 /// destructors and moves. Every member of the public interface that carries a precondition has a case that violates it.
 #define QVN_EXPECTS(condition) ((condition) ? static_cast<void>(0) : ::qvn::domain::ContractViolation().report(#condition))
+
+namespace qvn::domain {
+
+/// @brief Checks that a shared handle a component depends on holds an object.
+/// @tparam T The type held.
+/// @param handle The handle.
+/// @return The handle.
+/// @pre The handle is not null.
+template <typename T>
+[[nodiscard]] std::shared_ptr<T> present(std::shared_ptr<T> handle)
+{
+    QVN_EXPECTS(handle != nullptr);
+    return handle;
+}
+
+} // namespace qvn::domain

@@ -14,6 +14,11 @@ namespace qvn::delivery {
 namespace {
 
 constexpr std::string_view device_type = "urn:ses-com:device:SatIPServer:1";
+/// @brief The pace of the alive notification.
+constexpr std::chrono::seconds alive_pace{30};
+/// @brief The pause of the listener when it does not search, and its wait for a search when it does, in milliseconds.
+constexpr std::chrono::milliseconds idle_pause{100};
+constexpr int search_wait_ms = 100;
 
 } // namespace
 
@@ -149,14 +154,14 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
             group.address, joined.error());
     }
     searching_ = bound && (joined.has_value() || group.serve_without_membership);
-    started_ = socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
+    started_ = transmit(alive_, peer_);
     if (!started_) {
         diagnostics_->warning("satip.announcement", "The first SSDP notification was not sent.");
     } else {
         try {
             worker_ = std::jthread([this](const std::stop_token& stop) { listen_and_announce(stop); });
         } catch (...) {
-            socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
+            static_cast<void>(transmit(byebye_, peer_));
             started_ = false;
             diagnostics_->warning("satip.announcement", "The SSDP announcement could not start its thread.");
         }
@@ -165,18 +170,17 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
 
 void SatIpAnnouncement::listen_and_announce(const std::stop_token& stop)
 {
-    using namespace std::chrono_literals;
-    auto next = std::chrono::steady_clock::now() + 30s;
+    auto next = std::chrono::steady_clock::now() + alive_pace;
     while (!stop.stop_requested()) {
         sockaddr_in sender{};
         if (!searching_) {
-            std::this_thread::sleep_for(100ms);
-        } else if (const auto datagram = search_socket_.receive(100, sender)) {
+            std::this_thread::sleep_for(idle_pause);
+        } else if (const auto datagram = search_socket_.receive(search_wait_ms, sender)) {
             answer(*datagram, sender);
         }
         if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
-            socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(alive_.data()), alive_.size()), peer_);
-            next = std::chrono::steady_clock::now() + 30s;
+            if (!transmit(alive_, peer_)) { diagnostics_->debug("satip.announcement", "An SSDP alive notification was not sent."); }
+            next = std::chrono::steady_clock::now() + alive_pace;
         }
     }
 }
@@ -186,7 +190,12 @@ void SatIpAnnouncement::answer(const std::vector<std::uint8_t>& datagram, const 
     const auto target = device_.searched(std::string_view(reinterpret_cast<const char*>(datagram.data()), datagram.size()));
     if (!target || !answers_.admit(application::RateWindow::Clock::now())) { return; }
     const auto response = device_.search_response(location_, *target);
-    socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(response.data()), response.size()), sender);
+    if (!transmit(response, sender)) { diagnostics_->debug("satip.announcement", "An SSDP search response was not sent."); }
+}
+
+bool SatIpAnnouncement::transmit(const std::string& text, const sockaddr_in& receiver) noexcept
+{
+    return socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), receiver);
 }
 
 SatIpAnnouncement::~SatIpAnnouncement()
@@ -195,9 +204,7 @@ SatIpAnnouncement::~SatIpAnnouncement()
         worker_.request_stop();
         worker_.join();
     }
-    if (started_) {
-        socket_.send(std::span(reinterpret_cast<const std::uint8_t*>(byebye_.data()), byebye_.size()), peer_);
-    }
+    if (started_ && !transmit(byebye_, peer_)) { diagnostics_->debug("satip.announcement", "The SSDP goodbye was not sent."); }
 }
 
 } // namespace qvn::delivery
