@@ -941,9 +941,14 @@ TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits fo
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> first = std::unexpected(ChannelOpenError::failed);
     held.run([&] { first = rig.streams.open(1); });
     REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
+    CHECK(rig.streams.waiting() == 0);
     auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
+    // A requirement here would leave the open waiting.
+    const bool queued = qvn::testing::eventually([&] { return rig.streams.waiting() == 1; });
     held.finish();
     const auto joined = second.get();
+    CHECK(queued);
+    CHECK(rig.streams.waiting() == 0);
     REQUIRE(first.has_value());
     REQUIRE(joined.has_value());
     CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
