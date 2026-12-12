@@ -120,7 +120,7 @@ public:
 
 private:
     domain::ServiceIdentity gated_;
-    std::atomic<bool> armed_{false};
+    mutable std::atomic<bool> armed_{false};
     bool let_go_ = false;
     mutable std::promise<void> entered_;
     std::promise<void> release_;
