@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -84,6 +85,16 @@ public:
     void session_timeout(unsigned seconds) { session_timeout_ = seconds; }
     /// @brief Makes the server end each report with a goodbye of the sender instead of the reception announcement.
     void goodbye(bool value) { goodbye_ = value; }
+    /// @brief Gets when the server read each request that begins with a method, oldest first.
+    [[nodiscard]] std::vector<std::chrono::steady_clock::time_point> arrivals(std::string_view method)
+    {
+        const std::scoped_lock guard(mutex_);
+        std::vector<std::chrono::steady_clock::time_point> found;
+        for (std::size_t at = 0; at < requests_.size(); ++at) {
+            if (requests_[at].starts_with(method)) { found.push_back(arrivals_[at]); }
+        }
+        return found;
+    }
     [[nodiscard]] std::vector<std::string> requests()
     {
         const std::scoped_lock guard(mutex_);
@@ -131,6 +142,7 @@ private:
         {
             const std::scoped_lock guard(mutex_);
             requests_.push_back(line);
+            arrivals_.push_back(std::chrono::steady_clock::now());
         }
         const auto cseq_at = request.find("CSeq: ");
         if (cseq_at == std::string_view::npos) { return {}; }
@@ -263,6 +275,7 @@ private:
     std::atomic<bool> playing_{false};
     std::mutex mutex_;
     std::vector<std::string> requests_;
+    std::vector<std::chrono::steady_clock::time_point> arrivals_;
     std::jthread control_;
     std::jthread video_;
 };

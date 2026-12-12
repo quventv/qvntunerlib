@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -11,6 +12,7 @@
 #include <sstream>
 #include <thread>
 
+#include "adapters/satip/satip_keepalive.hpp"
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_backend.hpp"
 #include "adapters/satip/satip_session.hpp"
@@ -330,40 +332,43 @@ TEST_CASE("A SAT>IP backend built with no multiplex decoder says so once and sti
     CHECK(backend.tuner(0) != nullptr);
 }
 
-// The bridge does not offer the keepalive interval.
-#if !defined(QVN_SATIP_THROUGH_BRIDGE)
-TEST_CASE("A server that states a session timeout is kept alive at half of it", "[satip][wire]")
+TEST_CASE("The keep-alive pace is half the stated timeout, one second at least, and sixty seconds when none is stated", "[satip][keepalive]")
 {
-    testing::FakeSatIp server;
-    REQUIRE(server.ready());
-    testing::RecordingDiagnostics diagnostics;
-    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
-    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
-    CHECK(session.keepalive() == 0s);
-    REQUIRE(session.start(carrier));
+    const std::vector<std::pair<unsigned, std::chrono::seconds>> table{
+        {0, 30s}, {1, 1s}, {2, 1s}, {3, 1s}, {4, 2s}, {30, 15s}, {61, 30s}, {(std::numeric_limits<unsigned>::max)(), std::chrono::seconds((std::numeric_limits<unsigned>::max)() / 2)}};
 
-    // The fake server states a timeout of thirty seconds.
-    CHECK(session.keepalive() == 15s);
-    CHECK(server.options_requests() == 0);
-}
-
-TEST_CASE("A stated timeout of one second or less keeps the session alive once a second, never in a tight loop", "[satip][wire]")
-{
-    for (const unsigned stated : {0u, 1u, 2u, 3u}) {
-        testing::FakeSatIp server;
-        REQUIRE(server.ready());
-        server.session_timeout(stated);
-        testing::RecordingDiagnostics diagnostics;
-        adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
-        const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
-        REQUIRE(session.start(carrier));
-
-        // Zero reads as not stated and takes the sixty-second default.
-        CHECK(session.keepalive() == (stated == 0 ? 30s : std::chrono::seconds((std::max)(1u, stated / 2))));
+    for (const auto& [stated, expected] : table) {
+        CHECK(adapters::KeepalivePace(stated).period() == expected);
     }
 }
 
-TEST_CASE("A server that states no session timeout is kept alive at the pace RFC 2326 gives it, not every second", "[satip][wire]")
+TEST_CASE("A playing session sends OPTIONS only once its pace has passed and then waits a whole pace again", "[satip][wire][keepalive]")
+{
+    testing::FakeSatIp server;
+    REQUIRE(server.ready());
+    server.session_timeout(2);
+    testing::RecordingDiagnostics diagnostics;
+    adapters::SatIpSession session(server.origin(), 0, 1200ms, diagnostics);
+    const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
+    REQUIRE(session.start(carrier));
+
+    static_cast<void>(session.signal());
+    CHECK(server.options_requests() == 0);
+    REQUIRE(testing::eventually([&] {
+        static_cast<void>(session.signal());
+        return server.options_requests() == 1;
+    }));
+    static_cast<void>(session.signal());
+
+    const auto played = server.arrivals("PLAY ");
+    const auto kept = server.arrivals("OPTIONS ");
+    REQUIRE(played.size() == 1);
+    REQUIRE(kept.size() == 1);
+    CHECK(kept.front() - played.front() >= 1s);
+    session.stop();
+}
+
+TEST_CASE("A server that states no session timeout gets no OPTIONS in the first seconds, and the session reads it as still alive", "[satip][wire][keepalive]")
 {
     testing::FakeSatIp server;
     REQUIRE(server.ready());
@@ -373,11 +378,8 @@ TEST_CASE("A server that states no session timeout is kept alive at the pace RFC
     const auto carrier = domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt);
     REQUIRE(session.start(carrier));
 
-    // Half of the sixty-second default, and no OPTIONS before it.
-    CHECK(session.keepalive() == 30s);
     REQUIRE(session.signal());
     CHECK(server.options_requests() == 0);
     session.stop();
-    CHECK(session.keepalive() == 0s);
+    CHECK_FALSE(session.signal());
 }
-#endif

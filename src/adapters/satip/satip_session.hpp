@@ -43,9 +43,6 @@ public:
     /// @brief Reads the most recent real-time reception announcement.
     /// @return Its reading or the refusal when the session or announcement is lost.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();
-    /// @brief Gets the pace of the OPTIONS requests that keep the session alive.
-    /// @return Half the timeout the server stated, or half of sixty seconds when it stated none, and at least one second; zero when no session plays.
-    [[nodiscard]] std::chrono::seconds keepalive() const noexcept;
     /// @brief Probes the configured server without creating a tuner session.
     /// @return Success when the server answers RTSP, or the named refusal.
     [[nodiscard]] std::expected<void, application::TunerError> present() const;

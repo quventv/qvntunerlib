@@ -15,6 +15,7 @@
 #include <liveMedia.hh>
 
 #include "adapters/satip/satip_frame_check.hpp"
+#include "adapters/satip/satip_keepalive.hpp"
 #include "domain/transport_packet.hpp"
 #include "adapters/satip/satip_query.hpp"
 #include "adapters/satip/satip_signal.hpp"
@@ -110,8 +111,6 @@ constexpr auto drain_wait = 1ms;
 constexpr unsigned drain_rounds = 2;
 /// @brief Longest time a read keeps taking frames.
 constexpr auto batch_limit = 20ms;
-/// @brief The session timeout in seconds that RFC 2326 gives a server that states none.
-constexpr unsigned default_session_timeout = 60;
 
 [[nodiscard]] TunerError refused(int code)
 {
@@ -212,10 +211,8 @@ public:
             return play;
         }
         playing_ = true;
-        const auto stated = client_->sessionTimeoutParameter();
-        const auto interval = (std::max)(1u, (stated == 0 ? default_session_timeout : stated) / 2);
-        keepalive_ = std::chrono::seconds(interval);
-        next_keepalive_ = Clock::now() + keepalive_;
+        pace_ = KeepalivePace(client_->sessionTimeoutParameter());
+        next_keepalive_ = Clock::now() + pace_.period();
         return {};
     }
 
@@ -271,9 +268,6 @@ public:
     /// @brief Gets the frame check.
     [[nodiscard]] SatIpFrameCheck& frames() noexcept { return frames_; }
 
-    /// @brief Gets the pace of the keep-alive, or zero before the session plays.
-    [[nodiscard]] std::chrono::seconds keepalive() const noexcept { return playing_ ? keepalive_ : std::chrono::seconds::zero(); }
-
     [[nodiscard]] std::expected<application::SignalReading, TunerError> signal()
     {
         if (!playing_ || ended_) {
@@ -287,7 +281,7 @@ public:
                 ended_ = true;
                 return std::unexpected(kept.error());
             }
-            next_keepalive_ = Clock::now() + keepalive_;
+            next_keepalive_ = Clock::now() + pace_.period();
         }
         if (!last_signal_ || Clock::now() - signal_at_ > 3s) {
             return std::unexpected(TunerError::gone);
@@ -391,7 +385,7 @@ private:
     std::optional<application::SignalReading> last_signal_;
     Clock::time_point signal_at_{};
     Clock::time_point next_keepalive_{};
-    std::chrono::seconds keepalive_{15};
+    KeepalivePace pace_{0};
     application::Diagnostics& diagnostics_;
 };
 
@@ -443,11 +437,6 @@ void SatIpSession::report_dropped_frames()
 std::expected<application::SignalReading, TunerError> SatIpSession::signal()
 {
     return connection_ ? connection_->signal() : std::expected<application::SignalReading, TunerError>(std::unexpected(TunerError::gone));
-}
-
-std::chrono::seconds SatIpSession::keepalive() const noexcept
-{
-    return connection_ ? connection_->keepalive() : std::chrono::seconds::zero();
 }
 
 std::expected<void, TunerError> SatIpSession::present() const try
