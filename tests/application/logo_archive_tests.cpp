@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -43,12 +45,14 @@ public:
         if (list_fails) { return std::unexpected(LogoError::storage); }
         return held_;
     }
-    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity&, LogoKind) const override
+    std::expected<std::vector<std::byte>, LogoError> read(const domain::ServiceIdentity& identity, LogoKind kind) const override
     {
         ++reads;
         if (read_fails) { return std::unexpected(LogoError::storage); }
         if (vanished) { return std::unexpected(LogoError::absent); }
-        return png(40);
+        // Serves the listed entry; any other service gets a PNG.
+        const auto entry = std::ranges::find_if(held_, [&](const application::LogoEntry& held) { return held.service == identity && held.kind == kind; });
+        return entry == held_.end() ? png(40) : image_of(entry->kind, entry->size);
     }
     std::expected<void, LogoError> write(const domain::ServiceIdentity&, LogoKind, std::span<const std::byte>) override
     {
@@ -60,6 +64,16 @@ public:
         if (remove_fails) { return std::unexpected(LogoError::storage); }
         if (vanished) { return std::unexpected(LogoError::absent); }
         return {};
+    }
+
+    static std::vector<std::byte> image_of(LogoKind kind, std::size_t size)
+    {
+        switch (kind) {
+        case LogoKind::png: return png(size);
+        case LogoKind::jpeg: return jpeg(size);
+        case LogoKind::webp: return webp(size);
+        }
+        std::unreachable();
     }
 
     bool list_fails = false;

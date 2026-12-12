@@ -496,14 +496,12 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
     REQUIRE(claim);
     auto recording = rig.streams.open(2, claim->id);
     REQUIRE(recording);
-    const auto until = std::chrono::steady_clock::now() + 2s;
     unsigned sequence = 3;
     std::string response;
-    do {
+    static_cast<void>(qvn::testing::eventually([&] {
         response = raw.exchange(keepalive(*port, session, sequence++));
-        if (response.starts_with("RTSP/1.0 454")) { break; }
-        std::this_thread::sleep_for(20ms);
-    } while (std::chrono::steady_clock::now() < until);
+        return response.starts_with("RTSP/1.0 454");
+    }, 10s, 20ms));
     CHECK(response.starts_with("RTSP/1.0 454"));
     const auto drained = std::chrono::steady_clock::now() + 1s;
     while (std::chrono::steady_clock::now() < drained && receivers.rtp->receive(50, sender)) {}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <charconv>
@@ -67,10 +68,20 @@ public:
     void locked(bool value) { locked_ = value; }
     /// @brief Makes the server send this many video frames at each tick instead of one.
     void burst(unsigned frames) { burst_ = frames; }
+    /// @brief Counts the video frames the server has sent since it started.
+    [[nodiscard]] unsigned frames_sent() const noexcept { return frames_sent_.load(); }
+    /// @brief Counts the OPTIONS requests the server has read.
+    [[nodiscard]] std::size_t options_requests()
+    {
+        const std::scoped_lock guard(mutex_);
+        return static_cast<std::size_t>(std::ranges::count_if(requests_, [](const std::string& line) { return line.starts_with("OPTIONS "); }));
+    }
     /// @brief Makes the server read the SETUP request and never answer it, keeping the connection open.
     void mute_setup(bool value) { mute_setup_ = value; }
     /// @brief Makes the server answer SETUP with a session identifier and no timeout parameter.
     void omit_session_timeout(bool value) { omit_session_timeout_ = value; }
+    /// @brief Sets the timeout, in seconds, that the server states in the session header of SETUP.
+    void session_timeout(unsigned seconds) { session_timeout_ = seconds; }
     /// @brief Makes the server end each report with a goodbye of the sender instead of the reception announcement.
     void goodbye(bool value) { goodbye_ = value; }
     [[nodiscard]] std::vector<std::string> requests()
@@ -139,7 +150,7 @@ private:
             const auto parsed = std::from_chars(request.data() + begin, request.data() + request.size(), port_number);
             if (parsed.ec != std::errc{} || port_number == 0 || port_number >= 65535) { return {}; }
             client_port_ = static_cast<std::uint16_t>(port_number);
-            response += std::string(omit_session_timeout_ ? "Session: 123456" : "Session: 123456;timeout=30") +
+            response += std::string(omit_session_timeout_ ? "Session: 123456" : "Session: 123456;timeout=" + std::to_string(session_timeout_.load())) +
                 "\r\ncom.ses.streamID: 7\r\nTransport: RTP/AVP;unicast;source=127.0.0.1;client_port=" +
                 std::to_string(port_number) + "-" + std::to_string(port_number + 1) + ";server_port=" +
                 std::to_string(*rtp_port_) + "-" + std::to_string(*rtp_port_ + 1) + "\r\n";
@@ -224,6 +235,7 @@ private:
                 for (unsigned each = 0; each < burst_.load() && video && status; ++each) {
                     stamp(rtp, ++sequence);
                     rtp_->send(rtp, *video);
+                    ++frames_sent_;
                 }
                 if (video && status) {
                     const auto compound = goodbye_ ? compound_goodbye() : compound_rtcp();
@@ -241,8 +253,10 @@ private:
     std::uint16_t port_ = 0;
     std::atomic<std::uint16_t> client_port_{0};
     std::atomic<unsigned> burst_{1};
+    std::atomic<unsigned> frames_sent_{0};
     std::atomic<bool> mute_setup_{false};
     std::atomic<bool> omit_session_timeout_{false};
+    std::atomic<unsigned> session_timeout_{30};
     std::atomic<bool> goodbye_{false};
     std::atomic<bool> busy_{false};
     std::atomic<bool> locked_{true};

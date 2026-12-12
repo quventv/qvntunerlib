@@ -11,6 +11,7 @@
 
 #include "application/diagnostics.hpp"
 #include "application/handled_exception.hpp"
+#include "application/steady_clock.hpp"
 #include "application/tuner.hpp"
 #include "tsAbortInterface.h"
 #include "tsTSPacket.h"
@@ -118,7 +119,20 @@ public:
     /// @param diagnostics Takes the lines of the acquisition; it outlives the acquisition.
     /// @param abort The cancellation role; it outlives the acquisition.
     LiveAcquisition(ts::Tuner& tuner, std::chrono::milliseconds timeout, application::Diagnostics& diagnostics, const ts::AbortInterface& abort)
-        : tuner_(tuner), timeout_(timeout), diagnostics_(diagnostics), abort_(abort) {}
+        : tuner_(tuner), timeout_(timeout), diagnostics_(diagnostics), abort_(abort), clock_(system_) {}
+
+    /// @brief Makes an acquisition that measures its time on a clock of the caller, which a test moves by hand.
+    /// @param tuner The tuner; it outlives the acquisition.
+    /// @param timeout The most time to spend, measured on `clock`.
+    /// @param diagnostics Takes the lines of the acquisition; it outlives the acquisition.
+    /// @param abort The cancellation role; it outlives the acquisition.
+    /// @param clock The clock the deadline and the length of each receive are measured on; it outlives the acquisition.
+    LiveAcquisition(ts::Tuner& tuner, std::chrono::milliseconds timeout, application::Diagnostics& diagnostics, const ts::AbortInterface& abort,
+        const application::SteadyClock& clock)
+        : tuner_(tuner), timeout_(timeout), diagnostics_(diagnostics), abort_(abort), clock_(clock) {}
+
+    LiveAcquisition(const LiveAcquisition&) = delete;
+    LiveAcquisition& operator=(const LiveAcquisition&) = delete;
 
     /// @brief Reads until the collector is complete, the time is spent or the caller aborts.
     /// @tparam Tables The collector.
@@ -155,9 +169,9 @@ private:
     [[nodiscard]] LiveEnding pump(Tables& tables, std::chrono::milliseconds slice)
     {
         std::vector<ts::TSPacket> buffer(packets_per_receive);
-        const auto deadline = std::chrono::steady_clock::now() + timeout_;
-        while (!tables.complete() && std::chrono::steady_clock::now() < deadline && !abort_.aborting()) {
-            const auto started = std::chrono::steady_clock::now();
+        const auto deadline = clock_.now() + timeout_;
+        while (!tables.complete() && clock_.now() < deadline && !abort_.aborting()) {
+            const auto started = clock_.now();
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - started);
             if (remaining <= std::chrono::milliseconds::zero()) { break; }
             const auto wait = (std::min)(slice, remaining);
@@ -165,7 +179,7 @@ private:
             const auto count = tuner_.receive(buffer.data(), buffer.size(), &abort_);
             if (count == 0) {
                 diagnostics_.trace("live.empty", "A receive of {} milliseconds gave no packet.", wait.count());
-                if (abort_.aborting() || !tuner_.isOpen() || std::chrono::steady_clock::now() - started < (std::max)(wait / 2, std::chrono::milliseconds(1))) {
+                if (abort_.aborting() || !tuner_.isOpen() || clock_.now() - started < (std::max)(wait / 2, std::chrono::milliseconds(1))) {
                     return abort_.aborting() ? LiveEnding::aborted : LiveEnding::tuner_ended;
                 }
                 continue;
@@ -180,6 +194,8 @@ private:
     std::chrono::milliseconds timeout_;
     application::Diagnostics& diagnostics_;
     const ts::AbortInterface& abort_;
+    application::SystemSteadyClock system_;
+    const application::SteadyClock& clock_;
 };
 
 } // namespace qvn::adapters

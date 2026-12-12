@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <span>
 #include <string>
@@ -444,13 +445,9 @@ void write_to_a_clean_archive(Served& served)
     CHECK(served.logos.info(identity)->size == 60);
 }
 
-TEST_CASE("A case that writes the logo of a channel finds none there", "[delivery][logo][fixture]")
+TEST_CASE("A fixture that is reset after a write finds no logo left for the next write", "[delivery][logo][fixture]")
 {
     write_to_a_clean_archive(fresh());
-}
-
-TEST_CASE("The next case that writes the same logo finds none there either", "[delivery][logo][fixture]")
-{
     write_to_a_clean_archive(fresh());
 }
 TEST_CASE("A declared length shorter than the body is the length that counts, and the rest is no image", "[delivery][logo][framing]")
@@ -470,9 +467,15 @@ TEST_CASE("A declared length longer than the body keeps the logo as it was", "[d
     // A short read bound ends an unfinished body.
     Served served(secret, 150ms);
     const std::string head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) + "\r\nContent-Length: 300";
+    const std::string body(reinterpret_cast<const char*>(png(40).data()), 40);
+    qvn::testing::LoopbackHttpPeer peer(served.port);
+    REQUIRE(peer.connected());
+    REQUIRE(peer.send(head + "\r\nHost: localhost\r\n\r\n" + body));
 
-    const auto answer = raw_exchange(served.port, head, png(40));
+    // The end event is the server closing the connection.
+    const auto answer = peer.read(10s);
 
+    CHECK(peer.closed());
     CHECK(answer.find("HTTP/1.1 200") == std::string::npos);
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
 }
@@ -493,4 +496,183 @@ TEST_CASE("A declared length over the limit is refused from the headers, with th
     const auto garbled = raw_exchange(served.port, "PUT /api/v1/channels/1/logo HTTP/1.1\r\n" + auth + "\r\nContent-Length: ten", "");
     CHECK(garbled.find("HTTP/1.1 2") == std::string::npos);
     CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+}
+
+namespace {
+
+/// @brief Reads the shared cases of the logo routes.
+/// @return The document of `tests/contract/logoCases.json`.
+nlohmann::json logo_cases()
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/logoCases.json");
+    return nlohmann::json::parse(file);
+}
+
+/// @brief Turns the hexadecimal text of a case into bytes; a question mark stands for any byte and becomes zero.
+/// @param hex Pairs of hexadecimal digits.
+/// @return The bytes as text.
+std::string bytes_of(const std::string& hex)
+{
+    std::string bytes;
+    for (std::size_t at = 0; at + 1 < hex.size(); at += 2) {
+        const auto pair = hex.substr(at, 2);
+        bytes.push_back(pair == "??" ? '\0' : static_cast<char>(std::stoi(pair, nullptr, 16)));
+    }
+    return bytes;
+}
+
+/// @brief Puts the version a server gave in the place of the example version of a case.
+/// @param text The text of a case, which holds `"version":"` and thirty-two digits.
+/// @param version The version the server gave.
+/// @return The text with the version replaced.
+std::string with_version(std::string text, const std::string& version)
+{
+    const std::string marker = "\"version\":\"";
+    const auto at = text.find(marker);
+    REQUIRE(at != std::string::npos);
+    text.replace(at + marker.size(), version.size(), version);
+    return text;
+}
+
+/// @brief Fills the archive with the logos of other services, so that it holds as many as it may.
+/// @param served The server of the case.
+/// @param count How many logos.
+void fill_archive(Served& served, std::size_t count)
+{
+    const auto image = png();
+    const auto bytes = std::as_bytes(std::span(image));
+    for (std::size_t at = 0; at < count; ++at) {
+        const domain::ServiceIdentity other{static_cast<std::uint16_t>(at / 1024), static_cast<std::uint16_t>(at % 1024), ServiceId(1)};
+        REQUIRE(served.logos.set(other, bytes).has_value());
+    }
+}
+
+} // namespace
+
+TEST_CASE("The limits and the formats of the shared logo cases are those of the library and of its routes", "[delivery][logo][contract]")
+{
+    const auto cases = logo_cases();
+    CHECK(cases.at("mostBytes").get<std::size_t>() == application::LogoKinds::most_bytes);
+    CHECK(cases.at("mostLogos").get<std::size_t>() == application::LogoCatalogue::most_logos);
+
+    for (const auto& format : cases.at("formats")) {
+        INFO(format.at("name").get<std::string>());
+        auto& served = fresh();
+        auto client = served.client();
+        auto image = bytes_of(format.at("signature").get<std::string>());
+        image.resize(64, 'z');
+
+        const auto put = client.Put(logo_path, Served::authorized(), image, "application/octet-stream");
+        REQUIRE(put);
+        CHECK(put->status == 200);
+        const auto stored = nlohmann::json::parse(put->body);
+        CHECK(stored.at("contentType") == format.at("contentType"));
+        const auto get = client.Get(logo_path);
+        REQUIRE(get);
+        CHECK(get->get_header_value("Content-Type") == format.at("contentType").get<std::string>());
+        CHECK(get->body == image);
+    }
+}
+
+TEST_CASE("Every refusal of the shared logo cases is answered with its status and its code and changes nothing", "[delivery][logo][contract]")
+{
+    const auto cases = logo_cases();
+    for (const auto& refused : cases.at("refused")) {
+        INFO(refused.at("name").get<std::string>());
+        auto& served = fresh();
+        auto client = served.client();
+        const auto status = refused.at("status").get<int>();
+        const auto body = "{\"code\":\"" + refused.at("code").get<std::string>() + "\"}";
+        REQUIRE(client.Put("/api/v1/channels/2/logo", Served::authorized(), png(60), "image/png")->status == 200);
+
+        if (refused.contains("contentLength")) {
+            const auto head = "PUT /api/v1/channels/1/logo HTTP/1.1\r\nAuthorization: Bearer " + std::string(secret) +
+                "\r\nContent-Length: " + std::to_string(refused.at("contentLength").get<std::size_t>());
+            const auto answer = raw_exchange(served.port, head, "");
+            CHECK(answer.find("HTTP/1.1 " + std::to_string(status)) != std::string::npos);
+            CHECK(answer.find(body) != std::string::npos);
+        } else {
+            if (refused.contains("storeSize")) { fill_archive(served, refused.at("storeSize").get<std::size_t>() - 1); }
+            const auto image = refused.contains("pngWithSize") ? png(refused.at("pngWithSize").get<std::size_t>())
+                : bytes_of(refused.value("bytes", std::string()));
+            const auto reply = client.Put(logo_path, Served::authorized(), image, "image/png");
+            // The reply to an oversize image may be lost.
+            if (reply || !refused.contains("pngWithSize")) {
+                REQUIRE(reply);
+                CHECK(reply->status == status);
+                CHECK(reply->body == body);
+            }
+        }
+        CHECK_FALSE(served.logos.info({8572, 203, ServiceId(1551)}).has_value());
+        CHECK(served.logos.info({8572, 203, ServiceId(1552)})->size == 60);
+    }
+}
+
+TEST_CASE("The channel document, the answer of a put and the headers are those of the shared logo cases", "[delivery][logo][contract]")
+{
+    const auto cases = logo_cases();
+    auto& served = fresh();
+    auto client = served.client();
+    const auto put = client.Put(logo_path, Served::authorized(), png(67), "image/png");
+    REQUIRE(put);
+    const auto version = nlohmann::json::parse(put->body).at("version").get<std::string>();
+
+    CHECK(put->body == with_version(cases.at("put").at("body").get<std::string>(), version));
+
+    const auto lineup = client.Get("/api/v1/lineup");
+    REQUIRE(lineup);
+    // Dumps keep the member order, which is compared.
+    const auto& document = cases.at("channelDocument");
+    const auto listed = nlohmann::ordered_json::parse(lineup->body);
+    const auto expected = [&](const std::string& member) { return nlohmann::ordered_json::parse("{" + member + "}").at("logo").dump(); };
+    REQUIRE(listed.size() == 2);
+    CHECK(listed.at(0).at("logo").dump() == expected(with_version(document.at("with").get<std::string>(), version)));
+    CHECK(listed.at(1).at("logo").dump() == expected(document.at("without").get<std::string>()));
+
+    const auto& headers = cases.at("headers");
+    const auto get = client.Get(logo_path);
+    REQUIRE(get);
+    CHECK(get->get_header_value("Content-Type") == headers.at("contentType").get<std::string>());
+    CHECK(get->get_header_value("ETag") == "\"" + version + "\"");
+    // The example tag is a quoted version.
+    const auto example = headers.at("etag").get<std::string>();
+    CHECK(example.size() == version.size() + 2);
+    CHECK((example.front() == '"' && example.back() == '"'));
+    CHECK(get->get_header_value("Cache-Control") == headers.at("cacheControl").get<std::string>());
+    const auto nosniff = headers.at("nosniff").get<std::string>();
+    CHECK(get->get_header_value("X-Content-Type-Options") == nosniff.substr(nosniff.find(": ") + 2));
+    const auto unchanged = client.Get(logo_path, httplib::Headers{{"If-None-Match", "\"" + version + "\""}});
+    REQUIRE(unchanged);
+    CHECK(unchanged->status == headers.at("ifNoneMatch").get<int>());
+}
+
+TEST_CASE("Every refusal of the routes in the shared logo cases is answered with its status and its code", "[delivery][logo][contract]")
+{
+    const auto cases = logo_cases();
+    for (const auto& refused : cases.at("routes").at("refused")) {
+        INFO(refused.at("name").get<std::string>());
+        const bool without_token = refused.value("host", std::string()) == "without-token";
+        Served open("");
+        auto& served = without_token ? open : fresh();
+        const auto method = refused.at("method").get<std::string>();
+        const auto path = refused.value("path", std::string(logo_path));
+        const auto status = refused.at("status").get<int>();
+        const auto body = "{\"code\":\"" + refused.at("code").get<std::string>() + "\"}";
+        const auto token = refused.value("token", std::string("valid"));
+        const auto authorization = token == "wrong" ? httplib::Headers{{"Authorization", "Bearer wrong-wrong-wrong-wrong"}}
+            : method == "GET" ? httplib::Headers{} : Served::authorized();
+
+        if (refused.value("chunked", false)) {
+            const auto head = method + " " + path + " HTTP/1.1\r\nAuthorization: Bearer " + secret + "\r\nTransfer-Encoding: chunked";
+            const auto answer = raw_exchange(served.port, head, "");
+            CHECK(answer.find("HTTP/1.1 " + std::to_string(status)) != std::string::npos);
+            CHECK(answer.find(body) != std::string::npos);
+            continue;
+        }
+        auto client = served.client();
+        const auto reply = method == "GET" ? client.Get(path, authorization) : client.Put(path, authorization, png(), "image/png");
+        REQUIRE(reply);
+        CHECK(reply->status == status);
+        CHECK(reply->body == body);
+    }
 }

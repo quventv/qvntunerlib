@@ -351,10 +351,8 @@ TEST_CASE("Destroying the job during a scan stops it after its carrier", "[appli
     REQUIRE(job->start().has_value());
     REQUIRE(script.tuning.try_acquire_for(2s));
 
-    std::jthread release([&script] {
-        std::this_thread::sleep_for(50ms);
-        script.may_tune.release(2);
-    });
+    // Either order of release and destructor gives one outcome.
+    std::jthread release([&script] { script.may_tune.release(2); });
     job.reset();
 
     CHECK(script.tunes == 1);

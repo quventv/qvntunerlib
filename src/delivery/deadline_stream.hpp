@@ -72,6 +72,14 @@ public:
         return expired_;
     }
 
+    /// @brief Determines whether a deadline is running, which only a write in flight arms.
+    /// @return `true` while a write is in flight; otherwise, `false`.
+    [[nodiscard]] bool armed() const
+    {
+        const std::scoped_lock lock(mutex_);
+        return due_.has_value();
+    }
+
     /// @brief Releases the stream now; does nothing when it is already released.
     /// @details Call it from the thread that reads and writes, while none of its reads or writes runs: a read uses the stream
     /// without the lock, so a release on another thread during it would destroy a stream in use. Only the deadline releases the
