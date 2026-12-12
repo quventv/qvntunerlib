@@ -396,17 +396,15 @@ template <KindedEvent TBody>
 class TypedSink final : public EventSink {
 public:
     /// @brief Makes the adapter.
-    /// @param target Receives the bodies; not null.
-    /// @exception std::invalid_argument The target is null.
-    explicit TypedSink(std::shared_ptr<Sink<TBody>> target) : target_(std::move(target))
-    {
-        if (!target_) { throw std::invalid_argument("A typed sink needs a target."); }
-    }
+    /// @param target Receives the bodies; a null target receives none, so a sink made over it drops every event. `Session::subscribe_to`
+    /// refuses a null target with `Error::invalid_option` before it makes the adapter.
+    explicit TypedSink(std::shared_ptr<Sink<TBody>> target) noexcept : target_(std::move(target)) {}
 
     /// @brief Hands the body of an event to the target when it holds a `TBody`.
     /// @param event The event, valid during the call only.
     void deliver(const Event& event) noexcept override
     {
+        if (target_ == nullptr) { return; }
         if (const auto* body = std::get_if<TBody>(&event.body)) { target_->deliver(*body); }
     }
 

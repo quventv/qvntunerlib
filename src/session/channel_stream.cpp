@@ -5,6 +5,7 @@
 #include <span>
 #include <variant>
 #include <utility>
+#include <vector>
 
 #include "application/component_pick.hpp"
 #include "session/channel_stream_state.hpp"
@@ -21,7 +22,9 @@ using qvn::application::ComponentClass;
 /// @tparam Codec The kind of codec.
 template <class Codec>
 struct CodecRow {
+    /// @brief The stream type.
     std::uint8_t stream_type;
+    /// @brief The codec it names.
     Codec codec;
 };
 
