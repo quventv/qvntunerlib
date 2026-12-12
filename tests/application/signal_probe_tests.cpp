@@ -331,3 +331,11 @@ TEST_CASE("A probe asked to start from its own thread is refused as busy and kee
     CHECK(rig.sharing.reserve().has_value());
     CHECK(rig.reception.starts.load() == 1);
 }
+
+TEST_CASE("A signal unit has the code of its name, and a value outside the enumeration says unknown", "[application][signal]")
+{
+    CHECK(code_of(SignalUnit::counter) == "counter");
+    CHECK(code_of(SignalUnit::percent) == "percent");
+    CHECK(code_of(SignalUnit::millidecibel) == "millidecibel");
+    CHECK(code_of(static_cast<SignalUnit>(99)) == "unknown");
+}

@@ -47,3 +47,37 @@ TEST_CASE("A rating that names an age is read, and one that names none is left o
     CHECK(ages[2].country == "GBR");
     CHECK(ages[2].age == 4);
 }
+
+TEST_CASE("A genre is named for the levels one to ten and for no other", "[domain][vocabulary][event]")
+{
+    const EventVocabulary words;
+    REQUIRE(words.genre(1));
+    CHECK(*words.genre(1) == "Movie/Drama");
+    REQUIRE(words.genre(10));
+    CHECK(*words.genre(10) == "Leisure hobbies");
+    CHECK_FALSE(words.genre(0));
+    CHECK_FALSE(words.genre(11));
+    CHECK_FALSE(words.genre(15));
+    CHECK_FALSE(words.genre(255));
+}
+
+TEST_CASE("An age is the rating byte plus three for the bytes one to fifteen and none for the rest", "[domain][vocabulary][event]")
+{
+    const EventVocabulary words;
+    CHECK(words.minimum_age(1) == 4u);
+    CHECK(words.minimum_age(15) == 18u);
+    CHECK_FALSE(words.minimum_age(0));
+    CHECK_FALSE(words.minimum_age(16));
+    CHECK_FALSE(words.minimum_age(255));
+}
+
+TEST_CASE("Ratings of one country are each read and the country points into the ratings", "[domain][vocabulary][event]")
+{
+    const std::vector<ParentalRating> held{{country("ITA"), 7}, {country("ITA"), 9}};
+    const auto ages = EventVocabulary().ages_of(held);
+
+    REQUIRE(ages.size() == 2);
+    CHECK(ages[0].age == 10);
+    CHECK(ages[1].age == 12);
+    CHECK(ages[0].country.data() == held[0].country.view().data());
+}

@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,4 +81,43 @@ TEST_CASE("An incomplete multiplex implementation refuses a missing visitor disp
     } invalid(Frequency::from_hertz(546000000).value());
     Describe visitor;
     CHECK_THROWS_AS(invalid.accept(visitor), std::logic_error);
+}
+
+namespace {
+
+class Boxing final : public MultiplexVisitor<std::unique_ptr<std::uint64_t>> {
+public:
+    std::unique_ptr<std::uint64_t> visit(const TerrestrialMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.bandwidth_hertz()); }
+    std::unique_ptr<std::uint64_t> visit(const CableMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.symbol_rate()); }
+    std::unique_ptr<std::uint64_t> visit(const SatelliteMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.symbol_rate()); }
+    std::unique_ptr<std::uint64_t> visit(const AtscMultiplex& multiplex) override { return std::make_unique<std::uint64_t>(multiplex.frequency().hertz()); }
+};
+
+} // namespace
+
+TEST_CASE("A visitor answers with a value that cannot be copied, once, from the member of its kind", "[domain][multiplex]")
+{
+    const auto carrier = Frequency::from_hertz(546'000'000).value();
+    const TerrestrialMultiplex terrestrial(carrier, 8'000'000, std::nullopt);
+    const CableMultiplex cable(carrier, 6'900'000);
+    const SatelliteMultiplex satellite(carrier, Polarisation::left, 27'500'000, SatelliteGeneration::first);
+    const AtscMultiplex atsc(carrier);
+    Boxing boxing;
+
+    CHECK(*terrestrial.accept(boxing) == 8'000'000);
+    CHECK(*cable.accept(boxing) == 6'900'000);
+    CHECK(*satellite.accept(boxing) == 27'500'000);
+    CHECK(*atsc.accept(boxing) == 546'000'000);
+}
+
+TEST_CASE("A satellite multiplex keeps the polarisation and the generation it was made with", "[domain][multiplex]")
+{
+    const auto carrier = Frequency::from_hertz(11'766'000'000).value();
+
+    for (const auto polarisation : {Polarisation::horizontal, Polarisation::vertical, Polarisation::left, Polarisation::right}) {
+        const SatelliteMultiplex made(carrier, polarisation, 27'500'000, SatelliteGeneration::second);
+        CHECK(made.polarisation() == polarisation);
+        CHECK(made.generation() == SatelliteGeneration::second);
+        CHECK(made.frequency() == carrier);
+    }
 }

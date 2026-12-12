@@ -469,7 +469,7 @@ TEST_CASE("A resumed scan does not rediscover an auto-detected carrier already c
     REQUIRE(interrupted.services.size() == 1);
     CHECK(interrupted.services.front().multiplex.delivery == MultiplexDelivery::dvb_t2);
 
-    // A different tuner resumes the pending group and announces the first carrier's actual generation.
+    // Another tuner resumes the group and states the carrier's generation.
     DiscoveringTuner resumed;
     resumed.discoveries = {terrestrial(546000000, TerrestrialGeneration::second)};
     const auto completed = scanner.scan_groups(resumed, groups, checkpoint, {});

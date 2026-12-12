@@ -54,7 +54,7 @@ TEST_CASE("A scalar refuses what UTF-8 forbids", "[application][text]")
     static_assert(refuses("\xED\xA0\x80"sv));
     static_assert(refuses("\xED\xBF\xBF"sv));
     static_assert(refuses("\xF4\x90\x80\x80"sv));
-    // A continuation as lead, leads no sequence has, a cut sequence, a broken continuation.
+    // Stray continuations, truncated sequences and broken continuations.
     static_assert(refuses("\x80"sv));
     static_assert(refuses("\xF8\x88\x80\x80\x80"sv));
     static_assert(refuses("\xFF"sv));

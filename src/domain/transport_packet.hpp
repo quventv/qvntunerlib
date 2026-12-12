@@ -18,17 +18,25 @@ inline constexpr std::uint16_t null_packet_pid = 0x1FFF;
 
 /// @brief The scrambling of the payload of a transport packet.
 enum class TransportScrambling : std::uint8_t {
+    /// @brief The payload is not scrambled.
     clear = 0,
+    /// @brief The value is reserved for the system.
     reserved = 1,
+    /// @brief The payload is scrambled with the even control word.
     even_key = 2,
+    /// @brief The payload is scrambled with the odd control word.
     odd_key = 3,
 };
 
 /// @brief What follows the four bytes of the header of a transport packet.
 enum class AdaptationControl : std::uint8_t {
+    /// @brief The value is reserved.
     reserved = 0,
+    /// @brief The packet has a payload and no adaptation field.
     payload_only = 1,
+    /// @brief The packet has an adaptation field and no payload.
     adaptation_only = 2,
+    /// @brief The packet has an adaptation field followed by a payload.
     adaptation_and_payload = 3,
 };
 
@@ -51,27 +59,27 @@ public:
     }
 
     /// @brief Tells whether a demodulator flagged the packet as one it could not correct.
-    [[nodiscard]] bool transport_error() const noexcept { return (second_ & 0x80u) != 0; }
+    [[nodiscard]] bool transport_error() const noexcept { return (second_ & error_flag) != 0; }
 
     /// @brief Tells whether a payload unit, a PES packet or a section, starts in this packet.
-    [[nodiscard]] bool payload_unit_start() const noexcept { return (second_ & 0x40u) != 0; }
+    [[nodiscard]] bool payload_unit_start() const noexcept { return (second_ & unit_start_flag) != 0; }
 
     /// @brief Tells whether the packet has priority over others of the same stream.
-    [[nodiscard]] bool transport_priority() const noexcept { return (second_ & 0x20u) != 0; }
+    [[nodiscard]] bool transport_priority() const noexcept { return (second_ & priority_flag) != 0; }
 
     /// @brief Gets the packet identifier.
     /// @return The thirteen bits of the identifier.
-    [[nodiscard]] std::uint16_t pid() const noexcept { return static_cast<std::uint16_t>(((second_ & 0x1Fu) << 8) | third_); }
+    [[nodiscard]] std::uint16_t pid() const noexcept { return static_cast<std::uint16_t>(((second_ & pid_high_mask) << 8) | third_); }
 
     /// @brief Gets how the payload is scrambled.
-    [[nodiscard]] TransportScrambling scrambling() const noexcept { return static_cast<TransportScrambling>((fourth_ >> 6) & 0x03u); }
+    [[nodiscard]] TransportScrambling scrambling() const noexcept { return static_cast<TransportScrambling>((fourth_ >> scrambling_shift) & two_bits); }
 
     /// @brief Gets what follows the header.
-    [[nodiscard]] AdaptationControl adaptation_control() const noexcept { return static_cast<AdaptationControl>((fourth_ >> 4) & 0x03u); }
+    [[nodiscard]] AdaptationControl adaptation_control() const noexcept { return static_cast<AdaptationControl>((fourth_ >> adaptation_shift) & two_bits); }
 
     /// @brief Gets the counter of the packets of this identifier that carry a payload.
     /// @return A number from 0 to 15.
-    [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & 0x0Fu; }
+    [[nodiscard]] std::uint8_t continuity_counter() const noexcept { return fourth_ & counter_mask; }
 
     /// @brief Tells whether the packet has an adaptation field.
     [[nodiscard]] bool has_adaptation_field() const noexcept
@@ -95,12 +103,22 @@ public:
     {
         if (!has_payload()) { return std::nullopt; }
         if (!has_adaptation_field()) { return transport_header_size; }
-        const std::size_t start = transport_header_size + 1 + packet[transport_header_size];
+        const std::size_t start = transport_header_size + adaptation_length_size + packet[transport_header_size];
         if (start >= transport_packet_size) { return std::nullopt; }
         return start;
     }
 
 private:
+    static constexpr std::uint8_t error_flag = 0x80;
+    static constexpr std::uint8_t unit_start_flag = 0x40;
+    static constexpr std::uint8_t priority_flag = 0x20;
+    static constexpr std::uint8_t pid_high_mask = 0x1F;
+    static constexpr std::uint8_t two_bits = 0x03;
+    static constexpr std::uint8_t counter_mask = 0x0F;
+    static constexpr unsigned scrambling_shift = 6;
+    static constexpr unsigned adaptation_shift = 4;
+    static constexpr std::size_t adaptation_length_size = 1;
+
     TransportPacketHeader(std::uint8_t second, std::uint8_t third, std::uint8_t fourth) noexcept : second_(second), third_(third), fourth_(fourth) {}
 
     std::uint8_t second_;

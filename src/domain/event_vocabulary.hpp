@@ -30,7 +30,7 @@ public:
     /// the broadcaster defines for itself.
     [[nodiscard]] constexpr std::optional<unsigned> minimum_age(std::uint8_t rating) const noexcept
     {
-        return rating >= 1 && rating <= 15 ? std::optional<unsigned>(rating + 3u) : std::nullopt;
+        return rating >= first_coded_rating && rating <= last_coded_rating ? std::optional<unsigned>(rating + age_offset) : std::nullopt;
     }
 
     /// @brief Names the main genres of an event, each once.
@@ -67,7 +67,10 @@ public:
     }
 
 private:
-    // The main genres, from level one 1 to 10.
+    static constexpr std::uint8_t first_coded_rating = 1;
+    static constexpr std::uint8_t last_coded_rating = 15;
+    static constexpr unsigned age_offset = 3;
+    // The main genres, for level one 1 to 10.
     static constexpr std::array<std::string_view, 10> genres_{"Movie/Drama", "News/Current affairs", "Show/Game show", "Sports",
         "Children's/Youth programmes", "Music/Ballet/Dance", "Arts/Culture", "Social/Political issues/Economics",
         "Education/Science/Factual topics", "Leisure hobbies"};

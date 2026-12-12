@@ -87,6 +87,9 @@ enum class RunningStatus : std::uint8_t {
     std::unreachable();
 }
 
+/// @brief Selects the three bits of the running status of an event.
+inline constexpr std::uint8_t running_status_mask = 0x07;
+
 /// @brief Reads the three bits of the running status of an event.
 /// @param bits The bits, from 0 to 7.
 /// @return The status; the two reserved values read as undefined.
@@ -94,7 +97,7 @@ enum class RunningStatus : std::uint8_t {
 {
     constexpr RunningStatus table[] = {RunningStatus::undefined, RunningStatus::not_running, RunningStatus::starts_soon, RunningStatus::paused,
         RunningStatus::running, RunningStatus::off_air, RunningStatus::undefined, RunningStatus::undefined};
-    return table[bits & 0x07];
+    return table[bits & running_status_mask];
 }
 
 /// @brief Describes an event beyond its time, title and short description.
