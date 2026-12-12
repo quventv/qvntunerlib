@@ -485,7 +485,7 @@ TEST_CASE("Destroying a session does not wait for the long read of a viewer", "[
     const auto took = std::chrono::steady_clock::now() - began;
     reader.join();
 
-    // Far under the thirty seconds of the read, and far over what a loaded machine takes.
+    // Far under the read of thirty seconds.
     CHECK(took < 10s);
     REQUIRE_FALSE(result);
     CHECK(result.error() == qvntuner::StreamEnd::source_ended);
@@ -498,7 +498,7 @@ TEST_CASE("Destroying a session does not wait for the pause of a scan whose tune
     const auto clock = std::make_shared<testing::ManualSteadyClock>();
     auto session = std::make_unique<Session>(make_session(state, {}, 1, {}, clock));
     REQUIRE(session->start_scan("one"));
-    // The scan is in its pause when the clock counts one, and the clock moves only when the case moves it.
+    // The scan is in its pause once the clock counts one.
     REQUIRE(clock->until_paused(1, 10s));
 
     const auto began = std::chrono::steady_clock::now();
