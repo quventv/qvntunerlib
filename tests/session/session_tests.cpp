@@ -1031,7 +1031,7 @@ public:
 
 } // namespace
 
-TEST_CASE("The line-up of a session with many logos reads no image once the session is open", "[session][facade][logo][performance]")
+TEST_CASE("The line-up of a session with many logos reads each image once, however often it is listed", "[session][facade][logo][performance]")
 {
     constexpr std::uint16_t services = 120;
     auto storage = std::make_unique<CountingStorage>();
@@ -1047,15 +1047,15 @@ TEST_CASE("The line-up of a session with many logos reads no image once the sess
     REQUIRE(assembled);
     auto& session = *assembled;
 
-    // Opening gave each logo its version, one read each.
-    REQUIRE(counting->reads == services);
+    // Opening reads no image; the first line-up reads each once.
+    REQUIRE(counting->reads == 0);
     for (int round = 0; round < 3; ++round) {
         const auto listed = session.channels();
         REQUIRE(listed.size() == services);
         CHECK(std::ranges::count_if(listed, [](const qvntuner::Channel& channel) { return channel.logo.has_value(); }) == services);
         REQUIRE(session.find_channel({1, 1, 7}).has_value());
+        CHECK(counting->reads == services);
     }
-    CHECK(counting->reads == services);
     REQUIRE(session.set_channel_logo({1, 1, 9}, logo_png(80)).has_value());
     CHECK(session.channels().size() == services);
     CHECK(counting->reads == services);
@@ -1389,4 +1389,45 @@ TEST_CASE("The codec of an audio component is read from the stream type of the p
         INFO("stream type " << static_cast<int>(types[at].first));
         CHECK(std::get<qvntuner::AudioStream>(described[at]).codec == types[at].second);
     }
+}
+
+TEST_CASE("The codec of a private stream is read from its descriptors, and a tag the table does not list leaves a stream that is no sound", "[session][facade][components]")
+{
+    const std::vector<std::pair<std::uint8_t, qvntuner::AudioCodec>> tags{{0x6A, qvntuner::AudioCodec::ac3}, {0x7A, qvntuner::AudioCodec::eac3},
+        {0x7B, qvntuner::AudioCodec::dts}, {0x7C, qvntuner::AudioCodec::aac}};
+    qvn::testing::synthetic::Source source;
+    source.clock = 0x100;
+    for (std::size_t at = 0; at < tags.size(); ++at) {
+        const auto pid = static_cast<std::uint16_t>(0x101 + at);
+        source.components.push_back({pid, "audio", "ita"});
+        source.stream_types[pid] = 0x06;
+        source.extra_descriptors[pid] = {tags[at].first, 0x00};
+    }
+    source.components.push_back({0x105, "audio", "ita"});
+    source.stream_types[0x105] = 0x06;
+    source.extra_descriptors[0x105] = {0x05, 0x04, 'C', 'U', 'E', 'I'};
+    source.components.push_back({0x106, "audio", "ita"});
+    source.stream_types[0x106] = 0x1C;
+    source.extra_descriptors[0x106] = {0x6A, 0x00};
+
+    const auto state = new_state();
+    auto session = make_session(state, {restored_channel(5, 1, 546'000'000)});
+    auto stream = session.open_channel(5);
+    REQUIRE(stream.has_value());
+    REQUIRE(qvn::testing::eventually([&] { return state->publishing.load() != nullptr; }));
+    state->publishing.load()->publish(qvn::testing::synthetic::stream_of(source));
+    std::vector<std::uint8_t> buffer(188 * 64);
+    static_cast<void>(stream->read(buffer, 5s));
+
+    const auto described = stream->components();
+    REQUIRE(described.size() == tags.size() + 2);
+    for (std::size_t at = 0; at < tags.size(); ++at) {
+        REQUIRE(std::holds_alternative<qvntuner::AudioStream>(described[at]));
+        INFO("descriptor tag " << static_cast<int>(tags[at].first));
+        CHECK(std::get<qvntuner::AudioStream>(described[at]).codec == tags[at].second);
+        CHECK(std::get<qvntuner::AudioStream>(described[at]).language == "ita");
+    }
+    CHECK(std::holds_alternative<qvntuner::DataStream>(described[tags.size()]));
+    REQUIRE(std::holds_alternative<qvntuner::AudioStream>(described[tags.size() + 1]));
+    CHECK(std::get<qvntuner::AudioStream>(described[tags.size() + 1]).codec == qvntuner::AudioCodec::unrecognised);
 }

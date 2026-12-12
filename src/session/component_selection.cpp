@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "application/component_pick.hpp"
+#include "domain/contract.hpp"
 
 namespace qvntuner {
 
@@ -74,7 +75,8 @@ std::expected<ComponentSelection, Error> ComponentSelection::parse(std::string_v
 std::string ComponentSelection::text() const
 {
     const auto picks = ComponentPicks::make(picks_of(selectors_));
-    return picks ? picks->text() : std::string();
+    QVN_EXPECTS(picks.has_value());
+    return picks->text();
 }
 
 } // namespace qvntuner
