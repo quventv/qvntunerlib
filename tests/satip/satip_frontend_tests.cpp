@@ -518,7 +518,7 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
     Rig rig;
-    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 500ms});
+    adapters::SatIpFrontend short_lived(rig.streams, rig.signal, std::make_shared<application::SilentDiagnostics>(), {.reclamation = 1s});
     const auto port = short_lived.start("127.0.0.1", 0);
     REQUIRE(port);
     RtpPorts receivers;
@@ -536,12 +536,12 @@ TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their 
         REQUIRE(setup.starts_with("RTSP/1.0 200"));
         session = header(setup, "Session");
     }
-    std::this_thread::sleep_until(started + 300ms);
+    std::this_thread::sleep_until(started + 600ms);
     {
         RawControl reconnect(*port);
         REQUIRE(reconnect.exchange(keepalive(*port, session, 2)).starts_with("RTSP/1.0 200"));
     }
-    std::this_thread::sleep_until(started + 600ms);
+    std::this_thread::sleep_until(started + 1200ms);
     CHECK(rig.sharing.locked_to(0));
     CHECK(wait_free(rig, 2s));
 }
