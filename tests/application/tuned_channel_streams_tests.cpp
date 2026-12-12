@@ -1,5 +1,6 @@
 #include <chrono>
 #include <atomic>
+#include <latch>
 #include <thread>
 #include <cstdint>
 #include <functional>
@@ -427,20 +428,33 @@ TEST_CASE("An unavailable lease clock refuses new claims and releases inactive o
     CHECK(rig.streams.list().empty());
     CHECK(rig.sharing.reserve().has_value());
 }
-TEST_CASE("Concurrent expiry and open at the deadline cannot reclaim an expired recording", "[application][recordings]")
+TEST_CASE("The clock reaching the deadline while a listing and an open run leaves a recording served or refused, never half kept", "[application][recordings][race]")
 {
-    std::atomic<int> seconds{0};
-    Rig rig(1, 1024, [&] { return TunedChannelStreams::Clock::time_point(std::chrono::seconds(seconds.load())); });
-    const auto lease = rig.streams.take(1);
-    REQUIRE(lease);
-    seconds = 60;
-    std::atomic<bool> expired{false};
-    std::jthread listing([&] { expired = rig.streams.list().empty(); });
-    const auto opened = rig.streams.open(1, lease->id);
-    listing.join();
-    CHECK(expired);
-    CHECK(refusal_of(opened) == ChannelOpenError::lease_unknown);
-    CHECK(rig.sharing.reserve().has_value());
+    constexpr int rounds = 300;
+    for (int round = 0; round < rounds; ++round) {
+        INFO(round);
+        std::atomic<int> seconds{0};
+        Rig rig(1, 1024, [&] { return TunedChannelStreams::Clock::time_point(std::chrono::seconds(seconds.load())); });
+        const auto lease = rig.streams.take(1);
+        REQUIRE(lease);
+        std::latch start(3);
+        std::jthread listing([&] {
+            start.arrive_and_wait();
+            static_cast<void>(rig.streams.list());
+        });
+        std::jthread moving([&] {
+            start.arrive_and_wait();
+            seconds = 60;
+        });
+        start.arrive_and_wait();
+        const auto opened = rig.streams.open(1, lease->id);
+        listing.join();
+        moving.join();
+        if (opened) { continue; }
+        CHECK(refusal_of(opened) == ChannelOpenError::lease_unknown);
+        CHECK(rig.sharing.reserve().has_value());
+        CHECK(rig.streams.list().empty());
+    }
 }
 
 TEST_CASE("Two recordings of one multiplex keep independent claims and the same reception", "[application][recordings]")

@@ -62,9 +62,10 @@ nlohmann::json cases()
 class Reader {
 public:
     Reader(std::uint16_t port, std::string path, httplib::Headers headers)
-        : thread_([this, port, path = std::move(path), headers = std::move(headers)] {
+        : path_(path),
+          thread_([this, port, path = std::move(path), headers = std::move(headers)] {
               httplib::Client client("127.0.0.1", port);
-              client.set_read_timeout(30, 0);
+              client.set_read_timeout(5, 0);
               const auto answer = client.Get(path, headers, [this](const httplib::Response& response) {
                   const std::scoped_lock lock(mutex_);
                   content_type_ = response.get_header_value("Content-Type");
@@ -86,6 +87,8 @@ public:
 
     [[nodiscard]] std::string body() const { const std::scoped_lock lock(mutex_); return body_; }
     [[nodiscard]] bool done() const { const std::scoped_lock lock(mutex_); return done_; }
+    // Names the stream when it did not end.
+    [[nodiscard]] const std::string& path() const noexcept { return path_; }
     // Ends the read at the next chunk.
     void close() { closing_ = true; }
     [[nodiscard]] int status() const { const std::scoped_lock lock(mutex_); return status_; }
@@ -100,8 +103,16 @@ private:
     int status_ = 0;
     bool done_ = false;
     std::atomic<bool> closing_{false};
+    std::string path_;
     std::thread thread_;
 };
+
+// Waits for a stream to end.
+bool ended(const Reader& reader)
+{
+    UNSCOPED_INFO("the stream of " << reader.path() << " did not end in time");
+    return qvn::testing::eventually([&] { return reader.done(); });
+}
 
 bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
 
@@ -198,11 +209,13 @@ TEST_CASE("The events are refused without the token, with a wrong one, on a host
     REQUIRE(server);
     httplib::Client client("127.0.0.1", server->api_port());
     for (const auto& entry : cases().at("eventsAccess")) {
-        if (entry.contains("configuredToken")) { continue; }
         INFO(entry.at("name").get<std::string>());
+        std::optional<Server> configured;
+        if (entry.contains("configuredToken")) { configured.emplace(Server::start(session, loopback(entry.at("configuredToken").get<std::string>())).value()); }
+        httplib::Client asking("127.0.0.1", configured ? configured->api_port() : server->api_port());
         httplib::Headers headers;
         if (entry.contains("sent")) { headers.emplace("Authorization", entry.at("sent").get<std::string>()); }
-        const auto answer = client.Get(entry.at("path").get<std::string>(), headers);
+        const auto answer = asking.Get(entry.at("path").get<std::string>(), headers);
         REQUIRE(answer);
         CHECK(answer->status == entry.at("status").get<int>());
         CHECK(answer->body == entry.at("body").get<std::string>());
@@ -216,14 +229,6 @@ TEST_CASE("The events are refused without the token, with a wrong one, on a host
         CHECK(answer->status == entry.at("status").get<int>());
         CHECK(answer->body == entry.at("body").get<std::string>());
     }
-
-    auto no_token = Server::start(session, loopback(""));
-    REQUIRE(no_token);
-    httplib::Client open("127.0.0.1", no_token->api_port());
-    const auto disabled = open.Get("/api/v1/events", bearer());
-    REQUIRE(disabled);
-    CHECK(disabled->status == 403);
-    CHECK(disabled->body == R"({"code":"events.disabled"})");
 }
 
 TEST_CASE("A stream tells the kinds it was asked for, as they happen, and ends with the server", "[server][events]")
@@ -249,7 +254,7 @@ TEST_CASE("A stream tells the kinds it was asked for, as they happen, and ends w
         CHECK(contains(body, "event: lease\nid: 1\n"));
         CHECK(contains(body, "event: lease\nid: 2\n"));
         server.reset();
-        REQUIRE(qvn::testing::eventually([&] { return reader.done(); }));
+        REQUIRE(ended(reader));
     }
 }
 
@@ -280,7 +285,7 @@ TEST_CASE("A stream past the limit is refused with the code of a busy stream, an
     CHECK(third->body == R"({"code":"events.busy"})");
     bus.close();
     for (const auto& reader : readers) {
-        REQUIRE(qvn::testing::eventually([&] { return reader->done(); }));
+        REQUIRE(ended(*reader));
         CHECK(contains(reader->body(), "event: ended\nid: 1\ndata: {\"reason\":\"session_closed\"}"));
     }
 }
@@ -303,7 +308,7 @@ TEST_CASE("Closing the routes ends the streams that are open and refuses a new o
     Reader reader(port, "/api/v1/events", bearer());
     REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), "event: open"); }));
     routes->close();
-    REQUIRE(qvn::testing::eventually([&] { return reader.done(); }));
+    REQUIRE(ended(reader));
     httplib::Client client("127.0.0.1", port);
     const auto after = client.Get("/api/v1/events", bearer());
     REQUIRE(after);
@@ -343,7 +348,7 @@ TEST_CASE("The streams of a running server hear the scan of their session and th
     REQUIRE(rounds.until_heard(session, start, [&] { return occurrences(staying.body(), "event: scan\n") > heard && leaving.done(); }));
     CHECK_FALSE(staying.done());
     server.reset();
-    REQUIRE(qvn::testing::eventually([&] { return staying.done(); }));
+    REQUIRE(ended(staying));
 }
 
 namespace {
@@ -377,7 +382,7 @@ TEST_CASE("The ninth stream of a server with the default limit is refused as the
     CHECK(refused->status == entry.at("status").get<int>());
     CHECK(refused->body == entry.at("body").get<std::string>());
     server.reset();
-    for (const auto& reader : readers) { REQUIRE(qvn::testing::eventually([&] { return reader->done(); })); }
+    for (const auto& reader : readers) { REQUIRE(ended(*reader)); }
 }
 
 TEST_CASE("The 65th subscription of a session that holds 57 of the SDK and 7 streams is refused as the shared case says", "[server][events][contract]")
@@ -407,8 +412,8 @@ TEST_CASE("The 65th subscription of a session that holds 57 of the SDK and 7 str
     Reader again(server->api_port(), "/api/v1/events", bearer());
     CHECK(qvn::testing::eventually([&] { return contains(again.body(), "event: open"); }));
     server.reset();
-    for (const auto& reader : readers) { REQUIRE(qvn::testing::eventually([&] { return reader->done(); })); }
-    REQUIRE(qvn::testing::eventually([&] { return again.done(); }));
+    for (const auto& reader : readers) { REQUIRE(ended(*reader)); }
+    REQUIRE(ended(again));
 }
 
 TEST_CASE("With nothing to tell a stream writes a comment line at the pace of the keep-alive", "[server][events]")
@@ -429,7 +434,7 @@ TEST_CASE("With nothing to tell a stream writes a comment line at the pace of th
     Reader reader(port, "/api/v1/events", bearer());
     REQUIRE(qvn::testing::eventually([&] { return occurrences(reader.body(), ": keep-alive\n\n") >= 2; }));
     routes->close();
-    REQUIRE(qvn::testing::eventually([&] { return reader.done(); }));
+    REQUIRE(ended(reader));
 }
 
 TEST_CASE("A stream whose client left gives its place back, so the next client is served at the limit", "[server][events]")
@@ -462,7 +467,7 @@ TEST_CASE("A stream whose client left gives its place back, so the next client i
     Reader next(port, "/api/v1/events", bearer());
     CHECK(qvn::testing::eventually([&] { return contains(next.body(), "event: open"); }));
     routes->close();
-    REQUIRE(qvn::testing::eventually([&] { return next.done(); }));
+    REQUIRE(ended(next));
 }
 
 TEST_CASE("A refused thread for a subscription leaves the place of the stream free", "[server][events]")
@@ -495,7 +500,7 @@ TEST_CASE("A refused thread for a subscription leaves the place of the stream fr
     Reader served(port, "/api/v1/events", bearer());
     CHECK(qvn::testing::eventually([&] { return contains(served.body(), "event: open"); }));
     routes->close();
-    REQUIRE(qvn::testing::eventually([&] { return served.done(); }));
+    REQUIRE(ended(served));
 }
 
 TEST_CASE("A client that takes nothing is told how many events it lost and then goes on", "[server][events]")

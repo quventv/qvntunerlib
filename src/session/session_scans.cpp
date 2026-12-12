@@ -17,6 +17,11 @@ SessionScans::SessionScans(const Sources& sources)
 {
 }
 
+SessionScans::~SessionScans()
+{
+    stop();
+}
+
 void SessionScans::stop() noexcept
 {
     scans.request_stop();
