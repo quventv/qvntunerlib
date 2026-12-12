@@ -250,13 +250,22 @@ TEST_CASE("The guide window lists the events of one channel that overlap it, in 
         CHECK(events[1].at("runningStatus") == "running");
         CHECK(events[0].at("seriesCrid").is_null());
         CHECK(events[0].at("runningStatus") == "undefined");
-        // Half open: an event ending as the window starts is out.
         std::vector<std::string> titles;
         for (const auto& each : events) { titles.push_back(each.at("title")); }
-        CHECK(std::ranges::find(titles, "Fino al bordo") != titles.end());
-        for (const auto* out : {"Altro canale", "Prima", "Finisce al via"}) { CHECK(std::ranges::find(titles, out) == titles.end()); }
+        for (const auto* out : {"Altro canale", "Prima"}) { CHECK(std::ranges::find(titles, out) == titles.end()); }
         const bool longest = entry.at("name") == "the longest window";
         CHECK((events.back().at("title") == "Alla fine") == longest);
+    }
+    // The edges the shared file declares: open at its end.
+    const auto& edges = shared.at("window").at("edges");
+    const auto [edge_status, edge_body] = answer(edges.at("window").get<std::string>());
+    REQUIRE(edge_status == 200);
+    std::vector<std::string> edge_titles;
+    for (const auto& each : nlohmann::json::parse(edge_body)) { edge_titles.push_back(each.at("title")); }
+    for (const auto& edge : edges.at("cases")) {
+        INFO(edge.at("name").get<std::string>());
+        const bool listed = std::ranges::find(edge_titles, edge.at("title").get<std::string>()) != edge_titles.end();
+        CHECK(listed == edge.at("listed").get<bool>());
     }
     for (const auto& entry : shared.at("window").at("refused")) {
         INFO(entry.at("name").get<std::string>());

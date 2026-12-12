@@ -145,7 +145,7 @@ TEST_CASE("Files that are no logo are left alone and never listed", "[logo][host
     CHECK(folder.names().size() == 11);
 }
 
-TEST_CASE("A file larger than a logo may be is a storage fault and is not read", "[logo][host]")
+TEST_CASE("A file larger than the largest logo is a storage fault and is not read", "[logo][host]")
 {
     const LogoFolder folder;
     folder.put("1.2.3.png", png(application::LogoKinds::most_bytes + 100));
@@ -268,4 +268,24 @@ TEST_CASE("A service with the files of two formats has the one written last as i
         REQUIRE(listed.size() == 1);
         CHECK(listed.front().service.service.value() == 6);
     }
+}
+
+TEST_CASE("A write that cannot remove the file of the other format still succeeds, says so, and lists only the new file", "[logo][host]")
+{
+    const LogoFolder folder;
+    // A folder holding a file stands for one that stays.
+    fs::create_directories(folder.folder() / "8572.203.5.webp");
+    std::ofstream(folder.folder() / "8572.203.5.webp" / "held") << "x";
+    const auto owned = folder.storage();
+    auto& storage = *owned;
+
+    CHECK(storage.write(service(5), LogoKind::png, png(40)).has_value());
+    folder.logger->flush();
+
+    CHECK(folder.messages.str().find("file of another format could not be removed") != std::string::npos);
+    const auto listed = storage.list().value();
+    REQUIRE(listed.size() == 1);
+    CHECK(listed.front().kind == LogoKind::png);
+    CHECK(listed.front().size == 40);
+    CHECK(storage.read(service(5), LogoKind::png).value() == png(40));
 }

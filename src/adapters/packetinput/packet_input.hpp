@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <concepts>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -228,10 +230,13 @@ private:
     /// @param elapsed The time the gathering took.
     void report(const ScanState& state, std::chrono::steady_clock::duration elapsed) const
     {
-        const auto none = std::chrono::milliseconds{-1};
-        diagnostics_->debug(packet_input_site, "A carrier scan ended by {} after {} ms: {} services, {} with a programme map; the first at {} ms, the last change at {} ms; {} bytes.",
+        // Times only for a scan that found a service.
+        const auto times = state.first_services && state.last_change
+            ? std::format("; the first at {} ms, the last change at {} ms", state.first_services->count(), state.last_change->count())
+            : std::string();
+        diagnostics_->debug(packet_input_site, "A carrier scan ended by {} after {} ms: {} services, {} with a programme map{}; {} bytes.",
             word_of(state.end), std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count(), state.services.size(), mapped_in(state.services),
-            state.first_services.value_or(none).count(), state.last_change.value_or(none).count(), state.bytes.size());
+            times, state.bytes.size());
     }
 
     /// @brief Gathers the batches of a scan and reports how it ended.

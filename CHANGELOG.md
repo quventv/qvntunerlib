@@ -18,6 +18,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Refuse a window of the guide whose `from` or `to` is given twice as `guide.invalid_window`, where the first value was taken and the other ignored.
 - Read and write the image of a logo outside the lock that guards the table of the archive, so that a slow disk delays no other question about a logo; setting and removing take turns on a second lock, which keeps the count of logos exact.
 - Drop from the archive a logo whose image is gone from its storage when that is found at opening or at the first question about it, where it kept its place among the 2,048 and was read again at each question.
+- Leave out of the debug line that ends a carrier scan the times of the first service and of the last change when the scan found no service, where it wrote -1 in their place.
 - Read the events of one channel from the guide store by service, which the store keeps in order, so that a window of the guide no longer walks the events of every channel under the lock of the store.
 
 - Give `tools/measure-scan-window.ps1` the arguments of the host quoted, so that a device name or a data folder with spaces reaches it whole, hand the host the token in `QVNTUNER_TOKEN`, wait for the host to end before removing its data folder, and remove the temporary log after the report.

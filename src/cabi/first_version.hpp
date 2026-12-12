@@ -183,6 +183,9 @@ static_assert(FirstVersion<qvn_guide_refresh_status>::size == end_after<qvn_guid
 static_assert(FirstVersion<qvn_signal_reading>::size == end_after<qvn_signal_reading>(offsetof(qvn_signal_reading, quality), sizeof(qvn_signal_reading::quality)));
 static_assert(FirstVersion<qvn_plan_info>::size == end_after<qvn_plan_info>(offsetof(qvn_plan_info, title), sizeof(qvn_plan_info::title)));
 static_assert(FirstVersion<qvn_logo_info>::size == end_after<qvn_logo_info>(offsetof(qvn_logo_info, bytes), sizeof(qvn_logo_info::bytes)));
+static_assert(FirstVersion<qvn_teletext_entry>::size == end_after<qvn_teletext_entry>(offsetof(qvn_teletext_entry, reserved), sizeof(qvn_teletext_entry::reserved)));
+static_assert(FirstVersion<qvn_teletext_info>::size == end_after<qvn_teletext_info>(offsetof(qvn_teletext_info, pts), sizeof(qvn_teletext_info::pts)));
+static_assert(FirstVersion<qvn_teletext_cell>::size == end_after<qvn_teletext_cell>(offsetof(qvn_teletext_cell, flags), sizeof(qvn_teletext_cell::flags)));
 static_assert(FirstVersion<qvn_device>::size == end_after<qvn_device>(offsetof(qvn_device, detail), sizeof(qvn_device::detail)));
 static_assert(FirstVersion<qvn_tuner>::size == end_after<qvn_tuner>(offsetof(qvn_tuner, continuity_errors), sizeof(qvn_tuner::continuity_errors)));
 static_assert(FirstVersion<qvn_lease_info>::size == end_after<qvn_lease_info>(offsetof(qvn_lease_info, id), sizeof(qvn_lease_info::id)));
