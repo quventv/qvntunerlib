@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <latch>
 #include <map>
 #include <memory>
 #include <optional>
@@ -527,4 +528,89 @@ TEST_CASE("The time of a packet through the filter, kept, dropped and passed who
         passing.filter(payload, out);
         return out.size();
     };
+}
+
+namespace {
+
+/// Repeats the tables with the map moving between two sources, one damaged map among them.
+std::vector<std::vector<std::uint8_t>> rotating_streams(const Source& before, const Source& after, std::size_t rounds)
+{
+    std::vector<std::vector<std::uint8_t>> streams;
+    streams.reserve(rounds);
+    for (std::size_t round = 0; round < rounds; ++round) {
+        auto stream = stream_of(round % 2 == 0 ? before : after,
+            Build{.version = static_cast<std::uint8_t>(round & 0x1F), .first_counter = static_cast<std::uint8_t>(round & 0x0F)});
+        if (round % 50 == 25) { stream[map_packet(stream) + 20] ^= 0x01; }
+        streams.push_back(std::move(stream));
+    }
+    return streams;
+}
+
+std::vector<std::uint8_t> feed_all(ComponentFilter& filter, const std::vector<std::vector<std::uint8_t>>& streams)
+{
+    std::vector<std::uint8_t> kept;
+    for (const auto& stream : streams) { filter.filter(stream, kept); }
+    return kept;
+}
+
+std::vector<std::uint16_t> pids_listed(const ComponentFilter& filter)
+{
+    std::vector<std::uint16_t> pids;
+    for (const auto& component : filter.listed()) { pids.push_back(component.pid); }
+    return pids;
+}
+
+} // namespace
+
+TEST_CASE("Four filters fed at once over the same streams, with one diagnostics and a reader each, write what one thread writes", "[component][race]")
+{
+    const auto all = cases();
+    const auto change = all.at("mapChange");
+    const auto streams = rotating_streams(source_of(change.at("before")), source_of(change.at("after")), 300);
+    const std::array<std::string, 4> selections{"audio:ita", "video,audio:ita", "subtitle,teletext,data", ""};
+
+    std::array<std::vector<std::uint8_t>, 4> expected;
+    std::array<std::vector<std::uint16_t>, 4> expected_listed;
+    std::size_t expected_warnings = 0;
+    for (std::size_t each = 0; each < selections.size(); ++each) {
+        const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+        ComponentFilter alone(std::make_unique<PassThrough>(), picks_of(selections[each]), diagnostics);
+        expected[each] = feed_all(alone, streams);
+        expected_listed[each] = pids_listed(alone);
+        expected_warnings += warnings_of(*diagnostics);
+    }
+    REQUIRE(expected_warnings > 0);
+
+    const auto shared = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    std::vector<std::unique_ptr<ComponentFilter>> filters;
+    for (const auto& selection : selections) { filters.push_back(std::make_unique<ComponentFilter>(std::make_unique<PassThrough>(), picks_of(selection), shared)); }
+    std::array<std::vector<std::uint8_t>, 4> written;
+    std::atomic<int> feeding{static_cast<int>(selections.size())};
+    std::atomic<bool> readers_agree{true};
+    std::latch start(static_cast<std::ptrdiff_t>(selections.size() * 2));
+    {
+        std::vector<std::jthread> threads;
+        for (std::size_t each = 0; each < selections.size(); ++each) {
+            threads.emplace_back([&, each] {
+                start.arrive_and_wait();
+                written[each] = feed_all(*filters[each], streams);
+                feeding.fetch_sub(1);
+            });
+            threads.emplace_back([&, each] {
+                start.arrive_and_wait();
+                // A list never holds more than the source names.
+                while (feeding.load() > 0) {
+                    if (filters[each]->listed().size() > 6) { readers_agree = false; }
+                }
+            });
+        }
+    }
+    CHECK(readers_agree.load());
+    for (std::size_t each = 0; each < selections.size(); ++each) {
+        INFO(selections[each]);
+        CHECK(written[each] == expected[each]);
+        CHECK(pids_listed(*filters[each]) == expected_listed[each]);
+    }
+    CHECK(warnings_of(*shared) == expected_warnings);
+    CHECK(shared->dropped() == 0);
 }

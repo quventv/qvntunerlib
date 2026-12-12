@@ -11,8 +11,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/signal_probe.hpp"
-#include "application/silent_diagnostics.hpp"
 #include "../support/manual_steady_clock.hpp"
+#include "../support/recording_diagnostics.hpp"
 
 using namespace qvn::application;
 using namespace std::chrono_literals;
@@ -33,6 +33,7 @@ struct Reception final : ReceptionFactory {
         std::expected<void, TunerError> start(const qvn::domain::Multiplex&) override
         {
             ++owner_.starts;
+            if (owner_.on_start) { owner_.on_start(); }
             if (owner_.throws.load()) { throw std::runtime_error("Fixture reception fault"); }
             if (!owner_.locks.load()) { return std::unexpected(TunerError::no_signal); }
             started_ = true;
@@ -60,6 +61,8 @@ struct Reception final : ReceptionFactory {
     std::atomic<bool> throws{false};
     std::atomic<int> starts{0};
     std::atomic<int> stops{0};
+    // Runs on the probe thread at each stream start.
+    std::function<void()> on_start;
 };
 
 struct Rig {
@@ -88,7 +91,7 @@ struct Rig {
     }
 
     std::shared_ptr<const TerrestrialMultiplex> carrier = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
-    SilentDiagnostics diagnostics;
+    qvn::testing::RecordingDiagnostics diagnostics;
     qvn::testing::ManualSteadyClock clock;
     MultiplexSharing sharing;
     SignalBoard board;
@@ -229,4 +232,25 @@ TEST_CASE("Touching a probe that does not run changes nothing", "[application][p
     Rig rig;
     rig.probe.touch();
     CHECK_FALSE(rig.probe.tuner().has_value());
+}
+
+TEST_CASE("A probe stopped from its own thread logs the join it could not make and still ends when stopped from outside", "[application][probe]")
+{
+    Rig rig;
+    rig.reception.locks = true;
+    std::atomic<bool> asked{false};
+    rig.reception.on_start = [&rig, &asked] {
+        rig.probe.stop();
+        asked = true;
+    };
+    REQUIRE(rig.probe.start(rig.carrier).has_value());
+    REQUIRE(Rig::eventually([&] { return asked.load(); }));
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);
+    CHECK(rig.diagnostics.last_message("probe.stop_fault").starts_with("A probe could not be joined: "));
+    // The refused join still asked the thread to stop.
+    REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
+    CHECK(rig.sharing.reserve().has_value());
+    rig.probe.stop();
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);
+    CHECK(rig.diagnostics.dropped() == 0);
 }

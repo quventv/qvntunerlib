@@ -378,8 +378,14 @@ concept KindedEvent = requires { requires kind_of(EventBody{TBody{}}).has_value(
 /// @brief Narrows a sink of one kind of event to the sink of a session.
 /// @details A consumer of `TBody` is a consumer of every event that holds a `TBody`, so `Sink<TBody>` stands where `Sink<Event>` is
 /// asked for, the way a parameter type is contravariant: the adapter hands over the events that hold a `TBody` and drops the others.
-/// `Session::subscribe_to` asks the session for the one kind it needs.
-/// @details Substitutable for the sink of a session because it accepts every `Event` and keeps the promise of `Sink`: one call at a time,\n/// in order, nothing thrown. The rule of the variance: a producer is covariant (`shared_ptr<const Leaf>` stands for `shared_ptr<const Base>`), a\n/// consumer is contravariant (a sink of the wider event stands for a sink of the narrower), and a container that is read and written is invariant.\n/// @tparam TBody The body the target receives; it must report a kind, so `LaggedEvent` and `EndedEvent` are not accepted.
+/// It keeps the promise of `Sink`: one call at a time, in order, nothing thrown. `Session::subscribe_to` asks the session for the
+/// one kind it needs.
+///
+/// C++ declares no variance on a class template, so `Sink<TBody>` and `Sink<Event>` are unrelated types and the substitution exists
+/// only through an adapter that performs it. This is that adapter, written for the one projection the library has, an event to the
+/// body it holds. A general adapter over any pair of event types, projecting through a callable, was left out: nothing
+/// needs a second projection, and the first consumer that does is the reason to add it, not a guess about one.
+/// @tparam TBody The body the target receives; it must report a kind, so `LaggedEvent` and `EndedEvent` are not accepted.
 template <KindedEvent TBody>
 class TypedSink final : public EventSink {
 public:
