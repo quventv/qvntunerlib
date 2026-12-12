@@ -16,6 +16,9 @@ constexpr ExampleUsage usage{"guide_refresh", "Refreshes the guide on the tuners
 /// @brief Tells that Ctrl+C was pressed; a handler may only set a flag that is lock free.
 std::atomic_bool interrupted{false};
 
+/// @brief The longest the refresh may take to show that it runs.
+constexpr std::chrono::seconds start_wait{10};
+
 /// @brief Records the interruption.
 extern "C" void on_interrupt(int)
 {
@@ -39,8 +42,16 @@ int refresh_guide(const ExampleArguments& arguments)
     }
     std::signal(SIGINT, on_interrupt);
     bool stopping = false;
+    bool seen_running = false;
+    const auto begun = std::chrono::steady_clock::now();
     // A half-second poll is enough here.
-    for (auto status = session->guide_refresh_status(); status.running; status = session->guide_refresh_status()) {
+    for (auto status = session->guide_refresh_status();; status = session->guide_refresh_status()) {
+        seen_running = seen_running || status.running;
+        if (!status.running && (seen_running || status.outcome != qvntuner::GuideRefreshOutcome::none)) { break; }
+        if (!seen_running && std::chrono::steady_clock::now() - begun > start_wait) {
+            std::cerr << "The refresh did not begin within " << start_wait.count() << " seconds.\n";
+            return exit_failure;
+        }
         if (interrupted && !stopping) {
             session->stop_guide_refresh();
             stopping = true;
@@ -52,7 +63,7 @@ int refresh_guide(const ExampleArguments& arguments)
     const auto last = session->guide_refresh_status();
     std::cout << "The refresh " << qvntuner::code_of(last.outcome) << ": " << last.visited << " carriers read, " << last.skipped << " given up, "
               << last.events << " events in the guide.\n";
-    return last.outcome == qvntuner::GuideRefreshOutcome::failed ? exit_failure : 0;
+    return last.outcome == qvntuner::GuideRefreshOutcome::failed || last.outcome == qvntuner::GuideRefreshOutcome::none ? exit_failure : 0;
 }
 
 } // namespace
