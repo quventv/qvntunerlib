@@ -4,6 +4,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-12
+
 ### Changed
 - Host the macOS tuner driver qvnusbdvblib 0.3.2 in the macOS packages, built from its revision b3692b6, which fixes the choice of an alternate interface setting and a write past the end of a resubmitted transfer in its hosted kernel code.
 - Write a line in the log for each refusal that the SAT>IP server and the USB bridge answered without one, a warning for a stream that the bridge closed for a reason the library does not know, and a debug line when an SSDP announcement does not leave the machine.
