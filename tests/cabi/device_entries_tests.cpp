@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "../support/eventually.hpp"
 #include "fixtures.hpp"
 
 using namespace std::chrono_literals;
@@ -19,14 +20,6 @@ namespace {
 std::shared_ptr<qvn::testing::FakeBackendState> new_state()
 {
     return std::make_shared<qvn::testing::FakeBackendState>();
-}
-
-template <typename Condition>
-bool within_two_seconds(Condition condition)
-{
-    const auto until = std::chrono::steady_clock::now() + 2s;
-    while (!condition() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(2ms); }
-    return condition();
 }
 
 struct Heard {
@@ -133,7 +126,7 @@ TEST_CASE("A subscription hears the lease of its session and the end of the sess
 
     qvn_lease* lease = nullptr;
     REQUIRE(qvn_session_take_recording(session.get(), 3, &lease) == QVN_STATUS_OK);
-    REQUIRE(within_two_seconds([&] { return heard.leases.load() >= 1; }));
+    REQUIRE(qvn::testing::eventually([&] { return heard.leases.load() >= 1; }));
     CHECK(heard.change == QVN_LEASE_CHANGE_TAKEN);
     qvn_lease_destroy(lease);
 
@@ -147,7 +140,7 @@ TEST_CASE("A subscription hears the lease of its session and the end of the sess
     CHECK(qvn_session_subscribe(session.get(), nullptr, &refused) == QVN_STATUS_INVALID_ARGUMENT);
 
     session.reset();
-    CHECK(within_two_seconds([&] { return heard.ended.load() == 1; }));
+    CHECK(qvn::testing::eventually([&] { return heard.ended.load() == 1; }));
     qvn_subscription_destroy(subscription);
     qvn_subscription_destroy(nullptr);
     CHECK(heard.ended == 1);

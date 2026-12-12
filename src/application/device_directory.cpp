@@ -59,7 +59,7 @@ std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list() const
     auto listed = inventory_.list();
     if (!listed) { return std::unexpected(listed.error()); }
     const std::scoped_lock lock(mutex_);
-    (void)roster_.merge(*listed);
+    static_cast<void>(roster_.merge(*listed));
     listed_ = std::move(*listed);
     listed_once_ = true;
     return describe(roster_.entries());
@@ -70,7 +70,7 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
     auto listed = inventory_.list();
     if (!listed) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::inventory_failed, listed.error()}); }
     const std::scoped_lock lock(mutex_);
-    (void)roster_.merge(*listed);
+    static_cast<void>(roster_.merge(*listed));
     listed_ = std::move(*listed);
     listed_once_ = true;
     const auto entries = roster_.entries();

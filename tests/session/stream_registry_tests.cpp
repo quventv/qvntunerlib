@@ -143,7 +143,7 @@ TEST_CASE("A close returns a parked reader at once, however long its wait", "[se
         result = stream->read(30s);
     });
     while (!reading) { std::this_thread::yield(); }
-    std::this_thread::sleep_for(100ms);
+    std::this_thread::sleep_for(10ms);
 
     const auto began = std::chrono::steady_clock::now();
     stream->close();

@@ -17,6 +17,7 @@
 #include "application/silent_diagnostics.hpp"
 #include "delivery/native_api_doubles.hpp"
 #include "delivery/native_api_frontend.hpp"
+#include "../support/eventually.hpp"
 #include "fake_backend.hpp"
 #include "memory_logos.hpp"
 #include "settable_lineup.hpp"
@@ -53,16 +54,6 @@ nlohmann::json cases()
 {
     std::ifstream file(QVN_CONTRACT_DIR "/tunerCases.json");
     return nlohmann::json::parse(file);
-}
-
-template <typename Condition>
-bool eventually(Condition&& condition)
-{
-    for (int attempt = 0; attempt < 5000; ++attempt) {
-        if (condition()) { return true; }
-        std::this_thread::sleep_for(2ms);
-    }
-    return false;
 }
 
 // Reads an event stream on its own thread.
@@ -199,12 +190,12 @@ TEST_CASE("A stream tells the kinds it was asked for, as they happen, and ends w
     const auto port = server->api_port();
     {
         Reader reader(port, "/api/v1/events?kinds=lease", bearer());
-        REQUIRE(eventually([&] { return contains(reader.body(), "event: open"); }));
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), "event: open"); }));
         auto lease = session.take_recording(5);
         REQUIRE(lease);
-        REQUIRE(eventually([&] { return contains(reader.body(), R"("change":"taken","channel":5)"); }));
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), R"("change":"taken","channel":5)"); }));
         REQUIRE(lease->release());
-        REQUIRE(eventually([&] { return contains(reader.body(), R"("change":"released","channel":5)"); }));
+        REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), R"("change":"released","channel":5)"); }));
         const auto body = reader.body();
         CHECK_FALSE(contains(body, "event: tuner"));
         CHECK_FALSE(contains(body, "event: scan"));
@@ -212,7 +203,7 @@ TEST_CASE("A stream tells the kinds it was asked for, as they happen, and ends w
         CHECK(contains(body, "event: lease\nid: 1\n"));
         CHECK(contains(body, "event: lease\nid: 2\n"));
         server.reset();
-        REQUIRE(eventually([&] { return reader.done(); }));
+        REQUIRE(qvn::testing::eventually([&] { return reader.done(); }));
     }
 }
 
@@ -234,7 +225,7 @@ TEST_CASE("A stream past the limit is refused with the code of a busy stream, an
     std::vector<std::unique_ptr<Reader>> readers;
     for (unsigned stream = 0; stream < 2; ++stream) {
         readers.push_back(std::make_unique<Reader>(port, "/api/v1/events", bearer()));
-        REQUIRE(eventually([&] { return contains(readers.back()->body(), "event: open"); }));
+        REQUIRE(qvn::testing::eventually([&] { return contains(readers.back()->body(), "event: open"); }));
     }
     httplib::Client client("127.0.0.1", port);
     const auto third = client.Get("/api/v1/events", bearer());
@@ -243,7 +234,7 @@ TEST_CASE("A stream past the limit is refused with the code of a busy stream, an
     CHECK(third->body == R"({"code":"events.busy"})");
     bus.close();
     for (const auto& reader : readers) {
-        REQUIRE(eventually([&] { return reader->done(); }));
+        REQUIRE(qvn::testing::eventually([&] { return reader->done(); }));
         CHECK(contains(reader->body(), "event: ended\nid: 1\ndata: {\"reason\":\"session_closed\"}"));
     }
 }
@@ -264,9 +255,9 @@ TEST_CASE("Closing the routes ends the streams that are open and refuses a new o
         delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
     const auto port = api.start("127.0.0.1", 0).value();
     Reader reader(port, "/api/v1/events", bearer());
-    REQUIRE(eventually([&] { return contains(reader.body(), "event: open"); }));
+    REQUIRE(qvn::testing::eventually([&] { return contains(reader.body(), "event: open"); }));
     routes->close();
-    REQUIRE(eventually([&] { return reader.done(); }));
+    REQUIRE(qvn::testing::eventually([&] { return reader.done(); }));
     httplib::Client client("127.0.0.1", port);
     const auto after = client.Get("/api/v1/events", bearer());
     REQUIRE(after);

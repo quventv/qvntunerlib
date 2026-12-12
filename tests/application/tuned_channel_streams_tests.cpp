@@ -14,6 +14,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <future>
+#include "../support/eventually.hpp"
 #include "../support/present.hpp"
 
 #include "allocation_counter.hpp"
@@ -629,7 +630,7 @@ TEST_CASE("Interrupting a viewer ends the read that waits and every read after i
     std::expected<void, StreamEnd> waited;
     std::vector<std::uint8_t> buffer;
     std::jthread waiting([&] { waited = (*stream)->read_into(buffer, 30s); });
-    std::this_thread::sleep_for(100ms);
+    std::this_thread::sleep_for(10ms);
 
     const auto began = std::chrono::steady_clock::now();
     (*stream)->interrupt();
@@ -865,8 +866,7 @@ TEST_CASE("A tuner that is slow to lock does not hold up the activity of the oth
         released.wait();
     };
     std::thread opening([&] { static_cast<void>(rig.streams.open(1)); });
-    for (int wait = 0; wait < 1000 && !entered.load(); ++wait) { std::this_thread::sleep_for(2ms); }
-    REQUIRE(entered.load());
+    REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
     auto answered = std::async(std::launch::async, [&] { return rig.streams.activity().size(); });
     const bool in_time = answered.wait_for(500ms) == std::future_status::ready;
     release.set_value();
@@ -886,8 +886,7 @@ TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits fo
     };
     std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> first = std::unexpected(ChannelOpenError::failed);
     std::thread opening([&] { first = rig.streams.open(1); });
-    for (int wait = 0; wait < 1000 && !entered.load(); ++wait) { std::this_thread::sleep_for(2ms); }
-    REQUIRE(entered.load());
+    REQUIRE(qvn::testing::eventually([&] { return entered.load(); }));
     auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
     CHECK(second.wait_for(100ms) == std::future_status::timeout);
     release.set_value();

@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/signal_probe.hpp"
+#include "../support/eventually.hpp"
 #include "../support/manual_steady_clock.hpp"
 #include "../support/recording_diagnostics.hpp"
 
@@ -72,16 +73,6 @@ struct Rig {
     {
     }
 
-    template <typename Condition>
-    static bool eventually(Condition&& condition)
-    {
-        for (int attempt = 0; attempt < 10'000; ++attempt) {
-            if (condition()) { return true; }
-            std::this_thread::sleep_for(1ms);
-        }
-        return false;
-    }
-
     // Moves the clock and waits for the probe to look.
     void advance(std::chrono::milliseconds total)
     {
@@ -108,12 +99,12 @@ TEST_CASE("A probe that does not lock says so in the readings and tries again at
     REQUIRE(tuner.has_value());
     CHECK(*tuner == 0);
     CHECK(rig.probe.tuner() == 0);
-    REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0).has_value(); }));
     CHECK_FALSE(rig.board.read(0)->locked);
     CHECK(rig.reception.starts.load() == 1);
     rig.reception.locks = true;
     rig.advance(2200ms);
-    REQUIRE(Rig::eventually([&] { return rig.board.read(0) && rig.board.read(0)->locked; }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0) && rig.board.read(0)->locked; }));
     CHECK(rig.reception.starts.load() == 2);
 }
 
@@ -122,11 +113,11 @@ TEST_CASE("A probe ends after the idle time with nobody reading, and gives the t
     Rig rig;
     rig.reception.locks = true;
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0).has_value(); }));
     rig.advance(299'000ms);
     CHECK(rig.probe.tuner().has_value());
     rig.clock.advance(2'000ms);
-    REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return !rig.probe.tuner().has_value(); }));
     CHECK_FALSE(rig.board.read(0).has_value());
     CHECK(rig.reception.stops.load() == 1);
     CHECK(rig.sharing.reserve().has_value());
@@ -142,7 +133,7 @@ TEST_CASE("A read of the signal keeps the probe for the idle time more", "[appli
     rig.advance(250'000ms);
     CHECK(rig.probe.tuner().has_value());
     rig.clock.advance(60'000ms);
-    REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return !rig.probe.tuner().has_value(); }));
 }
 
 TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[application][probe]")
@@ -150,7 +141,7 @@ TEST_CASE("A viewer asking for the only tuner ends the probe and gets it", "[app
     Rig rig;
     rig.reception.locks = true;
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0).has_value(); }));
     std::atomic<bool> served{false};
     // The clock moves until the viewer is served.
     std::thread clock_thread([&] {
@@ -186,10 +177,10 @@ TEST_CASE("Starting a probe replaces the one that runs", "[application][probe]")
     Rig rig;
     rig.reception.locks = true;
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return rig.reception.starts.load() == 1; }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.reception.starts.load() == 1; }));
     const auto second = rig.probe.start(rig.carrier);
     REQUIRE(second.has_value());
-    REQUIRE(Rig::eventually([&] { return rig.reception.starts.load() == 2; }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.reception.starts.load() == 2; }));
     CHECK(rig.reception.stops.load() == 1);
     CHECK(rig.probe.tuner() == 0);
 }
@@ -199,7 +190,7 @@ TEST_CASE("Stopping a probe waits for it and a second stop is no error", "[appli
     Rig rig;
     rig.reception.locks = true;
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return rig.board.read(0).has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return rig.board.read(0).has_value(); }));
     rig.probe.stop();
     CHECK_FALSE(rig.probe.tuner().has_value());
     CHECK_FALSE(rig.board.read(0).has_value());
@@ -213,7 +204,7 @@ TEST_CASE("A probe that meets a fault in the reception ends and gives the tuner 
     Rig rig;
     rig.reception.throws = true;
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return !rig.probe.tuner().has_value(); }));
     CHECK(rig.sharing.reserve().has_value());
 }
 
@@ -222,7 +213,7 @@ TEST_CASE("A probe that is destroyed while it runs ends cleanly", "[application]
     auto rig = std::make_unique<Rig>();
     rig->reception.locks = true;
     REQUIRE(rig->probe.start(rig->carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return rig->board.read(0).has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return rig->board.read(0).has_value(); }));
     rig.reset();
     SUCCEED();
 }
@@ -244,11 +235,11 @@ TEST_CASE("A probe stopped from its own thread logs the join it could not make a
         asked = true;
     };
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    REQUIRE(Rig::eventually([&] { return asked.load(); }));
+    REQUIRE(qvn::testing::eventually([&] { return asked.load(); }));
     CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);
     CHECK(rig.diagnostics.last_message("probe.stop_fault").starts_with("A probe could not be joined: "));
     // The refused join still asked the thread to stop.
-    REQUIRE(Rig::eventually([&] { return !rig.probe.tuner().has_value(); }));
+    REQUIRE(qvn::testing::eventually([&] { return !rig.probe.tuner().has_value(); }));
     CHECK(rig.sharing.reserve().has_value());
     rig.probe.stop();
     CHECK(rig.diagnostics.count(DiagnosticLevel::warning, "probe.stop_fault") == 1);

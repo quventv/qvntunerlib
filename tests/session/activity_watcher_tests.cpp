@@ -4,13 +4,13 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
-#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "application/silent_diagnostics.hpp"
 #include "session/activity_watcher.hpp"
+#include "../support/eventually.hpp"
 
 using namespace qvntuner;
 using namespace std::chrono_literals;
@@ -19,15 +19,6 @@ using qvn::session::ActivityTiming;
 using qvn::session::ActivityWatcher;
 
 namespace {
-
-bool eventually(const auto& condition)
-{
-    for (int attempt = 0; attempt < 5000; ++attempt) {
-        if (condition()) { return true; }
-        std::this_thread::sleep_for(1ms);
-    }
-    return false;
-}
 
 // What the watcher reads and publishes, under a case's control.
 struct Scene {
@@ -52,7 +43,9 @@ struct Scene {
         published.push_back(body);
     }
 
-    std::size_t subscribed() const { return subscribers.load(); }
+    // Counts each question the watcher asks.
+    std::size_t subscribed() const { ++asked; return subscribers.load(); }
+    std::size_t questions() const { return asked.load(); }
 
     std::size_t read_count() const { const std::scoped_lock lock(mutex); return reads; }
     std::size_t published_count() const { const std::scoped_lock lock(mutex); return published.size(); }
@@ -65,6 +58,7 @@ struct Scene {
     std::size_t reads = 0;
     bool throw_next = false;
     std::atomic<std::size_t> subscribers{0};
+    mutable std::atomic<std::size_t> asked{0};
 };
 
 std::unique_ptr<ActivityWatcher> watch(Scene& scene, ActivityTiming timing = ActivityTiming{2ms, 3})
@@ -76,11 +70,17 @@ std::unique_ptr<ActivityWatcher> watch(Scene& scene, ActivityTiming timing = Act
 
 } // namespace
 
-TEST_CASE("With no subscription the watcher reads nothing", "[activity][watcher]")
+TEST_CASE("With no subscription the watcher reads nothing, however often it is woken", "[activity][watcher]")
 {
     Scene scene;
     const auto watcher = watch(scene);
-    std::this_thread::sleep_for(10ms);
+    // Two questions: it asked, then slept.
+    REQUIRE(qvn::testing::eventually([&] { return scene.questions() >= 2; }));
+    for (int round = 0; round < 3; ++round) {
+        const auto before = scene.questions();
+        watcher->wake();
+        REQUIRE(qvn::testing::eventually([&] { return scene.questions() > before; }));
+    }
     CHECK(scene.read_count() == 0);
 }
 
@@ -90,10 +90,10 @@ TEST_CASE("The first reading is a baseline and publishes nothing, the next ones 
     const auto watcher = watch(scene);
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= 2; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 2; }));
     CHECK(scene.published_count() == 0);
     scene.set([](ActivitySnapshot& snapshot) { snapshot.origin = LineupOrigin::scanned; snapshot.channels = 7; });
-    REQUIRE(eventually([&] { return scene.published_count() >= 1; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.published_count() >= 1; }));
     const std::scoped_lock lock(scene.mutex);
     REQUIRE(std::holds_alternative<LineupEvent>(scene.published.front()));
     CHECK(std::get<LineupEvent>(scene.published.front()).channels == 7);
@@ -106,7 +106,7 @@ TEST_CASE("The devices are asked of the machine once in so many readings", "[act
     const auto watcher = watch(scene, ActivityTiming{1ms, 3});
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= 7; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 7; }));
     const std::scoped_lock lock(scene.mutex);
     CHECK(scene.asked_devices[0]);
     CHECK_FALSE(scene.asked_devices[1]);
@@ -122,7 +122,7 @@ TEST_CASE("A reading without the devices keeps the devices of the reading before
     const auto watcher = watch(scene, ActivityTiming{1ms, 4});
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= 10; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 10; }));
     CHECK(scene.published_count() == 0);
 }
 
@@ -132,13 +132,13 @@ TEST_CASE("A reading that fails is skipped and the next one is compared with the
     const auto watcher = watch(scene);
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= 2; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 2; }));
     scene.set([](ActivitySnapshot& snapshot) { snapshot.channels = 3; });
     {
         const std::scoped_lock lock(scene.mutex);
         scene.throw_next = true;
     }
-    REQUIRE(eventually([&] { return scene.published_count() >= 1; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.published_count() >= 1; }));
     CHECK(scene.published_count() == 1);
 }
 
@@ -148,16 +148,22 @@ TEST_CASE("When the last subscription goes the watcher sleeps and forgets, so a 
     const auto watcher = watch(scene);
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= 2; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 2; }));
     scene.subscribers = 0;
-    std::this_thread::sleep_for(10ms);
+    const auto before = scene.questions();
+    // Two questions: it saw none, then slept.
+    REQUIRE(qvn::testing::eventually([&] { return scene.questions() >= before + 2; }));
     const auto reads = scene.read_count();
-    std::this_thread::sleep_for(10ms);
+    for (int round = 0; round < 3; ++round) {
+        const auto asked = scene.questions();
+        watcher->wake();
+        REQUIRE(qvn::testing::eventually([&] { return scene.questions() > asked; }));
+    }
     CHECK(scene.read_count() == reads);
     scene.set([](ActivitySnapshot& snapshot) { snapshot.channels = 99; });
     scene.subscribers = 1;
     watcher->wake();
-    REQUIRE(eventually([&] { return scene.read_count() >= reads + 3; }));
+    REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= reads + 3; }));
     CHECK(scene.published_count() == 0);
 }
 
@@ -171,7 +177,7 @@ TEST_CASE("A watcher that is destroyed while it reads or sleeps ends at once", "
     {
         const auto busy = watch(scene);
         busy->wake();
-        REQUIRE(eventually([&] { return scene.read_count() >= 1; }));
+        REQUIRE(qvn::testing::eventually([&] { return scene.read_count() >= 1; }));
     }
     SUCCEED();
 }
