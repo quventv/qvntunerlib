@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -47,7 +48,12 @@ std::optional<qvntuner::TeletextAddress> address_of(uint32_t number) noexcept
 }
 
 /// @brief The last sub-code a page can carry.
-constexpr uint32_t last_subcode = 0x3F7F;
+constexpr uint32_t last_subcode = QVN_TELETEXT_LAST_SUBCODE;
+
+// The grid of the header is the page grid.
+static_assert(QVN_TELETEXT_ROWS == qvntuner::TeletextPage::rows);
+static_assert(QVN_TELETEXT_COLUMNS == qvntuner::TeletextPage::columns);
+static_assert(QVN_TELETEXT_CELLS == qvntuner::TeletextPage::rows * qvntuner::TeletextPage::columns);
 
 } // namespace
 
@@ -83,7 +89,9 @@ qvn_status qvn_teletext_index_get(const qvn_teletext_index* index, uint64_t page
 
 qvn_status qvn_teletext_index_subcode(const qvn_teletext_index* index, uint64_t page, uint64_t position, uint32_t* subcode)
 {
-    if (!Arguments().all(index, subcode) || page >= index->index.pages.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
+    if (!Arguments().all(index, subcode)) { return QVN_STATUS_INVALID_ARGUMENT; }
+    *subcode = 0;
+    if (page >= index->index.pages.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
     const auto& subcodes = index->index.pages[static_cast<std::size_t>(page)].subcodes;
     if (position >= subcodes.size()) { return QVN_STATUS_INVALID_ARGUMENT; }
     *subcode = subcodes[static_cast<std::size_t>(position)];
@@ -128,6 +136,11 @@ qvn_status qvn_teletext_page_cells(const qvn_teletext_page* page, qvn_teletext_c
     if (!Arguments().all(page, out) || capacity < QVN_TELETEXT_CELLS || out->struct_size < qvn::cabi::FirstVersion<qvn_teletext_cell>::size) {
         return QVN_STATUS_INVALID_ARGUMENT;
     }
+    // A spacing that overflows a narrow size is refused.
+    constexpr std::size_t widest_spacing = (std::numeric_limits<std::size_t>::max)() / QVN_TELETEXT_CELLS;
+    if constexpr (widest_spacing < (std::numeric_limits<uint32_t>::max)()) {
+        if (out->struct_size > widest_spacing) { return QVN_STATUS_INVALID_ARGUMENT; }
+    }
     return Boundary().run("teletext cells", [&]() -> qvn_status {
         // Elements are spaced as the first one's size says.
         const std::size_t stride = out->struct_size;
@@ -162,12 +175,11 @@ qvn_status qvn_session_teletext_subscribe(qvn_session* session, uint32_t channel
         const auto page = address_of(cue_address);
         if (!page) { return QVN_STATUS_INVALID_ARGUMENT; }
         asked = qvntuner::TeletextSubtitleCues{*page};
-    }
-    else if (feed != QVN_TELETEXT_FEED_PAGES) {
+    } else if (feed != QVN_TELETEXT_FEED_PAGES) {
         return QVN_STATUS_INVALID_ARGUMENT;
     }
     return Boundary(session->log.get()).run("teletext subscription", [&]() -> qvn_status {
-        auto sink = std::make_shared<TeletextCallbackSink>(callback, user);
+        auto sink = std::make_shared<TeletextCallbackSink>(callback, user, session->log);
         auto connected = session->session.teletext_subscribe(channel, asked, sink);
         if (!connected) { return Statuses().of(connected.error()); }
         HandOver().give(out, std::make_unique<qvn_teletext_subscription>(std::move(sink), std::move(*connected), session->log));

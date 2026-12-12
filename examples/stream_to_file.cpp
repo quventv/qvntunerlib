@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -14,7 +15,7 @@ namespace {
 constexpr std::size_t transport_packet_size = 188;
 
 /// @brief What `--help` shows for this example.
-constexpr ExampleUsage usage{"stream_to_file", "Records a channel to a file for a number of seconds.", "<channel> <file> <seconds>"};
+constexpr ExampleUsage usage{"stream_to_file", "Records a channel to a file for a number of seconds. A file that exists is overwritten.", "<channel> <file> <seconds>"};
 
 /// @brief Records a channel to a file.
 /// @param arguments The command line.
@@ -48,8 +49,9 @@ int record(const ExampleArguments& arguments)
     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(*seconds);
     std::size_t written = 0;
     int status = 0;
-    while (std::chrono::steady_clock::now() < until) {
-        const auto count = stream->read(buffer, std::chrono::seconds(1));
+    for (auto now = std::chrono::steady_clock::now(); now < until; now = std::chrono::steady_clock::now()) {
+        const auto wait = std::min<std::chrono::milliseconds>(std::chrono::seconds(1), std::chrono::ceil<std::chrono::milliseconds>(until - now));
+        const auto count = stream->read(buffer, wait);
         if (count) {
             file.write(reinterpret_cast<const char*>(buffer.data()), static_cast<std::streamsize>(*count));
             if (!file) {

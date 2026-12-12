@@ -39,7 +39,9 @@ make_tree() {
 # Runs a builder with the suffix given, to its first call of cmake, and prints the arguments it passed.
 configure_arguments() {
     local tree=$1 suffix=$2
-    local work="$scratch/work-$RANDOM" cache="$scratch/cache-$RANDOM"
+    local work cache
+    work=$(mktemp -d "$scratch/work-XXXXXX")
+    cache=$(mktemp -d "$scratch/cache-XXXXXX")
     local target=14.0 arch=arm64
     local driver openssl producer
     driver=$(sed -n 's/^driver=\([0-9a-f]*\)$/\1/p' "$tree/cmake/ci/build-macos.sh")

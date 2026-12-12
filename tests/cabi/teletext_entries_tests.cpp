@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -9,6 +10,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "application/teletext/page_lookup.hpp"
 #include "cabi/handles.hpp"
 #include "cabi/teletext_sink.hpp"
 #include "qvntuner/qvntuner.h"
@@ -199,9 +201,13 @@ TEST_CASE("An index lists its pages with the sub-codes of each and refuses what 
     std::uint32_t subcode = 0;
     REQUIRE(qvn_teletext_index_subcode(&index, 0, 2, &subcode) == QVN_STATUS_OK);
     CHECK(subcode == 0x3F7F);
-    CHECK(qvn_teletext_index_subcode(&index, 0, 3, &subcode) == QVN_STATUS_INVALID_ARGUMENT);
-    CHECK(qvn_teletext_index_subcode(&index, 1, 0, &subcode) == QVN_STATUS_INVALID_ARGUMENT);
-    CHECK(qvn_teletext_index_subcode(&index, 2, 0, &subcode) == QVN_STATUS_INVALID_ARGUMENT);
+    // A refusal leaves zero behind.
+    for (const auto [page, position] : {std::pair<std::uint64_t, std::uint64_t>{0, 3}, {1, 0}, {2, 0}}) {
+        subcode = 0x1234;
+        CHECK(qvn_teletext_index_subcode(&index, page, position, &subcode) == QVN_STATUS_INVALID_ARGUMENT);
+        CHECK(subcode == 0);
+    }
+    CHECK(qvn_teletext_index_subcode(&index, 0, 0, nullptr) == QVN_STATUS_INVALID_ARGUMENT);
 
     CHECK(qvn_teletext_index_count(nullptr) == 0);
     CHECK(qvn_teletext_index_sequence(nullptr) == 0);
@@ -214,6 +220,7 @@ namespace {
 struct Heard {
     std::vector<qvn_teletext_event> events;
     std::vector<std::vector<std::string>> lines;
+    std::vector<bool> terminated;
 
     static void take(void* user, const qvn_teletext_event* event)
     {
@@ -222,6 +229,7 @@ struct Heard {
         std::vector<std::string> copied;
         for (std::uint32_t at = 0; at < event->line_count; ++at) { copied.emplace_back(event->lines[at]); }
         heard.lines.push_back(std::move(copied));
+        heard.terminated.push_back(event->lines == nullptr || event->lines[event->line_count] == nullptr);
     }
 };
 
@@ -254,6 +262,7 @@ TEST_CASE("Each event of a teletext subscription becomes its numbered record", "
     CHECK(cue.duration_ticks == 90'000);
     CHECK(cue.event_sequence == 9);
     CHECK(heard.lines[1] == std::vector<std::string>{"Prima riga", "Seconda"});
+    CHECK(std::ranges::all_of(heard.terminated, [](bool each) { return each; }));
     const auto& missed = heard.events[2];
     CHECK(missed.kind == QVN_TELETEXT_EVENT_MISSED);
     CHECK(missed.missed == 65);
@@ -286,7 +295,56 @@ TEST_CASE("An address of a teletext page is made from its parts or its label, an
     CHECK_FALSE(TeletextAddress::from_parts(0, 0));
     CHECK_FALSE(TeletextAddress::from_parts(9, 0));
     CHECK_FALSE(TeletextAddress::from_parts(255, 255));
-    for (const char* refused : {"", "1", "10", "1000", "900", "000", "9ff", "0aa", "1g0", "10g", " 10", "10 ", "1.0", "-10", "+10", "1\0 0"}) {
+    for (const char* refused : {"", "1", "10", "1000", "900", "000", "9ff", "0aa", "1g0", "10g", " 10", "10 ", "1.0", "-10", "+10"}) {
         CHECK_FALSE(TeletextAddress::from_label(refused));
     }
+    // A zero byte is part of the text.
+    CHECK_FALSE(TeletextAddress::from_label(std::string_view("1\0 0", 4)));
+    CHECK_FALSE(TeletextAddress::from_label(std::string_view("10\0", 3)));
+    CHECK_FALSE(TeletextAddress::from_label(std::string_view("\0\0\0", 3)));
 }
+
+TEST_CASE("Each colour and each flag of a cell is the constant of the header, whatever else the cell holds", "[cabi][teletext]")
+{
+    using qvntuner::TeletextCellFlags;
+    using qvntuner::TeletextColour;
+    const std::array<std::pair<TeletextColour, std::uint32_t>, 8> colours{{{TeletextColour::black, QVN_TELETEXT_COLOUR_BLACK},
+        {TeletextColour::red, QVN_TELETEXT_COLOUR_RED}, {TeletextColour::green, QVN_TELETEXT_COLOUR_GREEN},
+        {TeletextColour::yellow, QVN_TELETEXT_COLOUR_YELLOW}, {TeletextColour::blue, QVN_TELETEXT_COLOUR_BLUE},
+        {TeletextColour::magenta, QVN_TELETEXT_COLOUR_MAGENTA}, {TeletextColour::cyan, QVN_TELETEXT_COLOUR_CYAN},
+        {TeletextColour::white, QVN_TELETEXT_COLOUR_WHITE}}};
+    const std::array<std::pair<TeletextCellFlags, std::uint32_t>, 7> flags{{{TeletextCellFlags::flashing, QVN_TELETEXT_CELL_FLASHING},
+        {TeletextCellFlags::boxed, QVN_TELETEXT_CELL_BOXED}, {TeletextCellFlags::concealed, QVN_TELETEXT_CELL_CONCEALED},
+        {TeletextCellFlags::mosaic, QVN_TELETEXT_CELL_MOSAIC}, {TeletextCellFlags::separated_mosaic, QVN_TELETEXT_CELL_SEPARATED_MOSAIC},
+        {TeletextCellFlags::double_height_upper, QVN_TELETEXT_CELL_DOUBLE_HEIGHT_UPPER},
+        {TeletextCellFlags::double_height_lower, QVN_TELETEXT_CELL_DOUBLE_HEIGHT_LOWER}}};
+    auto held = marked_page();
+    // Each cell differs in colours and flag from its neighbours.
+    for (std::size_t at = 0; at < colours.size(); ++at) {
+        held.page.cells[1][at] = {U'x', 0, colours[at].first, colours[(at + 3) % colours.size()].first, flags[at % flags.size()].first};
+    }
+    for (std::size_t at = 0; at < colours.size(); ++at) {
+        qvn_teletext_cell cell{};
+        cell.struct_size = sizeof cell;
+        REQUIRE(qvn_teletext_page_cell(&held, 1, static_cast<std::uint32_t>(at), &cell) == QVN_STATUS_OK);
+        CHECK(cell.foreground == colours[at].second);
+        CHECK(cell.background == colours[(at + 3) % colours.size()].second);
+        CHECK(cell.flags == flags[at % flags.size()].second);
+    }
+    // Every flag together comes out as every constant together.
+    auto all = TeletextCellFlags::none;
+    std::uint32_t every = 0;
+    for (const auto& [flag, constant] : flags) {
+        all = all | flag;
+        every |= constant;
+    }
+    held.page.cells[2][0].flags = all;
+    qvn_teletext_cell cell{};
+    cell.struct_size = sizeof cell;
+    REQUIRE(qvn_teletext_page_cell(&held, 2, 0, &cell) == QVN_STATUS_OK);
+    CHECK(cell.flags == every);
+}
+
+// The header states the wait the library allows.
+static_assert(QVN_TELETEXT_LONGEST_WAIT_MS == qvn::application::teletext::TeletextPageLookup::longest_wait.count());
+static_assert(QVN_TELETEXT_LAST_SUBCODE == 0x3F7F);

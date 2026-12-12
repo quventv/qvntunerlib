@@ -74,6 +74,7 @@ void TeletextCallbackSink::deliver(const qvntuner::TeletextEvent& event) noexcep
     if (const auto* cue = std::get_if<qvntuner::TeletextCueShown>(&event.body)) {
         lines.reset(new (std::nothrow) const char*[cue->lines.size() + 1]);
         if (!lines) {
+            if (log_) { log_->write(qvntuner::LogSink::Level::warning, "A teletext cue could not be allocated and was told as missed."); }
             // The cue is told as lost.
             qvn_teletext_event lost{};
             lost.struct_size = sizeof(lost);
@@ -84,6 +85,7 @@ void TeletextCallbackSink::deliver(const qvntuner::TeletextEvent& event) noexcep
             return;
         }
         for (std::size_t at = 0; at < cue->lines.size(); ++at) { lines[at] = cue->lines[at].c_str(); }
+        lines[cue->lines.size()] = nullptr;
         record.lines = lines.get();
     }
     function_(user_, &record);

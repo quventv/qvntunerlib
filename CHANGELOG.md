@@ -8,6 +8,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Cut the magazine and the page number that `QVN_TELETEXT_ADDRESS` takes to their own bits, so that a page number above 255 no longer changes the magazine.
 - Tell a subtitle that the library could not make for a subscriber to the teletext as a `QVN_TELETEXT_EVENT_MISSED`, in place of dropping it without a word.
 - Name a USB device by its serial number only when the number is printable ASCII, has no colon and holds at most 64 characters, and write the warning about a place or a serial number that is not well formed once for the backend, in place of every listing.
+- End the array of lines of a teletext cue with a null pointer, so that `lines[line_count]` is null: it was left as it was allocated. The cue that cannot be allocated is now also warned of through the log function of the session, and `qvn_teletext_index_subcode` leaves zero in its output when it refuses a call, as the other functions of the C interface do.
+- Name the colours of a teletext cell `QVN_TELETEXT_COLOUR_*` and the last sub-code `QVN_TELETEXT_LAST_SUBCODE`, and refuse to build when a colour, a cell flag or the size of the grid in the C++ and the C interface differ.
+- Make the examples refuse an option given twice, an option that is not known and a value that is another option, answer `--help` before any other check, write the times of the guide in the time zone of the machine, and wait for a scan with a limit when it never begins; the example `logo` no longer replaces a logo the service already has.
 
 ## [1.1.1] - 2026-12-12
 

@@ -19,7 +19,7 @@ constexpr ExampleUsage usage{"guide_window", "Lists the events of a channel from
 /// @return The lines of the event.
 std::string describe(const qvntuner::GuideEvent& event)
 {
-    std::string text = std::format("{:%d %H:%M}-{:%H:%M} {} [{}]\n", event.start, event.stop, event.title, qvntuner::code_of(event.running_status));
+    std::string text = std::format("{}-{} {} [{}]\n", local_text(event.start, "%d %H:%M"), local_text(event.stop, "%H:%M"), event.title, qvntuner::code_of(event.running_status));
     if (!event.series_crid.empty()) { text += "  series  " + event.series_crid + '\n'; }
     if (!event.episode_crid.empty()) { text += "  episode " + event.episode_crid + '\n'; }
     return text;

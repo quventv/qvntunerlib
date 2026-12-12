@@ -1,8 +1,5 @@
-#include <chrono>
 #include <iostream>
 #include <string>
-#include <thread>
-#include <utility>
 #include <vector>
 
 #include "example_options.hpp"
@@ -50,14 +47,7 @@ int scan_carriers(const ExampleArguments& arguments)
         std::cerr << "The scan did not start: " << qvntuner::code_of(started.error()) << '\n';
         return exit_failure;
     }
-    auto status = session->scan_status();
-    for (; status.running || status.outcome == qvntuner::ScanOutcome::none; status = session->scan_status()) {
-        std::cout << "Asked " << status.asked << " of " << status.total << " carriers, " << status.services << " services\r" << std::flush;
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    }
-    std::cout << '\n';
-    for (const auto& channel : session->channels()) { std::cout << channel.number << '\t' << channel.name << '\t' << channel.frequency_hz << " Hz\n"; }
-    return status.outcome == qvntuner::ScanOutcome::completed ? 0 : exit_failure;
+    return finish_scan(*session);
 }
 
 } // namespace

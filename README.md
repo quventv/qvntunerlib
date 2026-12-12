@@ -139,7 +139,7 @@ On Windows and macOS the default backend loads the TSDuck bridge from the folder
 | `chosen_carriers` | Scans the carriers named on the command line and lists the channels found |
 | `find_channel` | Finds a channel by the identity of its service and opens it for a few seconds |
 | `guide_window` | Lists the events of a channel in a window of up to fourteen days, with their CRIDs and running status |
-| `logo` | Keeps an image as the logo of a service, reads it back and removes it |
+| `logo` | Keeps an image as the logo of a service that has none, reads it back and removes it |
 | `signal` | Prints what each tuner measures, once a second |
 | `guide` | Writes the guide as XMLTV |
 | `now_and_next` | Prints the event on the air and the next one of each channel |

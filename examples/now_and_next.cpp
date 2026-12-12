@@ -30,7 +30,7 @@ std::string clock_line(const std::optional<qvntuner::ClockComparison>& compariso
 /// @return The line.
 std::string event_line(const qvntuner::GuideEvent& event)
 {
-    std::string line = std::format("{:%H:%M}-{:%H:%M} {}", event.start, event.stop, event.title);
+    std::string line = std::format("{}-{} {}", local_text(event.start, "%H:%M"), local_text(event.stop, "%H:%M"), event.title);
     for (std::size_t at = 0; at < event.genres.size(); ++at) { line += (at == 0 ? " [" : ", ") + event.genres[at]; }
     if (!event.genres.empty()) { line += ']'; }
     for (const auto& rating : event.ratings) { line += std::format(" {}:{}+", rating.country, static_cast<unsigned>(rating.age)); }
