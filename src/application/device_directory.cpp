@@ -61,6 +61,7 @@ std::expected<std::vector<DeviceView>, TunerError> DeviceDirectory::list() const
     const std::scoped_lock lock(mutex_);
     (void)roster_.merge(*listed);
     listed_ = std::move(*listed);
+    listed_once_ = true;
     return describe(roster_.entries());
 }
 
@@ -71,6 +72,7 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
     const std::scoped_lock lock(mutex_);
     (void)roster_.merge(*listed);
     listed_ = std::move(*listed);
+    listed_once_ = true;
     const auto entries = roster_.entries();
     if (ordinal >= entries.size()) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::unknown_device, TunerError::failed}); }
     if (!entries[ordinal].present) { return std::unexpected(LocateRefusal{LocateRefusal::Kind::gone, TunerError::gone}); }
@@ -85,6 +87,12 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
 
 std::optional<std::size_t> DeviceDirectory::ordinal_of_tuner(std::size_t tuner) const
 {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (listed_once_) { return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt; }
+    }
+    // Nothing was listed yet, so nobody could have learned which device a tuner is on.
+    static_cast<void>(list());
     const std::scoped_lock lock(mutex_);
     return tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt;
 }

@@ -69,7 +69,8 @@ protected:
 };
 
 /// @brief Reads what holds each tuner from the sharing of the tuners and the activity of the receptions.
-/// @details It asks the machine nothing: the device of a tuner is the one the directory knew at its last listing.
+/// @details It asks the machine only when the directory was never listed, once: the device of a tuner is the one the directory knew at
+/// its last listing, so a reading made before anyone asked for the devices still names them.
 class TunerUsageReader final : public TunerUsageSource {
 public:
     /// @brief Makes a reader over the parts of a session.

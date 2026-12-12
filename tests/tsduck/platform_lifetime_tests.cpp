@@ -307,3 +307,27 @@ TEST_CASE("TSDuck signal state retains quality independently across its represen
 {
     verify_signal_quality<ts::SignalState>();
 }
+
+TEST_CASE("The tuner of the backend is on the device its source names, among devices of one model", "[tsduck][inventory]")
+{
+#if defined(_WIN32)
+    adapters::BdaVendorExtensions registry;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
+#else
+    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
+#endif
+    const std::vector<application::TunerDevice> twins{
+        application::TunerDevice{"Hauppauge WinTV-soloHD DVBC Tuner", {}, {}}, application::TunerDevice{"Hauppauge WinTV-soloHD DVBT Tuner", {}, {}}};
+    const adapters::TsduckDeviceInventory by_name(platform, "hauppauge wintv-solohd dvbt tuner");
+    CHECK(by_name.device_of_tuner(0, twins) == std::optional<std::size_t>{1});
+    CHECK_FALSE(by_name.device_of_tuner(1, twins).has_value());
+    const adapters::TsduckDeviceInventory by_position(platform, ":0");
+    CHECK(by_position.device_of_tuner(0, twins) == std::optional<std::size_t>{0});
+    const adapters::TsduckDeviceInventory first(platform, "");
+    CHECK(first.device_of_tuner(0, twins) == std::optional<std::size_t>{0});
+    const adapters::TsduckDeviceInventory elsewhere(platform, "Another tuner");
+    CHECK_FALSE(elsewhere.device_of_tuner(0, twins).has_value());
+    const adapters::TsduckDeviceInventory beyond(platform, ":2");
+    CHECK_FALSE(beyond.device_of_tuner(0, twins).has_value());
+    CHECK_FALSE(by_name.device_of_tuner(0, std::span<const application::TunerDevice>{}).has_value());
+}
