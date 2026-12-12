@@ -260,7 +260,7 @@ TEST_CASE("A probe asked to start from its own thread is refused as busy and kee
         answered = true;
     };
     REQUIRE(rig.probe.start(rig.carrier).has_value());
-    // The answer is published after the flag that says the hook ran.
+    // The answer comes after the first flag.
     REQUIRE(qvn::testing::eventually([&] { return answered.load(); }));
     CHECK(refused.load());
     CHECK(rig.probe.tuner() == 0);
