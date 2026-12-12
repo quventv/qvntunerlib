@@ -401,7 +401,8 @@ TEST_CASE("A subscription ends with the reason of the session of its channel: a 
         if (each.cause == Cause::throwing) { table.streams.state_of(channel)->fail_read = true; }
 
         REQUIRE(testing::eventually([&] { return !bodies_of<qvntuner::TeletextEnded>(sink->events()).empty(); }, 10s));
-        const auto ended = bodies_of<qvntuner::TeletextEnded>(sink->events());
+        const auto events = sink->events();
+        const auto ended = bodies_of<qvntuner::TeletextEnded>(events);
         REQUIRE(ended.size() == 1);
         CHECK(ended[0]->reason == each.expected);
         CHECK_FALSE(subscription->active());

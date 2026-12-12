@@ -1031,7 +1031,7 @@ public:
 
 } // namespace
 
-TEST_CASE("The line-up of a session with many logos reads no image once the session is open", "[session][facade][logo][performance]")
+TEST_CASE("The line-up of a session with many logos reads each image once, however often it is listed", "[session][facade][logo][performance]")
 {
     constexpr std::uint16_t services = 120;
     auto storage = std::make_unique<CountingStorage>();
@@ -1047,15 +1047,15 @@ TEST_CASE("The line-up of a session with many logos reads no image once the sess
     REQUIRE(assembled);
     auto& session = *assembled;
 
-    // Opening gave each logo its version, one read each.
-    REQUIRE(counting->reads == services);
+    // Opening reads no image; the first line-up reads each once.
+    REQUIRE(counting->reads == 0);
     for (int round = 0; round < 3; ++round) {
         const auto listed = session.channels();
         REQUIRE(listed.size() == services);
         CHECK(std::ranges::count_if(listed, [](const qvntuner::Channel& channel) { return channel.logo.has_value(); }) == services);
         REQUIRE(session.find_channel({1, 1, 7}).has_value());
+        CHECK(counting->reads == services);
     }
-    CHECK(counting->reads == services);
     REQUIRE(session.set_channel_logo({1, 1, 9}, logo_png(80)).has_value());
     CHECK(session.channels().size() == services);
     CHECK(counting->reads == services);

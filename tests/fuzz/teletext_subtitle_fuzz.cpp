@@ -33,7 +33,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     Cues sink;
     TeletextCueStats stats;
     TeletextSubtitleExtractor extractor(8, 0x88, sink, stats);
-    // A unit is flags, five bytes of time stamp, a row and a length of text.
+    // A unit: flags, time stamp, row, length.
     constexpr std::size_t unit = 8;
     for (std::size_t at = 0; at + unit <= size; at += unit) {
         const std::uint8_t flags = data[at];
@@ -55,7 +55,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         extractor.page(page);
     }
     extractor.flush();
-    // Whatever the stamps, a cue has a start in range, a duration within the longest and trimmed lines.
+    // A cue starts in range, stays short, trims lines.
     for (const TeletextCue& cue : sink.cues) {
         if (cue.start_pts >= TeletextSubtitleExtractor::pts_range) { std::abort(); }
         if (cue.duration_ticks == 0 || cue.duration_ticks > TeletextSubtitleExtractor::max_cue_ticks) { std::abort(); }
