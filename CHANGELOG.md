@@ -4,6 +4,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Fixed
+- Refuse a window of the guide whose ends lie at the limits of the 64-bit range as `guide.invalid_window`: the length of the window was a signed subtraction that overflowed for a pair such as the lowest and the highest instant, through `Session::guide_window` and `qvn_session_guide_window`.
+- Open a channel by the identity of its service from one reading of the line-up: a scan that renumbered the line-up between the search of the service and the opening of its number made `Session::open_channel(const ChannelIdentity&)` and `qvn_session_open_channel_by_identity` open another service.
+
 ## [1.1.1] - 2026-12-12
 
 ### Added

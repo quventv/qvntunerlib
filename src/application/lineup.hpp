@@ -8,6 +8,7 @@
 
 #include "application/lineup_source.hpp"
 #include "domain/multiplex.hpp"
+#include "domain/service_identity.hpp"
 
 namespace qvn::application {
 
@@ -49,6 +50,11 @@ public:
     /// @param number The number the line-up gives the channel.
     /// @return The channel, or nothing when no channel has that number.
     [[nodiscard]] std::optional<Channel> channel(std::uint32_t number) const;
+
+    /// @brief Finds the channel of a service by its identity, under one lock.
+    /// @param identity The identity, which a scan does not change.
+    /// @return The channel with that identity, the one with the lowest number when the line-up holds several, or nothing.
+    [[nodiscard]] std::optional<Channel> channel_of(const domain::ServiceIdentity& identity) const;
 
 private:
     void replace_with_origin(std::vector<Channel> channels, LineupOrigin origin);

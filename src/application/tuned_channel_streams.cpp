@@ -245,26 +245,44 @@ std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStre
     if (!channel) {
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
+    return open_found(*channel, picks);
+}
 
+std::expected<TunedChannelStreams::IdentifiedStream, ChannelOpenError> TunedChannelStreams::open_identified(const domain::ServiceIdentity& identity,
+    const ComponentPicks& picks)
+{
+    auto channel = lineup_.channel_of(identity);
+    if (!channel) {
+        return std::unexpected(ChannelOpenError::unknown_channel);
+    }
+    auto opened = open_found(*channel, picks);
+    if (!opened) {
+        return std::unexpected(opened.error());
+    }
+    return IdentifiedStream{std::move(*opened), std::move(*channel)};
+}
+
+std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> TunedChannelStreams::open_found(const Channel& channel, const ComponentPicks& picks)
+{
     Notices notices(observer_);
     std::unique_lock lock(mutex_);
     expire(read_clock(), notices);
-    auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(*channel->carrier));
+    auto lease = sharing_.lease<ViewerClaim>(MultiplexKeyReader().read(*channel.carrier));
     if (!lease) {
         return std::unexpected(ChannelOpenError::tuner_busy);
     }
 
-    auto reception = receive(*channel->carrier, lease->tuner(), notices, lock);
+    auto reception = receive(*channel.carrier, lease->tuner(), notices, lock);
     if (!reception) {
         return std::unexpected(reception.error());
     }
-    auto filter = factory_.filter(channel->numbered.service.service);
+    auto filter = factory_.filter(channel.numbered.service.service);
     if (!filter) {
         return std::unexpected(ChannelOpenError::failed);
     }
     auto selected = std::make_unique<ComponentFilter>(std::move(filter), picks, diagnostics_);
     const auto* listing = selected.get();
-    return std::make_unique<Stream>(*this, std::move(*lease), std::move(*reception), std::move(selected), number, listing);
+    return std::make_unique<Stream>(*this, std::move(*lease), std::move(*reception), std::move(selected), channel.numbered.number, listing);
 }
 
 std::expected<MultiplexView, ChannelOpenError> TunedChannelStreams::open_multiplex(const domain::Multiplex& multiplex)

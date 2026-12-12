@@ -10,6 +10,7 @@
 #include "cabi/boundary.hpp"
 #include "cabi/hand_over.hpp"
 #include "cabi/handles.hpp"
+#include "cabi/open_options_reader.hpp"
 #include "cabi/records.hpp"
 #include "cabi/statuses.hpp"
 #include "cabi/value_codes.hpp"
@@ -238,17 +239,16 @@ qvn_status qvn_session_open_channel_by_identity(qvn_session* session, uint32_t o
 {
     if (!Arguments().all(session, out)) { return QVN_STATUS_INVALID_ARGUMENT; }
     *out = nullptr;
-    constexpr uint32_t most = 0xFFFF;
-    if (original_network > most || transport_stream > most || service > most) { return QVN_STATUS_INVALID_ARGUMENT; }
-    uint32_t number = 0;
-    const auto looked_up = Boundary(session->log.get()).run("channel lookup", [&]() -> qvn_status {
-        const auto found = session->session.find_channel(qvntuner::ChannelIdentity{static_cast<uint16_t>(original_network), static_cast<uint16_t>(transport_stream), static_cast<uint16_t>(service)});
-        if (!found) { return Statuses().of(found.error()); }
-        number = found->number;
+    const auto identity = identity_of(original_network, transport_stream, service);
+    if (!identity) { return QVN_STATUS_INVALID_ARGUMENT; }
+    return Boundary(session->log.get()).run("channel opening", [&]() -> qvn_status {
+        const auto read = qvn::cabi::OpenOptionsReader().read(options);
+        if (!read) { return read.error(); }
+        auto opened = session->session.open_channel(*identity, *read);
+        if (!opened) { return Statuses().of(opened.error()); }
+        HandOver().give(out, std::make_unique<qvn_stream>(std::move(*opened), session->log));
         return QVN_STATUS_OK;
     });
-    // The channel may leave the line-up before it opens.
-    return looked_up != QVN_STATUS_OK ? looked_up : qvn_session_open_channel_ex(session, number, options, out);
 }
 
 qvn_status qvn_session_signal(const qvn_session* session, qvn_signal** out)

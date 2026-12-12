@@ -66,6 +66,14 @@ std::optional<Channel> Lineup::channel(std::uint32_t number) const
     return found == channels_.end() ? std::nullopt : std::optional(*found);
 }
 
+std::optional<Channel> Lineup::channel_of(const domain::ServiceIdentity& identity) const
+{
+    const std::scoped_lock lock(mutex_);
+    // Channels are ordered by number: the first match is lowest.
+    const auto found = std::ranges::find_if(channels_, [&identity](const Channel& each) { return each.numbered.service.identity() == identity; });
+    return found == channels_.end() ? std::nullopt : std::optional(*found);
+}
+
 std::size_t Lineup::size() const
 {
     const std::scoped_lock lock(mutex_);

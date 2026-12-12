@@ -115,15 +115,9 @@ std::expected<Channel, Error> Session::find_channel(const ChannelIdentity& ident
 {
     QVN_EXPECTS(state_ != nullptr);
     return FaultBoundary(*state_->diagnostics).refusing("channel lookup", Error::tuner_failed, [&]() -> std::expected<Channel, Error> {
-        std::optional<Channel> found;
-        for (const auto& channel : state_->lineup.snapshot()) {
-            const auto& service = channel.numbered.service;
-            const bool same = service.original_network == identity.original_network && service.transport_stream == identity.transport_stream &&
-                service.service.value() == identity.service;
-            if (same && (!found || channel.numbered.number < found->number)) { found = ValueMapping().of(channel, state_->logos); }
-        }
+        const auto found = state_->lineup.channel_of(service_of(identity));
         if (!found) { return std::unexpected(Error::unknown_channel); }
-        return std::move(*found);
+        return ValueMapping().of(*found, state_->logos);
     });
 }
 
@@ -231,9 +225,11 @@ std::expected<std::vector<GuideEvent>, Error> Session::guide_window(std::uint32_
 std::expected<ChannelStream, Error> Session::open_channel(const ChannelIdentity& identity, const OpenOptions& options)
 {
     QVN_EXPECTS(state_ != nullptr);
-    const auto found = find_channel(identity);
-    if (!found) { return std::unexpected(found.error()); }
-    return open_channel(found->number, options);
+    return FaultBoundary(*state_->diagnostics).refusing("channel opening", Error::tuner_failed, [&]() -> std::expected<ChannelStream, Error> {
+        auto opened = state_->streaming.streams.open_identified(service_of(identity), ValueMapping().of(options.selection));
+        if (!opened) { return std::unexpected(ErrorMapping().of(opened.error())); }
+        return SessionAccess().stream_of(*this, opened->channel, std::move(opened->stream));
+    });
 }
 
 std::expected<ChannelStream, Error> Session::open_channel(std::uint32_t number, const OpenOptions& options)
