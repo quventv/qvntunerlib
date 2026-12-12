@@ -1,4 +1,6 @@
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -10,6 +12,7 @@
 #include "delivery/udp_socket.hpp"
 #include "recording_diagnostics.hpp"
 #include "refusal.hpp"
+#include "udp_exchange.hpp"
 #include "../hdhomerun/hdhomerun_wire_fixture.hpp"
 
 using namespace qvn::delivery;
@@ -30,16 +33,16 @@ struct Rig {
         return text;
     }
 
-    /// @brief Sends a discovery request and waits for its response.
+    /// @brief Sends a discovery request and waits for the response of the responder, whatever else reaches the client.
     /// @param port The responder port.
     /// @param datagram The test request.
     /// @param wait The response deadline in milliseconds.
     /// @return The received datagram, or none at the deadline.
     std::optional<std::vector<std::uint8_t>> ask(std::uint16_t port, const std::vector<std::uint8_t>& datagram, int wait = 3000)
     {
-        sockaddr_in from{};
-        client.send(datagram, UdpAddresses().address("127.0.0.1", port).value());
-        return client.receive(wait, from);
+        const auto responder_address = UdpAddresses().address("127.0.0.1", port).value();
+        client.send(datagram, responder_address);
+        return qvn::testing::receive_from(client, responder_address, std::chrono::milliseconds(wait));
     }
 
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
@@ -81,6 +84,29 @@ TEST_CASE("A stranger's datagram gets no reply, and the next request is still an
     CHECK_FALSE(rig.ask(port, rig.codec.reply("http://127.0.0.1:5004").value(), 300).has_value());
 
     CHECK(rig.ask(port, any_tuner).has_value());
+}
+
+TEST_CASE("A datagram another socket sends to the client is never taken for the reply of the responder", "[delivery][discovery][socket]")
+{
+    Rig rig;
+    const auto client_port = rig.client.bind("127.0.0.1", 0);
+    REQUIRE(client_port.has_value());
+    const auto port = rig.responder.start("127.0.0.1", 0).value();
+    UdpSocket intruder;
+    REQUIRE(intruder.bind("127.0.0.1", 0).has_value());
+    const auto late = rig.codec.reply("http://192.0.2.7:81").value();
+    const auto client_address = UdpAddresses().address("127.0.0.1", *client_port).value();
+    auto flipped = any_tuner;
+    flipped[5] ^= 0x01;
+
+    REQUIRE(intruder.send(late, client_address));
+    CHECK_FALSE(rig.ask(port, flipped, 300).has_value());
+    REQUIRE(intruder.send(late, client_address));
+    const auto reply = rig.ask(port, any_tuner);
+
+    REQUIRE(reply.has_value());
+    CHECK(*reply == rig.codec.reply("http://127.0.0.1:5004").value());
+    CHECK(*reply != late);
 }
 
 TEST_CASE("Requests past the answer budget get no reply, and a stranger's datagram spends none of it", "[delivery][discovery][socket]")
@@ -136,14 +162,17 @@ TEST_CASE("An oversized UDP discovery datagram is discarded whole and the next o
     UdpSocket reader;
     UdpSocket writer;
     const auto port = reader.bind("127.0.0.1", 0);
+    const auto writer_port = writer.bind("127.0.0.1", 0);
     REQUIRE(port);
+    REQUIRE(writer_port);
     const auto destination = UdpAddresses().address("127.0.0.1", *port);
+    const auto writer_address = UdpAddresses().address("127.0.0.1", *writer_port);
     REQUIRE(destination);
+    REQUIRE(writer_address);
     REQUIRE(writer.send(std::vector<std::uint8_t>(2049, 0), *destination));
-    sockaddr_in sender{};
-    CHECK_FALSE(reader.receive(1000, sender));
+    CHECK_FALSE(qvn::testing::receive_from(reader, *writer_address, std::chrono::milliseconds(1000)));
     REQUIRE(writer.send(any_tuner, *destination));
-    const auto received = reader.receive(1000, sender);
+    const auto received = qvn::testing::receive_from(reader, *writer_address, std::chrono::milliseconds(1000));
     REQUIRE(received);
     CHECK(*received == any_tuner);
 }

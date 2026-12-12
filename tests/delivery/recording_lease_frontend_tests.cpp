@@ -94,6 +94,16 @@ public:
         const std::scoped_lock lock(picks_mutex);
         return picked;
     }
+    /// @brief Forgets what the cases before opened and picked.
+    void reset()
+    {
+        {
+            const std::scoped_lock lock(picks_mutex);
+            picked.clear();
+        }
+        opened = 0;
+        burst = false;
+    }
     std::atomic<unsigned> opened{0};
     std::atomic<unsigned> active{0};
     std::atomic<bool> burst{false};
@@ -152,6 +162,15 @@ public:
         ++opened;
         return std::make_unique<Packet>();
     }
+    /// @brief Gives back the lease held and forgets what the cases before opened, picked and made fail.
+    void reset()
+    {
+        const std::scoped_lock lock(mutex_);
+        held.reset();
+        picked.clear();
+        opened = 0;
+        fail_release = false;
+    }
     std::atomic<unsigned> opened{0};
     std::atomic<bool> fail_release{false};
 private:
@@ -173,6 +192,14 @@ struct Rig {
     }
     std::shared_ptr<qvn::testing::RecordingDiagnostics> diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
 
+    /// @brief Makes the rig as new: no lease held, no counter moved and no line written.
+    void reset()
+    {
+        recordings.reset();
+        viewers.reset();
+        diagnostics->clear();
+    }
+
     /// @brief Gets the message of every line written, one on each line of the text.
     [[nodiscard]] std::string output() const
     {
@@ -193,6 +220,15 @@ struct Rig {
     std::uint16_t api_port{};
     std::uint16_t hdhr_port{};
 };
+
+/// @brief Gets the rig of the cases that keep the default token and times, made once for a process and as new for each.
+/// @return The rig; the cases that stop its servers or change its token or times make their own.
+Rig& fresh()
+{
+    static Rig shared{std::string(token)};
+    shared.reset();
+    return shared;
+}
 
 nlohmann::json contract()
 {
@@ -271,7 +307,7 @@ TEST_CASE("Recording claim parsing refuses duplicate fields, fractions, overflow
 
 TEST_CASE("A lease stream uses the recording role, never falls back to the viewer role")
 {
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     REQUIRE(rig.recordings.take(1));
     httplib::Client client("127.0.0.1", rig.hdhr_port);
     const auto duplicate = client.Get("/auto/v1?lease=" + std::string(fixed_id) + "&lease=" + std::string(fixed_id));
@@ -305,7 +341,7 @@ TEST_CASE("The system recording id source supplies independent 128-bit values")
 
 TEST_CASE("Both local HTTP frontends reject a request outside their size and syntax bounds", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     for (const auto port : {rig.api_port, rig.hdhr_port}) {
         {
             qvn::testing::LoopbackHttpPeer peer(port);
@@ -353,7 +389,7 @@ TEST_CASE("An incomplete local HTTP request cannot keep a worker for longer than
 
 TEST_CASE("Both local HTTP frontends preserve response order for two pipelined requests", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     for (const auto& [port, first, second] : {std::tuple{rig.api_port, "/api/v1/health", "/api/v1/lineup"},
              std::tuple{rig.hdhr_port, "/discover.json", "/lineup.json"}}) {
         qvn::testing::LoopbackHttpPeer peer(port);
@@ -370,7 +406,7 @@ TEST_CASE("Both local HTTP frontends preserve response order for two pipelined r
 
 TEST_CASE("HDHomeRun rejects ambiguous or malformed Host authorities", "[delivery][hostile]")
 {
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     httplib::Client client("127.0.0.1", rig.hdhr_port);
     for (const char* host : {"host:zero", "host:65536", "[::1", "host:", "bad..host", "a:b:c"}) {
         const auto answer = client.Get("/discover.json", httplib::Headers{{"Host", host}});
@@ -428,7 +464,7 @@ TEST_CASE("A local stream reader that never resumes releases its handler within 
 
 TEST_CASE("A failed recording release is not reported as a completed or already-absent lease", "[delivery][recordings]")
 {
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     const auto taken = rig.recordings.take(1);
     REQUIRE(taken);
     rig.recordings.fail_release = true;
@@ -444,7 +480,7 @@ TEST_CASE("The components of a stream are refused before a tuner is taken and re
 {
     std::ifstream file(QVN_CONTRACT_DIR "/componentCases.json");
     const auto cases = nlohmann::json::parse(file);
-    Rig rig{std::string(token)};
+    auto& rig = fresh();
     httplib::Client client("127.0.0.1", rig.hdhr_port);
     for (const auto& entry : cases.at("refusals")) {
         INFO(entry.at("name").get<std::string>());
@@ -467,4 +503,30 @@ TEST_CASE("The components of a stream are refused before a tuner is taken and re
     REQUIRE(recorded);
     CHECK(recorded->status == 200);
     CHECK(rig.recordings.picks_text() == "subtitle");
+}
+
+TEST_CASE("The rig of the shared cases is as new each time it is taken, whatever the case before left in it", "[delivery][recordings]")
+{
+    auto& first = fresh();
+    REQUIRE(first.recordings.take(1));
+    first.recordings.fail_release = true;
+    first.viewers.burst = true;
+    const auto opened = httplib::Client("127.0.0.1", first.hdhr_port).Get("/auto/v1?lease=" + std::string(fixed_id) + "&components=subtitle");
+    REQUIRE(opened);
+    REQUIRE(first.recordings.opened == 1);
+    first.diagnostics->info("test.line", "A line the case wrote.");
+    REQUIRE_FALSE(first.diagnostics->lines().empty());
+
+    auto& again = fresh();
+
+    CHECK(&again == &first);
+    CHECK(again.recordings.list().empty());
+    CHECK_FALSE(again.recordings.fail_release);
+    CHECK(again.recordings.opened == 0);
+    CHECK(again.recordings.picks_text().empty());
+    CHECK_FALSE(again.viewers.burst);
+    CHECK(again.viewers.opened == 0);
+    CHECK(again.viewers.picks_text().empty());
+    CHECK(again.diagnostics->lines().empty());
+    CHECK(again.recordings.take(1).has_value());
 }

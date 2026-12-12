@@ -98,8 +98,8 @@ public:
 
     /// @brief Makes a list of picks.
     /// @param picks One to `most` picks.
-    /// @return The list, or nothing for an empty or too long list, a repeated pick, a language that is not three lowercase letters or that
-    /// goes with a class that has none, or an identifier outside 0x0010 to 0x1FFE.
+    /// @return The list, or nothing for an empty or too long list, a repeated pick, a class this version does not name, a language that is not
+    /// three lowercase letters or that goes with a class that has none, or an identifier outside 0x0010 to 0x1FFE.
     [[nodiscard]] static std::optional<ComponentPicks> make(std::vector<ComponentPick> picks);
 
     /// @brief Reads a list from its text.

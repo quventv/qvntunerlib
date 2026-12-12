@@ -94,8 +94,8 @@ public:
     /// @brief Makes a selection of the components the selectors pick.
     /// @param selectors At least one selector and at most `most`, none the same as another.
     /// @return The selection, or `Error::invalid_component_selection` for an empty list, one longer than `most`, a repeated
-    /// selector, a language that is not three lowercase letters or that goes with a kind that has none, or a packet identifier
-    /// outside 0x0010 to 0x1FFE.
+    /// selector, a kind this version does not name, a language that is not three lowercase letters or that goes with a kind that
+    /// has none, or a packet identifier outside 0x0010 to 0x1FFE.
     [[nodiscard]] static std::expected<ComponentSelection, Error> make(std::vector<ComponentSelector> selectors);
 
     /// @brief Reads a selection from its text.

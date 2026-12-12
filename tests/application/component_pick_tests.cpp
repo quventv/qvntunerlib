@@ -63,6 +63,17 @@ TEST_CASE("A list of the default kind picks everything, and a list of picks pick
     CHECK_FALSE(picks.matches(listed(ComponentClass::subtitle, 0x100, "ita")));
 }
 
+TEST_CASE("A class this version does not name is refused, with a language or without, and never reaches a switch", "[component]")
+{
+    for (const auto beyond : {component_class_count, component_class_count + 1, std::size_t{255}, ~std::size_t{0}}) {
+        const auto kind = static_cast<ComponentClass>(beyond);
+        INFO(beyond);
+        CHECK_FALSE(ComponentPicks::make({ComponentPick{kind}}));
+        CHECK_FALSE(ComponentPicks::make({ComponentPick{kind, "ita"}}));
+        CHECK_FALSE(ComponentPicks::make({ComponentPick{ComponentClass::video}, ComponentPick{kind, std::nullopt, 0x100}}));
+    }
+}
+
 TEST_CASE("The count of classes is the number of codes before the first unknown one", "[component]")
 {
     CHECK(component_class_count == 5);
