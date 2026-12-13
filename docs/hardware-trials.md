@@ -13,6 +13,9 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc03 | 2026-12-11 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS | qvnusbdvb 0.2.2, the Linux driver of the stick hosted over libusb | 0.9.9-rc04 | 2026-12-11 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 0.9.9-rc04 | 2026-12-11 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.0 | 2026-12-12 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.3 | 2026-12-12 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Ubuntu in WSL | TSDuck on the Linux DVB interface | 1.1.3 | 2026-12-12 |
 
 The trials of 0.9.9-rc03 on 2026-12-11 ran its code under the version number 1.0.0, which was withdrawn before its release.
 
@@ -132,17 +135,28 @@ The package built from the integration branch with the UCRT64 compiler, the smal
 
 Not proven on this run: the stream of `GET /api/v1/events` during a scan (the capture of the trial carried no token), the removal of the stick, a viewer with two components of one kind, and DVB-C. After a host was ended by force during a tune the driver kept the process in a terminating state and the stick refused every later tune with `tuner.busy` until the device was restarted: let the host end with its parent, and do not end it by force in the middle of a tune.
 
+### Version 1.1.3, Windows
+
+The package built from the revision tagged `v1.1.3`, the host started as the child of a script on `127.0.0.1`.
+
+| Trial | Result |
+|---|---|
+| Signal probe | Locked, quality 100 per cent; stopped, the tuner `free` |
+| Guide refresh and window | 682 events; 31 in the window of one channel, with the running status; no CRID on this multiplex |
+| Refused requests | 400 for a reversed window, a window of 15 days and three bad choices of components |
+| Teletext page 100 | Served |
+| Stream of one channel | 9.5 MB, no continuity error |
+| Stream of `GET /api/v1/events` | Read with the token, 455 lines |
+| Log | One warning: the first tuner does not receive what the plan asks for, and the other filter does |
+
 ## Linux, 1.1.3
 
-The first trial on a tuner under Linux ran on Ubuntu inside WSL, with the stick attached through `usbipd`. A host without `--device` received nothing on any earlier version, and 1.1.3 corrects it.
+The first trials on a tuner under Linux ran on Ubuntu inside WSL, with the stick attached through `usbipd`. A host without `--device` received nothing on any earlier version, and 1.1.3 corrects it.
 
 | Step | Result |
 |---|---|
-| Scan of 546 MHz with `--device /dev/dvb/adapter0` | 11 services; the second carrier of the network failed |
-| Signal probe | Locked at -60 dBm, carrier to noise 31.5 dB |
-| Guide refresh | 661 events |
-| Stream of one channel, 10 s | 44,024 packets, none out of sync; 37 continuity errors over the whole viewing, through `usbip` |
-| Teletext page 100 and the stream of events | Read |
+| Before the correction, with `--device /dev/dvb/adapter0` | 11 services on 546 MHz, the second carrier of the network failed; probe locked at -60 dBm, carrier to noise 31.5 dB; 661 guide events; 44,024 packets in 10 s, none out of sync, with 37 continuity errors over the whole viewing, through `usbip` |
+| Version 1.1.3 without `--device` | 11 services on 546 MHz, the second carrier failed again; 672 guide events; 40,762 packets, none out of sync; teletext page 100 and the stream of events read; no warning |
 
 The WSL kernel carries no driver for this stick. Build `em28xx`, `si2168`, `si2157` and their media dependencies from the source of the running WSL kernel and load them all from that build, since module versions do not mix with the ones of the distribution. The demodulator firmware must sit in a folder the kernel sees, such as one under `/mnt/wsl` named in `/sys/module/firmware_class/parameters/path`; `/lib/firmware` of the distribution is not read. Check the lock with `dvbv5-zap` before starting the host.
 ## Measuring the scan window

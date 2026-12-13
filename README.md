@@ -22,16 +22,16 @@ The test suites run on synthetic streams and scripted peers, so a green build sa
 
 | Subject | State |
 |---|---|
-| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4, 0.8.0 and 0.9.9, and on 2026-12-11 with 0.9.9-rc03: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)); 0.9.9-rc04 on 2026-12-11: a band scan of 320 services, a stream, the guide and teletext pages |
+| DVB-T and DVB-T2 on Windows x64 through TSDuck, with a Hauppauge WinTV-soloHD | Verified on 2026-12-10 with versions 0.5.4, 0.8.0 and 0.9.9, and on 2026-12-11 with 0.9.9-rc03: band scans, streams and their sharing, recording leases, the guide and teletext pages ([trials](docs/hardware-trials.md), [field trial](docs/f0-field-trial.md)); 0.9.9-rc04 on 2026-12-11: a band scan of 320 services, a stream, the guide and teletext pages; 1.1.0 and 1.1.3 on 2026-12-12: single carriers, the signal probe, the guide and a stream, and with 1.1.3 the stream of events |
 | DVB-C on a cable | Not tried |
 | Subtitles carried by teletext | Not tried; pages are served, cues are covered by the suites only |
-| Terrestrial reception on macOS through qvnusbdvb, with a Hauppauge WinTV-soloHD | Verified on 2026-12-11 with 0.9.9-rc03 and qvnusbdvb 0.2.2, the stick plugged in directly: scans of single carriers, a stream of 310 s, the guide and teletext pages ([trials](docs/hardware-trials.md)); behind two USB 2 hubs the reception failed. With 0.9.9-rc04 on the same day, a scan of five carriers found 87 services, all with their programme maps, and a stream of 311 s had no continuity error |
-| Tuners on Linux | WinTV-soloHD under WSL: scan, probe, guide, stream, teletext and events; the Linux passport reader runs against scripted frontends |
+| Terrestrial reception on macOS through qvnusbdvb, with a Hauppauge WinTV-soloHD | Verified on 2026-12-11 with 0.9.9-rc03 and qvnusbdvb 0.2.2, the stick plugged in directly: scans of single carriers, a stream of 310 s, the guide and teletext pages ([trials](docs/hardware-trials.md)); behind two USB 2 hubs the reception failed. With 0.9.9-rc04 on the same day, a scan of five carriers found 87 services, all with their programme maps, and a stream of 311 s had no continuity error. qvnusbdvb 0.3.2, the driver in the 1.1.3 packages, was tried alone on 2026-12-12: lock, a stream of five minutes, unplugging and plugging the stick back |
+| Tuners on Linux | WinTV-soloHD under WSL with 1.1.3, `linux-x64` only: scan, probe, guide, stream, teletext and events; the Linux passport reader runs against scripted frontends |
 | HDHomeRun devices | Suites only, against a scripted protocol peer |
 | SAT>IP servers | Suites only, against a loopback RTSP, RTP and RTCP peer |
 | Windows `LocalService` account and the systemd dynamic account | Not tried on hardware |
 | Scans of chosen carriers, the components of a stream and the selection of them, the logo of a channel, the signal probe, the guide window with the running status, and the state and connection of a device | Verified with 1.1.0 on Windows with a Hauppauge WinTV-soloHD ([trials](docs/hardware-trials.md#version-110-windows)): 11 services found on one carrier and a carrier without signal reported as `tuner.no_signal`, a stream cut to video and audio with no continuity error, a logo set, read and removed, a probe that held the tuner and gave it back, windows of 22 and 35 events, and both twins of the stick listed |
-| Plans with their titles and countries, search and opening by the identity of a service, the CRIDs of the guide, the stream of events, and the removal of a device | Suites only. The multiplex of the trial carried no CRID, the capture of the trial had no token and so held no stream of events, and a fault the events had was corrected after it, so the stream has to be tried again; no device was removed |
+| Plans with their titles and countries, search and opening by the identity of a service, the CRIDs of the guide, and the removal of a device | Suites only. The multiplexes of the trials carried no CRID, and no device was removed from a running host |
 | Recorded transport stream (`--emulate`) | Replays a file; this is what the suites and the examples use without a tuner |
 
 The trials claim nothing about other hardware. On Windows the BDA driver of the stick gives no calibrated signal strength or noise ratio, so a reading from it carries the lock alone; on macOS the hosted driver reports both, but no quality.
@@ -43,7 +43,7 @@ The trials claim nothing about other hardware. On Windows the BDA driver of the 
 | Windows x64 | Builds, tests and packages with GCC 16.2 in MSYS2 UCRT64, with the TSDuck and SAT>IP bridges built by MSVC |
 | Windows Arm64 | Not built; the `mingw-clang` preset targets clang in MSYS2 CLANGARM64, with no guarantee and no package |
 | Linux x64 | Builds, tests and packages in the pinned Ubuntu 22.04 builder with GCC 16.2 |
-| Linux arm64 | The same builder, started on an ARM host, builds, tests and packages for `linux-arm64`; no ARM host has run it, so nothing of it has been built or tried |
+| Linux arm64 | The same builder, started on an ARM host, builds, tests and packages for `linux-arm64`; built and tested in a container on an Apple silicon Mac, never tried with a tuner |
 | macOS | Builds, tests and [packages](docs/macos-tsduck.md#the-payload) with AppleClang for Apple silicon, and for Intel under Rosetta on the same Mac; signed and notarized when an identity is given |
 
 GCC 16.2 is the guaranteed compiler of the Windows x64 and Linux payloads. The macOS payload uses AppleClang, which the platform requires. Any other compiler is at the risk of the person who uses it.
