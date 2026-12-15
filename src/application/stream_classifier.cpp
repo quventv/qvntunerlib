@@ -58,8 +58,15 @@ struct SoundTag {
     Sound codec;
 };
 
+/// @brief An extension descriptor tag that marks a private stream as a sound when its first byte names the extension.
+struct ExtendedSoundTag {
+    std::uint8_t tag;
+    std::uint8_t extension;
+    Sound codec;
+};
+
 /// @brief One row of the table of descriptor tags: a sum, so that only a sound tag names a codec.
-using TagRow = std::variant<TeletextTag, SubtitleTag, SoundTag>;
+using TagRow = std::variant<TeletextTag, SubtitleTag, SoundTag, ExtendedSoundTag>;
 
 /// @brief Gets the stream type of a row.
 /// @param row The row.
@@ -102,7 +109,8 @@ constexpr std::array<TypeRow, 21> types{{
     SoundType{0x87, Sound::eac3},
 }};
 
-constexpr std::array<TagRow, 7> tags{{
+// 0x7F with extension 0x15 is the AC-4 descriptor.
+constexpr std::array<TagRow, 8> tags{{
     TeletextTag{0x46},
     TeletextTag{0x56},
     SubtitleTag{0x59},
@@ -110,6 +118,7 @@ constexpr std::array<TagRow, 7> tags{{
     SoundTag{0x7A, Sound::eac3},
     SoundTag{0x7B, Sound::dts},
     SoundTag{0x7C, Sound::aac},
+    ExtendedSoundTag{0x7F, 0x15, Sound::ac4},
 }};
 
 static_assert(std::ranges::is_sorted(types, {}, type_of), "The stream types are searched, so they stay in order.");
@@ -126,15 +135,27 @@ const TypeRow* find_type(std::uint8_t type) noexcept
     return found != types.end() && type_of(*found) == type ? &*found : nullptr;
 }
 
+/// @brief Tells whether the body of a descriptor is one a row lists; only an extension row reads the body.
+/// @param row The row, whose tag the descriptor has.
+/// @param body The body of the descriptor.
+/// @return True when the row asks nothing of the body, or the first byte names the extension of the row.
+bool lists_body(const TagRow& row, std::span<const std::uint8_t> body) noexcept
+{
+    return std::visit(Overloaded{[](const TeletextTag&) { return true; }, [](const SubtitleTag&) { return true; }, [](const SoundTag&) { return true; },
+                          [&](const ExtendedSoundTag& each) { return !body.empty() && body.front() == each.extension; }},
+        row);
+}
+
 /// @brief Finds the first descriptor of an entry whose tag the table lists.
 /// @param descriptors The descriptors of the entry, as the map carries them; a descriptor that overruns them ends the walk.
 /// @return The tag row, or null when no descriptor has one.
 const TagRow* first_tag(std::span<const std::uint8_t> descriptors) noexcept
 {
     for (std::size_t at = 0; at + 2 <= descriptors.size(); at += 2 + static_cast<std::size_t>(descriptors[at + 1])) {
-        if (at + 2 + static_cast<std::size_t>(descriptors[at + 1]) > descriptors.size()) { break; }
+        const auto length = static_cast<std::size_t>(descriptors[at + 1]);
+        if (at + 2 + length > descriptors.size()) { break; }
         const auto found = std::ranges::lower_bound(tags, descriptors[at], {}, tag_of);
-        if (found != tags.end() && tag_of(*found) == descriptors[at]) { return &*found; }
+        if (found != tags.end() && tag_of(*found) == descriptors[at] && lists_body(*found, descriptors.subspan(at + 2, length))) { return &*found; }
     }
     return nullptr;
 }
@@ -145,7 +166,7 @@ const TagRow* first_tag(std::span<const std::uint8_t> descriptors) noexcept
 constexpr ComponentClass class_of(const TagRow& row) noexcept
 {
     return std::visit(Overloaded{[](const TeletextTag&) { return ComponentClass::teletext; }, [](const SubtitleTag&) { return ComponentClass::subtitle; },
-                          [](const SoundTag&) { return ComponentClass::audio; }},
+                          [](const SoundTag&) { return ComponentClass::audio; }, [](const ExtendedSoundTag&) { return ComponentClass::audio; }},
         row);
 }
 
@@ -155,7 +176,7 @@ constexpr ComponentClass class_of(const TagRow& row) noexcept
 constexpr Sound codec_of(const TagRow& row) noexcept
 {
     return std::visit(Overloaded{[](const TeletextTag&) { return Sound::unrecognised; }, [](const SubtitleTag&) { return Sound::unrecognised; },
-                          [](const SoundTag& each) { return each.codec; }},
+                          [](const SoundTag& each) { return each.codec; }, [](const ExtendedSoundTag& each) { return each.codec; }},
         row);
 }
 

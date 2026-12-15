@@ -1,10 +1,12 @@
 #include "adapters/tsduck/stream_component_reader.hpp"
 
 #include "adapters/tsduck/dvb_language.hpp"
+#include "application/stream_classifier.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <optional>
 #include <ranges>
 #include <utility>
 #include <variant>
@@ -43,25 +45,22 @@ constexpr unsigned hundreds_magazine = 8;
 /// @brief Names the coding a stream type says a stream has, before its descriptors are read: a video one or an audio one.
 using Coding = std::variant<VideoCodec, AudioCodec>;
 
-/// @brief Maps a stream type to the coding it names.
-struct StreamTypeRow {
-    std::uint8_t type;
-    Coding coding;
-};
+/// @brief Reads the coding a stream type names from the classifier of the programme map, the one table of stream types.
+/// @param stream_type The stream type.
+/// @return The coding of a picture or of a sound, or nothing for a type whose class its descriptors give.
+std::optional<Coding> coding_of(std::uint8_t stream_type)
+{
+    const application::StreamClassifier classifier;
+    switch (classifier.of(stream_type, {})) {
+    case application::ComponentClass::video: return Coding(classifier.video_codec_of(stream_type));
+    case application::ComponentClass::audio: return Coding(classifier.audio_codec_of(stream_type, {}));
+    case application::ComponentClass::subtitle:
+    case application::ComponentClass::teletext:
+    case application::ComponentClass::data: return std::nullopt;
+    }
+    std::unreachable();
+}
 
-constexpr std::array stream_types{
-    StreamTypeRow{0x01, VideoCodec::mpeg2},
-    StreamTypeRow{0x02, VideoCodec::mpeg2},
-    StreamTypeRow{0x03, AudioCodec::mpeg},
-    StreamTypeRow{0x04, AudioCodec::mpeg},
-    StreamTypeRow{0x0F, AudioCodec::aac},
-    StreamTypeRow{0x11, AudioCodec::aac},
-    StreamTypeRow{0x1B, VideoCodec::h264},
-    StreamTypeRow{0x24, VideoCodec::hevc},
-    StreamTypeRow{0x33, VideoCodec::vvc},
-    StreamTypeRow{0x81, AudioCodec::ac3},
-    StreamTypeRow{0x87, AudioCodec::eac3},
-};
 /// @brief Reads ISO 639 language descriptors.
 class LanguageReader final : public StreamDescriptorReader {
 public:
@@ -284,8 +283,8 @@ StreamReading StreamComponentReader::read(const StreamEntry& stream) const
     reading.conditional_access = facts.conditional_access;
     reading.skipped = facts.skipped;
     reading.truncated = facts.truncated;
-    if (const auto row = std::ranges::find(stream_types, stream.stream_type, &StreamTypeRow::type); row != stream_types.end()) {
-        std::visit(StreamComponentBuilder(reading.components, stream, facts), row->coding);
+    if (const auto coding = coding_of(stream.stream_type)) {
+        std::visit(StreamComponentBuilder(reading.components, stream, facts), *coding);
     } else {
         StreamComponentBuilder(reading.components, stream, facts).described();
     }

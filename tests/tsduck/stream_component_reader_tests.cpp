@@ -120,6 +120,20 @@ TEST_CASE("An audio stream without a language descriptor still has one component
     }
 }
 
+TEST_CASE("A stream type the classifier names as a picture or a sound is read as one, with a codec the type does not name left unrecognised", "[tsduck][component]")
+{
+    struct Row { std::uint8_t type; const char* text; };
+    // The numbers are those of the codec enumerations.
+    for (const auto& row : {Row{0x10, "video 256 4"}, Row{0x20, "video 256 4"}, Row{0x21, "video 256 4"}, Row{0x32, "video 256 4"}, Row{0x42, "video 256 4"}}) {
+        CAPTURE(row.type);
+        CHECK(texts(read(0x100, row.type, Loop{})) == std::vector<std::string>{row.text});
+    }
+    for (const auto& row : {Row{0x82, "audio 256 5 '' 0"}, Row{0x85, "audio 256 5 '' 0"}, Row{0x86, "audio 256 5 '' 0"}, Row{0x1C, "audio 256 6 '' 0"}}) {
+        CAPTURE(row.type);
+        CHECK(texts(read(0x100, row.type, Loop{})) == std::vector<std::string>{row.text});
+    }
+}
+
 TEST_CASE("The audio type of a language entry maps to a purpose and a reserved type to none", "[tsduck][component]")
 {
     for (const auto& row : {std::pair<std::uint8_t, int>{0, 0}, {1, 1}, {2, 2}, {3, 3}, {4, 0}, {0xFF, 0}}) {

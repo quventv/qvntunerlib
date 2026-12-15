@@ -97,12 +97,36 @@ TEST_CASE("Each stream type names the codec of its class from the same rows that
     }
 }
 
+TEST_CASE("An extension descriptor names an AC-4 sound only by its extension, and any other extension is passed over", "[psi][classifier][codec]")
+{
+    using qvn::domain::AudioCodec;
+    const StreamClassifier classifier;
+    const std::array<std::uint8_t, 3> ac4{0x7F, 0x01, 0x15};
+    const std::array<std::uint8_t, 3> other{0x7F, 0x01, 0x08};
+    const std::array<std::uint8_t, 2> empty{0x7F, 0x00};
+    const std::array<std::uint8_t, 5> other_then_ac3{0x7F, 0x01, 0x08, 0x6A, 0x00};
+    const std::array<std::uint8_t, 5> ac4_then_ac3{0x7F, 0x01, 0x15, 0x6A, 0x00};
+    const std::array<std::uint8_t, 3> cut{0x7F, 0x05, 0x15};
+
+    CHECK(classifier.of(0x06, ac4) == ComponentClass::audio);
+    CHECK(classifier.audio_codec_of(0x06, ac4) == AudioCodec::ac4);
+    CHECK(classifier.of(0x06, other) == StreamClassifier::unlisted);
+    CHECK(classifier.audio_codec_of(0x06, other) == AudioCodec::unrecognised);
+    CHECK(classifier.of(0x06, empty) == StreamClassifier::unlisted);
+    CHECK(classifier.of(0x06, cut) == StreamClassifier::unlisted);
+    CHECK(classifier.audio_codec_of(0x06, other_then_ac3) == AudioCodec::ac3);
+    CHECK(classifier.audio_codec_of(0x06, ac4_then_ac3) == AudioCodec::ac4);
+    CHECK(classifier.of(0x04, ac4) == ComponentClass::audio);
+    CHECK(classifier.audio_codec_of(0x04, ac4) == AudioCodec::mpeg);
+}
+
 TEST_CASE("A codec is named only by a stream of its own class, whatever the type and the descriptors", "[psi][classifier][codec]")
 {
     using qvn::domain::AudioCodec;
     using qvn::domain::VideoCodec;
     const StreamClassifier classifier;
-    const std::array<std::uint8_t, 16> every_tag{0x46, 0x00, 0x56, 0x00, 0x59, 0x00, 0x6A, 0x00, 0x7A, 0x00, 0x7B, 0x00, 0x7C, 0x00, 0x05, 0x00};
+    const std::array<std::uint8_t, 19> every_tag{0x46, 0x00, 0x56, 0x00, 0x59, 0x00, 0x6A, 0x00, 0x7A, 0x00, 0x7B, 0x00, 0x7C, 0x00, 0x05, 0x00,
+        0x7F, 0x01, 0x15};
     for (unsigned type = 0; type < 256; ++type) {
         const auto byte = static_cast<std::uint8_t>(type);
         INFO(type);

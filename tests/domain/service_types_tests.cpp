@@ -17,11 +17,13 @@ TEST_CASE("Each service type the library classifies names its kind and, when it 
     const std::map<std::uint8_t, Expected> listed{
         {0x01, {ServiceKind::television, std::nullopt}}, {0x02, {ServiceKind::radio, std::nullopt}}, {0x03, {ServiceKind::data, std::nullopt}},
         {0x04, {ServiceKind::television, std::nullopt}}, {0x05, {ServiceKind::television, std::nullopt}}, {0x06, {ServiceKind::television, std::nullopt}},
+        {0x07, {ServiceKind::radio, std::nullopt}},
         {0x0A, {ServiceKind::radio, std::nullopt}}, {0x0B, {ServiceKind::television, std::nullopt}}, {0x0C, {ServiceKind::data, std::nullopt}},
         {0x10, {ServiceKind::data, std::nullopt}}, {0x11, {ServiceKind::television, true}}, {0x16, {ServiceKind::television, false}},
         {0x17, {ServiceKind::television, false}}, {0x18, {ServiceKind::television, false}}, {0x19, {ServiceKind::television, true}},
         {0x1A, {ServiceKind::television, true}}, {0x1B, {ServiceKind::television, true}}, {0x1C, {ServiceKind::television, true}},
-        {0x1F, {ServiceKind::television, std::nullopt}}};
+        {0x1D, {ServiceKind::television, true}}, {0x1E, {ServiceKind::television, true}},
+        {0x1F, {ServiceKind::television, std::nullopt}}, {0x20, {ServiceKind::television, true}}};
 
     for (int type = 0; type <= 255; ++type) {
         CAPTURE(type);

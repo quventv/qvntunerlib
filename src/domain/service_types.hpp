@@ -18,8 +18,8 @@ struct ServiceTypeMeaning {
 };
 
 /// @brief Reads the service types a network announces in its service description table.
-/// @details The one table of the library: the readers ask it, and a type it does not list is not classified, so a new
-/// type is a new row here and nowhere else.
+/// @details The one table of the library, from table 87 of EN 300 468: the readers ask it, and a type it does not list is not
+/// classified, so a new type is a new row here and nowhere else.
 class ServiceTypes final {
 public:
     /// @brief Reads a service type.
@@ -42,13 +42,15 @@ private:
         Row{0x01, {ServiceKind::television, std::nullopt}}, Row{0x02, {ServiceKind::radio, std::nullopt}},
         Row{0x03, {ServiceKind::data, std::nullopt}}, Row{0x04, {ServiceKind::television, std::nullopt}},
         Row{0x05, {ServiceKind::television, std::nullopt}}, Row{0x06, {ServiceKind::television, std::nullopt}},
+        Row{0x07, {ServiceKind::radio, std::nullopt}},
         Row{0x0A, {ServiceKind::radio, std::nullopt}}, Row{0x0B, {ServiceKind::television, std::nullopt}},
         Row{0x0C, {ServiceKind::data, std::nullopt}}, Row{0x10, {ServiceKind::data, std::nullopt}},
         Row{0x11, {ServiceKind::television, true}}, Row{0x16, {ServiceKind::television, false}},
         Row{0x17, {ServiceKind::television, false}}, Row{0x18, {ServiceKind::television, false}},
         Row{0x19, {ServiceKind::television, true}}, Row{0x1A, {ServiceKind::television, true}},
         Row{0x1B, {ServiceKind::television, true}}, Row{0x1C, {ServiceKind::television, true}},
-        Row{0x1F, {ServiceKind::television, std::nullopt}},
+        Row{0x1D, {ServiceKind::television, true}}, Row{0x1E, {ServiceKind::television, true}},
+        Row{0x1F, {ServiceKind::television, std::nullopt}}, Row{0x20, {ServiceKind::television, true}},
     };
 };
 
