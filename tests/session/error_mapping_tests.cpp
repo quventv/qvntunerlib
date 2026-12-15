@@ -78,7 +78,7 @@ TEST_CASE("A refusal to open a channel keeps its code through the mapping", "[se
     constexpr std::array all{ChannelOpenError::unknown_channel, ChannelOpenError::tuner_busy, ChannelOpenError::no_signal,
         ChannelOpenError::failed, ChannelOpenError::lease_unknown, ChannelOpenError::lease_channel_mismatch,
         ChannelOpenError::recording_disabled, ChannelOpenError::plp_required, ChannelOpenError::plp_unsupported,
-        ChannelOpenError::cancelled};
+        ChannelOpenError::cancelled, ChannelOpenError::tuner_gone};
     for (const ChannelOpenError error : all) {
         INFO(application::code_of(error));
         CHECK(qvntuner::code_of(ErrorMapping().of(error)) == application::code_of(error));

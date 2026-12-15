@@ -34,7 +34,8 @@ class SatIpStatus final {
         std::pair{Channel::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Channel::plp_unsupported, QVN_SI_PLP_UNSUPPORTED},
         std::pair{Channel::failed, QVN_SI_FAILED}, std::pair{Channel::unknown_channel, QVN_SI_FAILED},
         std::pair{Channel::lease_unknown, QVN_SI_FAILED}, std::pair{Channel::lease_channel_mismatch, QVN_SI_FAILED},
-        std::pair{Channel::recording_disabled, QVN_SI_FAILED}, std::pair{Channel::cancelled, QVN_SI_CANCELLED}};
+        std::pair{Channel::recording_disabled, QVN_SI_FAILED}, std::pair{Channel::cancelled, QVN_SI_CANCELLED},
+        std::pair{Channel::tuner_gone, QVN_SI_GONE}};
     static constexpr std::array stream_table{
         std::pair{End::idle, QVN_SI_IDLE}, std::pair{End::source_ended, QVN_SI_SOURCE_ENDED},
         std::pair{End::too_slow, QVN_SI_TOO_SLOW}};

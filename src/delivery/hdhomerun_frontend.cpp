@@ -208,8 +208,11 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
 
 void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const
 {
+    if (requester != application::Requester::recording && error == application::ChannelOpenError::tuner_gone) {
+        diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
+    }
     if (requester == application::Requester::recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
-        || error == application::ChannelOpenError::cancelled) {
+        || error == application::ChannelOpenError::cancelled || error == application::ChannelOpenError::tuner_gone) {
         RecordingLeaseDocuments().refuse(error, response);
         return;
     }

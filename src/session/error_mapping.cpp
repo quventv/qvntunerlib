@@ -35,6 +35,7 @@ Error ErrorMapping::of(application::ChannelOpenError error) const noexcept
     case ChannelOpenError::plp_required: return Error::plp_required;
     case ChannelOpenError::plp_unsupported: return Error::plp_unsupported;
     case ChannelOpenError::cancelled: return Error::cancelled;
+    case ChannelOpenError::tuner_gone: return Error::tuner_gone;
     }
     std::unreachable();
 }

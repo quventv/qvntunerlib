@@ -128,7 +128,7 @@ TEST_CASE("The refusals of the channel become the refusals of the session", "[te
         Case{ChannelOpenError::failed, TeletextOpenError::failed}, Case{ChannelOpenError::lease_unknown, TeletextOpenError::failed},
         Case{ChannelOpenError::lease_channel_mismatch, TeletextOpenError::failed}, Case{ChannelOpenError::recording_disabled, TeletextOpenError::failed},
         Case{ChannelOpenError::plp_required, TeletextOpenError::plp_required}, Case{ChannelOpenError::plp_unsupported, TeletextOpenError::plp_unsupported},
-        Case{ChannelOpenError::cancelled, TeletextOpenError::cancelled});
+        Case{ChannelOpenError::cancelled, TeletextOpenError::cancelled}, Case{ChannelOpenError::tuner_gone, TeletextOpenError::failed});
     Rig rig;
     rig.streams.refusal = each.given;
 

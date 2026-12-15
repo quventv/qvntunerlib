@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Changed
+- Name a removed tuner when a channel is opened: `/auto/v<number>` and the recording leases answer 503 `{"code":"tuner.gone"}` and `Session::open_channel` gives `Error::tuner_gone`, where they gave `tuner.failed` and `Error::tuner_failed`.
+
 ### Fixed
 - Read the teletext of a channel whose line-up holds no components from the programme map of its stream: such a channel answered `teletext.absent` although it carries teletext. `teletext.absent` now means the map lists none; `tuner.no_signal` means no map came within the open wait or the stream ended first.
 

@@ -46,6 +46,7 @@ TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::
     case TunerError::cancelled:
         return ChannelOpenError::cancelled;
     case TunerError::gone:
+        return ChannelOpenError::tuner_gone;
     case TunerError::failed:
         return ChannelOpenError::failed;
     }

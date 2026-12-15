@@ -35,6 +35,8 @@ enum class ChannelOpenError {
     plp_unsupported,
     /// @brief The opening operation was cancelled.
     cancelled,
+    /// @brief The tuner was removed or lost before it locked.
+    tuner_gone,
 };
 
 /// @brief Gets the stable code of a channel refusal.
@@ -63,6 +65,8 @@ enum class ChannelOpenError {
         return "tuner.cancelled";
     case ChannelOpenError::failed:
         return "tuner.failed";
+    case ChannelOpenError::tuner_gone:
+        return "tuner.gone";
     }
     std::unreachable();
 }

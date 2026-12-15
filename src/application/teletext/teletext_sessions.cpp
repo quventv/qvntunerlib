@@ -28,6 +28,7 @@ TeletextOpenError refusal_of(ChannelOpenError error) noexcept
     case ChannelOpenError::plp_unsupported: return TeletextOpenError::plp_unsupported;
     case ChannelOpenError::cancelled: return TeletextOpenError::cancelled;
     case ChannelOpenError::failed:
+    case ChannelOpenError::tuner_gone:
     case ChannelOpenError::lease_unknown:
     case ChannelOpenError::lease_channel_mismatch:
     case ChannelOpenError::recording_disabled: return TeletextOpenError::failed;

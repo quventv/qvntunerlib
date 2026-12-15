@@ -120,6 +120,7 @@ public:
         if (channel != 1 && channel != 2) {
             return std::unexpected(ChannelOpenError::unknown_channel);
         }
+        if (take_gone) { return std::unexpected(ChannelOpenError::tuner_gone); }
         if (held) {
             return std::unexpected(ChannelOpenError::tuner_busy);
         }
@@ -170,9 +171,12 @@ public:
         picked.clear();
         opened = 0;
         fail_release = false;
+        take_gone = false;
     }
     std::atomic<unsigned> opened{0};
     std::atomic<bool> fail_release{false};
+    /// @brief Makes every take refuse as a tuner that was removed.
+    std::atomic<bool> take_gone{false};
 private:
     std::mutex mutex_;
     std::optional<RecordingLease> held;
@@ -474,6 +478,18 @@ TEST_CASE("A failed recording release is not reported as a completed or already-
     CHECK(answer->status == 503);
     CHECK(answer->body == R"({"code":"tuner.failed"})");
     CHECK(rig.recordings.list().size() == 1);
+}
+
+TEST_CASE("A recording of a removed tuner is refused with the code of the removal, not of a failure", "[delivery][recordings]")
+{
+    auto& rig = fresh();
+    rig.recordings.take_gone = true;
+    const auto answer = httplib::Client("127.0.0.1", rig.api_port).Post("/api/v1/recordings/leases", httplib::Headers{{"Authorization", "Bearer " + std::string(token)}},
+        R"({"channel":1})", "application/json");
+    REQUIRE(answer);
+    CHECK(answer->status == 503);
+    CHECK(answer->body == R"({"code":"tuner.gone"})");
+    CHECK(rig.recordings.list().empty());
 }
 
 TEST_CASE("The components of a stream are refused before a tuner is taken and reach the opener when valid", "[delivery][components]")

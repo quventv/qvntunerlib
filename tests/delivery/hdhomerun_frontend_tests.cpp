@@ -437,6 +437,7 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
     constexpr std::array known{
         std::pair{"tuner.plp_required", qvn::application::ChannelOpenError::plp_required},
         std::pair{"tuner.plp_unsupported", qvn::application::ChannelOpenError::plp_unsupported},
+        std::pair{"tuner.gone", qvn::application::ChannelOpenError::tuner_gone},
         std::pair{"tuner.cancelled", qvn::application::ChannelOpenError::cancelled},
     };
     for (const auto& entry : contract.at("streamRefusals")) {
@@ -449,6 +450,27 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
         CHECK(answer->status == entry.at("status").get<int>());
         CHECK(answer->body == entry.at("body").get<std::string>());
     }
+}
+
+TEST_CASE("A viewer of a removed tuner is told so in the body and the log, and one of a failed tuner is not", "[delivery][frontend][stream]")
+{
+    Rig rig;
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::tuner_gone; }
+    const auto gone = client.Get("/auto/v1");
+    { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = qvn::application::ChannelOpenError::failed; }
+    const auto failed = client.Get("/auto/v1");
+
+    REQUIRE(gone);
+    CHECK(gone->status == 503);
+    CHECK(gone->body == R"({"code":"tuner.gone"})");
+    REQUIRE(failed);
+    CHECK(failed->status == 503);
+    CHECK(failed->body.empty());
+    rig.frontend.stop();
+    CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::warning, "hdhomerun.channel_refused") == 2);
 }
 
 TEST_CASE("A published full-range channel number can be opened by a viewer", "[delivery][frontend][stream]")

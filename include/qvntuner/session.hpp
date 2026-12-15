@@ -167,7 +167,7 @@ public:
     /// @param options What the stream is opened with; the components it carries, all of them by default. Viewers of one multiplex
     /// with different selections share one tuner.
     /// @return The stream, or `Error::unknown_channel`, `Error::tuner_busy`, `Error::no_signal`, `Error::plp_required`,
-    /// `Error::plp_unsupported`, `Error::cancelled` or `Error::tuner_failed`.
+    /// `Error::plp_unsupported`, `Error::cancelled`, `Error::tuner_gone` or `Error::tuner_failed`.
     [[nodiscard]] std::expected<ChannelStream, Error> open_channel(std::uint32_t number, const OpenOptions& options = {});
 
     /// @brief Holds the tuner of a channel for a recording; a recording takes a tuner from a scan or a viewer.

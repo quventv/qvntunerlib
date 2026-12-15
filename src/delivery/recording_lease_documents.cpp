@@ -53,6 +53,7 @@ void RecordingLeaseDocuments::refuse(application::ChannelOpenError error, httpli
     case ChannelOpenError::plp_required:
     case ChannelOpenError::plp_unsupported:
     case ChannelOpenError::no_signal:
+    case ChannelOpenError::tuner_gone:
     case ChannelOpenError::failed:
         break;
     }

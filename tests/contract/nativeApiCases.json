@@ -25,6 +25,7 @@
   "streamRefusals": [
     { "code": "tuner.plp_required", "status": 503, "body": "{\"code\":\"tuner.plp_required\"}" },
     { "code": "tuner.plp_unsupported", "status": 503, "body": "{\"code\":\"tuner.plp_unsupported\"}" },
+    { "code": "tuner.gone", "status": 503, "body": "{\"code\":\"tuner.gone\"}" },
     { "code": "tuner.cancelled", "status": 409, "body": "{\"code\":\"tuner.cancelled\"}" }
   ],
   "scanRefusals": [

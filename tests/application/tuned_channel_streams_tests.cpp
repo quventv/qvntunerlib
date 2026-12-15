@@ -291,7 +291,7 @@ TEST_CASE("A tuner that does not lock names why and is left free", "[application
 {
     Rig rig;
     for (const auto& [reason, refusal] : {std::pair{TunerError::no_signal, ChannelOpenError::no_signal},
-             std::pair{TunerError::busy, ChannelOpenError::tuner_busy}, std::pair{TunerError::gone, ChannelOpenError::failed},
+             std::pair{TunerError::busy, ChannelOpenError::tuner_busy}, std::pair{TunerError::gone, ChannelOpenError::tuner_gone},
         std::pair{TunerError::failed, ChannelOpenError::failed}, std::pair{TunerError::plp_required, ChannelOpenError::plp_required}, std::pair{TunerError::plp_unsupported, ChannelOpenError::plp_unsupported}, std::pair{TunerError::cancelled, ChannelOpenError::cancelled}}) {
         rig.tuners.refusal = reason;
 
