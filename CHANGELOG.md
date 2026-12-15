@@ -4,6 +4,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-15
+
 ### Fixed
 - Give a tuner on Linux the vendor and product identifiers of its USB device: the inventory read them through TSDuck on Windows only, so `GET /devices` on Linux listed a tuner with neither and with no USB link. They are now read from the class folder of the DVB interface in the kernel, from the device itself or from the parent of its interface.
 
