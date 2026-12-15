@@ -78,6 +78,7 @@ public:
     {
         {
             std::unique_lock lock(mutex_);
+            ++entered_;
             changed_.wait(lock, [this] { return !held_; });
         }
         if (action) { action(event); }
@@ -111,12 +112,20 @@ public:
 
     [[nodiscard]] std::size_t count() { return events().size(); }
 
+    /// @brief Counts the events the dispatcher has handed over, the one a held sink waits on included.
+    [[nodiscard]] std::size_t entered()
+    {
+        const std::scoped_lock lock(mutex_);
+        return entered_;
+    }
+
     std::function<void(const TeletextEvent&)> action;
 
 private:
     std::mutex mutex_;
     std::condition_variable changed_;
     std::vector<TeletextEvent> events_;
+    std::size_t entered_ = 0;
     bool held_ = false;
 };
 
@@ -130,13 +139,13 @@ std::vector<const Body*> bodies_of(const std::vector<TeletextEvent>& events)
     return found;
 }
 
-/// @brief Writes a transport stream of many pages, one transport packet each, for a queue to overflow on.
-std::vector<std::uint8_t> many_pages(std::uint16_t pid, unsigned count)
+/// @brief Writes a transport stream of many pages, one transport packet each, for a queue to overflow on; a later part starts at `first`.
+std::vector<std::uint8_t> many_pages(std::uint16_t pid, unsigned count, unsigned first = 0)
 {
     const testing::TeletextStreamBuilder stream;
     const testing::TeletextPageBuilder pages;
     std::vector<std::uint8_t> all;
-    for (unsigned at = 0; at < count; ++at) {
+    for (unsigned at = first; at < first + count; ++at) {
         const auto packets = stream.transport(pid, stream.pes({stream.unit(1, 0, pages.header_data(static_cast<std::uint8_t>(at), 0))}, true, 0, 90'000ULL * (at + 1)),
             static_cast<std::uint8_t>(at & 15));
         for (const auto& each : packets) { all.insert(all.end(), each.begin(), each.end()); }
@@ -252,7 +261,9 @@ TEST_CASE("A sink that falls behind loses the oldest events, is told how many, a
     auto watching = table.sessions.acquire(channel);
     REQUIRE(watching);
     constexpr unsigned pages = session::TeletextSubscription::queue_capacity + 6;
-    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, pages));
+    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, 2));
+    REQUIRE(testing::eventually([&] { return sink->entered() >= 1; }, 10s));
+    table.streams.state_of(channel)->push(many_pages(testing::teletext_pid, pages - 2, 2));
     // The sink holds one event; the queue overflows.
     REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= pages - 1; }, 10s));
     REQUIRE(testing::eventually([&] { return written->count(application::DiagnosticLevel::warning, "events.lagged") != 0; }, 10s));
