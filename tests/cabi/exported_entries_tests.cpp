@@ -85,6 +85,18 @@ qvn::application::Channel teletext_channel(std::uint32_t number, std::uint16_t s
         std::make_shared<qvn::domain::TerrestrialMultiplex>(*qvn::domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
 }
 
+/// @brief Makes a channel whose line-up entry describes a picture and a sound and no teletext, as a scan that read its programme map would.
+qvn::application::Channel channel_without_teletext(std::uint32_t number, std::uint16_t service)
+{
+    using namespace qvn::domain;
+    qvn::application::ScannedService scanned{1, 1, ServiceId(service), std::nullopt, "Rete"};
+    scanned.details.components = std::vector<std::shared_ptr<const ServiceComponent>>{
+        std::make_shared<const VideoComponent>(0x100, VideoCodec::mpeg2),
+        std::make_shared<const AudioComponent>(0x101, AudioCodec::mpeg, "ita", AudioPurpose::unspecified)};
+    return qvn::application::Channel{qvn::application::NumberedService{std::move(scanned), number},
+        std::make_shared<TerrestrialMultiplex>(*Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)};
+}
+
 /// @brief Makes a channel whose line-up entry describes six components, as a scan that read its programme map would.
 qvn::application::Channel described_channel(std::uint32_t number, std::uint16_t service)
 {
@@ -479,7 +491,7 @@ TEST_CASE("A scan of chosen carriers is checked before it starts, takes up to si
 TEST_CASE("The index and the pages of a teletext channel are read through a session, and each refusal of the channel, the wait and the address has its status", "[cabi][exports][teletext]")
 {
     const auto state = new_state();
-    const auto session = open_with(state, {teletext_channel(21, 1, 0x120), restored_channel(30, 9, 546'000'000)});
+    const auto session = open_with(state, {teletext_channel(21, 1, 0x120), channel_without_teletext(30, 9)});
     qvn_teletext_index* index = reinterpret_cast<qvn_teletext_index*>(1);
     qvn_teletext_page* page = reinterpret_cast<qvn_teletext_page*>(1);
 
@@ -574,7 +586,7 @@ TEST_CASE("Only as many channels are open for teletext as the session allows, an
 TEST_CASE("A subscription to the pages of a channel hears each page stored, stops hearing when destroyed, and every refusal has its status", "[cabi][exports][teletext][events]")
 {
     const auto state = new_state();
-    const auto session = open_with(state, {teletext_channel(21, 1, 0x120), restored_channel(30, 9, 546'000'000)});
+    const auto session = open_with(state, {teletext_channel(21, 1, 0x120), channel_without_teletext(30, 9)});
     Heard heard;
     Heard live;
     qvn_teletext_subscription* subscription = reinterpret_cast<qvn_teletext_subscription*>(1);
