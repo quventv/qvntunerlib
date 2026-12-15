@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "adapters/tsduck/tsduck_listed_tuners.hpp"
 #include "application/device_source.hpp"
 #include "tsDeliverySystem.h"
 #include "tsDuckContext.h"
@@ -30,10 +31,10 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
 {
     const auto thread = platform.enter_thread(NULLREP);
     ts::DuckContext duck(&NULLREP);
-    ts::TunerPtrVector tuners;
-    if (!ts::TunerBase::GetAllTuners(duck, tuners)) { return std::unexpected(application::TunerError::failed); }
+    const ListedTuners listed(duck);
+    if (!listed.complete()) { return std::unexpected(application::TunerError::failed); }
     std::vector<TsduckDeviceInventory::Candidate> devices;
-    for (const ts::TunerPtr& tuner : tuners) {
+    for (const ts::TunerPtr& tuner : listed.tuners()) {
         application::TunerDevice device{tuner->deviceName().toUTF8(), tuner->deviceInfo().toUTF8(), {}};
         auto path = tuner->devicePath().toUTF8();
         if (const auto id = platform.identify(path)) {

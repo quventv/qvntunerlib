@@ -8,6 +8,7 @@
 
 #include "adapters/linuxdvb/frontend_node.hpp"
 #include "adapters/linuxdvb/sysfs_usb_identity.hpp"
+#include "adapters/tsduck/tsduck_listed_tuners.hpp"
 #include "application/device_source.hpp"
 #include "tsDuckContext.h"
 #include "tsNullReport.h"
@@ -56,11 +57,11 @@ public:
         if (!asked.empty() && asked.front() != ':') { return asked; }
         // On Linux TSDuck knows device paths only.
         ts::DuckContext duck(&NULLREP);
-        ts::TunerPtrVector tuners;
-        if (!ts::TunerBase::GetAllTuners(duck, tuners)) { return asked; }
+        const ListedTuners tuners(duck);
+        if (!tuners.complete()) { return asked; }
         std::vector<application::TunerDevice> listed;
-        listed.reserve(tuners.size());
-        for (const ts::TunerPtr& tuner : tuners) { listed.push_back({tuner->deviceName().toUTF8(), tuner->deviceInfo().toUTF8(), {}}); }
+        listed.reserve(tuners.tuners().size());
+        for (const ts::TunerPtr& tuner : tuners.tuners()) { listed.push_back({tuner->deviceName().toUTF8(), tuner->deviceInfo().toUTF8(), {}}); }
         const auto position = application::DeviceSource::position_in(listed, asked);
         return position ? listed[*position].name : asked;
     }
