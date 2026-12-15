@@ -108,9 +108,10 @@ public:
     [[nodiscard]] constexpr bool empty() const noexcept { return bits_ == 0; }
 
     /// @brief Compares two selections.
-    /// @param other The other selection.
+    /// @param left The first selection.
+    /// @param right The second selection.
     /// @return True when the same kinds are selected.
-    [[nodiscard]] friend constexpr bool operator==(EventKinds, EventKinds) noexcept = default;
+    [[nodiscard]] friend constexpr bool operator==(EventKinds left, EventKinds right) noexcept = default;
 
 private:
     // An unnamed kind selects nothing.
