@@ -16,6 +16,8 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Free a viewer waiting for a tuner whose start throws: the viewer waited for ever on a reception left in the starting phase. The waiting viewers now open a new reception and the exception still reaches the viewer that asked.
 - Refuse an octet with a leading zero in `--listen`: a resolver may read `010.0.0.1` as octal and bind 8.0.0.1.
 - Close the tuners the TSDuck fork lists to find a device by its description: the fork left one frontend open for each tuner of the machine on each such open. The pin names the fork commit that closes them.
+- Classify the service types and the sound of EN 300 468 that were left unclassified: service types 0x07, 0x1D, 0x1E and 0x20 read as unknown instead of radio or television, and an AC-4 sound carried by the extension descriptor (tag 0x7F, extension 0x15) read as data.
+- Read the stream types of the line-up from the table of the programme map: DTS (0x82, 0x85, 0x86), the other picture types and MPEG-4 audio read as data in the line-up and as a picture or a sound in a stream.
 
 ## [1.1.4] - 2026-12-15
 
