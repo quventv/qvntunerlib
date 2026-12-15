@@ -429,6 +429,20 @@ TEST_CASE("A designation gives the group of the sets and the header gives the na
     CHECK(stats.unsupported_character_sets == 0);
 }
 
+TEST_CASE("A header option that names no Latin sub-set in the group leaves the designation as it was read", "[teletext][render]")
+{
+    // Option 7 of the header is reserved in group 0; the designation names option 3, Italian.
+    auto content = build.content(build.plain_header(1, 0, 7));
+    content.rows[1] = build.text(Codes{'#'});
+    content.designation = (0U << 3) | 3U;
+    TeletextRenderStats stats;
+
+    const auto page = renderer.render(content, stats);
+
+    CHECK(page.at(1, 0).character == 0x00A3);
+    CHECK(stats.unsupported_character_sets == 0);
+}
+
 TEST_CASE("A packet X/26 puts a letter with a mark at a position and keeps the attributes of the cell", "[teletext][render]")
 {
     auto content = build.content(build.plain_header());

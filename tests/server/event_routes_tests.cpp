@@ -494,7 +494,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
     std::promise<void> let_go;
     const auto held = let_go.get_future().share();
     std::atomic<bool> opened{false};
-    std::thread stalled([&] {
+    std::jthread stalled([&] {
         httplib::Client client("127.0.0.1", port);
         client.set_socket_options([](httplib::socket_t socket) {
             const int smallest = 1;
@@ -506,6 +506,13 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
             return true;
         }));
     });
+    // Declared after the thread, so that it lets the client go before the thread is joined, whatever ends the case.
+    struct LetGo {
+        std::promise<void>& promise;
+        bool done = false;
+        void now() { if (!done) { done = true; promise.set_value(); } }
+        ~LetGo() { now(); }
+    } release{let_go};
     REQUIRE(qvn::testing::eventually([&] { return opened.load(); }));
     CHECK(bus.subscriptions() == 1);
 
@@ -514,7 +521,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
         for (std::uint32_t channel = 1; channel <= 500; ++channel) { bus.publish(qvntuner::Event{0, qvntuner::LeaseEvent{qvntuner::LeaseChange::taken, channel, 0}}); }
         return bus.subscriptions() == 0;
     }, 30s);
-    let_go.set_value();
+    release.now();
     stalled.join();
     REQUIRE(released);
 

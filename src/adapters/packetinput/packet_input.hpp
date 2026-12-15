@@ -63,10 +63,13 @@ public:
     /// @brief Makes the scan tuner.
     /// @param request The source and decoder.
     /// @param index The tuner index.
-    /// @param timing The collection and polling intervals.
+    /// @param timing The collection and polling intervals and the clock they are measured on; a null clock is refused.
     PacketInputTuner(const application::BackendRequest& request, std::size_t index, PacketInputTiming timing = {})
         : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), decoder_(request.decoding),
-          timing_(timing) {}
+          timing_(timing)
+    {
+        if (!timing_.clock) { throw std::invalid_argument("clock"); }
+    }
 
     /// @brief Tells once, at Warning, how many carriers ended their window with services and no programme map, which is once for a scan of a plan.
     ~PacketInputTuner() override
@@ -302,7 +305,10 @@ public:
         const application::ReceptionParts& parts, PacketInputTiming timing = {})
         : diagnostics_(request.diagnostics), session_(request.source, index, request.lock_wait, *diagnostics_), index_(index), packets_(packets),
           signal_(parts.signal), reader_(request.decoding ? request.decoding->events(parts) : nullptr), diagnostic_(request.stream_diagnostic),
-          timing_(timing), patience_(request.lock_wait) {}
+          timing_(timing), patience_(request.lock_wait)
+    {
+        if (!timing_.clock) { throw std::invalid_argument("clock"); }
+    }
 
     ~PacketInputStream() override { stop(); }
 

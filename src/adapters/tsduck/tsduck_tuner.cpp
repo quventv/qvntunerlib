@@ -9,7 +9,6 @@
 #include "adapters/tsduck/channel_numbers.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
-#include "adapters/failure_log_level.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/tsduck/nit_carrier_reader.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
@@ -110,8 +109,10 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
 void TsduckTuner::say_refusal(TunerError reason) const noexcept
 {
     // A cause TSDuck gave and the table knows is routine on an empty carrier; one it does not know is the one a person must read.
-    const auto level = reason == TunerError::failed ? FailureLogLevel().diagnostic_of(reason) : application::DiagnosticLevel::debug;
-    diagnostics_->say(level, "tsduck.tune_refused", "TSDuck refused a carrier: {}: {}.", code_of(reason), session_->last_failure());
+    const auto level = application::is_fault(reason) ? application::DiagnosticLevel::error : application::DiagnosticLevel::debug;
+    const auto& said = session_->last_failure();
+    if (said.empty()) { diagnostics_->say(level, "tsduck.tune_refused", "TSDuck refused a carrier: {}.", code_of(reason)); }
+    else { diagnostics_->say(level, "tsduck.tune_refused", "TSDuck refused a carrier: {}: {}.", code_of(reason), said); }
 }
 
 std::expected<void, TunerError> TsduckTuner::take_carrier(const qvn_native_carrier& wire)

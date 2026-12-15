@@ -299,11 +299,15 @@ private:
 TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, TeletextRenderStats& stats) const
 {
     // The group is the designation's. The option is the header's, whose bits clause 9.3.1.3 places and numbers in table 32 order;
-    // the standard does not say in which order bits 8 to 10 of a designation carry the same three bits.
-    const SetSelection selection =
-        content.designation.transform([&content](std::uint8_t byte) { return SetSelection(SetSelection(byte).group(), content.header.national_option); })
-            .value_or(SetSelection(0, content.header.national_option));
-    const SetDesignation designation = sets_.designate(selection);
+    // the standard does not say in which order bits 8 to 10 of a designation carry the same three bits. Where the header's option
+    // names no Latin sub-set in the group, the designation stands as it was read.
+    const SetSelection fallback = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
+                                      .value_or(SetSelection(0, content.header.national_option));
+    const SetSelection preferred = content.designation.transform([&content](std::uint8_t byte) {
+                                       return SetSelection(SetSelection(byte).group(), content.header.national_option);
+                                   }).value_or(fallback);
+    const SetDesignation chosen = sets_.designate(preferred);
+    const SetDesignation designation = chosen.latin_g0.has_value() ? chosen : sets_.designate(fallback);
     if (!designation.latin_g0.has_value()) { ++stats.unsupported_character_sets; }
     TeletextPage page(content.header, content.pts);
     render_text(content, designation.latin_g0.value_or(NationalOption::english), page, stats);

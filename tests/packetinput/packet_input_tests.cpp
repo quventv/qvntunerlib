@@ -178,6 +178,18 @@ TEST_CASE("A failed guide reader ends reception and releases its signal without 
     CHECK(outcome->last == application::TunerError::failed);
 }
 
+TEST_CASE("A packet input with no clock is refused")
+{
+    application::BackendRequest request{silent(), "unused", 10ms};
+    CHECK_THROWS_AS((adapters::PacketInputTuner<Session>(request, 0, {1s, 1ms, 1ms, 1ms, nullptr})), std::invalid_argument);
+    application::PacketFanOut packets(1024);
+    qvn::testing::RecordingTelemetry telemetry;
+    application::GuideStore guide(1, telemetry);
+    application::SignalBoard board(1);
+    const qvn::testing::QuietParts quiet(guide, board);
+    CHECK_THROWS_AS((adapters::PacketInputStream<Session>(request, 0, packets, quiet.parts(), {1s, 1ms, 1ms, 1ms, nullptr})), std::invalid_argument);
+}
+
 TEST_CASE("A packet input without decoding refuses before it starts the session")
 {
     application::BackendRequest request{silent(), "unused", 10ms};
