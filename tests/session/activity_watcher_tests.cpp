@@ -50,7 +50,8 @@ struct Scene {
     }
 
     // Counts each question the watcher asks.
-    std::size_t subscribed() const { ++asked; return subscribers.load(); }
+    // The count rises after the read, not before.
+    std::size_t subscribed() const { const auto seen = subscribers.load(); ++asked; return seen; }
     std::size_t questions() const { return asked.load(); }
 
     std::size_t read_count() const { const std::scoped_lock lock(mutex); return reads; }

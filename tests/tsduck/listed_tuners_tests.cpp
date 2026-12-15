@@ -1,12 +1,12 @@
-#include <catch2/catch_test_macros.hpp>
+#include "adapters/tsduck/tsduck_listed_tuners.hpp"
+#include "tsNullReport.h"
+#include "tsTuner.h"
+
 #include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
-
-#include "adapters/tsduck/tsduck_listed_tuners.hpp"
-#include "tsNullReport.h"
-#include "tsTuner.h"
+#include <catch2/catch_test_macros.hpp>
 
 using namespace qvn;
 
