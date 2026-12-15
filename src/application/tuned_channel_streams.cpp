@@ -54,6 +54,44 @@ TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::
     return ChannelOpenError::failed;
 }
 
+/// @brief Holds what the start of a stream gave: its answer, or the exception it threw.
+class StartOutcome final {
+public:
+    /// @brief Starts a stream and keeps the result.
+    /// @param stream The stream.
+    /// @param multiplex The multiplex to read; it must outlive the call.
+    StartOutcome(MultiplexStream& stream, const domain::Multiplex& multiplex) noexcept
+    {
+        try {
+            answer_ = stream.start(multiplex);
+        } catch (...) {
+            thrown_ = std::current_exception();
+        }
+    }
+
+    /// @brief Tells whether the stream started.
+    /// @return `true` when the start answered without a refusal and threw nothing; otherwise, `false`.
+    [[nodiscard]] bool started() const noexcept { return !thrown_ && answer_.has_value(); }
+
+    /// @brief Gets why the start was refused.
+    /// @return The refusal; defined only when the start answered with one and threw nothing.
+    [[nodiscard]] TunerError refusal() const
+    {
+        QVN_EXPECTS(!thrown_ && !answer_.has_value());
+        return answer_.error();
+    }
+
+    /// @brief Throws again the exception the start threw, if any.
+    void rethrow() const
+    {
+        if (thrown_) { std::rethrow_exception(thrown_); }
+    }
+
+private:
+    std::expected<void, TunerError> answer_;
+    std::exception_ptr thrown_;
+};
+
 [[nodiscard]] std::string encode_id(const std::array<std::uint8_t, 16>& bytes)
 {
     constexpr std::string_view hex = "0123456789abcdef";
@@ -468,6 +506,38 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     if (receptions_.size() <= tuner) {
         receptions_.resize(tuner + 1);
     }
+    if (auto running = running_reception(tuner, lock)) { return running; }
+    auto reception = std::make_shared<Reception>(key, viewer_backlog_);
+    reception->stream = factory_.stream(tuner, reception->packets);
+    if (!reception->stream) { return std::unexpected(ChannelOpenError::failed); }
+    reception->phase = Reception::Phase::starting;
+    receptions_[tuner] = reception;
+    // The tuner may be slow, so the lock is released.
+    lock.unlock();
+    const StartOutcome outcome(*reception->stream, multiplex);
+    lock.lock();
+    reception->phase = Reception::Phase::running;
+    if (receptions_[tuner].lock() == reception) { receptions_[tuner].reset(); }
+    const bool wanted = !reception->abandoned;
+    if (outcome.started() && wanted) { receptions_[tuner] = reception; }
+    changed_.notify_all();
+    // A thrown start still frees the waiting viewers.
+    outcome.rethrow();
+    if (!outcome.started()) {
+        notices.reception_failed(tuner, outcome.refusal());
+        return std::unexpected(refusal_of(outcome.refusal()));
+    }
+    if (!wanted) {
+        // A stop came during the start; the starter stops it.
+        reception->stop();
+        return std::unexpected(ChannelOpenError::cancelled);
+    }
+    notices.reception_started(tuner);
+    return reception;
+}
+
+std::shared_ptr<TunedChannelStreams::Reception> TunedChannelStreams::running_reception(std::size_t tuner, std::unique_lock<std::mutex>& lock)
+{
     for (auto existing = receptions_[tuner].lock(); existing; existing = receptions_[tuner].lock()) {
         if (existing->phase == Reception::Phase::starting) {
             // Another viewer is starting it; wait, then look again.
@@ -480,40 +550,9 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
         existing->stop();
         receptions_[tuner].reset();
     }
-    auto reception = std::make_shared<Reception>(key, viewer_backlog_);
-    reception->stream = factory_.stream(tuner, reception->packets);
-    if (!reception->stream) { return std::unexpected(ChannelOpenError::failed); }
-    reception->phase = Reception::Phase::starting;
-    receptions_[tuner] = reception;
-    // The tuner may be slow, so the lock is released.
-    lock.unlock();
-    std::expected<void, TunerError> started;
-    std::exception_ptr thrown;
-    try {
-        started = reception->stream->start(multiplex);
-    } catch (...) {
-        thrown = std::current_exception();
-    }
-    lock.lock();
-    reception->phase = Reception::Phase::running;
-    if (receptions_[tuner].lock() == reception) { receptions_[tuner].reset(); }
-    const bool wanted = !reception->abandoned;
-    if (!thrown && started && wanted) { receptions_[tuner] = reception; }
-    changed_.notify_all();
-    // A thrown start still frees the waiting viewers.
-    if (thrown) { std::rethrow_exception(thrown); }
-    if (!started) {
-        notices.reception_failed(tuner, started.error());
-        return std::unexpected(refusal_of(started.error()));
-    }
-    if (!wanted) {
-        // A stop came during the start; the starter stops it.
-        reception->stop();
-        return std::unexpected(ChannelOpenError::cancelled);
-    }
-    notices.reception_started(tuner);
-    return reception;
+    return nullptr;
 }
+
 void TunedChannelStreams::stop_previous(std::size_t tuner, const MultiplexKey& key)
 {
     if (tuner < receptions_.size()) {

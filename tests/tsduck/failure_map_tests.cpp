@@ -73,7 +73,7 @@ TEST_CASE("The text of a stream failure names its failure with or without what t
         INFO(qvn::application::code_of(reason));
         CHECK(text.reason_of(text.write(reason, {})) == reason);
         CHECK(text.reason_of(text.write(reason, "receive timeout on /dev/dvb/adapter0/frontend0")) == reason);
-        // What the receiver said never changes which failure the text names.
+        // A detail never changes the failure the text names.
         CHECK(text.reason_of(text.write(reason, "tuner.busy: device busy")) == reason);
         CHECK(text.reason_of(text.write(reason, ": ")) == reason);
     }

@@ -136,6 +136,11 @@ private:
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_found(const Channel& channel, const ComponentPicks& picks);
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
+    /// @brief Finds the reception a tuner holds for viewers to share, waiting while another viewer starts it.
+    /// @param tuner The tuner.
+    /// @param lock The lock of the streams, which the wait releases.
+    /// @return The running reception, or nothing when none is held; a closed one is stopped and dropped.
+    [[nodiscard]] std::shared_ptr<Reception> running_reception(std::size_t tuner, std::unique_lock<std::mutex>& lock);
     void stop_previous(std::size_t tuner, const MultiplexKey& key);
     void stop_reception(std::size_t tuner);
     /// @brief Names how a lease came to an end.
