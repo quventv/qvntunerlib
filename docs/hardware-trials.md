@@ -169,7 +169,22 @@ The WSL kernel carries no driver for this stick. Build `em28xx`, `si2168`, `si21
 | Removal under Windows | `removed` within a second, stream ended after 8 s, playing again 7 s after the replug |
 | Removal under Linux (WSL, `usbipd detach`) | The tuner stayed `locked`, the stream closed after 32 s, the reader stayed blocked in `read` on `dvr0`, about 85 frontend descriptors were open and the process did not stop |
 
-Causes of the Linux result, corrected in master and not retried on a tuner: every listing left one frontend open per tuner, and the kernel does not finish removing a DVB device while one is open (`ListedTuners`); the receive timeout of TSDuck was a timer to the process, which a blocked `read` need not receive (a probe of twelve idle threads interrupted the read in none of ten trials with a process timer and in all ten with a timer to the reading thread), and the fork now aims it at the reading thread. `tuner.gone` replaces `tuner.failed` when a channel is opened on a removed tuner.
+Causes of the Linux result, corrected in master after 1.1.4 and retried below: every listing left one frontend open per tuner, and the kernel does not finish removing a DVB device while one is open (`ListedTuners`); the receive timeout of TSDuck was a timer to the process, which a blocked `read` need not receive (a probe of twelve idle threads interrupted the read in none of ten trials with a process timer and in all ten with a timer to the reading thread), and the fork now aims it at the reading thread. `tuner.gone` replaces `tuner.failed` when a channel is opened on a removed tuner.
+
+## Master after 1.1.4, 2026-12-15
+
+Ubuntu in WSL, WinTV-soloHD, a `linux-x64` payload built from master, Rai 1 on air, host started without `--device`, `usbipd detach` while the channel plays.
+
+| Trial | Result |
+|---|---|
+| Stream and teletext | 8.4 Mb/s, teletext page 100 on PID 601 |
+| Detach | `tuner.gone` on `dvr0` and the stream closed within one second of the detach (32 s before); `devices` read `removed` one second later; the descriptors of `dvr0`, `demux0` and `frontend0` fell from one each to zero and no thread stayed in the driver (about 85 descriptors and a blocked reader before) |
+| Opening a channel with the stick away, first payload | 503 `tuner.failed`, `unknown tuner ":0"`, and `devices` read `error` after the replug: TSDuck's text was not in the failure table, and a failure noted while the device was away outlived its return. Corrected: 503 `tuner.gone`, and a returning device is listed `ready` |
+| Opening a channel with the stick away, corrected payload | 503 `tuner.gone` twice, `devices` `removed` until the replug |
+| Replug | The kernel enumerated the stick again; the device read `ready` at 44 s, the channel reopened with 200 and the first bytes after 1.3 s, locked to the end |
+| Stop | SIGTERM ended the process in 0.2 s with code 0; a host with `--child` follows its parent and outlives the closing of its standard input |
+
+One `GET /devices` answered 503 `tuner.failed` once, at the instant of the detach: the listing is refused whole when a tuner cannot be opened while it is being removed, since a partial list would show the present devices as removed. The next read, a second later, answered 200 `removed`. macOS: the suite of the first commit after 1.1.4 passed on arm64 and on x64 under Rosetta (2385 cases, one skipped for lack of the address 127.0.0.2).
 
 ## Measuring the scan window
 
