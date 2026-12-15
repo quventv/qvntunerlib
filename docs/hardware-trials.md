@@ -206,4 +206,6 @@ qvntuner --device "<device name>" --data <scratch folder> --port 5104 --api-port
 
 `GET /api/v1/devices` on the API port lists the device names, and `GET /api/v1/scan` follows the scan. A stream is `GET /auto/v<number>` on the HDHomeRun port; TSDuck's `tsp -I file <capture> -P continuity -O drop` counts the continuity errors of a capture. Unplugging the device during a scan, a stream and a recording stays a manual step, and so does suspending the machine.
 
+A lock that does not come on the stick hosted over libusb (macOS) is traced with the driver apart from the host: build qvnusbdvb with `-DQVN_DRIVER_DEBUG=ON`, run `qvnusbdvb serve --socket <path> --log debug` (its `tuning <hz> Hz` and `tuner state:` lines, with the debug lines of the drivers, show when the tune was asked and when the state changed), and start the host with `--backend usbhost --device <path> --verbose` on the same socket.
+
 No capture of a broadcast belongs in the repository. Keep captures in a folder outside it and remove them when the trial ends.
