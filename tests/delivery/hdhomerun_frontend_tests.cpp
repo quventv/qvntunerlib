@@ -525,8 +525,8 @@ TEST_CASE("A recording refused keeps the statuses of the lease routes and no hea
     httplib::Client client("127.0.0.1", port);
     const auto lease = client.Get("/auto/v1?lease=absent");
     REQUIRE(lease);
-    CHECK(lease->status == 403);
-    CHECK(lease->body == R"({"code":"recording.disabled"})");
+    CHECK(lease->status == 404);
+    CHECK(lease->body == R"({"code":"lease.unknown"})");
     CHECK(lease->get_header_value("X-HDHomeRun-Error").empty());
     rig.frontend.stop();
 }
