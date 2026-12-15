@@ -4,13 +4,17 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-15
+
 ### Added
 - Count the packets that arrive flagged as errors: `flaggedPackets` in `GET /tuners`, `flagged_packets` in `qvntuner::TunerOccupancy` and in `qvn_tuner` (a field appended, read by a caller whose `struct_size` covers it), and an information line at the end of a reception that delivered flagged or out-of-sequence packets. A USB bridge that reports overflows of its driver or bytes it discarded is now a warning of the reception.
 
 ### Changed
+- Host the macOS tuner driver qvnusbdvblib 0.3.3 in the macOS packages, built from its revision e7762cc, which refuses a control request and an isochronous transfer that outsize their buffer and a length no int can hold, and closes only the device files that a failed open reached.
 - Name a removed tuner when a channel is opened: `/auto/v<number>` and the recording leases answer 503 `{"code":"tuner.gone"}` and `Session::open_channel` gives `Error::tuner_gone`, where they gave `tuner.failed` and `Error::tuner_failed`.
 
 ### Fixed
+- Name the parameters of the comparison of event kinds, so that the documentation of the public interface builds with Doxygen 1.10, which refused a parameter that the function did not name.
 - Name the code of every refusal of a viewer at `/auto/v<number>`: a channel that did not lock (`tuner.no_signal`), a tuner that failed (`tuner.failed`), busy tuners (`tuner.busy`) and an unknown channel (`channel.unknown`) answered an empty body, so a client could not tell a fade from a fault. The statuses and the `X-HDHomeRun-Error` header are unchanged, and one class, `ChannelRefusalDocuments`, now writes the answer to a viewer and to a recording lease.
 - Name an absent tuner when a channel is opened on Linux: with the adapter unplugged, TSDuck reports `unknown tuner ":0"`, which answered `tuner.failed`; it now answers `tuner.gone`. A device that failed while it was away is listed `ready` when it returns instead of `error`.
 - Close the tuners a listing opens: the inventory of devices and the resolution of a device name left one frontend open for each tuner and each call on Linux, so a host that was asked for its devices once a second held tens of descriptors, and the kernel does not finish the removal of an unplugged DVB device while one is open.
