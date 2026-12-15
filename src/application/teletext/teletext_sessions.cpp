@@ -297,7 +297,7 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(st
         sessions_.emplace(channel, session);
     }
     opened_.notify_all();
-    diagnostics_.info(site, "The session of channel {} was opened on PID {}.", channel, static_cast<unsigned>(pid));
+    diagnostics_.info(site, "The session of channel {} was opened on PID {}.", channel, static_cast<unsigned>(*pid));
     return TeletextLease(std::move(session));
 }
 

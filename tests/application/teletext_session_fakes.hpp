@@ -112,6 +112,7 @@ public:
         if (refusal.has_value()) { return std::unexpected(*refusal); }
         auto state = std::make_shared<StreamState>();
         state->listed = listing;
+        state->fail_read = fail_reads.load();
         states[number] = state;
         ++opens;
         return std::make_unique<ScriptedStream>(state);
@@ -143,6 +144,8 @@ public:
     std::atomic<int> opens{0};
     std::atomic<int> entered{0};
     std::atomic<bool> fail_next{false};
+    /// @brief Makes every read of a stream opened from now on throw.
+    std::atomic<bool> fail_reads{false};
     std::mutex gate_mutex;
     std::condition_variable gate_changed;
     std::set<std::uint32_t> held;

@@ -5,7 +5,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 ## [Unreleased]
 
 ### Fixed
-- Open the teletext of a channel whose line-up holds no components: a line-up saved before the programme maps were kept lists such a channel, and every teletext request for it answered `teletext.absent` although the channel carries teletext. The session now opens the channel, reads the programme map its stream carries and takes the lowest PID of a teletext component from it; `teletext.absent` is answered only once a map lists none, and `tuner.no_signal` when no map comes within the open wait or the stream ends first.
+- Read the teletext of a channel whose line-up holds no components from the programme map of its stream: such a channel answered `teletext.absent` although it carries teletext. `teletext.absent` now means the map lists none; `tuner.no_signal` means no map came within the open wait or the stream ended first.
 
 ## [1.1.4] - 2026-12-15
 

@@ -37,8 +37,7 @@ public:
     /// @return `true` if it does, whether or not it carries teletext.
     [[nodiscard]] virtual bool lists(std::uint32_t channel) const = 0;
 
-    /// @brief Tells whether the line-up holds the components of a channel.
-    /// @details A line-up saved before the programme maps were kept holds channels with no components, and says nothing about their teletext.
+    /// @brief Tells whether the line-up holds the components of a channel, an empty list included.
     /// @param channel The number the line-up gives the channel.
     /// @return `true` if it does, whether or not one of them is teletext.
     [[nodiscard]] virtual bool described(std::uint32_t channel) const = 0;

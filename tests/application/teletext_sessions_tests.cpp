@@ -573,7 +573,9 @@ TEST_CASE("A channel the line-up holds with no components takes the PID of its t
 {
     Rig rig;
     rig.pids.undescribed = {30};
-    rig.streams.listing = {listed(ComponentClass::video, 0x0100), listed(ComponentClass::teletext, 0x0160), listed(ComponentClass::teletext, pid)};
+    // Other classes come first; only the lowest teletext PID wins.
+    rig.streams.listing = {listed(ComponentClass::data, 0x0050), listed(ComponentClass::subtitle, 0x0060), listed(ComponentClass::video, 0x0100),
+        listed(ComponentClass::teletext, 0x0160), listed(ComponentClass::teletext, pid), listed(ComponentClass::teletext, 0x0160)};
 
     CHECK(rig.sessions.availability(30).has_value());
     auto lease = rig.sessions.acquire(30);
@@ -584,6 +586,83 @@ TEST_CASE("A channel the line-up holds with no components takes the PID of its t
     rig.streams.state_of(30)->end(StreamEnd::source_ended);
     REQUIRE(lease.value()->wait_until_finished(5s));
     CHECK(lease.value()->stats().assembly.pages == 2);
+    CHECK(rig.streams.opens == 1);
+}
+
+TEST_CASE("A programme map that comes after several quiet reads still gives the PID, and nothing is decided before it", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    auto pending = std::async(std::launch::async, [&] { return rig.sessions.acquire(30); });
+    REQUIRE(eventually([&] { return rig.streams.opens == 1; }));
+    const auto state = rig.streams.state_of(30);
+    REQUIRE(looked(*state));
+    REQUIRE(looked(*state));
+    CHECK(pending.wait_for(0ms) == std::future_status::timeout);
+
+    {
+        const std::scoped_lock lock(state->mutex);
+        state->listed = {listed(ComponentClass::audio, 0x0101), listed(ComponentClass::teletext, pid)};
+    }
+    auto lease = pending.get();
+
+    REQUIRE(lease.has_value());
+    state->push(testing::service_stream(pid));
+    REQUIRE(lease.value()->cache().wait_for_change(0, 5s));
+}
+
+TEST_CASE("Two requests for a channel the line-up holds with no components share one stream and one session", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    rig.streams.listing = {listed(ComponentClass::video, 0x0100), listed(ComponentClass::teletext, pid)};
+    rig.streams.hold(30);
+    auto first = std::async(std::launch::async, [&] { return rig.sessions.acquire(30); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1; }));
+    const auto seen = rig.clock.reads();
+    auto second = std::async(std::launch::async, [&] { return rig.sessions.acquire(30); });
+    REQUIRE(waits_for_opening(rig.clock, seen));
+
+    rig.streams.release(30);
+    auto one = first.get();
+    auto other = second.get();
+
+    REQUIRE(one.has_value());
+    REQUIRE(other.has_value());
+    CHECK(&**one == &**other);
+    CHECK(rig.streams.opens == 1);
+    CHECK(rig.sessions.size() == 1);
+}
+
+TEST_CASE("A read that throws while the PID is learned frees the channel for the next request", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    rig.streams.fail_reads = true;
+
+    CHECK_THROWS_AS(rig.sessions.acquire(30), std::runtime_error);
+    CHECK(rig.sessions.size() == 0);
+    CHECK_FALSE(rig.streams.state_of(30)->alive.load());
+
+    rig.streams.fail_reads = false;
+    rig.streams.listing = {listed(ComponentClass::teletext, pid)};
+    const auto lease = rig.sessions.acquire(30);
+
+    REQUIRE(lease.has_value());
+    CHECK(rig.streams.opens == 2);
+}
+
+TEST_CASE("A channel the line-up describes is opened with no read of its programme map, and one it describes without teletext stays refused", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.streams.listing = {listed(ComponentClass::video, 0x0100)};
+
+    const auto described = rig.sessions.acquire(7);
+    const auto without = rig.sessions.acquire(20);
+
+    REQUIRE(described.has_value());
+    REQUIRE_FALSE(without.has_value());
+    CHECK(without.error() == TeletextOpenError::absent);
     CHECK(rig.streams.opens == 1);
 }
 
