@@ -12,6 +12,10 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 - Close the tuners a listing opens: the inventory of devices and the resolution of a device name left one frontend open for each tuner and each call on Linux, so a host that was asked for its devices once a second held tens of descriptors, and the kernel does not finish the removal of an unplugged DVB device while one is open.
 - End a read blocked on a removed tuner under Linux: the build takes TSDuck from the fork rebased on its upstream (version 3.47 in development), whose receive timeout is a timer aimed at the thread that reads; a timer to the process was not always received by it, so the read on the device never returned and the stream stayed open.
 - Read the teletext of a channel whose line-up holds no components from the programme map of its stream: such a channel answered `teletext.absent` although it carries teletext. `teletext.absent` now means the map lists none; `tuner.no_signal` means no map came within the open wait or the stream ended first.
+- Log a failed stream through the Windows bridge at the level of its failure: since 1.1.4 the text of the failure carries what TSDuck said after its code, and the proxy read the whole text as a code, so a busy tuner, a fade or a removed device were logged at Error. The text is written and read by one value object, `FailureText`.
+- Free a viewer waiting for a tuner whose start throws: the viewer waited for ever on a reception left in the starting phase. The waiting viewers now open a new reception and the exception still reaches the viewer that asked.
+- Refuse an octet with a leading zero in `--listen`: a resolver may read `010.0.0.1` as octal and bind 8.0.0.1.
+- Close the tuners the TSDuck fork lists to find a device by its description: the fork left one frontend open for each tuner of the machine on each such open. The pin names the fork commit that closes them.
 
 ## [1.1.4] - 2026-12-15
 
