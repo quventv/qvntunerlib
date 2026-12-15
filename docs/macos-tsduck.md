@@ -156,7 +156,7 @@ unbounded `-O file` wrote 59 GB in thirty seconds.
 
 ## Not proved
 
-- No tuner hardware was used.
+- No tuner hardware was used with this build: on macOS a tuner is read through `qvnusbdvb`, tried on the stick (`hardware-trials.md`).
 - The macOS 14 build ran on macOS 27 only, never on a macOS 14 system.
 - Static linking against `libtsduck.a`, Intel Macs, a distribution signature and an install on a
   second Mac were not tried.
