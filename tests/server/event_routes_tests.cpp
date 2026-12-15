@@ -496,7 +496,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
     std::atomic<bool> opened{false};
     std::jthread stalled([&] {
         httplib::Client client("127.0.0.1", port);
-        client.set_socket_options([](httplib::socket_t socket) {
+        client.set_socket_options([](auto socket) {
             const int smallest = 1;
             setsockopt(socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&smallest), sizeof smallest);
         });
