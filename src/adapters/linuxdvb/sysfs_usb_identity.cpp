@@ -20,7 +20,7 @@ constexpr std::size_t identifier_digits = 4;
 /// @return The identifier, or nothing when the file is absent, unreadable or holds anything else.
 std::optional<std::uint16_t> identifier_in(const std::filesystem::path& file)
 {
-    std::ifstream stream(file);
+    std::ifstream stream(file, std::ios::binary);
     // An extra byte tells an overlong file apart.
     std::array<char, identifier_digits + 2> text{};
     stream.read(text.data(), static_cast<std::streamsize>(text.size()));
