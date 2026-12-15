@@ -1325,7 +1325,8 @@ static_assert(sizeof(qvn_teletext_event) == 72);
 // The layout of qvn_device is fixed.
 static_assert(sizeof(qvn_device) == 48);
 // The layout of qvn_tuner is fixed.
-static_assert(sizeof(qvn_tuner) == 72);
+static_assert(sizeof(qvn_tuner) == 80);
+static_assert(offsetof(qvn_tuner, flagged_packets) == 72);
 // The layout of qvn_lease_info is fixed.
 static_assert(sizeof(qvn_lease_info) == 24);
 // The layout of qvn_health is fixed.
