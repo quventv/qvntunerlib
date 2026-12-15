@@ -51,6 +51,8 @@ TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand
         Written{"receive timeout on WinTV-soloHD DVBT Tuner", TunerError::no_signal},
         Written{"receive timeout on", TunerError::no_signal},
         Written{"cannot start DirectShow graph", TunerError::busy},
+        Written{"unknown tuner \":0\"", TunerError::gone},
+        Written{"unknown tuner \"/dev/dvb/adapter0\"", TunerError::gone},
     };
 
     for (const auto& each : pinned) {

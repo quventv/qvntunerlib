@@ -92,7 +92,15 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
 void DeviceDirectory::adopt(std::vector<TunerDevice> listed) const
 {
     failed_at_.reset();
-    static_cast<void>(roster_.merge(listed));
+    const bool listed_before = listed_once_;
+    for (const auto& update : roster_.merge(listed)) {
+        if (!listed_before || update.change != DeviceRoster::Change::added) { continue; }
+        // A returning device drops failures noted while away.
+        for (std::size_t tuner = 0; tuner < tuner_failed_.size(); ++tuner) {
+            const auto ordinal = tuner < tuner_ordinals_.size() ? tuner_ordinals_[tuner] : std::nullopt;
+            if (!ordinal || *ordinal == update.ordinal) { tuner_failed_[tuner] = false; }
+        }
+    }
     listed_ = std::move(listed);
     listed_once_ = true;
     listed_at_ = clock_.now();

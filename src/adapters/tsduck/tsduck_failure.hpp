@@ -25,6 +25,7 @@ namespace qvn::adapters {
         Known{"no such device", {}, TunerError::gone},
         Known{"No such device", {}, TunerError::gone},
         Known{"device ", " not found", TunerError::gone},
+        Known{"unknown tuner", {}, TunerError::gone},
     };
     for (const auto& each : known) {
         const auto at = report.find(each.first);

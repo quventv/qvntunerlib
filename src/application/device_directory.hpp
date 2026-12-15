@@ -21,7 +21,8 @@ namespace qvn::application {
 /// @details Each call that reads the directory asks the inventory what the machine lists and merges it into the roster, so a device
 /// that went away keeps its position as removed. What a device is doing is read from the tuners that are made on it, through the
 /// port of the inventory that says which device a tuner is on: `ready` when none is held, `tuning` when one is held and has not locked,
-/// `locked` when one is held and locked, `error` after a failure that no success followed. Safe for any number of threads.
+/// `locked` when one is held and locked, `error` after a failure that no success followed and that the device's return did not clear.
+/// Safe for any number of threads.
 class DeviceDirectory final : public DeviceViews {
 public:
     /// @brief Makes a directory over the parts of a session.
@@ -84,7 +85,7 @@ private:
     mutable std::vector<TunerDevice> listed_;
     mutable std::vector<std::optional<std::size_t>> tuner_ordinals_;
     mutable bool listed_once_ = false;
-    std::vector<bool> tuner_failed_;
+    mutable std::vector<bool> tuner_failed_;
 };
 
 } // namespace qvn::application

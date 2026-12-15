@@ -193,6 +193,22 @@ TEST_CASE("A failure shows as an error on an idle device until a success, and ne
     rig.directory.note_success(99);
 }
 
+TEST_CASE("A device that failed while it was away comes back ready, and one that failed while present stays an error", "[directory]")
+{
+    Rig rig;
+    rig.inventory.list_devices({"A", "B"});
+    rig.inventory.owned_by({"A", "B"});
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    rig.inventory.list_devices({"B"});
+    CHECK(rig.status_of(0) == DeviceStatus::removed);
+    rig.directory.note_failure(0);
+    CHECK(rig.status_of(0) == DeviceStatus::removed);
+    rig.directory.note_failure(1);
+    rig.inventory.list_devices({"A", "B"});
+    CHECK(rig.status_of(0) == DeviceStatus::ready);
+    CHECK(rig.status_of(1) == DeviceStatus::error);
+}
+
 TEST_CASE("Locating a device gives the position the machine listed it at, whatever order it lists them in", "[directory]")
 {
     Rig rig;
