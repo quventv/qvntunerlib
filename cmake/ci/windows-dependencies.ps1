@@ -35,7 +35,7 @@ $fork = Join-Path $WorkRoot 'tsduck-fork'
 Sync-PinnedCheckout 'https://github.com/quventv/tsduck.git' $fork $revision
 # An x64 machine runs the 64-bit compilers; an Arm machine keeps its native ones.
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::X64) { $env:PreferredToolArchitecture = 'x64' }
-& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount /nodeReuse:false /property:Configuration=Release "/property:Platform=$($windows.MsvcPlatform)" '/target:tscoredll;tsduckdll;tsp;tsplugin_inject'
+& msbuild (Join-Path $fork 'scripts/msvc/tsduck.sln') /nologo /maxcpucount /nodeReuse:false /property:Configuration=Release "/property:Platform=$($windows.MsvcPlatform)" '/target:tscoredll;tsduckdll;tsp'
 if ($LASTEXITCODE -ne 0) { throw 'TSDuck producer build failed' }
 Assert-NativeCheckout $fork $revision
 $env:TSDUCK = Join-Path $WorkRoot 'tsduck-sdk'

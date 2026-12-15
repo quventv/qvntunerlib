@@ -39,6 +39,6 @@ Facts measured on 2026-12-07 with one tuner on one antenna in Sicily; the last t
 | EIT schedule depth, longer capture | Closed: later trials read guides of 1,364 to 3,221 programmes ([trials](hardware-trials.md)) |
 | 594, 626, 666 with WinTV and its service stopped | Closed: a busy tuner is told from a driver fault by `tuner.busy`, and a whole band refused while another program held the tuner was seen on the device |
 | `HauppaugeTVServer` stopped | Stopped on the trial machine; while it runs it holds the tuner and the host reports `tuner.busy` |
-| Faults: unplugged in capture, no antenna | No antenna: a carrier without signal is reported as `tuner.no_signal` (1.1.0). Unplugging the stick under Windows and Linux is not tried; on macOS the driver reports the stick leaving and arriving |
+| Faults: unplugged in capture, no antenna | No antenna: a carrier without signal is reported as `tuner.no_signal` (1.1.0). Unplugging the stick was tried on 2026-12-15 ([trials](hardware-trials.md#version-114-2026-12-15)); on macOS the driver reports the stick leaving and arriving |
 
 The macOS checks of this day, made without hardware, are superseded by [macos-tsduck.md](macos-tsduck.md) and by the trials with the stick. The table of library versions read on that day went with the pins of the build, which `vcpkg.json` holds.

@@ -159,6 +159,18 @@ The first trials on a tuner under Linux ran on Ubuntu inside WSL, with the stick
 | Version 1.1.3 without `--device` | 11 services on 546 MHz, the second carrier failed again; 672 guide events; 40,762 packets, none out of sync; teletext page 100 and the stream of events read; no warning |
 
 The WSL kernel carries no driver for this stick. Build `em28xx`, `si2168`, `si2157` and their media dependencies from the source of the running WSL kernel and load them all from that build, since module versions do not mix with the ones of the distribution. The demodulator firmware must sit in a folder the kernel sees, such as one under `/mnt/wsl` named in `/sys/module/firmware_class/parameters/path`; `/lib/firmware` of the distribution is not read. Check the lock with `dvbv5-zap` before starting the host.
+
+## Version 1.1.4, 2026-12-15
+
+| Trial | Result |
+|---|---|
+| Windows, scan on air | 37 frequencies in 554 s, 299 services; stream, teletext pages 100 and 777 of Rai 1 and Rai 2 |
+| Teletext from a line-up saved before programme maps were kept | `teletext.absent` on Rai 1 and Rai 2 although both carry teletext. Corrected in master: the map is read from the stream (Rai 1 page 100 on PID 601, Rai 2 on PID 602, `teletext/100` answers 200). The decoder is right: page 100 carries the English national option bits, pages 101, 777 and 778 the Italian ones, and the field reports the header bits only |
+| Removal under Windows | `removed` within a second, stream ended after 8 s, playing again 7 s after the replug |
+| Removal under Linux (WSL, `usbipd detach`) | The tuner stayed `locked`, the stream closed after 32 s, the reader stayed blocked in `read` on `dvr0`, about 85 frontend descriptors were open and the process did not stop |
+
+Causes of the Linux result, corrected in master and not retried on a tuner: every listing left one frontend open per tuner, and the kernel does not finish removing a DVB device while one is open (`ListedTuners`); the receive timeout of TSDuck was a timer to the process, which a blocked `read` need not receive (a probe of twelve idle threads interrupted the read in none of ten trials with a process timer and in all ten with a timer to the reading thread), and the fork now aims it at the reading thread. `tuner.gone` replaces `tuner.failed` when a channel is opened on a removed tuner.
+
 ## Measuring the scan window
 
 The gathering window of a carrier scan through the HDHomeRun or SAT>IP tuner is four seconds, and ends earlier when every service found has its programme map. `tools/measure-scan-window.ps1` runs one scan on a scratch data folder and reads the debug line each carrier writes: what ended the gathering (`mapped`, `window` or `bytes`), its duration, the services decoded and those with their programme map, and the time of the first services and of the last change. The report gives the median, 90th and 99th percentile and the maximum of each time, the carriers whose services last changed in the last quarter of the window, and the carriers that ended by the window with a service lacking its programme map, which are the ones a longer window could complete.
