@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Changed
+- Register the check of the exports of the library on Windows only where objdump is GNU objdump: the Arm64 environment carries LLVM's, whose export table the check does not read, and the case failed on every export.
+
 ## [1.1.5] - 2026-12-15
 
 ### Added

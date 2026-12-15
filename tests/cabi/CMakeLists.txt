@@ -59,10 +59,16 @@ if(CMAKE_NM AND NOT MSVC AND NOT WIN32)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckLibraryExports.cmake")
     set_tests_properties(cabi_exports_match_library PROPERTIES TIMEOUT 90)
 elseif(MINGW AND CMAKE_OBJDUMP)
-    add_test(NAME cabi_exports_match_library COMMAND ${CMAKE_COMMAND}
-        "-DLIBRARY=$<TARGET_FILE:qvntuner_shared>" "-DEXPORTS=${PROJECT_SOURCE_DIR}/src/cabi/exports.txt" "-DOBJDUMP=${CMAKE_OBJDUMP}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckLibraryExports.cmake")
-    set_tests_properties(cabi_exports_match_library PROPERTIES TIMEOUT 90)
+    # Only GNU objdump prints the export table in the form the check reads.
+    execute_process(COMMAND "${CMAKE_OBJDUMP}" --version OUTPUT_VARIABLE _objdump_version ERROR_QUIET)
+    if(_objdump_version MATCHES "GNU objdump")
+        add_test(NAME cabi_exports_match_library COMMAND ${CMAKE_COMMAND}
+            "-DLIBRARY=$<TARGET_FILE:qvntuner_shared>" "-DEXPORTS=${PROJECT_SOURCE_DIR}/src/cabi/exports.txt" "-DOBJDUMP=${CMAKE_OBJDUMP}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckLibraryExports.cmake")
+        set_tests_properties(cabi_exports_match_library PROPERTIES TIMEOUT 90)
+    else()
+        message(STATUS "cabi_exports_match_library is not registered: ${CMAKE_OBJDUMP} is not GNU objdump.")
+    endif()
 else()
     message(STATUS "cabi_exports_match_library is not registered: no tool lists the exports of a library on this toolchain.")
 endif()
