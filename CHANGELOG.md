@@ -6,14 +6,13 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Fixed
 - Give a tuner on Linux the vendor and product identifiers of its USB device: the inventory read them through TSDuck on Windows only, so `GET /devices` on Linux listed a tuner with neither and with no USB link. They are now read from the class folder of the DVB interface in the kernel, from the device itself or from the parent of its interface.
-- Choose the national option sub-set of a Teletext page from the control bits C12, C13 and C14 of its header, and from the designation of its sets only when the header names no Latin sub-set in the group: the three bits of a designation were read in the order of their transmission and the three of the header in the order of table 32, so the same selection named two sub-sets (German read as French) wherever a page carried an X/28 or M/29 designation. The group of the sets still comes from the designation.
 
 ### Changed
 - Tell the log the words TSDuck gave when it refused a carrier or ended a stream, after the code of the failure, so that a `tuner.failed` names its cause: a refusal of a carrier at error level when the cause is not one the library knows, at debug level otherwise, and an ended stream at the level of its code.
 - Let the packet input wait on a clock it is given, the system clock by default, so that its tests of a window of tens of milliseconds run on a simulated clock and take no real time.
 
 ### Verified
-- Read the positions of the control bits C4 to C14 and of the sub-code of a page header against clause 9.3.1 of ETSI EN 300 706 V1.2.1, and the layout of the SES1 announcement of SAT>IP against a client that decodes it (packet type, name, identifier and string length, the fields `ver`, `src` and `tuner` with their ranges 0 to 255, 0 or 1, and 0 to 15); none differs.
+- Read the positions of the control bits C4 to C14 and of the sub-code of a page header against clause 9.3.1 of ETSI EN 300 706 V1.2.1 (the order of the three option bits in a designation, which the standard states by position only, stays as the 7-bit value of table 32 gives it), and the layout of the SES1 announcement of SAT>IP against a client that decodes it (packet type, name, identifier and string length, the fields `ver`, `src` and `tuner` with their ranges 0 to 255, 0 or 1, and 0 to 15); none differs.
 
 ## [1.1.3] - 2026-12-12
 

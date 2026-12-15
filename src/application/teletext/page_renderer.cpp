@@ -298,16 +298,9 @@ private:
 
 TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, TeletextRenderStats& stats) const
 {
-    // The group is the designation's, the option the header's.
-    // The standard does not order the designation's three bits.
-    // Without a Latin set for it, the designation stands.
-    const SetSelection fallback = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
-                                      .value_or(SetSelection(0, content.header.national_option));
-    const SetSelection preferred = content.designation.transform([&content](std::uint8_t byte) {
-                                       return SetSelection(SetSelection(byte).group(), content.header.national_option);
-                                   }).value_or(fallback);
-    const SetDesignation chosen = sets_.designate(preferred);
-    const SetDesignation designation = chosen.latin_g0.has_value() ? chosen : sets_.designate(fallback);
+    const SetSelection selection = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
+                                       .value_or(SetSelection(0, content.header.national_option));
+    const SetDesignation designation = sets_.designate(selection);
     if (!designation.latin_g0.has_value()) { ++stats.unsupported_character_sets; }
     TeletextPage page(content.header, content.pts);
     render_text(content, designation.latin_g0.value_or(NationalOption::english), page, stats);
