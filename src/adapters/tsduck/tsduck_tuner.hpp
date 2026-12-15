@@ -49,6 +49,10 @@ public:
     [[nodiscard]] const std::string& last_failure() const noexcept;
 
 private:
+    /// @brief Tells the diagnostics why a carrier was refused, with what TSDuck said.
+    /// @param reason The refusal.
+    void say_refusal(application::TunerError reason) const noexcept;
+
     /// @brief Takes the carrier the fields describe as the one in use.
     /// @param wire The fields.
     /// @return Nothing, or `failed` when they describe none, which is told to the diagnostics.

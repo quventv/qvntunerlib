@@ -37,9 +37,10 @@ struct Written {
     std::shared_ptr<spdlog::logger> logger;
 };
 
-std::string line(std::string_view level, std::string_view backend, std::string_view outcome)
+std::string line(std::string_view level, std::string_view backend, std::string_view outcome, std::string_view detail = {})
 {
-    return std::string(level) + "|" + std::string(backend) + " reception: " + std::string(outcome) + ".\n";
+    const auto said = detail.empty() ? std::string(outcome) : std::string(outcome) + ": " + std::string(detail);
+    return std::string(level) + "|" + std::string(backend) + " reception: " + said + ".\n";
 }
 
 } // namespace
@@ -58,12 +59,22 @@ TEST_CASE("A failure is written at the level its reason has", "[host][diagnostic
 {
     const Written written;
     host::NativeStreamDiagnostic diagnostic("SAT>IP", written.logger, std::make_shared<Failures>());
-    diagnostic.failed(application::TunerError::cancelled);
-    diagnostic.failed(application::TunerError::no_signal);
-    diagnostic.failed(application::TunerError::failed);
+    diagnostic.failed(application::TunerError::cancelled, {});
+    diagnostic.failed(application::TunerError::no_signal, {});
+    diagnostic.failed(application::TunerError::failed, {});
     CHECK(written.output.str() == line("debug", "SAT>IP", application::code_of(application::TunerError::cancelled))
         + line("warning", "SAT>IP", application::code_of(application::TunerError::no_signal))
         + line("error", "SAT>IP", application::code_of(application::TunerError::failed)));
+}
+
+TEST_CASE("A failure carries what the receiver said about it after its code", "[host][diagnostics]")
+{
+    const Written written;
+    host::NativeStreamDiagnostic diagnostic("TSDuck", written.logger, std::make_shared<Failures>());
+    diagnostic.failed(application::TunerError::failed, "Error opening /dev/dvb/adapter0/frontend0: Permission denied");
+    diagnostic.failed(application::TunerError::busy, {});
+    CHECK(written.output.str() == line("error", "TSDuck", application::code_of(application::TunerError::failed), "Error opening /dev/dvb/adapter0/frontend0: Permission denied")
+        + line("info", "TSDuck", application::code_of(application::TunerError::busy)));
 }
 
 TEST_CASE("A line the logger cannot write is counted and never thrown", "[host][diagnostics]")
@@ -75,7 +86,7 @@ TEST_CASE("A line the logger cannot write is counted and never thrown", "[host][
     const auto failures = std::make_shared<Failures>();
     host::NativeStreamDiagnostic diagnostic("USB", logger, failures);
     CHECK_NOTHROW(diagnostic.ended());
-    CHECK_NOTHROW(diagnostic.failed(application::TunerError::gone));
+    CHECK_NOTHROW(diagnostic.failed(application::TunerError::gone, "no such device"));
     CHECK(rejecting->attempts() == 2);
     CHECK(failures->count == 2);
 }
@@ -85,9 +96,9 @@ TEST_CASE("A diagnostic with no logger counts each line as a failure, and with n
     const auto failures = std::make_shared<Failures>();
     host::NativeStreamDiagnostic without_logger("HDHomeRun", nullptr, failures);
     without_logger.ended();
-    without_logger.failed(application::TunerError::busy);
+    without_logger.failed(application::TunerError::busy, {});
     CHECK(failures->count == 2);
     host::NativeStreamDiagnostic alone("HDHomeRun", nullptr, nullptr);
     CHECK_NOTHROW(alone.ended());
-    CHECK_NOTHROW(alone.failed(application::TunerError::busy));
+    CHECK_NOTHROW(alone.failed(application::TunerError::busy, "device busy"));
 }

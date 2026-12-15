@@ -409,6 +409,26 @@ TEST_CASE("A designation of default sets wins over the option bits of the header
     CHECK(stats.unsupported_character_sets == 1);
 }
 
+TEST_CASE("A designation gives the group of the sets and the header gives the national option", "[teletext][render]")
+{
+    // Option 3 is Italian: C12 0, C13 1, C14 1. The designation carries the same bits in either order, as 3 or as 6.
+    struct Case {
+        std::uint8_t designation;
+        char32_t at_hash;
+    };
+    const auto each = GENERATE(Case{(0U << 3) | 3U, 0x00A3}, Case{(0U << 3) | 6U, 0x00A3}, Case{(1U << 3) | 3U, 0x00A3});
+    INFO(static_cast<int>(each.designation));
+    auto content = build.content(build.plain_header(1, 0, 3));
+    content.rows[1] = build.text(Codes{'#'});
+    content.designation = each.designation;
+    TeletextRenderStats stats;
+
+    const auto page = renderer.render(content, stats);
+
+    CHECK(page.at(1, 0).character == each.at_hash);
+    CHECK(stats.unsupported_character_sets == 0);
+}
+
 TEST_CASE("A packet X/26 puts a letter with a mark at a position and keeps the attributes of the cell", "[teletext][render]")
 {
     auto content = build.content(build.plain_header());

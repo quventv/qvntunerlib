@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include "adapters/linuxdvb/frontend_node.hpp"
+#include "adapters/linuxdvb/sysfs_usb_identity.hpp"
 #include "application/device_source.hpp"
 #include "tsDuckContext.h"
 #include "tsNullReport.h"
@@ -62,7 +64,13 @@ public:
         const auto position = application::DeviceSource::position_in(listed, asked);
         return position ? listed[*position].name : asked;
     }
-    std::optional<TsduckDeviceIdentity> identify(std::string_view) const override { return std::nullopt; }
+    std::optional<TsduckDeviceIdentity> identify(std::string_view path) const override
+    {
+        const auto node = linuxdvb::FrontendNode::parse(path);
+        const auto found = node ? usb_.read(*node) : std::nullopt;
+        if (!found) { return std::nullopt; }
+        return TsduckDeviceIdentity{found->vendor, found->product};
+    }
     std::unique_ptr<TsduckThreadContext> enter_thread(ts::Report&) const override { return nullptr; }
     PipeConfirmation pipe_confirmation() const noexcept override { return PipeConfirmation::not_required; }
     bool supports_quality() const noexcept override { return false; }
@@ -70,6 +78,9 @@ public:
     {
         return std::make_unique<DvbSignalExtension>(tuner);
     }
+
+private:
+    linuxdvb::SysfsUsbIdentity usb_{linuxdvb::SysfsUsbIdentity::kernel_root};
 };
 
 } // namespace

@@ -43,9 +43,12 @@ public:
         catch (...) { lost_->fetch_add(1, std::memory_order_relaxed); }
     }
     /// @inheritdoc
-    void failed(application::TunerError reason) noexcept override
+    void failed(application::TunerError reason, std::string_view detail) noexcept override
     {
-        try { SPDLOG_LOGGER_CALL(logger_, adapters::FailureLogLevel().of(reason), "Probe stream ended: {}.", application::code_of(reason)); }
+        try {
+            if (detail.empty()) { SPDLOG_LOGGER_CALL(logger_, adapters::FailureLogLevel().of(reason), "Probe stream ended: {}.", application::code_of(reason)); }
+            else { SPDLOG_LOGGER_CALL(logger_, adapters::FailureLogLevel().of(reason), "Probe stream ended: {}: {}.", application::code_of(reason), detail); }
+        }
         catch (...) { lost_->fetch_add(1, std::memory_order_relaxed); }
     }
 private:

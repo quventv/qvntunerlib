@@ -97,7 +97,7 @@ void TsFileMultiplexStream::run(std::stop_token stop)
     try { replay(stop); } catch (...) { failed = true; }
     try { output_.end(); } catch (...) { failed = true; }
     if (!output_.diagnostic) { return; }
-    if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed); }
+    if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed, {}); }
     else { output_.diagnostic->ended(); }
 }
 

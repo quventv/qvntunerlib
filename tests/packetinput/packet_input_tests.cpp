@@ -15,6 +15,7 @@
 #include "adapters/packetinput/packet_input.hpp"
 #include "refusal.hpp"
 #include "../support/recording_diagnostics.hpp"
+#include "../support/simulated_steady_clock.hpp"
 #include "application/silent_diagnostics.hpp"
 
 using namespace qvn;
@@ -86,7 +87,7 @@ static_assert(adapters::PacketInputSession<Session>);
 class StreamOutcome final : public application::StreamDiagnostic {
 public:
     void ended() noexcept override { ++normal; }
-    void failed(application::TunerError reason) noexcept override { last = reason; ++failures; }
+    void failed(application::TunerError reason, std::string_view) noexcept override { last = reason; ++failures; }
     std::atomic<unsigned> normal{0}, failures{0};
     // No case ends cancelled: the value marks no failure reported.
     std::atomic<application::TunerError> last{application::TunerError::cancelled};
@@ -218,22 +219,46 @@ public:
             return {};
         }
         if (script_ == "blocking") {
-            std::this_thread::sleep_for(5ms);
+            clock->advance(5ms);
             return {};
         }
         delivered_ = true;
+        // A read that brings packets takes a millisecond of the case's time.
+        clock->advance(1ms);
         if (script_ == "trickle") {
-            std::this_thread::sleep_for(1ms);
             return std::span(bytes_).first(188);
         }
         return bytes_;
     }
     inline static std::atomic<unsigned> reads{0};
+    /// The clock the reads of every scripted session move; `ScriptedTime` sets it for the length of a case.
+    inline static std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock;
 private:
     std::string script_;
     unsigned signals_ = 0;
     bool delivered_ = false;
     std::array<std::uint8_t, 188 * 500> bytes_{};
+};
+
+class ScriptedTime final {
+public:
+    ScriptedTime() { ScriptedSession::clock = clock_; }
+    ~ScriptedTime() { ScriptedSession::clock.reset(); }
+    ScriptedTime(const ScriptedTime&) = delete;
+    ScriptedTime& operator=(const ScriptedTime&) = delete;
+
+    /// @brief Makes the timing of a packet input that waits on the clock of the case.
+    [[nodiscard]] adapters::PacketInputTiming timing(std::chrono::milliseconds window, std::chrono::milliseconds decode_interval,
+        std::chrono::milliseconds signal_interval, std::chrono::milliseconds idle_pause) const
+    {
+        return {window, decode_interval, signal_interval, idle_pause, clock_};
+    }
+
+    /// @brief Gets the clock of the case.
+    [[nodiscard]] const qvn::testing::SimulatedSteadyClock& clock() const noexcept { return *clock_; }
+
+private:
+    std::shared_ptr<qvn::testing::SimulatedSteadyClock> clock_ = std::make_shared<qvn::testing::SimulatedSteadyClock>();
 };
 
 class ScanDecoder final : public application::MultiplexDecoding {
@@ -295,7 +320,8 @@ TEST_CASE("A scan and a reception that drop batches say so and keep their result
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     const auto scan_decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
     application::BackendRequest scan_request{diagnostics, "fake", 10ms, scan_decoder};
-    adapters::PacketInputTuner<Session> tuner(scan_request, 0, {200ms, 2ms, 5ms, 1ms});
+    const auto scan_clock = std::make_shared<qvn::testing::SimulatedSteadyClock>();
+    adapters::PacketInputTuner<Session> tuner(scan_request, 0, {200ms, 2ms, 5ms, 1ms, scan_clock});
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -327,9 +353,10 @@ TEST_CASE("A scan and a reception that drop batches say so and keep their result
 
 TEST_CASE("A scan never spins on incomplete batches and never asks its decoder to read them")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
     ScriptedSession::reads = 0;
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "misaligned", 10ms, decoder}, 0, {40ms, 5ms, 5ms, 5ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "misaligned", 10ms, decoder}, 0, time.timing(40ms, 5ms, 5ms, 5ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -340,14 +367,15 @@ TEST_CASE("A scan never spins on incomplete batches and never asks its decoder t
 
 TEST_CASE("A scan returns early when services appear, and caps the captured packet count")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::mapped);
-    adapters::PacketInputTuner<ScriptedSession> early(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> early(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, time.timing(1s, 2ms, 5ms, 1ms));
     REQUIRE(early.tune(carrier, nullptr));
-    const auto began = std::chrono::steady_clock::now();
+    const auto began = time.clock().now();
     REQUIRE(early.read_services());
-    CHECK(std::chrono::steady_clock::now() - began < 500ms);
+    CHECK(time.clock().now() - began < 500ms);
     auto absent = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
-    adapters::PacketInputTuner<ScriptedSession> cap(application::BackendRequest{silent(), "fast", 10ms, absent}, 0, {60s, 5ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> cap(application::BackendRequest{silent(), "fast", 10ms, absent}, 0, time.timing(60s, 5ms, 5ms, 1ms));
     REQUIRE(cap.tune(carrier, nullptr));
     REQUIRE_FALSE(cap.read_services());
     CHECK(absent->greatest == std::size_t{188} * 100'000);
@@ -355,22 +383,24 @@ TEST_CASE("A scan returns early when services appear, and caps the captured pack
 
 TEST_CASE("A scan whose service table comes before the programme maps returns once the maps are read")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::mapped_later);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, time.timing(1s, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
-    const auto began = std::chrono::steady_clock::now();
+    const auto began = time.clock().now();
     const auto services = tuner.read_services();
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().details.components.has_value());
     CHECK(decoder->calls == 2);
-    CHECK(std::chrono::steady_clock::now() - began < 500ms);
+    CHECK(time.clock().now() - began < 500ms);
 }
 
 TEST_CASE("A scan returns at once when the first decoding maps every service")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::mapped);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, time.timing(1s, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -380,12 +410,13 @@ TEST_CASE("A scan returns at once when the first decoding maps every service")
 
 TEST_CASE("A scan waits out its window for a programme map that never comes and keeps the service without it")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, time.timing(40ms, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
-    const auto began = std::chrono::steady_clock::now();
+    const auto began = time.clock().now();
     const auto services = tuner.read_services();
-    CHECK(std::chrono::steady_clock::now() - began >= 40ms);
+    CHECK(time.clock().now() - began >= 40ms);
     REQUIRE(services);
     REQUIRE(services->size() == 1);
     CHECK(services->front().name == "Found");
@@ -396,9 +427,10 @@ TEST_CASE("A scan waits out its window for a programme map that never comes and 
 
 TEST_CASE("A scan whose service table comes late waits for it and returns the named and mapped services, saying nothing of a missing table")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::named_later);
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {1s, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, time.timing(1s, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -411,9 +443,10 @@ TEST_CASE("A scan whose service table comes late waits for it and returns the na
 
 TEST_CASE("A locked carrier whose packets never give a service table is skipped as without signal and says so once")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {60ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, time.timing(60ms, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -425,11 +458,12 @@ TEST_CASE("A locked carrier whose packets never give a service table is skipped 
 
 TEST_CASE("A carrier without signal or without packets says nothing of a missing service table")
 {
+    const ScriptedTime time;
     for (const std::string script : {"silent", "unlocked-after-decode"}) {
         INFO(script);
         auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, script, 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, script, 10ms, decoder}, 0, time.timing(40ms, 2ms, 5ms, 1ms));
         REQUIRE(tuner.tune(carrier, nullptr));
         const auto result = tuner.read_services();
         REQUIRE_FALSE(result);
@@ -440,12 +474,13 @@ TEST_CASE("A carrier without signal or without packets says nothing of a missing
 
 TEST_CASE("A scan says what ended it, how long it took and when its services and their programme maps appeared")
 {
+    const ScriptedTime time;
     struct Case { ScanDecoder::Mode mode; std::chrono::milliseconds window; std::string_view ended; std::string_view counted; bool timed = true; };
     for (const auto& [mode, window, ended, counted, timed] : {Case{ScanDecoder::Mode::mapped, 10s, "mapped", "1 services, 1 with a programme map"}, Case{ScanDecoder::Mode::mapped_later, 10s, "mapped", "1 services, 1 with a programme map"},
         Case{ScanDecoder::Mode::found, 40ms, "window", "1 services, 0 with a programme map"}, Case{ScanDecoder::Mode::absent, 40ms, "window", "0 services, 0 with a programme map", false}}) {
         INFO(static_cast<int>(mode));
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
-        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(mode)}, 0, {window, 2ms, 5ms, 1ms});
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(mode)}, 0, time.timing(window, 2ms, 5ms, 1ms));
         REQUIRE(tuner.tune(carrier, nullptr));
         static_cast<void>(tuner.read_services());
 
@@ -464,6 +499,7 @@ TEST_CASE("A scan says what ended it, how long it took and when its services and
 
 TEST_CASE("A scan of one carrier that ends with services and no programme map warns when its tuner ends, and one that maps them or finds none says nothing")
 {
+    const ScriptedTime time;
     struct Case { ScanDecoder::Mode mode; unsigned warnings; };
     for (const auto& [mode, warnings] : {Case{ScanDecoder::Mode::found, 1}, Case{ScanDecoder::Mode::mapped, 0}, Case{ScanDecoder::Mode::mapped_later, 0},
         Case{ScanDecoder::Mode::empty, 0}, Case{ScanDecoder::Mode::absent, 0}}) {
@@ -471,7 +507,7 @@ TEST_CASE("A scan of one carrier that ends with services and no programme map wa
         auto decoder = std::make_shared<ScanDecoder>(mode);
         const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
         {
-            adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {40ms, 2ms, 5ms, 1ms});
+            adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, time.timing(40ms, 2ms, 5ms, 1ms));
             REQUIRE(tuner.tune(carrier, nullptr));
             static_cast<void>(tuner.read_services());
             // Nothing is told per carrier.
@@ -483,11 +519,11 @@ TEST_CASE("A scan of one carrier that ends with services and no programme map wa
 
 TEST_CASE("A scan of fifty carriers none of which maps its services writes one warning with the count, not fifty")
 {
+    const ScriptedTime time;
     constexpr unsigned carriers = 50;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     {
-        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(ScanDecoder::Mode::found)}, 0,
-            {20ms, 2ms, 5ms, 1ms});
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, std::make_shared<ScanDecoder>(ScanDecoder::Mode::found)}, 0, time.timing(20ms, 2ms, 5ms, 1ms));
         for (unsigned at = 0; at < carriers; ++at) {
             REQUIRE(tuner.tune(carrier, nullptr));
             static_cast<void>(tuner.read_services());
@@ -502,10 +538,11 @@ TEST_CASE("A scan of fifty carriers none of which maps its services writes one w
 
 TEST_CASE("Carriers that map their services among carriers that do not are left out of the count of the warning")
 {
+    const ScriptedTime time;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
     {
-        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, {20ms, 2ms, 5ms, 1ms});
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "trickle", 10ms, decoder}, 0, time.timing(20ms, 2ms, 5ms, 1ms));
         for (const auto mode : {ScanDecoder::Mode::found, ScanDecoder::Mode::mapped, ScanDecoder::Mode::found, ScanDecoder::Mode::absent, ScanDecoder::Mode::mapped}) {
             decoder->use(mode);
             REQUIRE(tuner.tune(carrier, nullptr));
@@ -518,8 +555,9 @@ TEST_CASE("Carriers that map their services among carriers that do not are left 
 }
 TEST_CASE("A scan whose decodings fail between and after unmapped services keeps the services last found")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::failing_between);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, {120ms, 2ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "trickle", 10ms, decoder}, 0, time.timing(120ms, 2ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto services = tuner.read_services();
     REQUIRE(services);
@@ -532,8 +570,9 @@ TEST_CASE("A scan whose decodings fail between and after unmapped services keeps
 
 TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, {60s, 5ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "fast", 10ms, decoder}, 0, time.timing(60s, 5ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     REQUIRE(tuner.read_services());
     CHECK(decoder->greatest == std::size_t{188} * 100'000);
@@ -542,8 +581,9 @@ TEST_CASE("A scan that reaches its packet cap decodes the capped bytes once")
 
 TEST_CASE("A scan distinguishes empty decoded services from a later decoder failure")
 {
+    const ScriptedTime time;
     auto empty = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty);
-    adapters::PacketInputTuner<ScriptedSession> empty_tuner(application::BackendRequest{silent(), "trickle", 10ms, empty}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> empty_tuner(application::BackendRequest{silent(), "trickle", 10ms, empty}, 0, time.timing(40ms, 1ms, 5ms, 1ms));
     REQUIRE(empty_tuner.tune(carrier, nullptr));
     const auto result = empty_tuner.read_services();
     REQUIRE(result);
@@ -551,7 +591,7 @@ TEST_CASE("A scan distinguishes empty decoded services from a later decoder fail
     CHECK(empty->calls >= 2);
 
     auto failing = std::make_shared<ScanDecoder>(ScanDecoder::Mode::empty_then_failed);
-    adapters::PacketInputTuner<ScriptedSession> failing_tuner(application::BackendRequest{silent(), "trickle", 10ms, failing}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> failing_tuner(application::BackendRequest{silent(), "trickle", 10ms, failing}, 0, time.timing(40ms, 1ms, 5ms, 1ms));
     REQUIRE(failing_tuner.tune(carrier, nullptr));
     const auto failed = failing_tuner.read_services();
     REQUIRE_FALSE(failed);
@@ -561,8 +601,9 @@ TEST_CASE("A scan distinguishes empty decoded services from a later decoder fail
 
 TEST_CASE("A scan reports loss of the tuner even after successful decoding")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "lost-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "lost-after-decode", 10ms, decoder}, 0, time.timing(40ms, 1ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -573,6 +614,7 @@ TEST_CASE("A scan reports loss of the tuner even after successful decoding")
 
 TEST_CASE("A packet input stream survives one status failure but closes after consecutive failures")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<Decoder>();
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(1, telemetry);
@@ -580,8 +622,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
     const qvn::testing::QuietParts quiet(events, board);
     application::PacketFanOut recovering(1'000'000);
     auto reader = recovering.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "recover", 2s, decoder}, 0, recovering, quiet.parts(),
-        {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "recover", 2s, decoder}, 0, recovering, quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
     REQUIRE(stream.start(carrier));
     REQUIRE(reader->read(100ms));
     stream.stop();
@@ -591,8 +632,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
 
     application::PacketFanOut lost(1024);
     auto waiting = lost.subscribe();
-    adapters::PacketInputStream<ScriptedSession> ending(application::BackendRequest{silent(), "lost", 10ms, decoder}, 0, lost, quiet.parts(),
-        {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> ending(application::BackendRequest{silent(), "lost", 10ms, decoder}, 0, lost, quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
     REQUIRE(ending.start(carrier));
     const auto result = waiting->read(1s);
     REQUIRE_FALSE(result);
@@ -603,6 +643,7 @@ TEST_CASE("A packet input stream survives one status failure but closes after co
 
 TEST_CASE("A refused or idle packet input does not keep a worker after stopping")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<Decoder>();
     qvn::testing::RecordingTelemetry telemetry;
     application::GuideStore events(1, telemetry);
@@ -614,8 +655,7 @@ TEST_CASE("A refused or idle packet input does not keep a worker after stopping"
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::busy);
     busy.stop();
-    adapters::PacketInputStream<ScriptedSession> blocking(application::BackendRequest{silent(), "blocking", 1ms, decoder}, 0, packets, quiet.parts(),
-        {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> blocking(application::BackendRequest{silent(), "blocking", 1ms, decoder}, 0, packets, quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
     REQUIRE(blocking.start(carrier));
     const auto began = std::chrono::steady_clock::now();
     blocking.stop();
@@ -635,8 +675,9 @@ TEST_CASE("A packet input without decoding does not return an absent filter acro
 
 TEST_CASE("A scan cannot publish decoded services after a valid measurement reports no lock")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "unlocked-after-decode", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "unlocked-after-decode", 10ms, decoder}, 0, time.timing(40ms, 1ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
@@ -646,6 +687,7 @@ TEST_CASE("A scan cannot publish decoded services after a valid measurement repo
 
 TEST_CASE("A packet input reports an unavailable initial measurement without inferring a lock")
 {
+    const ScriptedTime time;
     class Observation final : public application::ScanSignalObserver {
     public:
         void observed(const domain::Multiplex&, const application::SignalReading& reading) noexcept override
@@ -655,7 +697,7 @@ TEST_CASE("A packet input reports an unavailable initial measurement without inf
         std::optional<application::SignalReading> observed_reading;
     } observer;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::found);
-    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "recover", 10ms, decoder}, 0, {40ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{silent(), "recover", 10ms, decoder}, 0, time.timing(40ms, 1ms, 5ms, 1ms));
     REQUIRE(tuner.tune(carrier, &observer));
     REQUIRE(observer.observed_reading);
     CHECK_FALSE(observer.observed_reading->locked);
@@ -665,6 +707,7 @@ TEST_CASE("A packet input reports an unavailable initial measurement without inf
 
 TEST_CASE("Packet reception reports the actual terminal tuner refusal")
 {
+    const ScriptedTime time;
     auto decoder = std::make_shared<Decoder>();
     auto outcome = std::make_shared<StreamOutcome>();
     qvn::testing::RecordingTelemetry telemetry;
@@ -673,7 +716,7 @@ TEST_CASE("Packet reception reports the actual terminal tuner refusal")
     const qvn::testing::QuietParts quiet(guide, board);
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "lost", 10ms, decoder, outcome}, 0, packets, quiet.parts(), {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(application::BackendRequest{silent(), "lost", 10ms, decoder, outcome}, 0, packets, quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
     REQUIRE(stream.start(carrier));
     CHECK(refusal_of(reader->read(1s)) == application::StreamEnd::source_ended);
     stream.stop();
@@ -687,7 +730,8 @@ TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers
     ReceptionRig rig;
     application::PacketFanOut packets(4 * FadingSession::batch);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 2s), 0, packets, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 2s), 0, packets, rig.quiet.parts(),
+        {20ms, 1ms, 5ms, 1ms, std::make_shared<qvn::testing::SimulatedSteadyClock>()});
     REQUIRE(stream.start(carrier));
 
     std::size_t received = 0;
@@ -704,16 +748,17 @@ TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers
 
 TEST_CASE("A locked packet input that stays silent past its patience ends with no signal, never before")
 {
+    const ScriptedTime time;
     ReceptionRig rig;
     application::PacketFanOut packets(1024);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<ScriptedSession> stream(rig.request("silent", 40ms), 0, packets, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
-    const auto began = std::chrono::steady_clock::now();
+    adapters::PacketInputStream<ScriptedSession> stream(rig.request("silent", 40ms), 0, packets, rig.quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
+    const auto began = time.clock().now();
     REQUIRE(stream.start(carrier));
 
     CHECK(refusal_of(reader->read(2s)) == application::StreamEnd::source_ended);
 
-    CHECK(std::chrono::steady_clock::now() - began >= 40ms);
+    CHECK(time.clock().now() - began >= 40ms);
     stream.stop();
     CHECK(rig.decoder->batches == 0);
     CHECK(rig.outcome->normal == 0);
@@ -723,9 +768,10 @@ TEST_CASE("A locked packet input that stays silent past its patience ends with n
 
 TEST_CASE("A packet input that lost its lock ends after its patience even while packets arrive")
 {
+    const ScriptedTime time;
     ReceptionRig rig;
     application::PacketFanOut unread(1024);
-    adapters::PacketInputStream<ScriptedSession> stream(rig.request("unlocked-after-decode", 40ms), 0, unread, rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms});
+    adapters::PacketInputStream<ScriptedSession> stream(rig.request("unlocked-after-decode", 40ms), 0, unread, rig.quiet.parts(), time.timing(20ms, 1ms, 5ms, 1ms));
     REQUIRE(stream.start(carrier));
 
     static_cast<void>(qvn::testing::eventually([&] { return rig.outcome->failures != 0; }, 2s));

@@ -1,4 +1,4 @@
-add_library(qvn_linuxdvb STATIC frontend_node.cpp linux_frontend_probe.cpp)
+add_library(qvn_linuxdvb STATIC frontend_node.cpp linux_frontend_probe.cpp sysfs_usb_identity.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(qvn_linuxdvb PRIVATE kernel_frontend.cpp posix_kernel_calls.cpp)
 endif()

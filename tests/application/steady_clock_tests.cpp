@@ -6,12 +6,14 @@
 #include <vector>
 
 #include "../support/manual_steady_clock.hpp"
+#include "../support/simulated_steady_clock.hpp"
 #include "application/steady_clock.hpp"
 
 using namespace std::chrono_literals;
 using qvn::application::SteadyClock;
 using qvn::application::SystemSteadyClock;
 using qvn::testing::ManualSteadyClock;
+using qvn::testing::SimulatedSteadyClock;
 
 TEST_CASE("The system clock never goes back and stays within a second of the standard monotonic clock", "[clock][steady]")
 {
@@ -136,4 +138,52 @@ TEST_CASE("A stop ends a pause on the manual clock that is never moved", "[clock
     waiter.join();
 
     CHECK(clock.now() == seen);
+}
+
+TEST_CASE("The simulated clock moves on by the step of a pause and returns at once", "[clock][steady]")
+{
+    const SimulatedSteadyClock clock;
+    const auto start = clock.now();
+
+    clock.pause(start, 40ms, {});
+    clock.pause(clock.now(), 2ms, {});
+
+    CHECK(clock.now() - start == 42ms);
+}
+
+TEST_CASE("The simulated clock moves by hand, never back, and starts at the instant it is given", "[clock][steady]")
+{
+    const SimulatedSteadyClock clock(SteadyClock::time_point(5s));
+
+    clock.advance(7ms);
+    clock.advance(-3ms);
+    clock.advance(0ms);
+
+    CHECK(clock.now() == SteadyClock::time_point(5s) + 7ms);
+}
+
+TEST_CASE("A pause on the simulated clock that is asked to stop leaves the clock where it is", "[clock][steady]")
+{
+    const SimulatedSteadyClock clock;
+    const auto start = clock.now();
+    std::stop_source source;
+    source.request_stop();
+
+    clock.pause(start, 1h, source.get_token());
+
+    CHECK(clock.now() == start);
+}
+
+TEST_CASE("Threads that pause on the simulated clock together move it by the sum of their steps", "[clock][steady]")
+{
+    const SimulatedSteadyClock clock;
+    const auto start = clock.now();
+    {
+        std::vector<std::jthread> pausers;
+        for (int each = 0; each < 4; ++each) {
+            pausers.emplace_back([&] { for (int step = 0; step < 500; ++step) { clock.pause(clock.now(), 1ms, {}); } });
+        }
+    }
+
+    CHECK(clock.now() - start == 2000ms);
 }

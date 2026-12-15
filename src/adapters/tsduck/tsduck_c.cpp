@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <string_view>
 #include <memory>
@@ -187,9 +188,14 @@ public:
     /// @inheritdoc
     void ended() noexcept override { publish(QVN_TD_NOTICE_STREAM_ENDED); }
     /// @inheritdoc
-    void failed(application::TunerError reason) noexcept override
+    void failed(application::TunerError reason, std::string_view detail) noexcept override
     {
-        create_error.set(application::code_of(reason));
+        try {
+            // The client logs this text with the failure notice; the diagnostic keeps what fits.
+            create_error.set(detail.empty() ? std::string(application::code_of(reason)) : std::format("{}: {}", application::code_of(reason), detail));
+        } catch (...) {
+            create_error.set(application::code_of(reason));
+        }
         publish(reason == application::TunerError::cancelled ? QVN_TD_NOTICE_STREAM_CANCELLED : QVN_TD_NOTICE_STREAM_FAILED);
     }
 

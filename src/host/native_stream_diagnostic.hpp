@@ -27,25 +27,27 @@ public:
         : backend_(backend), logger_(std::move(logger)), failures_(std::move(failures)) {}
 
     /// @inheritdoc
-    void ended() noexcept override { report(spdlog::level::debug, "stream ended"); }
+    void ended() noexcept override { report(spdlog::level::debug, "stream ended", {}); }
 
     /// @inheritdoc
-    void failed(application::TunerError reason) noexcept override
+    void failed(application::TunerError reason, std::string_view detail) noexcept override
     {
-        report(adapters::FailureLogLevel().of(reason), application::code_of(reason));
+        report(adapters::FailureLogLevel().of(reason), application::code_of(reason), detail);
     }
 
 private:
-    void report(spdlog::level::level_enum level, std::string_view outcome) noexcept
+    void report(spdlog::level::level_enum level, std::string_view outcome, std::string_view detail) noexcept
     {
-        if (logger_ && written(level, outcome)) { return; }
+        if (logger_ && written(level, outcome, detail)) { return; }
         if (failures_) { failures_->record(); }
     }
 
-    [[nodiscard]] bool written(spdlog::level::level_enum level, std::string_view outcome) const noexcept
+    [[nodiscard]] bool written(spdlog::level::level_enum level, std::string_view outcome, std::string_view detail) const noexcept
     {
         try {
-            logger_->log(spdlog::source_loc{"reception.stream", 1, "Reception"}, level, "{} reception: {}.", backend_, outcome);
+            const spdlog::source_loc site{"reception.stream", 1, "Reception"};
+            if (detail.empty()) { logger_->log(site, level, "{} reception: {}.", backend_, outcome); }
+            else { logger_->log(site, level, "{} reception: {}: {}.", backend_, outcome, detail); }
             return true;
         } catch (...) {
             return false;

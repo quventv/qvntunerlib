@@ -8,6 +8,7 @@
 #include <string>
 #include <algorithm>
 #include <functional>
+#include <future>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -472,6 +473,56 @@ TEST_CASE("A stream whose client left gives its place back, so the next client i
     REQUIRE(ended(next));
 }
 
+TEST_CASE("A client that stops reading is cut at the write deadline and gives its place back", "[server][events]")
+{
+    const auto diagnostics = std::make_shared<application::SilentDiagnostics>();
+    session::SessionEventBus bus(diagnostics, 64, 64);
+    testing::SettableGuide guide;
+    testing::SettableLineup lineup;
+    testing::ScriptedScans scans;
+    testing::SettableDevices devices;
+    application::DisabledRecordingLeases recordings;
+    application::SignalBoard signal(1);
+    auto routes = std::make_shared<server::EventRoutes>(bus, diagnostics, 1);
+    const auto logos = testing::memory_logos();
+    delivery::NativeApiFrontend api(guide, lineup, logos, delivery::ScanDesk(scans), recordings, token, signal, devices, diagnostics,
+        delivery::NativeApiFrontend::default_signal_pace, {}, delivery::NativeApiFrontend::RouteGroups{routes});
+    api.set_times({2000ms, 100ms, 2000ms});
+    const auto port = api.start("127.0.0.1", 0).value();
+
+    // The client takes the first bytes and then reads nothing until the case lets it, with the smallest buffer the system gives.
+    std::promise<void> let_go;
+    const auto held = let_go.get_future().share();
+    std::atomic<bool> opened{false};
+    std::thread stalled([&] {
+        httplib::Client client("127.0.0.1", port);
+        client.set_socket_options([](httplib::socket_t socket) {
+            const int smallest = 1;
+            setsockopt(socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&smallest), sizeof smallest);
+        });
+        static_cast<void>(client.Get("/api/v1/events", bearer(), [](const httplib::Response&) { return true; }, [&](const char*, std::size_t) {
+            opened = true;
+            held.wait();
+            return true;
+        }));
+    });
+    REQUIRE(qvn::testing::eventually([&] { return opened.load(); }));
+    CHECK(bus.subscriptions() == 1);
+
+    // The writer blocks once the buffers between the two are full, and the write deadline ends the stream.
+    const auto released = qvn::testing::eventually([&] {
+        for (std::uint32_t channel = 1; channel <= 500; ++channel) { bus.publish(qvntuner::Event{0, qvntuner::LeaseEvent{qvntuner::LeaseChange::taken, channel, 0}}); }
+        return bus.subscriptions() == 0;
+    }, 30s);
+    let_go.set_value();
+    stalled.join();
+    REQUIRE(released);
+
+    Reader next(port, "/api/v1/events", bearer());
+    CHECK(qvn::testing::eventually([&] { return contains(next.body(), "event: open"); }));
+    routes->close();
+    REQUIRE(ended(next));
+}
 TEST_CASE("A refused thread for a subscription leaves the place of the stream free", "[server][events]")
 {
     const auto diagnostics = std::make_shared<application::SilentDiagnostics>();

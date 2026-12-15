@@ -23,6 +23,7 @@
 #include "application/handled_exception.hpp"
 #include "application/no_service_table.hpp"
 #include "application/signal_board.hpp"
+#include "application/steady_clock.hpp"
 #include "application/tuner_backend.hpp"
 
 namespace qvn::adapters {
@@ -50,6 +51,8 @@ struct PacketInputTiming {
     std::chrono::milliseconds signal_interval{1000};
     /// @brief Pause after an empty or invalid batch.
     std::chrono::milliseconds idle_pause{10};
+    /// @brief Gives the instants and the pauses of the scan and the reception; a case replaces it with a clock that takes no real time.
+    std::shared_ptr<const application::SteadyClock> clock = std::make_shared<application::SystemSteadyClock>();
 };
 
 /// @brief Scans through a transport session and the shared multiplex decoder.
@@ -183,12 +186,13 @@ private:
     /// @brief Takes one batch from the session, or waits a moment when it brings nothing to keep.
     void take(ScanState& state)
     {
+        const auto seen = timing_.clock->now();
         const auto batch = session_.packets();
         if (!PacketBatch().aligned(batch)) {
             ++state.dropped;
-            std::this_thread::sleep_for(timing_.idle_pause);
+            timing_.clock->pause(seen, timing_.idle_pause, {});
         } else if (batch.empty()) {
-            std::this_thread::sleep_for(timing_.idle_pause);
+            timing_.clock->pause(seen, timing_.idle_pause, {});
         } else {
             const auto count = std::min(batch.size(), max_scan_bytes - state.bytes.size());
             state.bytes.insert(state.bytes.end(), batch.begin(), batch.begin() + static_cast<std::ptrdiff_t>(count));
@@ -235,10 +239,10 @@ private:
     /// @param state What the scan gathers.
     void collect(ScanState& state)
     {
-        const auto started = std::chrono::steady_clock::now();
+        const auto started = timing_.clock->now();
         gather(state, started);
         if (state.end == End::window && state.bytes.size() >= max_scan_bytes) { state.end = End::bytes; }
-        report(state, std::chrono::steady_clock::now() - started);
+        report(state, timing_.clock->now() - started);
     }
 
     /// @brief Gathers batches and decodes them at the chosen interval until every service found has its programme map or the window ends.
@@ -247,26 +251,26 @@ private:
     /// @param started When the scan began.
     void gather(ScanState& state, std::chrono::steady_clock::time_point started)
     {
-        using Clock = std::chrono::steady_clock;
-        const auto until = Clock::now() + timing_.scan_window;
-        auto next_decode = Clock::now() + timing_.decode_interval;
+        const auto& clock = *timing_.clock;
+        const auto until = clock.now() + timing_.scan_window;
+        auto next_decode = clock.now() + timing_.decode_interval;
         std::optional<std::vector<application::ScannedService>> found;
-        while (Clock::now() < until && state.bytes.size() < max_scan_bytes) {
+        while (clock.now() < until && state.bytes.size() < max_scan_bytes) {
             take(state);
-            if (!state.bytes.empty() && (Clock::now() >= next_decode || state.bytes.size() == max_scan_bytes)) {
+            if (!state.bytes.empty() && (clock.now() >= next_decode || state.bytes.size() == max_scan_bytes)) {
                 decode(state);
-                note(state, Clock::now() - started);
+                note(state, clock.now() - started);
                 if (mapped(state)) {
                     state.end = End::mapped;
                     return;
                 }
                 if (!state.error && !state.services.empty()) { found = state.services; }
-                next_decode = Clock::now() + timing_.decode_interval;
+                next_decode = clock.now() + timing_.decode_interval;
             }
         }
         if (!state.bytes.empty() && state.bytes.size() != state.decoded && !mapped(state)) {
             decode(state);
-            note(state, Clock::now() - started);
+            note(state, clock.now() - started);
         }
         if (found && (state.error || state.services.empty())) {
             state.services = std::move(*found);
@@ -350,33 +354,34 @@ private:
     /// @brief Reads signal and packets until it is asked to stop, loses the carrier or fails.
     [[nodiscard]] Reception pump(const std::stop_token& stop)
     {
-        using Clock = std::chrono::steady_clock;
-        auto next_signal = Clock::now();
+        const auto& clock = *timing_.clock;
+        auto next_signal = clock.now();
         application::ReceptionWatch watch(patience_, next_signal);
         std::optional<application::TunerError> refused;
         Reception reception;
         try {
             while (!stop.stop_requested()) {
-                if (const auto now = Clock::now(); now >= next_signal) {
+                if (const auto now = clock.now(); now >= next_signal) {
                     const auto reading = session_.signal();
                     if (reading) { signal_.publish(index_, *reading); }
                     refused = reading ? std::nullopt : std::optional(reading.error());
                     watch.sampled(reading && reading->locked, now);
-                    next_signal = Clock::now() + timing_.signal_interval;
+                    next_signal = clock.now() + timing_.signal_interval;
                 }
                 // Judged after a due reading, which names the cause.
-                if (watch.lost(Clock::now())) {
+                if (watch.lost(clock.now())) {
                     reception.failure = refused.value_or(application::TunerError::no_signal);
                     break;
                 }
+                const auto seen = clock.now();
                 const auto batch = session_.packets();
                 if (!batch.empty() && PacketBatch().aligned(batch)) {
                     reader_->read(batch);
                     packets_.publish(batch);
-                    watch.received(Clock::now());
+                    watch.received(clock.now());
                 } else {
                     reception.dropped += !batch.empty() ? 1 : 0;
-                    std::this_thread::sleep_for(timing_.idle_pause);
+                    clock.pause(seen, timing_.idle_pause, stop);
                 }
             }
         } catch (...) {
@@ -398,7 +403,7 @@ private:
     void report(const std::optional<application::TunerError>& failure) const noexcept
     {
         if (diagnostic_) {
-            if (failure) { diagnostic_->failed(*failure); }
+            if (failure) { diagnostic_->failed(*failure, {}); }
             else { diagnostic_->ended(); }
         } else if (failure) {
             say_failure(*failure);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string_view>
+
 #include "application/tuner.hpp"
 
 namespace qvn::application {
@@ -12,7 +14,8 @@ public:
     virtual void ended() noexcept = 0;
     /// @brief Reports an unexpected stream failure.
     /// @param reason The tuner failure.
-    virtual void failed(TunerError reason) noexcept = 0;
+    /// @param detail What the receiver said about the failure, which names devices and never a file of the user; empty when it said nothing.
+    virtual void failed(TunerError reason, std::string_view detail) noexcept = 0;
 protected:
     StreamDiagnostic() = default;
 };

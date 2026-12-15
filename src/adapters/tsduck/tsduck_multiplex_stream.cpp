@@ -4,6 +4,7 @@
 
 #include <future>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -59,6 +60,8 @@ struct TsduckMultiplexStream::Ending {
     TunerError failure = TunerError::failed;
     /// @brief Whether the reading ended on a fault or a lost signal and not on a request to stop.
     bool failed = false;
+    /// @brief What TSDuck said when the reading ended, empty when it said nothing.
+    std::string detail;
 };
 
 std::expected<void, TunerError> TsduckMultiplexStream::start(const domain::Multiplex& multiplex)
@@ -86,7 +89,7 @@ void TsduckMultiplexStream::run(std::stop_token stop, const domain::Multiplex& m
         if (!locked) {
             if (!output_.diagnostic) { return; }
             if (stop.stop_requested()) { output_.diagnostic->ended(); }
-            else { output_.diagnostic->failed(locked.error()); }
+            else { output_.diagnostic->failed(locked.error(), session.last_failure()); }
             return;
         }
         ending = read(stop, session);
@@ -94,7 +97,7 @@ void TsduckMultiplexStream::run(std::stop_token stop, const domain::Multiplex& m
         ending.failed = true;
         if (!announced) {
             tuned.set_value(std::unexpected(TunerError::failed));
-            if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed); }
+            if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed, {}); }
             return;
         }
     }
@@ -123,6 +126,7 @@ TsduckMultiplexStream::Ending TsduckMultiplexStream::read(const std::stop_token&
             const auto now = std::chrono::steady_clock::now();
             if (received == 0) {
                 ending.failure = session.failure_reason();
+                ending.detail = session.last_failure();
                 // Silence is a fade until the watch gives up.
                 if (ending.failure != TunerError::no_signal || watch.lost(now)) { break; }
                 session.clear_failure();
@@ -154,7 +158,7 @@ void TsduckMultiplexStream::finish(const std::stop_token& stop, Ending ending)
 {
     try { output_.end(); } catch (...) { ending.failed = true; }
     if (!output_.diagnostic) { return; }
-    if (ending.failed || !stop.stop_requested()) { output_.diagnostic->failed(ending.failure); }
+    if (ending.failed || !stop.stop_requested()) { output_.diagnostic->failed(ending.failure, ending.detail); }
     else { output_.diagnostic->ended(); }
 }
 void TsduckMultiplexStream::stop() noexcept

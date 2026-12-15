@@ -451,9 +451,10 @@ TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][
     class Diagnostic final : public StreamDiagnostic {
     public:
         void ended() noexcept override { ++normal; }
-        void failed(TunerError reason) noexcept override { failure = reason; }
+        void failed(TunerError reason, std::string_view detail) noexcept override { failure = reason; cause = detail; }
         unsigned normal = 0;
         std::optional<TunerError> failure;
+        std::string cause;
     };
     const EmulatedTuner emulation(false);
     TestPlatform platform;
@@ -476,6 +477,27 @@ TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][
     CHECK(diagnostic->normal == 0);
 }
 
+TEST_CASE("A stream that cannot open its device tells the receiver what TSDuck said", "[tsduck][nit][lifecycle]")
+{
+    using namespace application;
+    class Diagnostic final : public StreamDiagnostic {
+    public:
+        void ended() noexcept override {}
+        void failed(TunerError reason, std::string_view detail) noexcept override { failure = reason; cause = detail; }
+        std::optional<TunerError> failure;
+        std::string cause;
+    };
+    TestPlatform platform;
+    auto diagnostic = std::make_shared<Diagnostic>();
+    IgnoredTime no_time;
+    adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](GuideEvent) {}, [](const SignalReading&) {}, [] {}, no_time, diagnostic};
+    adapters::TsduckMultiplexStream stream("__absent_fixture_device__", 500ms, std::move(output), platform.value);
+    const auto started = stream.start(requested);
+    REQUIRE_FALSE(started);
+    stream.stop();
+    CHECK(diagnostic->failure == started.error());
+    CHECK_FALSE(diagnostic->cause.empty());
+}
 TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false, false, false);
@@ -622,6 +644,21 @@ TEST_CASE("A carrier with its service table and no network table keeps its named
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
 }
 
+TEST_CASE("A carrier the tuner refuses is told to the diagnostics with the words TSDuck gave", "[tsduck][nit]")
+{
+    TestPlatform platform;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::TsduckTuner tuner("__absent_fixture_device__", 500ms, platform.value, diagnostics);
+    const auto tuned = tuner.tune(requested, nullptr);
+    REQUIRE_FALSE(tuned);
+    INFO(tuner.last_failure());
+    REQUIRE_FALSE(tuner.last_failure().empty());
+    // A cause the table does not know is an error to read; a known one is routine on an empty carrier.
+    const auto level = tuned.error() == application::TunerError::failed ? application::DiagnosticLevel::error : application::DiagnosticLevel::debug;
+    CHECK(diagnostics->count(level, "tsduck.tune_refused") == 1);
+    CHECK(diagnostics->last_message("tsduck.tune_refused")
+        == "TSDuck refused a carrier: " + std::string(application::code_of(tuned.error())) + ": " + tuner.last_failure() + ".");
+}
 TEST_CASE("A tuner needs a diagnostics port", "[tsduck][nit]")
 {
     TestPlatform platform;

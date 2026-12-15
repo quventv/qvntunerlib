@@ -370,7 +370,7 @@ namespace {
 class CountStreamDiagnostic final : public qvn::application::StreamDiagnostic {
 public:
     void ended() noexcept override { ++normal; }
-    void failed(TunerError reason) noexcept override { last = reason; ++failures; }
+    void failed(TunerError reason, std::string_view) noexcept override { last = reason; ++failures; }
     std::atomic<int> normal{0};
     std::atomic<int> failures{0};
     std::atomic<TunerError> last{TunerError::busy};
