@@ -4,6 +4,7 @@
 #include <limits>
 #include <nlohmann/json.hpp>
 
+#include "delivery/channel_refusal_documents.hpp"
 #include "delivery/json_text.hpp"
 
 namespace qvn::delivery {
@@ -35,29 +36,7 @@ std::string RecordingLeaseDocuments::render(const application::RecordingLease& l
 
 void RecordingLeaseDocuments::refuse(application::ChannelOpenError error, httplib::Response& response) const
 {
-    using application::ChannelOpenError;
-    response.status = httplib::StatusCode::ServiceUnavailable_503;
-    switch (error) {
-    case ChannelOpenError::unknown_channel:
-    case ChannelOpenError::lease_unknown:
-        response.status = httplib::StatusCode::NotFound_404;
-        break;
-    case ChannelOpenError::tuner_busy:
-    case ChannelOpenError::cancelled:
-    case ChannelOpenError::lease_channel_mismatch:
-        response.status = httplib::StatusCode::Conflict_409;
-        break;
-    case ChannelOpenError::recording_disabled:
-        response.status = httplib::StatusCode::Forbidden_403;
-        break;
-    case ChannelOpenError::plp_required:
-    case ChannelOpenError::plp_unsupported:
-    case ChannelOpenError::no_signal:
-    case ChannelOpenError::tuner_gone:
-    case ChannelOpenError::failed:
-        break;
-    }
-    response.set_content(std::format(R"({{"code":"{}"}})", application::code_of(error)), "application/json");
+    ChannelRefusalDocuments().write(error, application::Requester::recording, response);
 }
 
 } // namespace qvn::delivery

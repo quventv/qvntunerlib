@@ -9,6 +9,7 @@ find_package(spdlog CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
 add_library(qvn_delivery STATIC
+    channel_refusal_documents.cpp
     delivery_frontend.cpp
     device_routes.cpp
     guide_documents.cpp

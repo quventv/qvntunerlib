@@ -11,6 +11,7 @@
 #include <utility>
 #include "application/channel_number.hpp"
 #include "application/handled_exception.hpp"
+#include "delivery/channel_refusal_documents.hpp"
 #include "delivery/deadline_stream.hpp"
 #include "delivery/json_reply.hpp"
 #include "delivery/recording_lease_documents.hpp"
@@ -208,15 +209,14 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
 
 void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const
 {
+    ChannelRefusalDocuments().write(error, requester, response);
     if (requester != application::Requester::recording && error == application::ChannelOpenError::tuner_gone) {
         diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
     }
     if (requester == application::Requester::recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
         || error == application::ChannelOpenError::cancelled || error == application::ChannelOpenError::tuner_gone) {
-        RecordingLeaseDocuments().refuse(error, response);
         return;
     }
-    response.status = error == application::ChannelOpenError::unknown_channel ? httplib::StatusCode::NotFound_404 : httplib::StatusCode::ServiceUnavailable_503;
     if (error == application::ChannelOpenError::tuner_busy) {
         response.set_header("X-HDHomeRun-Error", "805 All Tuners In Use");
     }

@@ -19,6 +19,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "application/diagnostics.hpp"
+#include "delivery/channel_refusal_documents.hpp"
 #include "delivery/hdhomerun_frontend.hpp"
 #include "native_api_doubles.hpp"
 #include "recording_diagnostics.hpp"
@@ -350,8 +351,10 @@ TEST_CASE("A channel the line-up does not hold is not found, and one without sig
 
     REQUIRE(unknown);
     CHECK(unknown->status == 404);
+    CHECK(unknown->body == R"({"code":"channel.unknown"})");
     REQUIRE(silent);
     CHECK(silent->status == 503);
+    CHECK(silent->body == R"({"code":"tuner.no_signal"})");
     CHECK(silent->get_header_value("X-HDHomeRun-Error").empty());
 }
 
@@ -452,7 +455,83 @@ TEST_CASE("The HDHomeRun stream names a pipe refusal in the shared contract", "[
     }
 }
 
-TEST_CASE("A viewer of a removed tuner is told so in the body and the log, and one of a failed tuner is not", "[delivery][frontend][stream]")
+TEST_CASE("A viewer refused for any reason is told its code in the body, with the status an HDHomeRun client reads", "[delivery][frontend][stream]")
+{
+    using qvn::application::ChannelOpenError;
+    struct Expected {
+        ChannelOpenError error;
+        int status;
+        std::string code;
+        bool busy;
+    };
+    const std::array expected{
+        Expected{ChannelOpenError::unknown_channel, 404, "channel.unknown", false},
+        Expected{ChannelOpenError::tuner_busy, 503, "tuner.busy", true},
+        Expected{ChannelOpenError::no_signal, 503, "tuner.no_signal", false},
+        Expected{ChannelOpenError::failed, 503, "tuner.failed", false},
+        Expected{ChannelOpenError::lease_unknown, 503, "lease.unknown", false},
+        Expected{ChannelOpenError::lease_channel_mismatch, 503, "lease.channel_mismatch", false},
+        Expected{ChannelOpenError::recording_disabled, 503, "recording.disabled", false},
+        Expected{ChannelOpenError::plp_required, 503, "tuner.plp_required", false},
+        Expected{ChannelOpenError::plp_unsupported, 503, "tuner.plp_unsupported", false},
+        Expected{ChannelOpenError::cancelled, 409, "tuner.cancelled", false},
+        Expected{ChannelOpenError::tuner_gone, 503, "tuner.gone", false},
+    };
+    HdHomeRunStreamBounds bounds;
+    bounds.departure_grace = std::chrono::milliseconds(5);
+    bounds.departure_poll = std::chrono::milliseconds(1);
+    Rig rig(bounds);
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+    for (const auto& each : expected) {
+        INFO(each.code);
+        { const std::scoped_lock lock(rig.streams.mutex); rig.streams.refusal = each.error; }
+        const auto answer = client.Get("/auto/v1");
+        REQUIRE(answer);
+        CHECK(answer->status == each.status);
+        CHECK(answer->body == R"({"code":")" + each.code + R"("})");
+        CHECK(answer->get_header_value("Content-Type") == "application/json");
+        CHECK(answer->get_header_value("X-HDHomeRun-Error") == (each.busy ? "805 All Tuners In Use" : ""));
+    }
+    rig.frontend.stop();
+}
+
+TEST_CASE("A recording refused keeps the statuses of the lease routes and no header", "[delivery][frontend][stream]")
+{
+    using qvn::application::ChannelOpenError;
+    using qvn::application::Requester;
+    struct Expected {
+        ChannelOpenError error;
+        int status;
+    };
+    const std::array expected{
+        Expected{ChannelOpenError::unknown_channel, 404}, Expected{ChannelOpenError::lease_unknown, 404},
+        Expected{ChannelOpenError::tuner_busy, 409}, Expected{ChannelOpenError::cancelled, 409},
+        Expected{ChannelOpenError::lease_channel_mismatch, 409}, Expected{ChannelOpenError::recording_disabled, 403},
+        Expected{ChannelOpenError::no_signal, 503}, Expected{ChannelOpenError::failed, 503},
+        Expected{ChannelOpenError::plp_required, 503}, Expected{ChannelOpenError::plp_unsupported, 503},
+        Expected{ChannelOpenError::tuner_gone, 503},
+    };
+    for (const auto& each : expected) {
+        INFO(qvn::application::code_of(each.error));
+        httplib::Response response;
+        qvn::delivery::ChannelRefusalDocuments().write(each.error, Requester::recording, response);
+        CHECK(response.status == each.status);
+        CHECK(response.body == R"({"code":")" + std::string(qvn::application::code_of(each.error)) + R"("})");
+        CHECK_FALSE(response.has_header("X-HDHomeRun-Error"));
+    }
+    Rig rig;
+    const auto port = rig.frontend.start("127.0.0.1", 0).value();
+    httplib::Client client("127.0.0.1", port);
+    const auto lease = client.Get("/auto/v1?lease=absent");
+    REQUIRE(lease);
+    CHECK(lease->status == 403);
+    CHECK(lease->body == R"({"code":"recording.disabled"})");
+    CHECK(lease->get_header_value("X-HDHomeRun-Error").empty());
+    rig.frontend.stop();
+}
+
+TEST_CASE("A viewer of a removed tuner is told so in the body and the log, and one of a failed tuner is told so in the body only", "[delivery][frontend][stream]")
 {
     Rig rig;
     const auto port = rig.frontend.start("127.0.0.1", 0).value();
@@ -468,7 +547,7 @@ TEST_CASE("A viewer of a removed tuner is told so in the body and the log, and o
     CHECK(gone->body == R"({"code":"tuner.gone"})");
     REQUIRE(failed);
     CHECK(failed->status == 503);
-    CHECK(failed->body.empty());
+    CHECK(failed->body == R"({"code":"tuner.failed"})");
     rig.frontend.stop();
     CHECK(rig.diagnostics->count(qvn::application::DiagnosticLevel::warning, "hdhomerun.channel_refused") == 2);
 }

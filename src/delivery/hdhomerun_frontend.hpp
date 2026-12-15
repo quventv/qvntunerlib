@@ -77,7 +77,7 @@ private:
     /// @return Every component when the request has no `components` parameter, the picks it names, or nothing for a parameter given more than once or one that is not valid.
     [[nodiscard]] std::optional<application::ComponentPicks> picks_of(const httplib::Request& request) const;
 
-    /// @brief Writes the refusal of a channel that did not open.
+    /// @brief Writes the refusal of a channel that did not open: the body names its code, and a busy viewer is told as an HDHomeRun tells it.
     void refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const;
 
     /// @brief Streams an opened channel until it ends, the reader leaves or the reader takes nothing for the deadline.

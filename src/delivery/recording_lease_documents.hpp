@@ -21,7 +21,7 @@ public:
     /// @param lease The descriptor.
     /// @return Its JSON document.
     [[nodiscard]] std::string render(const application::RecordingLease& lease) const;
-    /// @brief Sets the stable native refusal.
+    /// @brief Sets the stable native refusal of a recording lease, by `ChannelRefusalDocuments`.
     /// @param error The application refusal.
     /// @param response The HTTP answer to write.
     void refuse(application::ChannelOpenError error, httplib::Response& response) const;
