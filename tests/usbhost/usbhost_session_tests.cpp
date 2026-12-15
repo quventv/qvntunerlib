@@ -1,10 +1,12 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <expected>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -234,6 +236,63 @@ TEST_CASE("The USB bridge gives the measures it states before a lock and loses n
     CHECK_FALSE(lost->quality);
     bridge.stop();
     peer.join();
+}
+
+TEST_CASE("Data the bridge reports lost is a warning when the count grows, with counts only, and nothing when it stays or is not a count", "[usbhost][losses][log]")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"overflows\":0,\"discarded_bytes\":0}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, std::string(greeting));
+        const std::array<std::string_view, 5> answers{
+            "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"overflows\":2,\"discarded_bytes\":0}\n",
+            "{\"id\":4,\"ok\":true,\"state\":\"locked\",\"overflows\":2,\"discarded_bytes\":0}\n",
+            "{\"id\":5,\"ok\":true,\"state\":\"locked\",\"overflows\":5,\"discarded_bytes\":1000}\n",
+            "{\"id\":6,\"ok\":true,\"state\":\"locked\",\"overflows\":\"many\",\"discarded_bytes\":-4}\n",
+            "{\"id\":7,\"ok\":true,\"state\":\"locked\"}\n"};
+        for (const std::string_view answer : answers) {
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(answer));
+        }
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    diagnostics.take_from(application::DiagnosticLevel::debug);
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    const auto warnings = [&] { return diagnostics.count(application::DiagnosticLevel::warning); };
+    REQUIRE(warnings() == 0);
+
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 1);
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 1);
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 3);
+    REQUIRE(bridge.signal());
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 3);
+    bridge.stop();
+    peer.join();
+
+    const auto lines = diagnostics.lines();
+    const auto said = [&](std::string_view text) {
+        return std::ranges::count_if(lines, [text](const auto& line) { return line.message == text; });
+    };
+    CHECK(said("The driver dropped data the bridge did not read in time: 2 more overflows (2 since the start).") == 1);
+    CHECK(said("The driver dropped data the bridge did not read in time: 3 more overflows (5 since the start).") == 1);
+    CHECK(said("The bridge discarded 1000 more bytes for want of a stream connection (1000 since the start).") == 1);
 }
 
 TEST_CASE("The USB bridge refuses the wrong protocol version and says so")

@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json_fwd.hpp>
+
 #include "application/device_inventory.hpp"
 #include "application/device_passport.hpp"
 #include "application/diagnostics.hpp"
@@ -99,7 +101,14 @@ public:
 
 private:
     struct Connection;
+    /// @brief Writes a warning when the bridge reports data lost since the last status it gave.
+    /// @param status The status answer of the bridge.
+    void report_losses(const nlohmann::json& status);
+
     std::unique_ptr<Connection> connection_;
+    // The counts of the last status the bridge gave.
+    std::uint64_t overflows_seen_ = 0;
+    std::uint64_t discarded_seen_ = 0;
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;

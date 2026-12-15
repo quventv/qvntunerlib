@@ -1028,6 +1028,9 @@ typedef struct qvn_tuner {
     uint64_t bytes;
     /// @brief The continuity errors found in them.
     uint64_t continuity_errors;
+    /// @brief The packets among them delivered with the transport error indicator set. A caller whose `struct_size` ends before this
+    /// field reads none.
+    uint64_t flagged_packets;
 } qvn_tuner;
 
 /// @brief A recording lease that is held.

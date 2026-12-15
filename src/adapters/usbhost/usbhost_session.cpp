@@ -46,6 +46,8 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
         return std::unexpected(tuned.error());
     }
     connection_ = std::move(opened);
+    overflows_seen_ = 0;
+    discarded_seen_ = 0;
     const auto deadline = Clock::now() + wait_;
     do {
         const auto status = signal();
@@ -94,6 +96,7 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     if (state == "removed") {
         return std::unexpected(TunerError::gone);
     }
+    report_losses(*status);
     // Before a lock, the strength is what an antenna needs.
     if (state == "locked" || state == "tuning" || state == "no_signal") {
         return application::SignalReading{state == "locked", decibels(*status, "strength_mdbm"), decibels(*status, "cnr_mdb"),
@@ -101,6 +104,23 @@ std::expected<application::SignalReading, TunerError> UsbHostSession::signal()
     }
     diagnostics_.debug(site, "The bridge reported a state this client does not know.");
     return std::unexpected(TunerError::failed);
+}
+
+void UsbHostSession::report_losses(const Json& status)
+{
+    const auto lost = [&status](const char* name, std::uint64_t& seen) -> std::uint64_t {
+        const auto now = count_of(status, name);
+        if (!now) { return 0; }
+        const std::uint64_t more = *now > seen ? *now - seen : 0;
+        seen = *now;
+        return more;
+    };
+    if (const auto more = lost("overflows", overflows_seen_); more != 0) {
+        diagnostics_.warning(site, "The driver dropped data the bridge did not read in time: {} more overflows ({} since the start).", more, overflows_seen_);
+    }
+    if (const auto more = lost("discarded_bytes", discarded_seen_); more != 0) {
+        diagnostics_.warning(site, "The bridge discarded {} more bytes for want of a stream connection ({} since the start).", more, discarded_seen_);
+    }
 }
 
 std::string usb_identity_of(const BridgeCapabilities& capabilities)

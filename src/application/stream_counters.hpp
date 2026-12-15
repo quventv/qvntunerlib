@@ -12,19 +12,21 @@
 
 namespace qvn::application {
 
-/// @brief What a stream has delivered: its bytes, and the packets whose continuity counter did not follow.
+/// @brief What a stream has delivered: its bytes, the packets whose continuity counter did not follow and those flagged as errors.
 struct StreamCounts {
     /// @brief The bytes delivered.
     std::uint64_t bytes = 0;
     /// @brief The continuity errors found.
     std::uint64_t continuity_errors = 0;
+    /// @brief The packets delivered with the transport error indicator set, which a demodulator sets on a packet it could not correct.
+    std::uint64_t flagged_packets = 0;
 };
 
-/// @brief Counts the bytes of a transport stream and the errors of its continuity counters.
+/// @brief Counts the bytes of a transport stream, the errors of its continuity counters and the packets flagged as errors.
 /// @details A packet with a payload and a packet identifier other than the null one is checked against the last one of its identifier:
 /// the counter must advance by one modulo sixteen, and a single repeat of a packet is allowed. A packet with a transport error is
-/// not checked, since its header cannot be trusted, and neither is the first packet of an identifier or one whose adaptation field
-/// states a discontinuity. One thread feeds a counter; any thread may read the counts.
+/// counted as flagged and not checked, since its header cannot be trusted, and neither is the first packet of an identifier or one whose
+/// adaptation field states a discontinuity. One thread feeds a counter; any thread may read the counts.
 class StreamCounters final {
 public:
     /// @brief Takes in bytes of the stream.
@@ -40,7 +42,7 @@ public:
     /// @return The counts.
     [[nodiscard]] StreamCounts counts() const noexcept
     {
-        return {bytes_.load(std::memory_order_relaxed), errors_.load(std::memory_order_relaxed)};
+        return {bytes_.load(std::memory_order_relaxed), errors_.load(std::memory_order_relaxed), flagged_.load(std::memory_order_relaxed)};
     }
 
 private:
@@ -52,7 +54,12 @@ private:
     {
         const std::span<const std::uint8_t, domain::transport_packet_size> whole(packet);
         const auto header = domain::TransportPacketHeader::parse(whole);
-        if (!header || header->transport_error() || !header->has_payload() || header->pid() == domain::null_packet_pid) { return; }
+        if (!header) { return; }
+        if (header->transport_error()) {
+            flagged_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (!header->has_payload() || header->pid() == domain::null_packet_pid) { return; }
         std::uint8_t& state = states_[header->pid()];
         const std::uint8_t counter = header->continuity_counter();
         if ((state & seen_bit) == 0) {
@@ -77,6 +84,7 @@ private:
     std::array<std::uint8_t, identifiers> states_{};
     std::atomic<std::uint64_t> bytes_{0};
     std::atomic<std::uint64_t> errors_{0};
+    std::atomic<std::uint64_t> flagged_{0};
 };
 
 } // namespace qvn::application

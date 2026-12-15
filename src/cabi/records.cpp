@@ -306,6 +306,7 @@ qvn_tuner Records::of(const qvntuner::TunerOccupancy& occupancy) const
     record.leases = occupancy.leases;
     record.bytes = occupancy.bytes;
     record.continuity_errors = occupancy.continuity_errors;
+    record.flagged_packets = occupancy.flagged_packets;
     return record;
 }
 

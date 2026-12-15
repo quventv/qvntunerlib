@@ -66,6 +66,9 @@ struct TunerOccupancy {
     /// @brief The continuity errors found in them: a packet with a payload whose counter does not follow the previous packet of
     /// its identifier, a repeat of one packet excepted. Packets of the null identifier are not counted.
     std::uint64_t continuity_errors = 0;
+    /// @brief The packets among them that arrived with the transport error indicator set, which a demodulator sets on a packet it
+    /// could not correct. They are delivered as they came and are not checked for continuity.
+    std::uint64_t flagged_packets = 0;
 };
 
 /// @brief Describes a recording lease that is held.

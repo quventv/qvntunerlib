@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Added
+- Count the packets that arrive flagged as errors: `flaggedPackets` in `GET /tuners`, `flagged_packets` in `qvntuner::TunerOccupancy` and in `qvn_tuner` (a field appended, read by a caller whose `struct_size` covers it), and an information line at the end of a reception that delivered flagged or out-of-sequence packets. A USB bridge that reports overflows of its driver or bytes it discarded is now a warning of the reception.
+
 ### Changed
 - Name a removed tuner when a channel is opened: `/auto/v<number>` and the recording leases answer 503 `{"code":"tuner.gone"}` and `Session::open_channel` gives `Error::tuner_gone`, where they gave `tuner.failed` and `Error::tuner_failed`.
 

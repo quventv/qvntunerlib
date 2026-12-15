@@ -83,6 +83,31 @@ private:
 
 static_assert(adapters::PacketInputSession<Session>);
 
+/// @brief Delivers one batch of three packets of one identifier, the second flagged as an error, then silence.
+class FlaggedSession final {
+public:
+    FlaggedSession(const std::string&, std::size_t, std::chrono::milliseconds, application::Diagnostics&)
+    {
+        for (std::size_t packet = 0; packet < 3; ++packet) {
+            std::uint8_t* const head = bytes_.data() + packet * 188;
+            head[0] = 0x47;
+            head[1] = static_cast<std::uint8_t>(packet == 1 ? 0x81 : 0x01);
+            head[2] = 0x00;
+            // Its counter would err if it were checked.
+            head[3] = static_cast<std::uint8_t>(0x10 | (packet == 1 ? 7 : packet / 2));
+        }
+    }
+    std::expected<void, application::TunerError> start(const domain::Multiplex&) { return {}; }
+    void stop() {}
+    std::expected<application::SignalReading, application::TunerError> signal() { return application::SignalReading{true, {}, {}}; }
+    std::span<const std::uint8_t> packets() { return ++reads_ == 1 ? std::span<const std::uint8_t>(bytes_) : std::span<const std::uint8_t>{}; }
+private:
+    unsigned reads_ = 0;
+    std::array<std::uint8_t, 3 * 188> bytes_{};
+};
+
+static_assert(adapters::PacketInputSession<FlaggedSession>);
+
 /// @brief Counts how a reception ended and keeps its last failure.
 class StreamOutcome final : public application::StreamDiagnostic {
 public:
@@ -735,6 +760,40 @@ TEST_CASE("Packet reception reports the actual terminal tuner refusal")
     CHECK(outcome->normal == 0);
     CHECK(outcome->failures == 1);
     CHECK(outcome->last == application::TunerError::gone);
+}
+
+TEST_CASE("A reception that delivered flagged packets says how many, as counts only, and one that did not says nothing above debug", "[packetinput][flagged][log]")
+{
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    diagnostics->take_from(application::DiagnosticLevel::debug);
+    ReceptionRig rig;
+    application::PacketFanOut packets(1 << 20);
+    auto reader = packets.subscribe();
+    adapters::PacketInputStream<FlaggedSession> stream(application::BackendRequest{diagnostics, "flagged", 24h, rig.decoder, rig.outcome}, 0, packets,
+        rig.quiet.parts(), {20ms, 1ms, 5ms, 1ms, std::make_shared<qvn::testing::SimulatedSteadyClock>()});
+    REQUIRE(stream.start(carrier));
+    const auto received = reader->read(2s);
+    REQUIRE(received);
+    CHECK(received->size() == 3 * 188);
+    stream.stop();
+
+    CHECK(packets.counts().flagged_packets == 1);
+    CHECK(packets.counts().continuity_errors == 0);
+    const auto lines = diagnostics->lines();
+    const auto told = std::ranges::count_if(lines, [](const auto& line) {
+        return line.level == application::DiagnosticLevel::info && line.message == "Reception ended after 564 bytes: 1 packets flagged as errors, 0 continuity errors.";
+    });
+    CHECK(told == 1);
+
+    const auto quiet_diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    quiet_diagnostics->take_from(application::DiagnosticLevel::debug);
+    application::PacketFanOut clean(1 << 20);
+    auto clean_reader = clean.subscribe();
+    adapters::PacketInputStream<Session> whole(application::BackendRequest{quiet_diagnostics, "clean", 2s, rig.decoder}, 0, clean, rig.quiet.parts());
+    REQUIRE(whole.start(carrier));
+    REQUIRE(clean_reader->read(2s));
+    whole.stop();
+    CHECK(quiet_diagnostics->count(application::DiagnosticLevel::info) == 0);
 }
 
 TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers again")

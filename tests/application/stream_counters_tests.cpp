@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
@@ -110,6 +111,46 @@ TEST_CASE("The null identifier, a packet with no payload and a packet with a tra
     shapes.push_back(Shape{0x100, 7, true, true});
     shapes.push_back(Shape{0x100, 12, true, true});
     CHECK(count(stream_of(shapes)).continuity_errors == 0);
+}
+
+TEST_CASE("A packet with a transport error is counted as flagged, forwarded and left out of the continuity check", "[counters][flagged]")
+{
+    std::vector<Shape> shapes = counters({0, 1});
+    shapes.push_back(Shape{0x100, 9, true, true});
+    shapes.push_back(Shape{0x200, 4, true, true});
+    shapes.push_back(Shape{0x1FFF, 0, true, true});
+    shapes.push_back(Shape{0x100, 2});
+    const auto stream = stream_of(shapes);
+    const auto counted = count(stream);
+    CHECK(counted.flagged_packets == 3);
+    CHECK(counted.continuity_errors == 0);
+    CHECK(counted.bytes == stream.size());
+    CHECK(count(stream_of(counters({0, 1, 2}))).flagged_packets == 0);
+}
+
+TEST_CASE("Flagged packets are counted whatever the cut of the stream", "[counters][flagged]")
+{
+    const auto stream = stream_of({Shape{0x100, 0, true, true}, Shape{0x100, 1}, Shape{0x101, 0, false, true}, Shape{0x100, 2, true, true}});
+    for (const std::size_t cut : {std::size_t{1}, std::size_t{187}, std::size_t{189}}) {
+        StreamCounters counters;
+        for (std::size_t at = 0; at < stream.size(); at += cut) {
+            counters.feed(std::span<const std::uint8_t>(stream.data() + at, (std::min)(cut, stream.size() - at)));
+        }
+        INFO("cut " << cut);
+        CHECK(counters.counts().flagged_packets == 3);
+    }
+}
+
+TEST_CASE("The fan-out counts the flagged packets it publishes and still hands them to its readers", "[counters][fanout][flagged]")
+{
+    PacketFanOut fan_out(1 << 20);
+    const auto reader = fan_out.subscribe();
+    const auto stream = stream_of({Shape{0x100, 0}, Shape{0x100, 1, true, true}});
+    fan_out.publish(stream);
+    CHECK(fan_out.counts().flagged_packets == 1);
+    const auto received = reader->read(std::chrono::milliseconds(0));
+    REQUIRE(received);
+    CHECK(*received == stream);
 }
 
 TEST_CASE("A packet that announces a discontinuity may jump, and the one after it follows from it", "[counters]")

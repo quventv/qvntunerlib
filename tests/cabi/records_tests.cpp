@@ -374,6 +374,7 @@ TEST_CASE("A device says which of its identifiers it knows, and a tuner which of
     occupancy.leases = 1;
     occupancy.bytes = std::numeric_limits<std::uint64_t>::max();
     occupancy.continuity_errors = 9;
+    occupancy.flagged_packets = 4;
     const auto held = Records().of(occupancy);
     CHECK(held.has_device == 1);
     CHECK(held.device == 0);
@@ -385,6 +386,7 @@ TEST_CASE("A device says which of its identifiers it knows, and a tuner which of
     CHECK(held.leases == 1);
     CHECK(held.bytes == std::numeric_limits<std::uint64_t>::max());
     CHECK(held.continuity_errors == 9);
+    CHECK(held.flagged_packets == 4);
     CHECK(held.reserved == 0);
 
     const qvntuner::TunerOccupancy idle;

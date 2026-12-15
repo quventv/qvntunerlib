@@ -91,6 +91,19 @@ inline std::optional<application::SignalMeasure> percentage(const Json& status, 
     return application::SignalMeasure{found->get<long long>(), application::SignalUnit::percent};
 }
 
+/// @brief Reads a running count of the bridge.
+/// @param status Status from the bridge.
+/// @param name Key of the count.
+/// @return The count; nothing when absent (a bridge that predates it) or not a whole number.
+inline std::optional<std::uint64_t> count_of(const Json& status, const char* name)
+{
+    const auto found = status.find(name);
+    if (found == status.end() || !found->is_number_unsigned()) {
+        return std::nullopt;
+    }
+    return found->get<std::uint64_t>();
+}
+
 /// @brief Delivery systems this client knows, by bridge name.
 inline constexpr std::array<std::pair<std::string_view, application::DeliverySystem>, 3> bridge_systems{{
     {"DVBT", application::DeliverySystem::dvb_t}, {"DVBT2", application::DeliverySystem::dvb_t2}, {"DVBC", application::DeliverySystem::dvb_c}}};

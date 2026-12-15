@@ -60,9 +60,9 @@ void TunerRoutes::serve(const httplib::Request& request, httplib::Response& resp
     JsonReply(response).uncached();
     JsonArray document;
     for (const application::TunerUsage& tuner : usage_.read()) {
-        document.add(std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{}}})", tuner.index,
+        document.add(std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{},"flaggedPackets":{}}})", tuner.index,
             number_or_null(tuner.device), code_of(tuner.use), tuner.channel ? std::to_string(*tuner.channel) : std::string("null"), tuner.viewers,
-            tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors));
+            tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors, tuner.counts.flagged_packets));
     }
     diagnostics_->trace("tuners.served", "The usage of the tuners was served.");
     JsonReply(response).document(std::move(document).close());

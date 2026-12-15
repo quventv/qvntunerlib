@@ -48,17 +48,17 @@
     {
       "name": "a free tuner",
       "tuners": [
-        {"index": 0, "device": 0, "state": "free", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0}
+        {"index": 0, "device": 0, "state": "free", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0, "flaggedPackets": 0}
       ],
-      "body": "[{\"index\":0,\"device\":0,\"state\":\"free\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0}]"
+      "body": "[{\"index\":0,\"device\":0,\"state\":\"free\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0,\"flaggedPackets\":0}]"
     },
     {
       "name": "a recorded and watched tuner beside a probing one",
       "tuners": [
-        {"index": 0, "device": 0, "state": "recording", "channel": 5, "viewers": 2, "leases": 1, "bytes": 1048576, "continuityErrors": 3},
-        {"index": 1, "device": null, "state": "probing", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0}
+        {"index": 0, "device": 0, "state": "recording", "channel": 5, "viewers": 2, "leases": 1, "bytes": 1048576, "continuityErrors": 3, "flaggedPackets": 12},
+        {"index": 1, "device": null, "state": "probing", "channel": null, "viewers": 0, "leases": 0, "bytes": 0, "continuityErrors": 0, "flaggedPackets": 0}
       ],
-      "body": "[{\"index\":0,\"device\":0,\"state\":\"recording\",\"channel\":5,\"viewers\":2,\"leases\":1,\"bytes\":1048576,\"continuityErrors\":3},{\"index\":1,\"device\":null,\"state\":\"probing\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0}]"
+      "body": "[{\"index\":0,\"device\":0,\"state\":\"recording\",\"channel\":5,\"viewers\":2,\"leases\":1,\"bytes\":1048576,\"continuityErrors\":3,\"flaggedPackets\":12},{\"index\":1,\"device\":null,\"state\":\"probing\",\"channel\":null,\"viewers\":0,\"leases\":0,\"bytes\":0,\"continuityErrors\":0,\"flaggedPackets\":0}]"
     }
   ],
   "continuity": [

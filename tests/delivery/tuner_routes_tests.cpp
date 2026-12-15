@@ -119,7 +119,7 @@ TEST_CASE("Every tuner document of the shared cases is written byte for byte", "
             if (!tuner.at("channel").is_null()) { usage.channel = tuner.at("channel").get<std::uint32_t>(); }
             usage.viewers = tuner.at("viewers");
             usage.leases = tuner.at("leases");
-            usage.counts = StreamCounts{tuner.at("bytes"), tuner.at("continuityErrors")};
+            usage.counts = StreamCounts{tuner.at("bytes"), tuner.at("continuityErrors"), tuner.at("flaggedPackets")};
             served.usage.values.push_back(usage);
         }
         const auto answer = served.send("GET", "/api/v1/tuners", "", bearer(secret));

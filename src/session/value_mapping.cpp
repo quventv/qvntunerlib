@@ -494,6 +494,7 @@ qvntuner::TunerOccupancy ValueMapping::of(const application::TunerUsage& usage) 
     shown.leases = usage.leases;
     shown.bytes = usage.counts.bytes;
     shown.continuity_errors = usage.counts.continuity_errors;
+    shown.flagged_packets = usage.counts.flagged_packets;
     return shown;
 }
 

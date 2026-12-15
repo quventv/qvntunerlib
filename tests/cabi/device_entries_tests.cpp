@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -101,6 +102,13 @@ TEST_CASE("The health, the tuners and the devices are snapshots that refuse a nu
     REQUIRE(qvn_tuners_get(tuners, 0, &tuner) == QVN_STATUS_OK);
     CHECK(tuner.use == QVN_TUNER_FREE);
     CHECK(tuner.index == 0);
+    CHECK(tuner.flagged_packets == 0);
+    // The first version has no room for the new field.
+    qvn_tuner first{};
+    first.struct_size = offsetof(qvn_tuner, flagged_packets);
+    first.flagged_packets = 77;
+    REQUIRE(qvn_tuners_get(tuners, 0, &first) == QVN_STATUS_OK);
+    CHECK(first.flagged_packets == 77);
     CHECK(qvn_tuners_get(tuners, qvn_tuners_count(tuners), &tuner) == QVN_STATUS_INVALID_ARGUMENT);
     qvn_tuners_destroy(tuners);
 

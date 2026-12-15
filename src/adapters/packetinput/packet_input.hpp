@@ -353,8 +353,19 @@ private:
         if (reception.dropped != 0) {
             diagnostics_->debug(packet_input_site, "Discarded {} invalid packet batches during reception.", reception.dropped);
         }
+        tell_counts();
         release(reception.failure);
         report(reception.failure);
+    }
+
+    /// @brief Writes what the reception delivered, as an information line when packets came flagged or out of sequence.
+    void tell_counts() const noexcept
+    {
+        const auto counts = packets_.counts();
+        const bool damaged = counts.flagged_packets != 0 || counts.continuity_errors != 0;
+        const auto level = damaged ? application::DiagnosticLevel::info : application::DiagnosticLevel::debug;
+        diagnostics_->say(level, packet_input_site, "Reception ended after {} bytes: {} packets flagged as errors, {} continuity errors.",
+            counts.bytes, counts.flagged_packets, counts.continuity_errors);
     }
 
     /// @brief Reads signal and packets until it is asked to stop, loses the carrier or fails.
