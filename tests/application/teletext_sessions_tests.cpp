@@ -556,6 +556,97 @@ TEST_CASE("A channel is told to carry teletext, to lack it or to be unknown with
     CHECK(rig.streams.opens == 0);
 }
 
+namespace {
+
+/// @brief Makes one entry of a programme map.
+application::ListedComponent listed(application::ComponentClass kind, std::uint16_t at)
+{
+    application::ListedComponent entry;
+    entry.pid = at;
+    entry.kind = kind;
+    return entry;
+}
+
+} // namespace
+
+TEST_CASE("A channel the line-up holds with no components takes the PID of its teletext from its programme map", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    rig.streams.listing = {listed(ComponentClass::video, 0x0100), listed(ComponentClass::teletext, 0x0160), listed(ComponentClass::teletext, pid)};
+
+    CHECK(rig.sessions.availability(30).has_value());
+    auto lease = rig.sessions.acquire(30);
+    REQUIRE(lease.has_value());
+
+    rig.streams.state_of(30)->push(testing::service_stream(pid));
+    REQUIRE(lease.value()->cache().wait_for_change(0, 5s));
+    rig.streams.state_of(30)->end(StreamEnd::source_ended);
+    REQUIRE(lease.value()->wait_until_finished(5s));
+    CHECK(lease.value()->stats().assembly.pages == 2);
+    CHECK(rig.streams.opens == 1);
+}
+
+TEST_CASE("A channel the line-up holds with no components is absent once its programme map lists no teletext", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    rig.streams.listing = {listed(ComponentClass::video, 0x0100), listed(ComponentClass::audio, 0x0101)};
+
+    const auto refused = rig.sessions.acquire(30);
+
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == TeletextOpenError::absent);
+    CHECK(rig.streams.opens == 1);
+    CHECK_FALSE(rig.streams.state_of(30)->alive.load());
+    CHECK(rig.sessions.size() == 0);
+}
+
+TEST_CASE("A channel the line-up holds with no components has no signal when no programme map comes in the open wait", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    auto pending = std::async(std::launch::async, [&] { return rig.sessions.acquire(30); });
+    REQUIRE(eventually([&] { return rig.streams.entered == 1 && rig.streams.opens == 1; }));
+    REQUIRE(looked(*rig.streams.state_of(30)));
+
+    rig.clock.advance(limits().open_wait + 1ms);
+    const auto refused = pending.get();
+
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == TeletextOpenError::no_signal);
+    CHECK(rig.sessions.size() == 0);
+    CHECK_FALSE(rig.streams.state_of(30)->alive.load());
+}
+
+TEST_CASE("A channel the line-up holds with no components has no signal when its stream ends before a programme map", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    auto pending = std::async(std::launch::async, [&] { return rig.sessions.acquire(30); });
+    REQUIRE(eventually([&] { return rig.streams.opens == 1; }));
+    rig.streams.state_of(30)->end(StreamEnd::source_ended);
+
+    const auto refused = pending.get();
+
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == TeletextOpenError::no_signal);
+    CHECK(rig.sessions.size() == 0);
+}
+
+TEST_CASE("A channel whose stream cannot be opened is refused as the stream says when its teletext is learned", "[teletext][sessions]")
+{
+    Rig rig;
+    rig.pids.undescribed = {30};
+    rig.streams.refusal = ChannelOpenError::tuner_busy;
+
+    const auto refused = rig.sessions.acquire(30);
+
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error() == TeletextOpenError::tuner_busy);
+    CHECK(rig.sessions.size() == 0);
+}
+
 /// @brief An observer that reads the table it reports on, once the table has started to replace the session it reports.
 /// @details The table looks the channel up again only after it let go of the old session, and destroys that session, which waits for
 /// this call, after its lock; a table that destroyed it under the lock would never come to the look-up.

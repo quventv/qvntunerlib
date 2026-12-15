@@ -63,7 +63,7 @@ enum class Error {
     guide_refresh_empty_lineup,
     /// @brief The thread of the guide refresh could not be created.
     guide_refresh_worker_unavailable,
-    /// @brief The channel exists and carries no teletext; a number the line-up does not hold is `unknown_channel`.
+    /// @brief The channel exists and its programme map lists no teletext; a number the line-up does not hold is `unknown_channel`.
     teletext_absent,
     /// @brief As many channels are open for teletext as the session allows.
     teletext_session_limit,

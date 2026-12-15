@@ -233,19 +233,43 @@ TeletextSessions::Claim TeletextSessions::claim(std::uint32_t channel)
             continue;
         }
         const auto pid = pids_.pid_of(channel);
-        if (!pid.has_value()) { return Claim{pids_.lists(channel) ? TeletextOpenError::absent : TeletextOpenError::unknown_channel, std::move(ended)}; }
+        if (!pid.has_value() && !learns(channel)) { return Claim{pids_.lists(channel) ? TeletextOpenError::absent : TeletextOpenError::unknown_channel, std::move(ended)}; }
         if (sessions_.size() + opening_.size() >= limits_.max_sessions) { return Claim{TeletextOpenError::session_limit, std::move(ended)}; }
         opening_.insert(channel);
-        return Claim{Marked{*pid}, std::move(ended)};
+        return Claim{Marked{pid}, std::move(ended)};
     }
 }
 std::expected<void, TeletextOpenError> TeletextSessions::availability(std::uint32_t channel) const
 {
-    if (pids_.pid_of(channel).has_value()) { return {}; }
+    if (pids_.pid_of(channel).has_value() || learns(channel)) { return {}; }
     return std::unexpected(pids_.lists(channel) ? TeletextOpenError::absent : TeletextOpenError::unknown_channel);
 }
 
-std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(std::uint32_t channel, std::uint16_t pid)
+bool TeletextSessions::learns(std::uint32_t channel) const
+{
+    return pids_.lists(channel) && !pids_.described(channel);
+}
+
+std::expected<std::uint16_t, TeletextOpenError> TeletextSessions::learn(ChannelStream& stream) const
+{
+    const auto give_up = clock_.now() + limits_.open_wait;
+    while (clock_.now() < give_up) {
+        const auto read = stream.read(limits_.read_wait);
+        if (!read.has_value() && read.error() != StreamEnd::idle) { return std::unexpected(TeletextOpenError::no_signal); }
+        const auto listed = stream.components();
+        // No component listed means no map read yet.
+        if (listed.empty()) { continue; }
+        std::optional<std::uint16_t> found;
+        for (const auto& component : listed) {
+            if (component.kind == ComponentClass::teletext && (!found.has_value() || component.pid < *found)) { found = component.pid; }
+        }
+        if (!found.has_value()) { return std::unexpected(TeletextOpenError::absent); }
+        return *found;
+    }
+    return std::unexpected(TeletextOpenError::no_signal);
+}
+
+std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(std::uint32_t channel, std::optional<std::uint16_t> pid)
 {
     std::shared_ptr<TeletextSession> session;
     try {
@@ -254,7 +278,15 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(st
             end_opening(channel);
             return std::unexpected(refusal_of(stream.error()));
         }
-        session = std::make_shared<TeletextSession>(channel, pid, std::move(*stream), clock_, limits_, observer_, diagnostics_);
+        if (!pid.has_value()) {
+            const auto learned = learn(**stream);
+            if (!learned.has_value()) {
+                end_opening(channel);
+                return std::unexpected(learned.error());
+            }
+            pid = *learned;
+        }
+        session = std::make_shared<TeletextSession>(channel, *pid, std::move(*stream), clock_, limits_, observer_, diagnostics_);
     } catch (...) {
         end_opening(channel);
         throw;

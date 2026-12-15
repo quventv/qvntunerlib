@@ -37,9 +37,15 @@ public:
     /// @return `true` if it does, whether or not it carries teletext.
     [[nodiscard]] virtual bool lists(std::uint32_t channel) const = 0;
 
+    /// @brief Tells whether the line-up holds the components of a channel.
+    /// @details A line-up saved before the programme maps were kept holds channels with no components, and says nothing about their teletext.
+    /// @param channel The number the line-up gives the channel.
+    /// @return `true` if it does, whether or not one of them is teletext.
+    [[nodiscard]] virtual bool described(std::uint32_t channel) const = 0;
+
     /// @brief Gets the PID of the teletext of a channel.
     /// @param channel The number the line-up gives the channel.
-    /// @return The PID, or nothing when the channel has no teletext or is not known.
+    /// @return The PID, or nothing when the channel has no teletext, holds no components or is not known.
     [[nodiscard]] virtual std::optional<std::uint16_t> pid_of(std::uint32_t channel) const = 0;
 
 protected:
@@ -50,7 +56,7 @@ protected:
 
 /// @brief Names why a teletext session was not opened.
 enum class TeletextOpenError {
-    /// @brief The channel carries no teletext, or the PID of its teletext is not known.
+    /// @brief The channel carries no teletext: its programme map, from the line-up or from the stream, lists none.
     absent,
     /// @brief As many sessions are open as the host allows.
     session_limit,
@@ -335,8 +341,9 @@ public:
 
     /// @brief Tells whether a channel can have a teletext session, with nothing opened.
     /// @param channel The channel number.
-    /// @return Nothing when the channel is in the line-up and has a teletext PID; `TeletextOpenError::unknown_channel` when the line-up holds no such channel,
-    /// `TeletextOpenError::absent` when it holds it and it carries no teletext.
+    /// @return Nothing when the channel is in the line-up and has a teletext PID or the line-up holds no components of it, which its
+    /// stream tells; `TeletextOpenError::unknown_channel` when the line-up holds no such channel, `TeletextOpenError::absent` when it
+    /// holds it and its components list no teletext.
     [[nodiscard]] std::expected<void, TeletextOpenError> availability(std::uint32_t channel) const;
 
     /// @brief Gets the clock of the sessions.
@@ -348,9 +355,10 @@ public:
     [[nodiscard]] std::size_t size() const;
 
 private:
-    /// @brief The channel was marked as being opened by this request, which must open it with the PID given.
+    /// @brief The channel was marked as being opened by this request, which must open it with the PID given, or find it in the stream
+    /// when the line-up holds no components of the channel.
     struct Marked {
-        std::uint16_t pid;
+        std::optional<std::uint16_t> pid;
     };
 
     /// @brief Holds the sessions that ended until the caller, with no lock held, destroys them and joins their threads.
@@ -381,7 +389,18 @@ private:
     };
 
     [[nodiscard]] Claim claim(std::uint32_t channel);
-    [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::uint16_t pid);
+    [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::optional<std::uint16_t> pid);
+
+    /// @brief Finds the PID of the teletext of a channel in the programme map its stream carries.
+    /// @param stream The open stream of the channel.
+    /// @return The lowest PID of a teletext component; `absent` when the map lists none; `no_signal` when no map came within the open
+    /// wait or the stream ended first.
+    [[nodiscard]] std::expected<std::uint16_t, TeletextOpenError> learn(ChannelStream& stream) const;
+
+    /// @brief Tells whether the PID of the teletext of a channel can be learned from its stream.
+    /// @param channel The number the line-up gives the channel.
+    /// @return `true` when the line-up holds the channel and none of its components.
+    [[nodiscard]] bool learns(std::uint32_t channel) const;
     [[nodiscard]] EndedSessions sweep();
     void end_opening(std::uint32_t channel);
 

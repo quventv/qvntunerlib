@@ -62,6 +62,22 @@ TEST_CASE("The teletext of a channel is the first teletext stream its programme 
     CHECK_FALSE(pids.lists(0));
 }
 
+TEST_CASE("A channel is described when the line-up holds its components, however few, and not when it holds none or lacks the channel", "[teletext][lineup]")
+{
+    using Components = std::vector<std::shared_ptr<const domain::ServiceComponent>>;
+    const FixedLineup lineup({
+        numbered(7, Components{std::make_shared<const domain::DataComponent>(0x100, 6)}),
+        numbered(8, Components{}),
+        numbered(9, std::nullopt),
+    });
+    const LineupTeletextPids pids(lineup);
+
+    CHECK(pids.described(7));
+    CHECK(pids.described(8));
+    CHECK_FALSE(pids.described(9));
+    CHECK_FALSE(pids.described(11));
+}
+
 TEST_CASE("An empty line-up has the teletext of no channel", "[teletext][lineup]")
 {
     const FixedLineup lineup({});

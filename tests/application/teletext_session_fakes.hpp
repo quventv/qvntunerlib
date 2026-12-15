@@ -63,6 +63,8 @@ struct StreamState {
     std::mutex mutex;
     std::condition_variable changed;
     std::deque<Item> script;
+    /// @brief What the stream says its programme map lists; nothing until the map is read.
+    std::vector<application::ListedComponent> listed;
     std::atomic<bool> alive{true};
     std::atomic<bool> fail_read{false};
     std::atomic<unsigned> reads{0};
@@ -86,6 +88,12 @@ public:
         return std::move(item.bytes);
     }
 
+    std::vector<application::ListedComponent> components() const override
+    {
+        const std::scoped_lock lock(state_->mutex);
+        return state_->listed;
+    }
+
 private:
     std::shared_ptr<StreamState> state_;
 };
@@ -103,6 +111,7 @@ public:
         const std::scoped_lock lock(mutex);
         if (refusal.has_value()) { return std::unexpected(*refusal); }
         auto state = std::make_shared<StreamState>();
+        state->listed = listing;
         states[number] = state;
         ++opens;
         return std::make_unique<ScriptedStream>(state);
@@ -138,13 +147,17 @@ public:
     std::condition_variable gate_changed;
     std::set<std::uint32_t> held;
     std::optional<ChannelOpenError> refusal;
+    /// @brief The programme map every stream opened from now on lists.
+    std::vector<application::ListedComponent> listing;
     std::mutex mutex;
     std::map<std::uint32_t, std::shared_ptr<StreamState>> states;
 };
 
 class FixedPids final : public TeletextPidSource {
 public:
-    bool lists(std::uint32_t channel) const override { return pids.contains(channel) || without_teletext.contains(channel); }
+    bool lists(std::uint32_t channel) const override { return pids.contains(channel) || without_teletext.contains(channel) || undescribed.contains(channel); }
+
+    bool described(std::uint32_t channel) const override { return !undescribed.contains(channel); }
 
     std::optional<std::uint16_t> pid_of(std::uint32_t channel) const override
     {
@@ -157,6 +170,8 @@ public:
     std::map<std::uint32_t, std::uint16_t> pids{{7, teletext_pid}, {8, teletext_pid}, {9, teletext_pid}};
     /// @brief Channels the line-up holds that carry no teletext.
     std::set<std::uint32_t> without_teletext{20};
+    /// @brief Channels the line-up holds with no components, as one saved before the programme maps were kept does.
+    std::set<std::uint32_t> undescribed{};
     mutable std::atomic<unsigned> lookups{0};
 };
 

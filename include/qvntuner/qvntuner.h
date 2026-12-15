@@ -124,7 +124,7 @@ enum : qvn_status {
     QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP = 25,
     /// @brief The thread of the guide refresh could not be created; `guide.refresh_worker_unavailable`.
     QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE = 26,
-    /// @brief The channel exists and carries no teletext; `teletext.absent`. A number the line-up does not hold is `QVN_STATUS_UNKNOWN_CHANNEL`.
+    /// @brief The channel exists and its programme map lists no teletext; `teletext.absent`. A number the line-up does not hold is `QVN_STATUS_UNKNOWN_CHANNEL`.
     QVN_STATUS_TELETEXT_ABSENT = 27,
     /// @brief As many channels are open for teletext as the session allows; `teletext.session_limit`.
     QVN_STATUS_TELETEXT_SESSION_LIMIT = 28,

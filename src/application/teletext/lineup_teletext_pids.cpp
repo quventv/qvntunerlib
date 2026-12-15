@@ -26,6 +26,12 @@ bool LineupTeletextPids::lists(std::uint32_t channel) const
     return std::ranges::any_of(services, [channel](const NumberedService& numbered) { return numbered.number == channel; });
 }
 
+bool LineupTeletextPids::described(std::uint32_t channel) const
+{
+    const auto services = lineup_.services();
+    return std::ranges::any_of(services, [channel](const NumberedService& numbered) { return numbered.number == channel && numbered.service.details.components.has_value(); });
+}
+
 std::optional<std::uint16_t> LineupTeletextPids::pid_of(std::uint32_t channel) const
 {
     for (const auto& numbered : lineup_.services()) {
