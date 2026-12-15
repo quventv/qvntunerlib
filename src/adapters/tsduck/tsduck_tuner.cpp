@@ -108,7 +108,8 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
 
 void TsduckTuner::say_refusal(TunerError reason) const noexcept
 {
-    // A cause TSDuck gave and the table knows is routine on an empty carrier; one it does not know is the one a person must read.
+    // A known cause is routine on an empty carrier.
+    // An unknown one is the one a person must read.
     const auto level = application::is_fault(reason) ? application::DiagnosticLevel::error : application::DiagnosticLevel::debug;
     const auto& said = session_->last_failure();
     if (said.empty()) { diagnostics_->say(level, "tsduck.tune_refused", "TSDuck refused a carrier: {}.", code_of(reason)); }

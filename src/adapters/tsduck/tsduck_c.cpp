@@ -191,7 +191,7 @@ public:
     void failed(application::TunerError reason, std::string_view detail) noexcept override
     {
         try {
-            // The client logs this text with the failure notice; the diagnostic keeps what fits.
+            // The client logs this text with the failure notice.
             create_error.set(detail.empty() ? std::string(application::code_of(reason)) : std::format("{}: {}", application::code_of(reason), detail));
         } catch (...) {
             create_error.set(application::code_of(reason));

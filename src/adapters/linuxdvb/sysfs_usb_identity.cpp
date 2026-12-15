@@ -21,7 +21,7 @@ constexpr std::size_t identifier_digits = 4;
 std::optional<std::uint16_t> identifier_in(const std::filesystem::path& file)
 {
     std::ifstream stream(file);
-    // One byte beyond the digits and the line end, so that a longer file is told from a whole one.
+    // An extra byte tells an overlong file apart.
     std::array<char, identifier_digits + 2> text{};
     stream.read(text.data(), static_cast<std::streamsize>(text.size()));
     std::string_view read(text.data(), static_cast<std::size_t>(stream.gcount()));
@@ -39,7 +39,8 @@ std::optional<std::uint16_t> identifier_in(const std::filesystem::path& file)
 std::optional<UsbIdentity> SysfsUsbIdentity::read(const FrontendNode& node) const
 {
     const auto device = root_ / std::format("dvb{}.frontend{}", node.adapter, node.frontend) / "device";
-    // A driver links its device to the USB interface, whose parent holds the identifiers; one links the device itself.
+    // The link names the USB interface, whose parent holds them,
+    // or the device itself.
     for (const auto& folder : {device, device / ".."}) {
         const auto vendor = identifier_in(folder / "idVendor");
         const auto product = identifier_in(folder / "idProduct");

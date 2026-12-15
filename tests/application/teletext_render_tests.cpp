@@ -411,7 +411,7 @@ TEST_CASE("A designation of default sets wins over the option bits of the header
 
 TEST_CASE("A designation gives the group of the sets and the header gives the national option", "[teletext][render]")
 {
-    // Option 3 is Italian: C12 0, C13 1, C14 1. The designation carries the same bits in either order, as 3 or as 6.
+    // Italian: option 3, which a designation may carry as 6.
     struct Case {
         std::uint8_t designation;
         char32_t at_hash;
@@ -431,7 +431,8 @@ TEST_CASE("A designation gives the group of the sets and the header gives the na
 
 TEST_CASE("A header option that names no Latin sub-set in the group leaves the designation as it was read", "[teletext][render]")
 {
-    // Option 7 of the header is reserved in group 0; the designation names option 3, Italian.
+    // Header option 7 is reserved in group 0;
+    // the designation names option 3, Italian.
     auto content = build.content(build.plain_header(1, 0, 7));
     content.rows[1] = build.text(Codes{'#'});
     content.designation = (0U << 3) | 3U;

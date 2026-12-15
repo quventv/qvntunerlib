@@ -298,9 +298,9 @@ private:
 
 TeletextPage TeletextPageRenderer::render(const TeletextPageContent& content, TeletextRenderStats& stats) const
 {
-    // The group is the designation's. The option is the header's, whose bits clause 9.3.1.3 places and numbers in table 32 order;
-    // the standard does not say in which order bits 8 to 10 of a designation carry the same three bits. Where the header's option
-    // names no Latin sub-set in the group, the designation stands as it was read.
+    // The group is the designation's, the option the header's.
+    // The standard does not order the designation's three bits.
+    // Without a Latin set for it, the designation stands.
     const SetSelection fallback = content.designation.transform([](std::uint8_t byte) { return SetSelection(byte); })
                                       .value_or(SetSelection(0, content.header.national_option));
     const SetSelection preferred = content.designation.transform([&content](std::uint8_t byte) {

@@ -490,15 +490,16 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
     api.set_times({2000ms, 100ms, 2000ms});
     const auto port = api.start("127.0.0.1", 0).value();
 
-    // The client takes the first bytes and then reads nothing until the case lets it, with the smallest buffer the system gives.
+    // The client reads nothing after the first bytes,
+    // and takes the smallest receive buffer.
     std::promise<void> let_go;
     const auto held = let_go.get_future().share();
     std::atomic<bool> opened{false};
     std::jthread stalled([&] {
         httplib::Client client("127.0.0.1", port);
-        client.set_socket_options([](auto socket) {
+        client.set_socket_options([](auto descriptor) {
             const int smallest = 1;
-            setsockopt(socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&smallest), sizeof smallest);
+            setsockopt(descriptor, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&smallest), sizeof smallest);
         });
         static_cast<void>(client.Get("/api/v1/events", bearer(), [](const httplib::Response&) { return true; }, [&](const char*, std::size_t) {
             opened = true;
@@ -506,7 +507,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
             return true;
         }));
     });
-    // Declared after the thread, so that it lets the client go before the thread is joined, whatever ends the case.
+    // Declared after the thread, so it runs first at exit.
     struct LetGo {
         std::promise<void>& promise;
         bool done = false;
@@ -516,7 +517,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
     REQUIRE(qvn::testing::eventually([&] { return opened.load(); }));
     CHECK(bus.subscriptions() == 1);
 
-    // The writer blocks once the buffers between the two are full, and the write deadline ends the stream.
+    // Full buffers block the writer until its deadline.
     const auto released = qvn::testing::eventually([&] {
         for (std::uint32_t channel = 1; channel <= 500; ++channel) { bus.publish(qvntuner::Event{0, qvntuner::LeaseEvent{qvntuner::LeaseChange::taken, channel, 0}}); }
         return bus.subscriptions() == 0;
@@ -530,6 +531,7 @@ TEST_CASE("A client that stops reading is cut at the write deadline and gives it
     routes->close();
     REQUIRE(ended(next));
 }
+
 TEST_CASE("A refused thread for a subscription leaves the place of the stream free", "[server][events]")
 {
     const auto diagnostics = std::make_shared<application::SilentDiagnostics>();

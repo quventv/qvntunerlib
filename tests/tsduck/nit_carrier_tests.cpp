@@ -498,6 +498,7 @@ TEST_CASE("A stream that cannot open its device tells the receiver what TSDuck s
     CHECK(diagnostic->failure == started.error());
     CHECK_FALSE(diagnostic->cause.empty());
 }
+
 TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false, false, false);
@@ -653,12 +654,13 @@ TEST_CASE("A carrier the tuner refuses is told to the diagnostics with the words
     REQUIRE_FALSE(tuned);
     INFO(tuner.last_failure());
     REQUIRE_FALSE(tuner.last_failure().empty());
-    // A cause the table does not know is an error to read; a known one is routine on an empty carrier.
+    // Unknown cause: error. Known cause: routine, so debug.
     const auto level = tuned.error() == application::TunerError::failed ? application::DiagnosticLevel::error : application::DiagnosticLevel::debug;
     CHECK(diagnostics->count(level, "tsduck.tune_refused") == 1);
     CHECK(diagnostics->last_message("tsduck.tune_refused")
         == "TSDuck refused a carrier: " + std::string(application::code_of(tuned.error())) + ": " + tuner.last_failure() + ".");
 }
+
 TEST_CASE("A tuner needs a diagnostics port", "[tsduck][nit]")
 {
     TestPlatform platform;

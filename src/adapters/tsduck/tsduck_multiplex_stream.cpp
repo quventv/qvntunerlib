@@ -144,6 +144,7 @@ TsduckMultiplexStream::Ending TsduckMultiplexStream::read(const std::stop_token&
             }
             if (watch.lost(now)) {
                 ending.failure = TunerError::no_signal;
+                ending.detail.clear();
                 ending.failed = true;
                 break;
             }

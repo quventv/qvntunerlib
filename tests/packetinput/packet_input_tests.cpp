@@ -235,7 +235,7 @@ public:
             return {};
         }
         delivered_ = true;
-        // A read that brings packets takes a millisecond of the case's time.
+        // A read with packets takes a millisecond.
         clock->advance(1ms);
         if (script_ == "trickle") {
             return std::span(bytes_).first(188);
