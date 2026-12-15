@@ -222,7 +222,7 @@ TEST_CASE("A session that is closed tells each subscription it was stopped, once
     REQUIRE(watching);
     table.streams.state_of(channel)->push(testing::service_stream(testing::teletext_pid));
     // One event waits in the sink, the rest queue.
-    REQUIRE(testing::eventually([&] { return (*watching)->cache().sequence() >= 1; }, 10s));
+    REQUIRE(testing::eventually([&] { return sink->entered() >= 1; }, 10s));
 
     std::jthread closer([&] { subscription->close(); });
     sink->release();
