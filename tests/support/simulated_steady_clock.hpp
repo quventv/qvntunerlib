@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <stop_token>
+#include <thread>
 
 #include "application/steady_clock.hpp"
 
@@ -31,10 +32,12 @@ public:
     }
 
     /// @inheritdoc
-    /// @details Moves the clock on by the step and returns; a request to stop leaves it where it is.
+    /// @details Moves the clock on by the step and yields the processor, so that a case running beside a waiter is not starved;
+    /// a request to stop leaves the clock where it is.
     void pause(time_point, std::chrono::milliseconds step, std::stop_token stop) const override
     {
         if (!stop.stop_requested()) { advance(step); }
+        std::this_thread::yield();
     }
 
 private:

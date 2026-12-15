@@ -742,7 +742,8 @@ TEST_CASE("A packet input outlasts a fade shorter than its patience and delivers
     ReceptionRig rig;
     application::PacketFanOut packets(4 * FadingSession::batch);
     auto reader = packets.subscribe();
-    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 2s), 0, packets, rig.quiet.parts(),
+    // Virtual time outruns the case, so the patience is generous.
+    adapters::PacketInputStream<FadingSession> stream(rig.request("fading", 24h), 0, packets, rig.quiet.parts(),
         {20ms, 1ms, 5ms, 1ms, std::make_shared<qvn::testing::SimulatedSteadyClock>()});
     REQUIRE(stream.start(carrier));
 
