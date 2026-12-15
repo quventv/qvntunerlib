@@ -49,6 +49,7 @@ struct Tuners {
     bool no_stream = false;
     bool no_filter = false;
     bool filter_throws = false;
+    std::atomic<bool> start_throws = false;
     std::optional<qvn::testing::synthetic::Source> tables;
     std::function<void()> gate;
 
@@ -67,6 +68,7 @@ public:
     std::expected<void, TunerError> start(const qvn::domain::Multiplex& multiplex) override
     {
         if (tuners_.gate) { tuners_.gate(); }
+        if (tuners_.start_throws.exchange(false)) { throw std::runtime_error("Fixture tuner cannot start"); }
         if (tuners_.refusal) {
             return std::unexpected(*tuners_.refusal);
         }
@@ -956,6 +958,29 @@ TEST_CASE("A second viewer of a multiplex whose tuner is still starting waits fo
     CHECK(rig.streams.waiting() == 0);
     REQUIRE(first.has_value());
     REQUIRE(joined.has_value());
+    CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
+}
+
+TEST_CASE("A start that throws reaches the viewer that asked and frees the viewer that waited for it", "[application][channels][slow][race]")
+{
+    Rig rig;
+    HeldStart held(rig.tuners);
+    rig.tuners.start_throws = true;
+    std::atomic<bool> thrown = false;
+    held.run([&] {
+        try { static_cast<void>(rig.streams.open(1)); } catch (const std::runtime_error&) { thrown = true; }
+    });
+    REQUIRE(qvn::testing::eventually([&] { return held.entered(); }));
+    auto second = std::async(std::launch::async, [&] { return rig.streams.open(2); });
+    REQUIRE(qvn::testing::eventually([&] { return rig.streams.waiting() == 1; }));
+
+    held.finish();
+
+    REQUIRE(second.wait_for(10s) == std::future_status::ready);
+    const auto joined = second.get();
+    CHECK(thrown.load());
+    REQUIRE(joined.has_value());
+    CHECK(rig.streams.waiting() == 0);
     CHECK(rig.tuners.started() == std::vector<std::uint64_t>{546'000'000});
 }
 

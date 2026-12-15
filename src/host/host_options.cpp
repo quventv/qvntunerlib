@@ -49,6 +49,9 @@ template <std::integral Number>
     return value;
 }
 
+/// @brief Tells whether a text is an IPv4 address in dotted decimal.
+/// @param text The text.
+/// @return `true` for four numbers from 0 to 255 with no leading zero, which a resolver may read as octal; otherwise, `false`.
 [[nodiscard]] bool is_ipv4(std::string_view text)
 {
     int parts = 0;
@@ -57,6 +60,9 @@ template <std::integral Number>
         const std::string_view part = text.substr(0, dot);
         const auto value = whole<std::uint16_t>(part);
         if (part.size() > longest_ipv4_part || !value || *value > std::numeric_limits<std::uint8_t>::max()) {
+            return false;
+        }
+        if (part.size() > 1 && part.front() == '0') {
             return false;
         }
         ++parts;

@@ -19,6 +19,7 @@ namespace {
 using application::LogoError;
 using application::LogoKind;
 
+/// @brief The formats a logo may be stored in; a service holds at most one file of them.
 constexpr std::array<LogoKind, 3> kinds{LogoKind::png, LogoKind::jpeg, LogoKind::webp};
 
 /// @brief Reads the name of a logo file.

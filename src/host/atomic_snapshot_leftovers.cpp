@@ -1,6 +1,7 @@
 #include "host/atomic_snapshot_file.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 
 namespace qvn::host {

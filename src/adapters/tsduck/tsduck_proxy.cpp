@@ -11,6 +11,7 @@
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "adapters/tsduck/tsduck_c.h"
 #include "adapters/tsduck/tsduck_event_wire.hpp"
+#include "adapters/tsduck/tsduck_failure_text.hpp"
 #include "adapters/tsduck/tsduck_limits.hpp"
 #include "adapters/tsduck/tsduck_service_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
@@ -221,7 +222,7 @@ void QVN_TD_CALL on_notice(void* context, int32_t notice) noexcept
         auto level = found->level;
         delivery.write([&] {
             const auto detail = found->detail(api);
-            if (const auto reason = tuner_error_of(detail)) { level = FailureLogLevel().of(*reason); }
+            if (const auto reason = FailureText().reason_of(detail)) { level = FailureLogLevel().of(*reason); }
             return std::string(found->text) + detail;
         }, [&](std::string_view text) {
             logger->log(level, spdlog::string_view_t(text.data(), text.size()));

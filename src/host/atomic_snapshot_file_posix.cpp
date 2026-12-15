@@ -16,7 +16,9 @@ constexpr int name_attempts = 16;
 /// @brief The permissions of a snapshot, readable by its owner alone.
 constexpr mode_t owner_only = 0600;
 
-/// Asks for what was written to survive a loss of power.
+/// @brief Asks for what was written to survive a loss of power.
+/// @param descriptor The open file or folder.
+/// @return `true` when the system confirmed the flush; otherwise, `false`.
 [[nodiscard]] bool flush(int descriptor) noexcept
 {
 #if defined(__APPLE__)

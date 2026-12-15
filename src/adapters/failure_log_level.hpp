@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include <spdlog/common.h>
 
 #include "application/diagnostics.hpp"
@@ -16,14 +18,19 @@ public:
     /// condition of the antenna or the device.
     [[nodiscard]] constexpr spdlog::level::level_enum of(application::TunerError reason) const noexcept
     {
-        if (reason == application::TunerError::cancelled) { return spdlog::level::debug; }
-        if (reason == application::TunerError::busy) { return spdlog::level::info; }
-        return application::is_fault(reason) ? spdlog::level::err : spdlog::level::warn;
+        switch (diagnostic_of(reason)) {
+        case application::DiagnosticLevel::trace: return spdlog::level::trace;
+        case application::DiagnosticLevel::debug: return spdlog::level::debug;
+        case application::DiagnosticLevel::info: return spdlog::level::info;
+        case application::DiagnosticLevel::warning: return spdlog::level::warn;
+        case application::DiagnosticLevel::error: return spdlog::level::err;
+        }
+        std::unreachable();
     }
 
-    /// @brief Gets the level of a failure on the diagnostics port.
+    /// @brief Gets the level of a failure on the diagnostics port; the one choice `of` converts.
     /// @param reason The failure.
-    /// @return The same choice as `of`, as a diagnostic level.
+    /// @return Debug for a cancellation, Info for a busy tuner, Error for a fault of the software, Warning otherwise.
     [[nodiscard]] constexpr application::DiagnosticLevel diagnostic_of(application::TunerError reason) const noexcept
     {
         if (reason == application::TunerError::cancelled) { return application::DiagnosticLevel::debug; }

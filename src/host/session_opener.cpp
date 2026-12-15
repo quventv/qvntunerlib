@@ -74,6 +74,7 @@ private:
 /// @brief Makes the logger the session writes to: the sink of the caller behind the cap of five lines a minute, or nothing.
 /// @param sink The sink of the caller, or none.
 /// @param failures Counts the lines the sink threw on, which are never written anywhere else.
+/// @return The logger; one that writes nothing when there is no sink.
 std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSink>& sink, const std::shared_ptr<application::LogFailureCounter<>>& failures)
 {
     if (!sink) {
@@ -90,6 +91,9 @@ std::shared_ptr<spdlog::logger> logger_of(const std::shared_ptr<qvntuner::LogSin
 
 /// @brief Holds the telemetry a port of lines writes its warnings to, for as long as the port lives.
 struct LinePort {
+    /// @brief Makes the telemetry and the diagnostics over one logger.
+    /// @param log The logger both write to.
+    /// @param failures Counts the lines the logger could not write.
     LinePort(const std::shared_ptr<spdlog::logger>& log, const std::shared_ptr<application::LogFailureCounter<>>& failures)
         : telemetry(log, failures), diagnostics(log, telemetry, failures)
     {
@@ -100,6 +104,11 @@ struct LinePort {
 };
 
 /// @brief Makes the probe of the platform behind a cache, with the quirks of the host laid over it when it holds a table.
+/// @param diagnostics Takes the lines the probe writes.
+/// @param options The options of the session, which name the source and the lock wait.
+/// @param quirks The table of device quirks, or none.
+/// @param clock Measures the life of a cached answer.
+/// @return The probe.
 std::unique_ptr<application::DeviceCapabilityProbe> probe_of(const std::shared_ptr<application::Diagnostics>& diagnostics, const qvntuner::Options& options,
     const std::shared_ptr<const application::DeviceQuirkTable>& quirks, const std::shared_ptr<const application::SteadyClock>& clock)
 {
@@ -172,4 +181,5 @@ std::expected<qvntuner::Session, qvntuner::Error> SessionOpener::open_checked(co
         return access.assemble(std::move(dependencies), options);
     });
 }
+
 } // namespace qvn::host

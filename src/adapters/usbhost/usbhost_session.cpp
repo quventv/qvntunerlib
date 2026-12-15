@@ -138,7 +138,9 @@ std::expected<std::optional<application::TunerDevice>, TunerError> UsbHostSessio
         device.product_id = capabilities->product_id;
         device.identity = usb_identity_of(*capabilities);
         placement_refused_ = capabilities->placement_refused;
-        diagnostics_.debug(site, "The device is named by {}.", capabilities->serial ? "its model and serial number" : device.identity.empty() ? "its name alone" : "its place");
+        const bool by_model_and_serial = capabilities->serial && capabilities->vendor_id && capabilities->product_id;
+        diagnostics_.debug(site, "The device is named by {}.",
+            by_model_and_serial ? "its model and serial number" : capabilities->serial ? "its serial number" : device.identity.empty() ? "its name alone" : "its place");
     }
     return std::optional<application::TunerDevice>(std::move(device));
 }

@@ -1,4 +1,5 @@
 #include "adapters/tsduck/tsduck_c.h"
+#include "adapters/tsduck/tsduck_failure_text.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
@@ -16,7 +17,6 @@
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
-#include <format>
 #include <functional>
 #include <string_view>
 #include <memory>
@@ -192,7 +192,7 @@ public:
     {
         try {
             // The client logs this text with the failure notice.
-            create_error.set(detail.empty() ? std::string(application::code_of(reason)) : std::format("{}: {}", application::code_of(reason), detail));
+            create_error.set(adapters::FailureText().write(reason, detail));
         } catch (...) {
             create_error.set(application::code_of(reason));
         }

@@ -46,6 +46,9 @@ constexpr std::chrono::milliseconds manager_poll{100};
 /// @brief The permissions of a unit file, readable by every user.
 constexpr mode_t unit_mode = 0644;
 
+/// @brief Finds where the unit file of the service lives.
+/// @param scope The scope the service is registered in.
+/// @return The path under the system folder, or under the user's configuration folder; the refusal when the scope cannot be served.
 [[nodiscard]] std::expected<std::filesystem::path, std::string> unit_path(ServiceScope scope)
 {
     if (scope == ServiceScope::system) {
@@ -91,6 +94,10 @@ constexpr mode_t unit_mode = 0644;
     return true;
 }
 
+/// @brief Runs the service manager's command and waits for it, at most `manager_wait`.
+/// @param scope The scope the command acts on; `--user` is added for the user scope.
+/// @param options The command and its arguments, which must not be empty.
+/// @return Nothing when the command exited with zero; otherwise the refusal. A command that outlives the wait is killed.
 [[nodiscard]] std::expected<void, std::string> manager(ServiceScope scope, std::span<const std::string_view> options)
 {
     const auto command = systemctl_path();
@@ -139,7 +146,12 @@ constexpr mode_t unit_mode = 0644;
 /// @brief Publishes readiness and observes manager stop requests through process signals.
 class SystemdLifecycle final : public application::HostLifecycle {
 public:
+    /// @brief Makes the lifecycle of a host the service manager started.
+    /// @param stop Set when a stop is requested; it must outlive the lifecycle.
+    /// @param address The notification socket the manager named: an absolute path, or `@` and an abstract name.
     SystemdLifecycle(const std::atomic_bool& stop, std::string address) : stop_(stop), address_(std::move(address)) {}
+
+    /// @brief Tells the manager the host is stopping, when it had announced itself ready.
     ~SystemdLifecycle() override
     {
         if (ready_) {
@@ -162,6 +174,9 @@ public:
     [[nodiscard]] bool stop_requested() const override { return stop_.load(std::memory_order_relaxed); }
 
 private:
+    /// @brief Sends one state line to the notification socket of the manager.
+    /// @param message The state line, such as `READY=1`.
+    /// @return `true` when the whole datagram was sent; `false` when the address is not usable or the send failed.
     [[nodiscard]] bool notify(std::string_view message) const
     {
         sockaddr_un target{};

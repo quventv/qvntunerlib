@@ -163,6 +163,8 @@ private:
         }
     }
 
+    /// @brief Adds the delivery systems a frontend lists, once the ones this build names are described.
+    /// @param numbers The delivery system numbers of the kernel header; an unknown one is noted once on the passport.
     void add_systems(const std::vector<std::uint32_t>& numbers)
     {
         for (const auto number : numbers) {
@@ -178,6 +180,9 @@ private:
         }
     }
 
+    /// @brief Describes what the frontend receives in one delivery system.
+    /// @param system The delivery system.
+    /// @return The ranges, modulations and features the frontend description gives; only the system when it was not read.
     [[nodiscard]] application::ReceptionSystem describe(DeliverySystem system) const
     {
         application::ReceptionSystem described{.system = system, .frequency_hertz = std::nullopt, .symbol_rate = std::nullopt,
@@ -191,6 +196,9 @@ private:
         return described;
     }
 
+    /// @brief Reads the frequency range of the frontend in hertz.
+    /// @param traits The traits of the delivery system, which name the unit the kernel reports.
+    /// @return The range, or nothing when the frontend reports none.
     [[nodiscard]] std::optional<application::ValueRange> frequencies_of(const application::DeliveryTraits& traits) const
     {
         if (info_->frequency_min == 0 && info_->frequency_max == 0) { return std::nullopt; }
@@ -198,12 +206,18 @@ private:
         return application::ValueRange{info_->frequency_min * unit, info_->frequency_max * unit};
     }
 
+    /// @brief Reads the symbol rate range of the frontend.
+    /// @param traits The traits of the delivery system.
+    /// @return The range, or nothing when the system has no symbol rate or the frontend reports none.
     [[nodiscard]] std::optional<application::ValueRange> symbol_rates_of(const application::DeliveryTraits& traits) const
     {
         if (!traits.symbol_rate || (info_->symbol_rate_min == 0 && info_->symbol_rate_max == 0)) { return std::nullopt; }
         return application::ValueRange{info_->symbol_rate_min, info_->symbol_rate_max};
     }
 
+    /// @brief Lists the modulations the capabilities of the frontend allow in a delivery system.
+    /// @param traits The traits of the delivery system.
+    /// @return The modulations, vestigial ones only for a system that uses them.
     [[nodiscard]] std::vector<application::Modulation> modulations_of(const application::DeliveryTraits& traits) const
     {
         std::vector<application::Modulation> modulations;
@@ -217,6 +231,9 @@ private:
         return modulations;
     }
 
+    /// @brief Reads the optional features the capabilities of the frontend give a delivery system.
+    /// @param traits The traits of the delivery system.
+    /// @return The features.
     [[nodiscard]] application::SystemFeatures features_of(const application::DeliveryTraits& traits) const
     {
         application::SystemFeatures features{};
@@ -231,6 +248,7 @@ private:
     std::optional<FrontendInfo> info_;
     Diagnostics& diagnostics_;
 };
+
 } // namespace
 
 std::expected<application::DevicePassport, application::TunerError> LinuxFrontendProbe::probe(

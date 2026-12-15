@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <optional>
 #include <tuple>
 #include <type_traits>
@@ -486,13 +487,21 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     receptions_[tuner] = reception;
     // The tuner may be slow, so the lock is released.
     lock.unlock();
-    const auto started = reception->stream->start(multiplex);
+    std::expected<void, TunerError> started;
+    std::exception_ptr thrown;
+    try {
+        started = reception->stream->start(multiplex);
+    } catch (...) {
+        thrown = std::current_exception();
+    }
     lock.lock();
     reception->phase = Reception::Phase::running;
     if (receptions_[tuner].lock() == reception) { receptions_[tuner].reset(); }
     const bool wanted = !reception->abandoned;
-    if (started && wanted) { receptions_[tuner] = reception; }
+    if (!thrown && started && wanted) { receptions_[tuner] = reception; }
     changed_.notify_all();
+    // A thrown start still frees the waiting viewers.
+    if (thrown) { std::rethrow_exception(thrown); }
     if (!started) {
         notices.reception_failed(tuner, started.error());
         return std::unexpected(refusal_of(started.error()));

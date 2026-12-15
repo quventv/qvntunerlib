@@ -4,7 +4,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/tsduck/tsduck_failure.hpp"
+#include "adapters/tsduck/tsduck_failure_text.hpp"
 
+using qvn::adapters::FailureText;
 using qvn::adapters::tuner_error_from_report;
 using qvn::application::TunerError;
 
@@ -59,4 +61,35 @@ TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand
         INFO(each.text);
         CHECK(tuner_error_from_report(each.text) == each.error);
     }
+}
+
+TEST_CASE("The text of a stream failure names its failure with or without what the receiver said", "[tsduck][failure]")
+{
+    constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed, TunerError::plp_required,
+        TunerError::plp_unsupported, TunerError::cancelled};
+    const FailureText text;
+
+    for (const auto reason : all) {
+        INFO(qvn::application::code_of(reason));
+        CHECK(text.reason_of(text.write(reason, {})) == reason);
+        CHECK(text.reason_of(text.write(reason, "receive timeout on /dev/dvb/adapter0/frontend0")) == reason);
+        // What the receiver said never changes which failure the text names.
+        CHECK(text.reason_of(text.write(reason, "tuner.busy: device busy")) == reason);
+        CHECK(text.reason_of(text.write(reason, ": ")) == reason);
+    }
+    CHECK(text.write(TunerError::no_signal, {}) == "tuner.no_signal");
+    CHECK(text.write(TunerError::busy, "in use") == "tuner.busy: in use");
+}
+
+TEST_CASE("A text that does not begin with a code of a failure names none", "[tsduck][failure]")
+{
+    const FailureText text;
+
+    CHECK_FALSE(text.reason_of("").has_value());
+    CHECK_FALSE(text.reason_of(": tuner.busy").has_value());
+    CHECK_FALSE(text.reason_of("tuner.invalid_request").has_value());
+    CHECK_FALSE(text.reason_of("tuner.busy ").has_value());
+    CHECK_FALSE(text.reason_of(" tuner.busy: in use").has_value());
+    CHECK_FALSE(text.reason_of("The tuner.busy: in use").has_value());
+    CHECK_FALSE(text.reason_of("tuner.busyness: in use").has_value());
 }
