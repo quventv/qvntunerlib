@@ -201,6 +201,7 @@ constexpr std::array switches{
     Switch{"--discovery", &HostOptions::discovery, true}, Switch{"--no-discovery", &HostOptions::discovery, false},
     Switch{"--verbose", &HostOptions::verbose, true}, Switch{"--no-verbose", &HostOptions::verbose, false},
     Switch{"--satip", &HostOptions::satip, true}, Switch{"--no-satip", &HostOptions::satip, false},
+    Switch{"--rescan", &HostOptions::rescan, true}, Switch{"--no-rescan", &HostOptions::rescan, false},
 };
 
 [[nodiscard]] bool known_option(std::string_view value)
@@ -398,7 +399,7 @@ namespace {
 {
     std::string option = "--" + std::string(key);
     std::vector<std::string_view> tokens;
-    if (key == "discovery" || key == "verbose" || key == "satip") {
+    if (key == "discovery" || key == "verbose" || key == "satip" || key == "rescan") {
         if (value == "false") {
             option = "--no-" + std::string(key);
         } else if (value != "true") {

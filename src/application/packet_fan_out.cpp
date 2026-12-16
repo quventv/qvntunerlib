@@ -39,6 +39,12 @@ void PacketFanOut::Reader::interrupt()
     arrived_.notify_all();
 }
 
+bool PacketFanOut::Reader::cut_off()
+{
+    const std::scoped_lock lock(mutex_);
+    return cut_off_;
+}
+
 PacketFanOut::PacketFanOut(std::size_t reader_capacity) : reader_capacity_(reader_capacity) {}
 
 std::shared_ptr<PacketFanOut::Reader> PacketFanOut::subscribe()

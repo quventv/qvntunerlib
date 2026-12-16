@@ -421,7 +421,7 @@ TEST_CASE("A viewer that falls behind is written once, as a warning naming its c
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     rig.streams.log_to(diagnostics);
     const auto site = std::string_view("streams.reader");
-    const auto viewer = rig.streams.open(2);
+    auto viewer = rig.streams.open(2);
     REQUIRE(viewer.has_value());
 
     rig.publish({2, 2, 2, 2});
@@ -431,7 +431,71 @@ TEST_CASE("A viewer that falls behind is written once, as a warning naming its c
     CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::too_slow);
     CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::too_slow);
     CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 1);
-    CHECK(diagnostics->last_message(site) == "A viewer of channel 2 read too slowly and was cut off.");
+    CHECK(diagnostics->last_message(site) == "A reader of channel 2 read too slowly and was cut off.");
+
+    viewer->reset();
+    CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 1);
+}
+
+TEST_CASE("A viewer cut off while it was blocked in a write is written when its stream closes, with no other read", "[application][channels][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    auto viewer = rig.streams.open(2);
+    REQUIRE(viewer.has_value());
+
+    rig.publish({2, 2, 2, 2});
+    rig.publish({2});
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.reader") == 0);
+
+    viewer->reset();
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.reader") == 1);
+    CHECK(diagnostics->last_message("streams.reader") == "A reader of channel 2 read too slowly and was cut off.");
+}
+
+TEST_CASE("A recording cut off and closed with no other read still says part of it is missing", "[application][recordings][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease);
+    auto recording = rig.streams.open(1, lease->id);
+    REQUIRE(recording.has_value());
+
+    rig.publish({1, 1, 1, 1});
+    rig.publish({1});
+
+    recording->reset();
+    CHECK(diagnostics->last_message("streams.reader") == "The recording of channel 1 read too slowly and was cut off, so part of it is missing.");
+}
+
+TEST_CASE("A stream closed with bytes unread but within its backlog writes nothing", "[application][channels][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    auto viewer = rig.streams.open(2);
+    REQUIRE(viewer.has_value());
+
+    rig.publish({2, 2, 2, 2});
+
+    viewer->reset();
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.reader") == 0);
+}
+
+TEST_CASE("A port that is taken away gets no more lines", "[application][recordings][log]")
+{
+    Rig rig;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    CHECK(refusal_of(rig.streams.take(9999)) == ChannelOpenError::unknown_channel);
+    REQUIRE(diagnostics->count(DiagnosticLevel::warning, "recordings.lease") == 1);
+
+    rig.streams.log_to(nullptr);
+    CHECK(refusal_of(rig.streams.take(9999)) == ChannelOpenError::unknown_channel);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "recordings.lease") == 1);
 }
 
 TEST_CASE("A recording that falls behind is a warning that says part of it is missing", "[application][recordings][log]")

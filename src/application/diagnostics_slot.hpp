@@ -16,6 +16,9 @@ public:
     /// @param diagnostics The port; it outlives the slot.
     void use(Diagnostics& diagnostics) noexcept { port_ = &diagnostics; }
 
+    /// @brief Drops the lines written from now on.
+    void silence() noexcept { port_ = &quiet_; }
+
     /// @brief Gets the port in use.
     /// @return The port given, or one that drops every line.
     [[nodiscard]] Diagnostics& port() const noexcept { return *port_; }

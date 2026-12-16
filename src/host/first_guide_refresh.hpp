@@ -1,8 +1,12 @@
 #pragma once
 
+#include <cstddef>
+#include <utility>
+
 #include "application/diagnostics.hpp"
 #include "application/guide_refresh.hpp"
 #include "application/scan_control.hpp"
+#include "host/initial_scan.hpp"
 
 namespace qvn::host {
 
@@ -14,7 +18,27 @@ enum class FirstRefresh {
     wanted,
 };
 
-/// @brief Starts one guide refresh after the first scan of a host that restored an empty guide.
+/// @brief Chooses whether a host asks for a first guide refresh.
+class FirstRefreshChoice final {
+public:
+    /// @brief Makes the choice.
+    /// @param initial How the host meets its first scan.
+    /// @param events The events the guide holds at the start.
+    /// @return `FirstRefresh::wanted` for an empty guide that no scan before serving has read.
+    [[nodiscard]] constexpr FirstRefresh of(InitialScan initial, std::size_t events) const noexcept
+    {
+        if (events != 0) { return FirstRefresh::unwanted; }
+        switch (initial) {
+        case InitialScan::in_background:
+        case InitialScan::serve_restored: return FirstRefresh::wanted;
+        case InitialScan::none:
+        case InitialScan::before_serving: return FirstRefresh::unwanted;
+        }
+        std::unreachable();
+    }
+};
+
+/// @brief Starts one guide refresh for a host that serves an empty guide, once no scan is running.
 /// @details Asks again at the next poll, up to `most_attempts` times, when the worker could not be created; any other refusal ends the wait.
 class FirstGuideRefresh final {
 public:

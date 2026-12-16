@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "application/diagnostics.hpp"
+#include "application/diagnostics_slot.hpp"
 #include "application/guide_source.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup_source.hpp"
-#include "application/silent_diagnostics.hpp"
+
 
 namespace qvn::application {
 
@@ -43,8 +43,7 @@ private:
 
     [[nodiscard]] std::string build(const std::vector<NumberedService>& lineup) const;
 
-    SilentDiagnostics quiet_;
-    Diagnostics& diagnostics_;
+    DiagnosticsSlot slot_;
     const LineupSource& lineup_;
     const GuideEventSource& events_;
     mutable std::mutex mutex_;

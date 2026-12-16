@@ -55,6 +55,8 @@ struct HostOptions {
     std::string name = "Quven tuner";
     /// @brief Whether detail is logged.
     bool verbose = false;
+    /// @brief Whether a host that restored a line-up scans again at startup.
+    bool rescan = false;
     /// @brief The band plan to scan, by its name in the plan table; empty for the European one.
     std::string plan;
     /// @brief A file whose plan table takes the place of the compiled one; empty for none.
@@ -76,7 +78,7 @@ public:
     static constexpr std::string_view usage =
         "usage: qvntuner [--child <parent-pid>] [--data <folder>] [--carrier <spec>... | --emulate <file.ts> | --plan <name>] [--plan-file <file>] [--device-quirks <file>] [--backend <name>] [--device <name>] [--listen <ipv4>] [--port <1-65535>]\n"
         "                [--api-port <1-65535>] [--guide-seconds <0-600>] [--lock-wait-ms <1-60000>] [--device-id <8 hex digits>] [--name <text>]\n"
-        "                [--satip | --no-satip] [--satip-port <1-65535>] [--satip-description-port <1-65535>] [--discovery | --no-discovery] [--verbose | --no-verbose] [--config <file>]\n"
+        "                [--satip | --no-satip] [--satip-port <1-65535>] [--satip-description-port <1-65535>] [--discovery | --no-discovery] [--verbose | --no-verbose] [--rescan | --no-rescan] [--config <file>]\n"
         "       qvntuner --service --config <file>\n"
         "       qvntuner --install-service --config <absolute file> [--data <absolute folder>] [--user]\n"
         "       qvntuner --remove-service [--user]\n"

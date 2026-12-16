@@ -350,6 +350,18 @@ TEST_CASE("SAT>IP is opt-in, has a distinct port, and cannot be enabled in child
     CHECK_FALSE(disabled->satip);
 }
 
+TEST_CASE("A rescan at startup is asked by switch or by configuration and is off otherwise", "[host][options]")
+{
+    const std::vector<std::string_view> none;
+    REQUIRE(read({}).has_value());
+    CHECK_FALSE(read({})->rescan);
+    CHECK(read({"--rescan"})->rescan);
+    CHECK_FALSE(read({"--rescan", "--no-rescan"})->rescan);
+    const auto configured = HostOptionsReader().read(none, "rescan=true\n");
+    REQUIRE(configured.has_value());
+    CHECK(configured->rescan);
+}
+
 TEST_CASE("A host scans the European plan unless a plan is named", "[host][options][plan]")
 {
     const auto unnamed = read({});

@@ -13,7 +13,7 @@ if(WIN32 AND TARGET qvn_libhdhomerun)
 endif()
 qvn_add_tests(qvn_host_services_tests
     SERIAL
-    SOURCES guide_keeper_tests.cpp first_guide_refresh_tests.cpp
+    SOURCES guide_keeper_tests.cpp first_guide_refresh_tests.cpp device_watch_tests.cpp
     LIBS qvn::host_services qvn::host_persistence)
 target_include_directories(qvn_host_services_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 qvn_stage_tsduck_runtime(qvn_host_services_tests)

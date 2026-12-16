@@ -228,6 +228,8 @@ public:
             auto& viewers = reception_->viewers;
             if (const auto at = std::ranges::find(viewers, *channel_); at != viewers.end()) { viewers.erase(at); }
         }
+        // A client blocked in a write never reads again.
+        if (reader_->cut_off()) { report_cut_off(); }
         reader_.reset();
         if (auto* viewer = std::get_if<Lease<ViewerClaim>>(&claim_)) {
             if (owner_.sharing_.last(*viewer)) { owner_.stop_reception(viewer->tuner()); }
@@ -298,7 +300,7 @@ private:
         if (const auto* recording = std::get_if<std::shared_ptr<Recording>>(&claim_)) {
             owner_.log_.recording_cut_off((*recording)->info.channel);
         } else if (channel_) {
-            owner_.log_.viewer_cut_off(*channel_);
+            owner_.log_.reader_cut_off(*channel_);
         } else {
             owner_.log_.carrier_reader_cut_off(std::get<Lease<ViewerClaim>>(claim_).tuner());
         }

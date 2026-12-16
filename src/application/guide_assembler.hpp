@@ -6,8 +6,7 @@
 #include <span>
 #include <string>
 
-#include "application/diagnostics.hpp"
-#include "application/silent_diagnostics.hpp"
+#include "application/diagnostics_slot.hpp"
 #include "domain/event_details.hpp"
 #include "domain/service_id.hpp"
 #include "domain/service_identity.hpp"
@@ -73,11 +72,11 @@ struct GuideChannel {
 class GuideAssembler final {
 public:
     /// @brief Makes an assembler that writes no log line.
-    GuideAssembler() : diagnostics_(quiet_) {}
+    GuideAssembler() = default;
 
     /// @brief Makes an assembler that writes what it did with each guide.
     /// @param diagnostics The port; it outlives the assembler.
-    explicit GuideAssembler(Diagnostics& diagnostics) : diagnostics_(diagnostics) {}
+    explicit GuideAssembler(Diagnostics& diagnostics) { slot_.use(diagnostics); }
 
     GuideAssembler(const GuideAssembler&) = delete;
     GuideAssembler& operator=(const GuideAssembler&) = delete;
@@ -108,8 +107,7 @@ private:
     /// @param written The programmes of the document with their channels.
     void warn_of_untitled(std::span<const std::pair<const GuideChannel*, const GuideEvent*>> written) const;
 
-    SilentDiagnostics quiet_;
-    Diagnostics& diagnostics_;
+    DiagnosticsSlot slot_;
 };
 
 } // namespace qvn::application

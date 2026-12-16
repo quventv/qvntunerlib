@@ -416,6 +416,18 @@ TEST_CASE("An event without a title is written under the name of its channel, wi
     CHECK(std::ranges::any_of(lines, [](const auto& line) { return line.message == "3 programmes of 2 channels were broadcast without a title and carry the name of their channel."; }));
 }
 
+TEST_CASE("An event without a title on a channel without a name carries the number of the channel", "[application][guide]")
+{
+    const std::vector events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, ""), event(1552, 2, at(2026, 12, 7, 7, 0), 10min, "\t\r\n")};
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 7, ""}, GuideChannel{8572, 203, ServiceId(1552), 8, "  "}};
+
+    const auto guide = GuideAssembler().assemble(events, channels).value();
+
+    CHECK_THAT(guide, ContainsSubstring("<title>7</title>"));
+    CHECK_THAT(guide, ContainsSubstring("<title>8</title>"));
+    CHECK(count(guide, "<title></title>") == 0);
+}
+
 TEST_CASE("An event without a title in a guide without channel names carries its channel identifier", "[application][guide]")
 {
     const std::vector events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "")};

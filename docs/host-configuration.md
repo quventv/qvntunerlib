@@ -16,6 +16,7 @@ qvntuner --config qvntuner.conf
 | `--carrier <spec>` | Scan these [carriers](#carriers) only, repeatable | |
 | `--emulate <file.ts>` | Read a recording instead of a tuner | |
 | `--data <folder>` | Keep the line-up, guide, logos and logs | |
+| `--rescan` | Scan at startup even with a stored line-up, for example after changing the plan or the carriers | off |
 | `--listen <ipv4>` | HTTP address | `127.0.0.1` |
 | `--port`, `--api-port` | HDHomeRun port, API port | 5004, 5005 |
 | `--discovery` | Answer HDHomeRun discovery on every interface | off |
@@ -28,7 +29,7 @@ qvntuner --config qvntuner.conf
 | `--verbose` | Trace and debug logs | off |
 | `--version`, `--build-info`, `--check-runtime` | Print and exit | |
 
-`--no-discovery`, `--no-satip` and `--no-verbose` turn a setting off again.
+`--no-discovery`, `--no-satip`, `--no-verbose` and `--no-rescan` turn a setting off again.
 
 ## Configuration file
 
@@ -76,7 +77,7 @@ Each line of a quirk file describes one device as `<vendor>:<product> without <s
 | Service | Serves it, scans only when asked | Serves, then scans |
 | `--child` | Serves it, never scans on its own | Serves an empty line-up |
 
-A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh. `POST /scan` renews a stored line-up.
+A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh. A stored line-up is renewed by `POST /scan`, which needs the token, or by starting with `--rescan`.
 
 ## macOS
 
@@ -133,7 +134,7 @@ A file that cannot be read is kept aside with the suffix `.rejected`.
 
 ## Logs and telemetry
 
-Logs go to standard error. A repeated line is written at most five times a minute. With `QVNTUNER_SENTRY_DSN` set, warnings and errors are sent to Sentry as fixed messages with their source location, without paths, names or tokens. No crash dumps are uploaded.
+Logs go to standard error. A repeated line is written at most five times a minute. The list of tuners is read every 30 seconds, so one that is unplugged or plugged in is logged. With `QVNTUNER_SENTRY_DSN` set, info lines, warnings and errors are sent to Sentry as fixed messages with their source location, without paths, names or tokens. No crash dumps are uploaded.
 
 ## Troubleshooting
 

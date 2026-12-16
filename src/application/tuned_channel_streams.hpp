@@ -78,7 +78,7 @@ public:
     {
         const std::scoped_lock lock(mutex_);
         diagnostics_ = std::move(diagnostics);
-        if (diagnostics_) { log_.use(*diagnostics_); }
+        if (diagnostics_) { log_.use(*diagnostics_); } else { log_.silence(); }
     }
 
     /// @inheritdoc

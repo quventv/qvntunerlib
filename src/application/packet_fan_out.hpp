@@ -66,6 +66,10 @@ public:
         /// checks its own state before it reads, as `TunedChannelStreams` does.
         void interrupt();
 
+        /// @brief Determines whether the reader fell behind by more than its buffer and was cut off.
+        /// @return `true` once the reader was cut off; otherwise, `false`.
+        [[nodiscard]] bool cut_off();
+
     private:
         friend class PacketFanOut;
 

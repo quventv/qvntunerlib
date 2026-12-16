@@ -5,10 +5,13 @@
 
 namespace qvn::application {
 
-LineupGuide::LineupGuide(const LineupSource& lineup, const GuideEventSource& events) : diagnostics_(quiet_), lineup_(lineup), events_(events) {}
+LineupGuide::LineupGuide(const LineupSource& lineup, const GuideEventSource& events) : lineup_(lineup), events_(events) {}
 
 LineupGuide::LineupGuide(const LineupSource& lineup, const GuideEventSource& events, Diagnostics& diagnostics)
-    : diagnostics_(diagnostics), lineup_(lineup), events_(events) {}
+    : lineup_(lineup), events_(events)
+{
+    slot_.use(diagnostics);
+}
 
 namespace {
 
@@ -47,15 +50,15 @@ std::string LineupGuide::build(const std::vector<NumberedService>& lineup) const
             listed.number, listed.service.name});
     }
     auto events = events_.events();
-    const GuideAssembler assembler(diagnostics_);
+    const GuideAssembler assembler(slot_.port());
     const auto invalid = [](const GuideEvent& event) { return !event.has_xmltv_time(); };
     if (const auto dropped = std::erase_if(events, invalid); dropped != 0) {
-        diagnostics_.warning("guide.xmltv", "{} events of the guide have a time XMLTV cannot hold and were left out.", dropped);
+        slot_.port().warning("guide.xmltv", "{} events of the guide have a time XMLTV cannot hold and were left out.", dropped);
         events_.report_invalid();
     }
     auto document = assembler.assemble(events, channels);
     if (document) { return std::move(*document); }
-    diagnostics_.error("guide.xmltv", "The XMLTV guide could not be written, so it is served without programmes.");
+    slot_.port().error("guide.xmltv", "The XMLTV guide could not be written, so it is served without programmes.");
     return assembler.channels_only(channels);
 }
 

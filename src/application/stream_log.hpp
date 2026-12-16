@@ -10,12 +10,15 @@
 
 namespace qvn::application {
 
-/// @brief Words what happens to receptions and recording leases, each at its level; a lease identifier is never written.
+/// @brief Words what happens to receptions, their readers and recording leases, each at its level; a lease identifier is never written.
 class StreamLog final {
 public:
     /// @brief Sends the lines written from now on to a port.
     /// @param diagnostics The port; it outlives the log.
     void use(Diagnostics& diagnostics) noexcept { slot_.use(diagnostics); }
+
+    /// @brief Drops the lines written from now on.
+    void silence() noexcept { slot_.silence(); }
 
     /// @brief Writes that a reception started for a viewer who still waits for it.
     /// @param tuner The tuner.
@@ -75,9 +78,9 @@ public:
         slot_.port().warning(lease, "The recording lease of channel {} on tuner {} expired with nobody reading it.", info.channel, info.tuner);
     }
 
-    /// @brief Writes that a viewer was cut off for reading too slowly.
-    /// @param channel The channel it watched.
-    void viewer_cut_off(std::uint32_t channel) const noexcept { slot_.port().warning(reader, "A viewer of channel {} read too slowly and was cut off.", channel); }
+    /// @brief Writes that a reader of a channel, a viewer or a teletext session, was cut off for reading too slowly.
+    /// @param channel The channel it read.
+    void reader_cut_off(std::uint32_t channel) const noexcept { slot_.port().warning(reader, "A reader of channel {} read too slowly and was cut off.", channel); }
 
     /// @brief Writes that a recording was cut off for reading too slowly.
     /// @param channel The channel it records.

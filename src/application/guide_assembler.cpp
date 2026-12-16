@@ -49,12 +49,25 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
     return kept;
 }
 
+/// @brief Determines whether a text shows nothing.
+/// @param text The text.
+/// @return True when the text is empty or holds only spaces, tabs and line breaks.
+bool blank(std::string_view text) noexcept
+{
+    return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+}
+
 /// @brief Determines whether an event was broadcast without a title.
 /// @param event The event.
-/// @return True when the title is empty or holds only spaces.
-bool untitled(const GuideEvent& event) noexcept
+/// @return True when the title shows nothing.
+bool untitled(const GuideEvent& event) noexcept { return blank(event.title); }
+
+/// @brief Gets what stands for the title of an event of a channel.
+/// @param channel The channel.
+/// @return The name of the channel, or its number when the name shows nothing.
+std::string stand_in_of(const GuideChannel& channel)
 {
-    return event.title.find_first_not_of(' ') == std::string::npos;
+    return blank(channel.name) ? std::to_string(channel.number) : channel.name;
 }
 
 /// @brief Writes one programme element.
@@ -140,7 +153,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
             < std::tuple(right->original_network, right->transport_stream, right->service.value(), right->starts);
     });
 
-    GuideDescriptions descriptions(ordered, diagnostics_);
+    GuideDescriptions descriptions(ordered, slot_.port());
     std::string document(opening);
     std::string previous;
     for (const GuideEvent* event : ordered) {
@@ -167,7 +180,7 @@ void GuideAssembler::warn_of_untitled(std::span<const std::pair<const GuideChann
         channels.insert(channel->number);
     }
     if (programmes == 0) { return; }
-    diagnostics_.warning("guide.xmltv", "{} programmes of {} channels were broadcast without a title and carry the name of their channel.", programmes, channels.size());
+    slot_.port().warning("guide.xmltv", "{} programmes of {} channels were broadcast without a title and carry the name of their channel.", programmes, channels.size());
 }
 
 std::string GuideAssembler::channels_only(std::span<const GuideChannel> channels) const
@@ -181,14 +194,14 @@ std::string GuideAssembler::channels_only(std::span<const GuideChannel> channels
 std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::span<const GuideEvent> events, std::span<const GuideChannel> channels) const
 {
     if (const auto checked = validate(events); !checked) {
-        diagnostics_.warning("guide.xmltv", "The XMLTV guide was refused: an event has a time the format cannot hold.");
+        slot_.port().warning("guide.xmltv", "The XMLTV guide was refused: an event has a time the format cannot hold.");
         return std::unexpected(checked.error());
     }
     std::string document(opening);
     const auto listed = write_channels(channels, document);
 
     const std::vector<const GuideEvent*> current = announced(events);
-    GuideDescriptions descriptions(current, diagnostics_);
+    GuideDescriptions descriptions(current, slot_.port());
     std::vector<std::pair<const GuideChannel*, const GuideEvent*>> ordered;
     for (const GuideEvent* event : current) {
         const auto channel = listed.find(ServiceKey(event->original_network, event->transport_stream, event->service.value()));
@@ -200,15 +213,15 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         return std::tuple(left.first->number, left.second->starts) < std::tuple(right.first->number, right.second->starts);
     });
     for (const auto& [channel, event] : ordered) {
-        document += programme(*event, std::to_string(channel->number), channel->name, descriptions);
+        document += programme(*event, std::to_string(channel->number), stand_in_of(*channel), descriptions);
     }
     document += "</tv>\n";
     warn_of_untitled(ordered);
     const auto& done = descriptions.tally();
-    diagnostics_.info("guide.xmltv", "The XMLTV guide was written: {} programmes on {} channels, {} split descriptions rejoined ({} with a space), {} programmes without a description.",
+    slot_.port().info("guide.xmltv", "The XMLTV guide was written: {} programmes on {} channels, {} split descriptions rejoined ({} with a space), {} programmes without a description.",
         ordered.size(), listed.size(), done.rejoined, done.spaced, done.without);
     if (const auto unlisted = current.size() - ordered.size(); unlisted != 0) {
-        diagnostics_.debug("guide.xmltv", "{} events belong to services the line-up does not hold and were left out.", unlisted);
+        slot_.port().debug("guide.xmltv", "{} events belong to services the line-up does not hold and were left out.", unlisted);
     }
     return document;
 }

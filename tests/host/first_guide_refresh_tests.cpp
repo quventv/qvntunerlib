@@ -67,6 +67,20 @@ TEST_CASE("An empty guide gets one refresh once the first scan has ended, and no
 
     CHECK(fixture.refresh.starts == 1);
     CHECK(fixture.diagnostics.count(application::DiagnosticLevel::info, "guide.first_refresh") == 1);
+    CHECK(fixture.diagnostics.last_message("guide.first_refresh") == "A guide refresh was started: the guide held no event.");
+}
+
+TEST_CASE("Only a host that serves before it has read a guide, and holds no event, wants a first refresh", "[host][guide][first-refresh]")
+{
+    using host::InitialScan;
+    const host::FirstRefreshChoice choice;
+    CHECK(choice.of(InitialScan::serve_restored, 0) == FirstRefresh::wanted);
+    CHECK(choice.of(InitialScan::in_background, 0) == FirstRefresh::wanted);
+    CHECK(choice.of(InitialScan::before_serving, 0) == FirstRefresh::unwanted);
+    CHECK(choice.of(InitialScan::none, 0) == FirstRefresh::unwanted);
+    for (const auto initial : {InitialScan::serve_restored, InitialScan::in_background, InitialScan::before_serving, InitialScan::none}) {
+        CHECK(choice.of(initial, 1) == FirstRefresh::unwanted);
+    }
 }
 
 TEST_CASE("A guide that holds events gets no refresh of its own", "[host][guide][first-refresh]")

@@ -27,7 +27,7 @@ void FirstGuideRefresh::poll()
     const auto started = refresh_.start();
     if (started) {
         waiting_ = false;
-        diagnostics_.info("guide.first_refresh", "A guide refresh was started: the guide held no event when the first scan ended.");
+        diagnostics_.info("guide.first_refresh", "A guide refresh was started: the guide held no event.");
         return;
     }
     waiting_ = may_pass(started.error()) && ++refused_ < most_attempts;

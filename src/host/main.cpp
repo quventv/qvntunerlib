@@ -27,6 +27,7 @@
 #include "delivery/native_api_frontend.hpp"
 #include "host/built_in_backends.hpp"
 #include "host/device_choice.hpp"
+#include "host/device_watch.hpp"
 #include "host/first_guide_refresh.hpp"
 #include "host/guide_keeper.hpp"
 #include "host/host_lifecycles.hpp"
@@ -248,9 +249,11 @@ void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles
         }
     }
     host::FirstGuideRefresh first_refresh(roles.scan_status, roles.guide_refresh, *roles.diagnostics,
-        (initial == host::InitialScan::in_background || initial == host::InitialScan::serve_restored) && roles.events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
+        host::FirstRefreshChoice().of(initial, roles.events.size()));
+    host::DeviceWatch devices(roles.device_views, roles.clock);
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
+        devices.poll();
         std::this_thread::sleep_for(stop_step);
     }
     SPDLOG_LOGGER_INFO(&log, "Stopping.");
@@ -271,7 +274,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     const auto held = qvntuner::SessionAccess().hold(session);
     if (!held) { return exit_failed; }
     const auto& roles = *held->roles;
-    const auto initial = host::InitialScanChoice().of(mode, roles.lineup.origin());
+    const auto initial = host::InitialScanChoice().of(mode, roles.lineup.origin(), options.rescan ? host::Rescan::asked : host::Rescan::unasked);
     if (initial == host::InitialScan::before_serving) { scan_first(session, lifecycle, *logging.log); }
     if (lifecycle.stop_requested()) { return 0; }
     const std::size_t channels = session.channels().size();

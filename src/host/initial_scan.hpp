@@ -16,6 +16,14 @@ enum class HostMode {
     child,
 };
 
+/// @brief Says whether the host was asked to scan at startup whatever it restored.
+enum class Rescan {
+    /// @brief A stored line-up is served as it is.
+    unasked,
+    /// @brief A stored line-up is served and replaced by a scan.
+    asked,
+};
+
 /// @brief Names how the host meets its first scan.
 enum class InitialScan {
     /// @brief The host starts no scan by itself; one comes when a client asks for it.
@@ -29,21 +37,24 @@ enum class InitialScan {
 };
 
 /// @brief Chooses how the host meets its first scan, from the way it was started and what it restored.
-/// @details A child never scans unasked. A service or a console host that restored a line-up serves it and does not scan:
-/// a scan holds the tuner for minutes, and no viewer could watch meanwhile. With nothing restored, a console host scans
-/// before it serves and a service scans in the background.
+/// @details A child never scans unasked. A service or a console host that restored a line-up serves it and scans only when
+/// asked to rescan: a scan holds the tuner for minutes, and no viewer could watch meanwhile. With nothing restored, a
+/// console host scans before it serves and a service scans in the background.
 class InitialScanChoice final {
 public:
     /// @brief Makes the choice.
     /// @param mode How the host was started.
     /// @param origin How the line-up the host holds came to be: `restored` or `empty` at the start.
+    /// @param rescan Whether a scan was asked for whatever the host restored.
     /// @return The way to meet the first scan.
-    [[nodiscard]] constexpr InitialScan of(HostMode mode, application::LineupOrigin origin) const noexcept
+    [[nodiscard]] constexpr InitialScan of(HostMode mode, application::LineupOrigin origin, Rescan rescan) const noexcept
     {
+        const bool empty = origin == application::LineupOrigin::empty;
+        const auto with_a_server_up = empty || rescan == Rescan::asked ? InitialScan::in_background : InitialScan::serve_restored;
         switch (mode) {
         case HostMode::child: return InitialScan::none;
-        case HostMode::service: return origin == application::LineupOrigin::empty ? InitialScan::in_background : InitialScan::serve_restored;
-        case HostMode::console: return origin == application::LineupOrigin::empty ? InitialScan::before_serving : InitialScan::serve_restored;
+        case HostMode::service: return with_a_server_up;
+        case HostMode::console: return empty ? InitialScan::before_serving : with_a_server_up;
         }
         std::unreachable();
     }
