@@ -5,7 +5,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ## [Unreleased]
 
 ### Fixed
-- The XMLTV description keeps the short text of an event beside the extended one. A sentence split across the two is joined again.
+- The XMLTV description of an event with an extended text no longer drops its short text. A sentence split across the two is joined again.
 
 ## [1.2.0] - 2026-12-16
 

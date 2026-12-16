@@ -80,7 +80,14 @@ The `open` event starts the stream and a comment arrives every 15 seconds. Up to
 
 An event is `{event, start, stop, title, description, extendedDescription, genres, ratings: [{country, age}], seriesCrid, episodeCrid, runningStatus}` with Unix times and main genres only. Ages run from 4 to 18. Episode numbers, pictures and accessibility flags are not published. In XMLTV the CRIDs are `episode-num` with systems `crid` and `crid-series`, and ratings are named `DVB-<country>`. A clock skew above 120 seconds is `suspect`.
 
-JSON keeps `description` and `extendedDescription` apart. The XMLTV `desc` is the extended text when it already starts with the short one. Otherwise it is the short text followed by the extended one: directly when the second starts with a small Latin letter (a sentence cut in two), on a new line when it does not.
+JSON keeps `description` and `extendedDescription` apart. The XMLTV `desc` is the extended text when it already starts with the short one, otherwise the short text followed by the extended one:
+
+| The two texts | Between them |
+|---|---|
+| Short ends with a space, or extended starts with a space, `,`, `;`, `:` or `)` | nothing |
+| Short is 64 bytes or more and ends with an apostrophe, or both sides of the cut are digits | nothing |
+| Short is 64 bytes or more, ends no sentence, extended starts with a small letter of ASCII or Latin-1 | nothing |
+| Anything else | a new line |
 
 The guide fills at start, while channels are watched and on `POST /guide/refresh`.
 

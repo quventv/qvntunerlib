@@ -26,7 +26,8 @@ public:
     [[nodiscard]] std::expected<void, application::TunerError> tune(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer) override;
 
     /// @brief Reads the services the recording announces, with the channel numbers its network table carries.
-    /// @return The services; `TunerError::no_signal` when no description table is found, with one warning when packets were read.
+    /// @return The services; `TunerError::no_service_table` with one warning when packets were read and no description table was found,
+    /// `TunerError::no_signal` when none were read.
     [[nodiscard]] std::expected<std::vector<application::ScannedService>, application::TunerError> read_services() override;
 
     /// @brief Gets the stable code of the last refusal of a service read.

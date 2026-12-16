@@ -182,18 +182,61 @@ TEST_CASE("The short and the long description of an event are written as one tex
         auto described = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", std::move(brief));
         described.details.extended_description = std::move(extended);
         const auto guide = GuideAssembler().assemble(std::vector{described}).value();
-        const auto from = guide.find("<desc>") + 6;
+        const auto opened = guide.find("<desc>");
+        if (opened == std::string::npos) { return std::string(); }
+        const auto from = opened + 6;
         return guide.substr(from, guide.find("</desc>") - from);
     };
+    const std::string lead = "Il documentario racconta il viaggio di una famiglia siciliana lungo ";
+    REQUIRE(lead.size() >= 64);
+    const auto joined = [&](std::string end, std::string extended) { return desc(lead + std::move(end), std::move(extended)); };
 
-    CHECK(desc("Solo breve", "") == "Solo breve");
-    CHECK(desc("", "Solo <lungo> & completo") == "Solo &lt;lungo&gt; &amp; completo");
-    CHECK(desc("Una storia", "Una storia di mare") == "Una storia di mare");
-    CHECK(desc("La storia della cul", "tura italiana") == "La storia della cultura italiana");
-    CHECK(desc("La citt", "\xC3\xA0 di notte") == "La citt\xC3\xA0 di notte");
-    CHECK(desc("Il riassunto.", "Il testo intero") == "Il riassunto.\nIl testo intero");
-    CHECK(desc("Il riassunto.", "\xC3\x88 il testo") == "Il riassunto.\n\xC3\x88 il testo");
-    CHECK(desc("Replica", "\"Il film\"") == "Replica\n&quot;Il film&quot;");
+    SECTION("one description adds nothing") {
+        CHECK(desc("", "") == "");
+        CHECK(desc("Solo breve", "") == "Solo breve");
+        CHECK(desc("", "Solo <lungo> & completo") == "Solo &lt;lungo&gt; &amp; completo");
+        CHECK(desc("Una storia", "Una storia di mare") == "Una storia di mare");
+        CHECK(desc("Uguale", "Uguale") == "Uguale");
+    }
+    SECTION("a word cut by a full descriptor is whole again") {
+        CHECK(joined("la cul", "tura italiana") == lead + "la cultura italiana");
+        CHECK(joined("la citt", "\xC3\xA0 di notte") == lead + "la citt\xC3\xA0 di notte");
+        CHECK(joined("il Fu", "\xC3\x9F" "ball") == lead + "il Fu\xC3\x9F" "ball");
+        CHECK(joined("le pagine dell'", "Arma") == lead + "le pagine dell'Arma");
+        CHECK(joined("le pagine dell\xE2\x80\x99", "Arma") == lead + "le pagine dell\xE2\x80\x99" "Arma");
+        CHECK(joined("gli anni dal 19", "98 a oggi") == lead + "gli anni dal 1998 a oggi");
+    }
+    SECTION("a cut beside a space or before punctuation stays on its line") {
+        CHECK(joined("la costa", " orientale") == lead + "la costa orientale");
+        CHECK(desc("Commedia ", "di Mario Monicelli") == "Commedia di Mario Monicelli");
+        CHECK(joined("la costa", ", poi il mare") == lead + "la costa, poi il mare");
+        CHECK(desc("Regia di Rosi", "; replica") == "Regia di Rosi; replica");
+    }
+    SECTION("two texts of their own are never glued") {
+        CHECK(desc("Commedia", "di Mario Monicelli") == "Commedia\ndi Mario Monicelli");
+        CHECK(desc("Film del 2024", "90 minuti") == "Film del 2024\n90 minuti");
+        CHECK(desc("Replica de 'Il film'", "Regia di Rosi") == "Replica de 'Il film'\nRegia di Rosi");
+        CHECK(joined("la costa.", "con Mario Rossi") == lead + "la costa.\ncon Mario Rossi");
+        CHECK(joined("la costa!", "con Mario Rossi") == lead + "la costa!\ncon Mario Rossi");
+        CHECK(joined("la costa?", "con Mario Rossi") == lead + "la costa?\ncon Mario Rossi");
+        CHECK(joined("la costa\xE2\x80\xA6", "con Mario Rossi") == lead + "la costa\xE2\x80\xA6\ncon Mario Rossi");
+        CHECK(joined("la costa\n", "con Mario Rossi") == lead + "la costa\n\ncon Mario Rossi");
+        CHECK(joined("la costa", "Regia di Rosi") == lead + "la costa\nRegia di Rosi");
+        CHECK(desc("Il riassunto.", "\xC3\x88 il testo") == "Il riassunto.\n\xC3\x88 il testo");
+        CHECK(desc("Replica", "\"Il film\"") == "Replica\n&quot;Il film&quot;");
+    }
+    SECTION("the length that makes a cut is exact") {
+        const std::string below(63, 'x');
+        const std::string at_bound(64, 'x');
+        CHECK(desc(below, "yz") == below + "\nyz");
+        CHECK(desc(at_bound, "yz") == at_bound + "yz");
+    }
+    SECTION("the edges of the small letters of Latin-1") {
+        CHECK(joined("x", "\xC3\x9E") == lead + "x\n\xC3\x9E");
+        CHECK(joined("x", "\xC3\xB7") == lead + "x\n\xC3\xB7");
+        CHECK(joined("x", "\xC3\xBF") == lead + "x\xC3\xBF");
+        CHECK(joined("x", "\xC4\x80") == lead + "x\n\xC4\x80");
+    }
 }
 
 TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")

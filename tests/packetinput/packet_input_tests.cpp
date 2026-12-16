@@ -523,6 +523,25 @@ TEST_CASE("A carrier without signal or without packets says nothing of a missing
     }
 }
 
+TEST_CASE("Packets that came before another failure do not turn it into a missing service table")
+{
+    const ScriptedTime time;
+    struct Case { std::string script; ScanDecoder::Mode mode; application::TunerError refusal; };
+    for (const auto& [script, mode, refusal] : {Case{"lost-after-decode", ScanDecoder::Mode::absent, application::TunerError::gone},
+        Case{"trickle", ScanDecoder::Mode::empty_then_failed, application::TunerError::failed}}) {
+        INFO(script);
+        const auto decoder = std::make_shared<ScanDecoder>(mode);
+        const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+        adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, script, 10ms, decoder}, 0, time.timing(40ms, 2ms, 5ms, 1ms));
+        REQUIRE(tuner.tune(carrier, nullptr));
+        const auto result = tuner.read_services();
+        REQUIRE_FALSE(result);
+        CHECK(result.error() == refusal);
+        CHECK(decoder->calls > 0);
+        CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
+    }
+}
+
 TEST_CASE("A scan says what ended it, how long it took and when its services and their programme maps appeared")
 {
     const ScriptedTime time;

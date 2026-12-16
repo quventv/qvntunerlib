@@ -152,7 +152,7 @@ enum : qvn_status {
     QVN_STATUS_EVENTS_BUSY = 39,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one that is not valid; `stream.invalid_components`.
     QVN_STATUS_INVALID_COMPONENT_SELECTION = 40,
-    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan; `tuner.no_service_table`. No function of this version returns it for a scan.
+    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan; `tuner.no_service_table`. A scan reports it through `GET /scan` only.
     QVN_STATUS_NO_SERVICE_TABLE = 41
 };
 
@@ -1555,7 +1555,7 @@ QVN_API void qvn_scan_report_destroy(qvn_scan_report* report);
 QVN_API void qvn_stream_destroy(qvn_stream* stream);
 
 /// @brief Writes the guide as an XMLTV document in UTF-8 whose channel identifiers are the numbers of the line-up.
-/// @details The `desc` of a programme is the extended description when it starts with the short one, else both.
+/// @details The `desc` of a programme holds the short and the extended description. A short one repeated at the start of the extended one is written once.
 /// @param session The session.
 /// @param out Receives the snapshot, or null on failure.
 /// @return `QVN_STATUS_OK`, `QVN_STATUS_TUNER_FAILED` when an internal fault stopped the writing, or a failure of this boundary.

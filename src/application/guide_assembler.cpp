@@ -49,25 +49,58 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
 }
 
 /// @brief Joins the short and the extended description of an event into one text.
-/// @param event The event.
-/// @return The extended one when it repeats the short one; otherwise both, on two lines unless the second goes on in lower case.
-std::string description_of(const GuideEvent& event)
-{
-    const std::string& brief = event.description;
-    const std::string& extended = event.details.extended_description;
-    if (extended.empty()) { return brief; }
-    if (extended.starts_with(brief)) { return extended; }
-    // A broadcaster may cut mid-word; Latin-1 small letters continue.
-    const std::uint32_t first = Utf8Scalar(extended).value;
-    const bool goes_on = (first >= 'a' && first <= 'z') || (first >= 0xDF && first <= 0xFF && first != 0xF7);
-    return brief + (goes_on ? "" : "\n") + extended;
-}
+class JoinedDescription final {
+public:
+    /// @brief Initializes the join of the descriptions of an event.
+    /// @param event The event, which outlives this object.
+    explicit JoinedDescription(const GuideEvent& event) noexcept : brief_(event.description), extended_(event.details.extended_description) {}
+
+    /// @brief Gets the joined text.
+    /// @return One description when the other adds nothing; otherwise both, on two lines unless one sentence spans them.
+    [[nodiscard]] std::string text() const
+    {
+        if (extended_.empty()) { return std::string(brief_); }
+        if (extended_.starts_with(brief_)) { return std::string(extended_); }
+        std::string joined(brief_);
+        if (!spans()) { joined += '\n'; }
+        joined += extended_;
+        return joined;
+    }
+
+private:
+    // A shorter text did not fill its descriptor.
+    static constexpr std::size_t shortest_cut = 64;
+
+    [[nodiscard]] bool spans() const noexcept
+    {
+        if (brief_.ends_with(' ') || std::string_view(" ,;:)").contains(extended_.front())) { return true; }
+        return brief_.size() >= shortest_cut && (splits_word() || splits_number());
+    }
+
+    [[nodiscard]] bool splits_word() const noexcept
+    {
+        if (brief_.ends_with('\'') || brief_.ends_with("\xE2\x80\x99")) { return true; }
+        if (std::string_view(".!?\n").contains(brief_.back()) || brief_.ends_with("\xE2\x80\xA6")) { return false; }
+        const std::uint32_t first = Utf8Scalar(extended_).value;
+        return (first >= 'a' && first <= 'z') || (first >= 0xDF && first <= 0xFF && first != 0xF7);
+    }
+
+    [[nodiscard]] bool splits_number() const noexcept
+    {
+        return is_digit(brief_.back()) && is_digit(extended_.front());
+    }
+
+    [[nodiscard]] static constexpr bool is_digit(char unit) noexcept { return unit >= '0' && unit <= '9'; }
+
+    std::string_view brief_;
+    std::string_view extended_;
+};
 
 std::string programme(const GuideEvent& event, std::string_view channel)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
         instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
-    const std::string described = description_of(event);
+    const std::string described = JoinedDescription(event).text();
     if (!described.empty()) {
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
     }
