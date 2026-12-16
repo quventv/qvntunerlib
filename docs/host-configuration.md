@@ -134,7 +134,7 @@ A file that cannot be read is kept aside with the suffix `.rejected`.
 
 ## Logs and telemetry
 
-Logs go to standard error. A repeated line is written at most five times a minute. The list of tuners is read every 30 seconds, so one that is unplugged or plugged in is logged. With `QVNTUNER_SENTRY_DSN` set, info lines, warnings and errors are sent to Sentry as fixed messages with their source location, without paths, names or tokens. No crash dumps are uploaded.
+Logs go to standard error. A repeated line is written at most five times a minute. A tuner that is unplugged or plugged in is logged when the list of devices is next read, by a client or by an open `/events` stream; the daemon does not read it by itself, which would compete with a viewer for the device. With `QVNTUNER_SENTRY_DSN` set, info lines, warnings and errors are sent to Sentry as fixed messages with their source location, without paths, names or tokens. No crash dumps are uploaded.
 
 ## Troubleshooting
 

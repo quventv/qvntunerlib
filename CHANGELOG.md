@@ -7,7 +7,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ### Added
 - `--rescan`, which scans at startup even with a stored line-up.
 - Log lines for every scan (start, carriers that fail, outcome) and for recording leases (taken, refused, released, expired).
-- Log lines for connected and disconnected tuners (checked every 30 seconds), device listing failures, reception starts, the teletext PID search, scans that fail after packets arrived and each XMLTV guide that is built. With `QVNTUNER_SENTRY_DSN` set, info lines go to Sentry logs along with warnings.
+- Log lines for connected and disconnected tuners (when the device list is read), device listing failures, reception starts, the teletext PID search, scans that fail after packets arrived and each XMLTV guide that is built. With `QVNTUNER_SENTRY_DSN` set, info lines go to Sentry logs along with warnings.
 
 ### Changed
 - A daemon with a stored line-up no longer scans when it starts, since the scan kept its tuner busy for minutes. `POST /scan` or `--rescan` renews the line-up.

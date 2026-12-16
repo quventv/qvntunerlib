@@ -27,7 +27,6 @@
 #include "delivery/native_api_frontend.hpp"
 #include "host/built_in_backends.hpp"
 #include "host/device_choice.hpp"
-#include "host/device_watch.hpp"
 #include "host/first_guide_refresh.hpp"
 #include "host/guide_keeper.hpp"
 #include "host/host_lifecycles.hpp"
@@ -250,10 +249,8 @@ void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles
     }
     host::FirstGuideRefresh first_refresh(roles.scan_status, roles.guide_refresh, *roles.diagnostics,
         host::FirstRefreshChoice().of(initial, roles.events.size()));
-    host::DeviceWatch devices(roles.device_views, roles.clock);
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
-        devices.poll();
         std::this_thread::sleep_for(stop_step);
     }
     SPDLOG_LOGGER_INFO(&log, "Stopping.");
