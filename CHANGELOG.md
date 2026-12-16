@@ -11,19 +11,19 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ### Added
 - `tuner.no_service_table` among the issues of `GET /scan`, for a carrier whose packets arrived without a service table. `Error::no_service_table` and status 41 are defined (C interface 1.2). The C++ and C scan status list no skipped carriers, and on Windows the log warning has no packet counts.
-- Workflow `Native on hosted runners`, started by hand, which builds and tests on six platforms.
+- Workflow `Native on hosted runners`, started manually, which builds and tests on six platforms.
 
 ## [1.1.5] - 2026-12-15
 
 ### Added
-- Packets flagged as errors: `flaggedPackets` in `GET /tuners`, `flagged_packets` in the C++ and C interfaces.
+- A count of packets flagged as errors, as `flaggedPackets` in `GET /tuners` and `flagged_packets` in the C++ and C interfaces.
 
 ### Changed
 - macOS packages carry qvnusbdvb 0.3.3.
 - A removed tuner is reported as `tuner.gone` when a channel is opened.
 
 ### Fixed
-- Unplugging a tuner under Linux: blocked reads end, device handles are closed.
+- Unplugging a tuner under Linux now ends blocked reads and closes the device handles.
 - Every refusal at `/auto/v<number>` carries its code.
 - Teletext of a channel whose line-up lists no components is read from the stream.
 - A viewer no longer waits for ever when a tuner fails to start.
@@ -41,7 +41,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ## [1.1.3] - 2026-12-12
 
 ### Fixed
-- Linux: scans and streams failed with `tuner.failed` when no `--device` was given.
+- Scans and streams on Linux failed with `tuner.failed` when no `--device` was given.
 
 ### Changed
 - macOS packages carry qvnusbdvb 0.3.2.
@@ -51,7 +51,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ### Fixed
 - `GET /events` delivers events.
-- Logos: cache revalidation, concurrent replacement and removal, storage outside the line-up lock.
+- Logos revalidate their cache, can be replaced or removed concurrently, and are stored outside the line-up lock.
 - Out of range guide windows are refused as `guide.invalid_window`.
 - Oversized request bodies answer `request.too_large`.
 - Opening a channel by identity during a rescan returns the right service.
@@ -106,7 +106,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ## [1.0.0] - 2026-12-11
 
-First stable release: a carrier without a service table is skipped with a warning.
+First stable release. A carrier without a service table is skipped with a warning.
 
 ## [0.9.9] and release candidates - 2026-12-10 and 11
 
@@ -155,4 +155,4 @@ First stable release: a carrier without a service table is skipped with a warnin
 
 ## [0.1.0] - 2026-12-07
 
-- First version: tuner host, HDHomeRun compatibility and HTTP API.
+- First version, with the tuner host, HDHomeRun compatibility and the HTTP API.

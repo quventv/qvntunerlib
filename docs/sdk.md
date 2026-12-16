@@ -7,7 +7,7 @@ Two interfaces share one behaviour:
 | C++23 | `include/qvntuner/*.hpp`, namespace `qvntuner` | Source only; build with the library's compiler |
 | C (C23 or C++) | `include/qvntuner/qvntuner.h`, shared library `qvntuner`, 64-bit | Stable ABI within a major version |
 
-Anything under `src/` or namespace `qvn` is internal. Versioning rules: [API stability](api-stability.md).
+Anything under `src/` or namespace `qvn` is internal. The versioning rules are in [API stability](api-stability.md).
 
 ## Install and link
 
@@ -23,9 +23,9 @@ cmake --install <build> --prefix <folder>
 
 The package finds `spdlog`, `nlohmann_json`, `httplib` and `unofficial-live555`, so put their prefix on `CMAKE_PREFIX_PATH`. On Linux it also needs TSDuck 3.45 or later (`TSDUCK` names a non-default folder). C programs can use `pkg-config --cflags --libs qvntuner`.
 
-On Windows and macOS the TSDuck bridge must sit beside the program: copy `qvntuner_BRIDGE_FILES`, plus `qvntuner_RUNTIME_FILES` on Windows. The C shared library is installed with them beside it.
+On Windows and macOS the TSDuck bridge must sit beside the program, so copy `qvntuner_BRIDGE_FILES`, plus `qvntuner_RUNTIME_FILES` on Windows. The C shared library is installed with them beside it.
 
-A session without a tuner: set `Options::backend` to `"recording"` and `Options::source` to a `.ts` file.
+For a session without a tuner, set `Options::backend` to `"recording"` and `Options::source` to a `.ts` file.
 
 ## Errors
 
@@ -52,7 +52,7 @@ Destroying a session stops its scan and guide refresh, ends its streams with `so
 
 ## Sessions
 
-`BackendCatalog` lists the backends of the build (`names`, `holds`) and opens a session. `Options` covers backend, source (`:0`, the first listed tuner, by default), data folder, plan, plan table, lock wait (1 ms to 60 s) and log. Errors: `invalid_option`, `unknown_backend`, `backend_unavailable`, `unknown_plan`, `invalid_plan_table`.
+`BackendCatalog` lists the backends of the build (`names`, `holds`) and opens a session. `Options` covers backend, source (`:0`, the first listed tuner, by default), data folder, plan, plan table, lock wait (1 ms to 60 s) and log. It fails with `invalid_option`, `unknown_backend`, `backend_unavailable`, `unknown_plan` or `invalid_plan_table`.
 
 | Feature | C++ | C |
 |---|---|---|
@@ -76,7 +76,7 @@ The scan status of both interfaces does not list the carriers a scan skipped; `G
 
 ## Events and teletext
 
-Kinds: scan, line-up, device, guide update, lease, tuner, plus `LaggedEvent` and `EndedEvent`. Events come from polling (250 ms, devices 2 s), so read the state when you need it. The queue holds 64 events; progress events replace older ones, and overflow is reported as lagged. `subscribe_to<TBody>` never delivers lagged or ended. A sink may cancel itself but must not destroy the session. A session allows 64 subscriptions.
+The event kinds are scan, line-up, device, guide update, lease and tuner, plus `LaggedEvent` and `EndedEvent`. Events come from polling (250 ms, devices 2 s), so read the state when you need it. The queue holds 64 events; progress events replace older ones, and overflow is reported as lagged. `subscribe_to<TBody>` never delivers lagged or ended. A sink may cancel itself but must not destroy the session. A session allows 64 subscriptions.
 
 Teletext subscriptions deliver stored pages or subtitle cues, at most eight per session, with `TeletextMissed` on overflow and `TeletextEnded` last. Two channels can be open at once. In C a page address is magazine times 256 plus page (`QVN_TELETEXT_ADDRESS`).
 

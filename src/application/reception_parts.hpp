@@ -10,8 +10,8 @@ namespace qvn::application {
 
 /// @brief Names what a reception is made with: the stores it feeds, the observer of the time tables, the clock it judges events by and the sink of its diagnostics.
 /// @details Every member is a reference the caller keeps alive for as long as the reception built from them. The members are
-/// the things a reception uses, not only the things it writes to, so the clock has its place here; a new thing a reception
-/// needs gets a member, and the backends that do not use it are not touched.
+/// everything a reception uses, reads included, which is why the clock is one of them. A new dependency of a reception
+/// gets a member here, and the backends that do not use it stay as they are.
 struct ReceptionParts {
     /// @brief Keeps the events the multiplexes announce.
     GuideStore& events;

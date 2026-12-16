@@ -93,13 +93,13 @@ The guide fills at start, while channels are watched and on `POST /guide/refresh
 
 ## Teletext
 
-A page is `{page, subcode, pts, flags, nationalOption, rows}`: `flags` are the header bits (`erase`, `newsflash`, `subtitle`, `suppressHeader`, `update`, `interrupted`, `inhibitDisplay`, `serial`) and `rows` hold 25 rows of 40 cells `[text, foreground, background, flags]`. Colours 0 to 7 are black, red, green, yellow, blue, magenta, cyan and white. Cell flags add 1 flashing, 2 boxed, 4 concealed, 8 mosaic, 16 separated, 32 and 64 upper and lower half of double height. Levels 1 and 1.5 are decoded.
+A page is `{page, subcode, pts, flags, nationalOption, rows}`. Its `flags` are the header bits (`erase`, `newsflash`, `subtitle`, `suppressHeader`, `update`, `interrupted`, `inhibitDisplay`, `serial`) and `rows` hold 25 rows of 40 cells `[text, foreground, background, flags]`. Colours 0 to 7 are black, red, green, yellow, blue, magenta, cyan and white. Cell flags add 1 flashing, 2 boxed, 4 concealed, 8 mosaic, 16 separated, 32 and 64 upper and lower half of double height. Levels 1 and 1.5 are decoded.
 
 Two channels can be open at once, each for 30 seconds after its last user, with four event streams and four waiting requests.
 
 ## Device passport
 
-Version 1: `schema`, `library`, `platform`, `device`, `systems`, `measures`, `probe`, `notices`, `trial`. Unread fields are `null`. Reading it never tunes the device, and later versions only add fields. Examples: [devicePassportCases.json](../tests/contract/devicePassportCases.json).
+Version 1 has `schema`, `library`, `platform`, `device`, `systems`, `measures`, `probe`, `notices` and `trial`. Unread fields are `null`. Reading it never tunes the device, and later versions only add fields. [devicePassportCases.json](../tests/contract/devicePassportCases.json) has examples.
 
 | Member | Content |
 |---|---|
@@ -127,7 +127,7 @@ Port 5004, `GET` only, no token.
 | `/lineup_status.json` | Scan progress and source |
 | `/auto/v<number>` | The channel as `video/mp2t`, ending after 30 seconds without data |
 
-`/auto/v<number>?components=video,audio:ita,subtitle:eng` picks components as `kind[:language][@pid]` (`video`, `audio`, `subtitle`, `teletext`, `data`; up to 16; language a three letter code, none for `video` and `data`; PID `0x0010` to `0x1FFE`). Without it every component is sent, and a selector that matches nothing is no error. Refusals: 404 `channel.unknown`; 503 `tuner.busy` with `X-HDHomeRun-Error: 805`, `tuner.no_signal`, `tuner.failed`, `tuner.gone`, `tuner.plp_required`, `tuner.plp_unsupported`; 409 `tuner.cancelled`; 400 `stream.invalid_components`.
+`/auto/v<number>?components=video,audio:ita,subtitle:eng` picks components as `kind[:language][@pid]` (`video`, `audio`, `subtitle`, `teletext`, `data`; up to 16; language a three letter code, none for `video` and `data`; PID `0x0010` to `0x1FFE`). Without it every component is sent, and a selector that matches nothing is no error. It refuses with 404 `channel.unknown`; 503 `tuner.busy` with `X-HDHomeRun-Error: 805`, `tuner.no_signal`, `tuner.failed`, `tuner.gone`, `tuner.plp_required`, `tuner.plp_unsupported`; 409 `tuner.cancelled`; 400 `stream.invalid_components`.
 
 ## SAT>IP
 

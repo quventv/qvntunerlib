@@ -41,7 +41,7 @@ port=5004
 discovery=false
 ```
 
-Secrets stay in the environment: `QVNTUNER_TOKEN` (16 characters or more) and `QVNTUNER_SENTRY_DSN`.
+Secrets stay in the environment, in `QVNTUNER_TOKEN` (16 characters or more) and `QVNTUNER_SENTRY_DSN`.
 
 ## Carriers
 
@@ -56,13 +56,13 @@ Secrets stay in the environment: `QVNTUNER_TOKEN` (16 characters or more) and `Q
 
 The bandwidth is in hertz, 8000000 by default, 5 to 8 MHz; 1712000 and 10000000 exist in DVB-T2 only. `--plan` cannot be combined with `--carrier` or `--emulate`, and `--emulate` also excludes `--carrier` and `--backend`.
 
-A plan file replaces the built-in table, so name a plan with `--plan` unless the file defines `europe`. One plan per line: `name kind first/width*channels ...` with the centre of the first channel, the width in hertz and the count. `name` is lowercase letters, digits and hyphens; `kind` is `terrestrial`, `atsc` or `cable`. Cable plans add `symbols=a,b`, the likeliest first. `title=Words_with_underscores` and `countries=IT,SM` describe a plan in `GET /scan/plans`:
+A plan file replaces the built-in table, so name a plan with `--plan` unless the file defines `europe`. Each line holds one plan, written `name kind first/width*channels ...`, with the centre of the first channel, the width in hertz and the count. `name` is lowercase letters, digits and hyphens; `kind` is `terrestrial`, `atsc` or `cable`. Cable plans add `symbols=a,b`, the likeliest first. `title=Words_with_underscores` and `countries=IT,SM` describe a plan in `GET /scan/plans`:
 
 ```
 cable-eu cable 114000000/8000000*94 symbols=6900000,6875000 title=Cable countries=IT
 ```
 
-A quirk file has one device per line: `<vendor>:<product> without <system> ...`, with four hex digits each and systems such as `DVB-T2` or `DVB-C`:
+Each line of a quirk file describes one device as `<vendor>:<product> without <system> ...`, with four hex digits each and systems such as `DVB-T2` or `DVB-C`:
 
 ```
 2040:8268 without DVB-C

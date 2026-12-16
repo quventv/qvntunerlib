@@ -72,4 +72,4 @@ For an Intel package, run it on an Intel Mac or under Rosetta.
 
 ## Tests
 
-`ctest` runs the suites. Sanitizers: `gcc-asan`, `gcc-tsan`, `asan`, `tsan`; fuzzing: `msvc-fuzz`. The `multicast` test is excluded on Windows and macOS (`-LE '^multicast$'`). The workflow `Native on hosted runners` builds and tests a revision on GitHub runners for Linux, Windows and macOS, x64 and arm64.
+`ctest` runs the suites. The sanitizer presets are `gcc-asan`, `gcc-tsan`, `asan` and `tsan`, and `msvc-fuzz` is the fuzzing one. The `multicast` test is excluded on Windows and macOS (`-LE '^multicast$'`). The workflow `Native on hosted runners` builds and tests a revision on GitHub runners for Linux, Windows and macOS, x64 and arm64.

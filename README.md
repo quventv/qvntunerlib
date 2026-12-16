@@ -50,7 +50,7 @@ cd qvntunerlib
 | macOS | `bash cmake/ci/build-macos.sh "$(git rev-parse HEAD)" ~/qvn-work` | `~/qvn-work/payload` |
 | Windows (Visual Studio prompt, MSYS2) | `./cmake/ci/build-windows.ps1 -SourceCommit (git rev-parse HEAD) -WorkRoot C:\qvn-work -Output C:\qvn-package` | `C:\qvn-package` |
 
-The first Linux run compiles GCC and takes hours. Requirements and local builds: [building](docs/building.md).
+The first Linux run compiles GCC and takes hours. See [building](docs/building.md) for the requirements and for local builds.
 
 ### 2. Run
 
@@ -153,7 +153,7 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
  "preview":[],"generation":2,"origin":"configured","plan":null}
 ```
 
-Without it the answer is `401` with `{"code":"token.invalid"}`. All routes: [HTTP API](docs/native-api.md).
+Without it the answer is `401` with `{"code":"token.invalid"}`. The [HTTP API](docs/native-api.md) page lists every route.
 
 ## Daemon options
 
@@ -169,7 +169,7 @@ Without it the answer is `401` with `{"code":"token.invalid"}`. All routes: [HTT
 | `--discovery`, `--satip` | Off |
 | `--emulate <file.ts>` | Off; plays a recording in place of a tuner |
 
-All options, the configuration file and service installation: [running the daemon](docs/host-configuration.md).
+[Running the daemon](docs/host-configuration.md) covers the options, the configuration file and how to install the service.
 
 ## C++ library
 
@@ -222,7 +222,7 @@ cmake --build build
 
 On Windows and macOS the [TSDuck bridge](docs/sdk.md#install-and-link) goes beside the program.
 
-The C interface is [`qvntuner.h`](include/qvntuner/qvntuner.h), implemented by the shared library `qvntuner`. Each program in [examples](examples) shows one feature. Details: [library guide](docs/sdk.md).
+The C interface is [`qvntuner.h`](include/qvntuner/qvntuner.h), implemented by the shared library `qvntuner`. Each program in [examples](examples) shows one feature. The [library guide](docs/sdk.md) has the details.
 
 ## Platforms and hardware
 
@@ -241,7 +241,7 @@ Tested with a Hauppauge WinTV-soloHD (USB `2040:8268`):
 | Linux x64 (WSL) | DVB-T: scan, stream, guide, teletext, unplug and replug |
 | macOS, Apple silicon | DVB-T: scan, stream, guide, teletext. Unplug and replug with the driver alone |
 
-Not tried on hardware: DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, HDHomeRun and SAT>IP devices (simulated only), teletext subtitle cues, the Windows service and systemd accounts.
+DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, teletext subtitle cues, the Windows service and the systemd accounts have not been tried on hardware. HDHomeRun and SAT>IP devices have only been tested against simulators.
 
 On Windows this stick reports the lock only; on macOS also strength and noise ratio. A carrier can lock and still deliver corrupted packets, with no service table. A scan reports it as `tuner.no_service_table`, as seen in a macOS trial.
 
@@ -275,4 +275,4 @@ Diagnostics leave the machine only when `QVNTUNER_SENTRY_DSN` is set.
 
 ## Licence
 
-Apache License 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Third-party components: [THIRD_PARTY.md](THIRD_PARTY.md). Quven Technologies S.R.L., info@quven.tv.
+Apache License 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md). Quven Technologies S.R.L., info@quven.tv.

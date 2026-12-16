@@ -13,7 +13,7 @@ namespace qvn::adapters {
 /// @brief Serves tuners, an inventory and a reception from a list of passports, for tests that need devices the bench lacks.
 /// @details Each passport is one tuner. What a tuner can tune follows its passport (see `SimulatedAir`); nothing here reads hardware.
 /// The reception is the transport stream of the carrier and nothing else: no signal readings, no guide tables and no network time are
-/// published, and the service filter keeps every packet, not only those of one service. A device that lists no model twice is named
+/// published, and the service filter keeps the packets of every service. A device that lists no model twice is named
 /// by its model; two of one model are told apart as `<model> #<position>`.
 class SimulatedBackend final : public application::TunerBackend {
 public:
