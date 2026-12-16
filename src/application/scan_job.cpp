@@ -82,6 +82,7 @@ std::expected<void, ScanStartError> ScanJob::start(std::shared_ptr<const Carrier
 std::unexpected<ScanStartError> ScanJob::refuse(ScanStartError error)
 {
     status_.start_refusal = error;
+    log_.refused(error);
     return std::unexpected(error);
 }
 
@@ -138,6 +139,7 @@ void ScanJob::launch(Lease<ScanClaim> lease, std::uint64_t generation, ScanStatu
     auto publication = signals_.begin_scan(lease.tuner(), generation);
     status_ = std::move(next);
     committing_ = false;
+    log_.started(status_, lease.tuner());
     scanning_ = std::jthread([this](std::stop_token stop, Lease<ScanClaim> held, SignalBoard::ScanPublication signal) {
         run(stop, std::move(held), std::move(signal));
     }, std::move(lease), std::move(publication));
@@ -279,6 +281,7 @@ ScanOutcome ScanJob::commit(const std::stop_token& stop, ScanReport& report)
         if (channels.empty()) { return ScanOutcome::nothing_found; }
         if (const auto saved = persistence_.save(channels); !saved) {
             report_condition(TelemetryLevel::warning, "scan.persistence", saved.error());
+            log_.not_saved(channels.size());
         }
         lineup_.replace(std::move(channels));
         return ScanOutcome::completed;
@@ -305,6 +308,7 @@ void ScanJob::run(const std::stop_token& stop, Lease<ScanClaim> lease, SignalBoa
     publication.close();
     end_reception(lease, report);
     const ScanOutcome outcome = commit(stop, report);
+    log_.ended(status(), report, outcome, checkpoint == Checkpoint::valid);
     const auto interrupted = interruption_instant(outcome, checkpoint);
     const std::scoped_lock lock(mutex_);
     interrupted_at_ = interrupted;

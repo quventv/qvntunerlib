@@ -580,6 +580,7 @@ TEST_CASE("A channel the line-up holds with no components takes the PID of its t
     CHECK(rig.sessions.availability(30).has_value());
     auto lease = rig.sessions.acquire(30);
     REQUIRE(lease.has_value());
+    CHECK(rig.diagnostics.count(DiagnosticLevel::debug, "teletext.session") >= 2);
 
     rig.streams.state_of(30)->push(testing::service_stream(pid));
     REQUIRE(lease.value()->cache().wait_for_change(0, 5s));
@@ -713,6 +714,7 @@ TEST_CASE("A channel the line-up holds with no components has no signal when its
 
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error() == TeletextOpenError::no_signal);
+    CHECK(rig.diagnostics.last_message("teletext.session") == "The reception of channel 30 ended before its programme map came, so its teletext was not opened.");
     CHECK(rig.sessions.size() == 0);
 }
 

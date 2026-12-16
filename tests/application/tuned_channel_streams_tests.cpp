@@ -305,6 +305,34 @@ TEST_CASE("A tuner that does not lock names why and is left free", "[application
     CHECK(rig.streams.open(3).has_value());
 }
 
+TEST_CASE("A recording lease is written when it is taken, refused, released and left to expire", "[application][recordings][log]")
+{
+    std::atomic<int> seconds{0};
+    Rig rig(1, 1024, [&] { return TunedChannelStreams::Clock::time_point(std::chrono::seconds(seconds.load())); });
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto site = std::string_view("recordings.lease");
+
+    const auto first = rig.streams.take(1);
+    REQUIRE(first);
+    CHECK(diagnostics->last_message(site) == "Tuner 0 was taken for a recording of channel 1.");
+    CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::tuner_busy);
+    CHECK(diagnostics->last_message(site) == "A recording of channel 3 was refused: no tuner is free.");
+    CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 1);
+    CHECK(refusal_of(rig.streams.take(9999)) == ChannelOpenError::unknown_channel);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 2);
+
+    REQUIRE(rig.streams.release(first->id).has_value());
+    CHECK(diagnostics->last_message(site) == "The recording of channel 1 released tuner 0.");
+
+    REQUIRE(rig.streams.take(1).has_value());
+    seconds = 3600;
+    CHECK(rig.streams.list().empty());
+    CHECK(diagnostics->last_message(site) == "The recording lease of channel 1 on tuner 0 expired with nobody reading it.");
+    CHECK(diagnostics->count(DiagnosticLevel::error, site) == 0);
+    for (const auto& line : diagnostics->lines()) { CHECK_FALSE(line.message.contains(first->id)); }
+}
+
 TEST_CASE("The start of a reception is logged at the level its outcome deserves", "[application][channels][log]")
 {
     struct Case {
@@ -509,6 +537,8 @@ TEST_CASE("An unavailable lease clock refuses new claims and releases inactive o
     rig.streams.log_to(diagnostics);
     failed = true;
     CHECK(refusal_of(rig.streams.take(3)) == ChannelOpenError::failed);
+    CHECK(diagnostics->count(DiagnosticLevel::error, "recordings.lease") == 1);
+    CHECK(diagnostics->last_message("recordings.lease") == "A recording of channel 3 got no tuner lease: the clock could not be read.");
     REQUIRE(rig.streams.list().size() == 1);
     CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.clock_unavailable") == 1);
     CHECK(diagnostics->last_message("streams.clock_unavailable").find("Clock unavailable") != std::string::npos);

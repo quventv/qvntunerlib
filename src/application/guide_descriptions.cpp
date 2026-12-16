@@ -240,7 +240,7 @@ void GuideDescriptions::learn(const GuideEvent& event)
     words_.insert(after.all().begin() + static_cast<std::ptrdiff_t>(broken_start), after.all().end());
 }
 
-std::string GuideDescriptions::of(const GuideEvent& event) const
+std::string GuideDescriptions::of(const GuideEvent& event)
 {
     const std::string& brief = event.description;
     const std::string& extended = event.details.extended_description;
@@ -255,7 +255,7 @@ std::string GuideDescriptions::of(const GuideEvent& event) const
     return joined(event);
 }
 
-std::string GuideDescriptions::joined(const GuideEvent& event) const
+std::string GuideDescriptions::joined(const GuideEvent& event)
 {
     const std::string_view separator = between(event);
     if (filled(event)) {

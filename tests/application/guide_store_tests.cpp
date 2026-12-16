@@ -13,6 +13,7 @@
 #include "application/guide_now.hpp"
 #include "application/guide_window.hpp"
 #include "application/guide_store.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/lineup_guide.hpp"
 #include "../support/present.hpp"
 #include "../support/settable_lineup.hpp"
@@ -119,6 +120,34 @@ TEST_CASE("The guide of a line-up names its channels by number and leaves out a 
     CHECK_THAT(document, ContainsSubstring("<programme start=\"20261207120000 +0000\" stop=\"20261207130000 +0000\" channel=\"1\">"));
 }
 
+TEST_CASE("Events whose time XMLTV cannot hold are left out of the guide with one warning that counts them", "[application][guide][store][log]")
+{
+    class Unwritable final : public GuideEventSource {
+    public:
+        std::vector<GuideEvent> events() const override
+        {
+            return {event(1, 1, noon, 1h, "Valid"), event(1, 2, std::chrono::sys_seconds::max() - 1s, 2s, "Far"), event(1, 3, noon, 0s, "Empty")};
+        }
+        void visit(const std::function<void(const GuideEvent&)>& each) const override
+        {
+            for (const auto& held : events()) { each(held); }
+        }
+        void report_invalid() const noexcept override {}
+    };
+    const Unwritable source;
+    qvn::testing::SettableLineup lineup;
+    lineup.listed = {NumberedService{ScannedService{8572, 203, ServiceId(1), std::nullopt, "Uno"}, 1}};
+    qvn::testing::RecordingDiagnostics diagnostics;
+
+    const std::string document = LineupGuide(lineup, source, diagnostics).document();
+
+    CHECK_THAT(document, ContainsSubstring("<title>Valid</title>"));
+    CHECK_THAT(document, !ContainsSubstring("Far"));
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "guide.xmltv") == 1);
+    CHECK(diagnostics.last_message("guide.xmltv").starts_with("The XMLTV guide was written: 1 programmes on 1 channels"));
+    const auto lines = diagnostics.lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) { return line.message == "2 events of the guide have a time XMLTV cannot hold and were left out."; }));
+}
 TEST_CASE("A line-up with no event still gives a well-formed guide with its channels", "[application][guide][store]")
 {
     qvn::testing::RecordingTelemetry telemetry;

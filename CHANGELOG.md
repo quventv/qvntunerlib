@@ -5,9 +5,11 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ## [Unreleased]
 
 ### Added
+- Log lines for every scan (start, carriers that fail, outcome) and for recording leases (taken, refused, released, expired).
 - Log lines for connected and disconnected tuners, device listing failures, reception starts, the teletext PID search, scans that fail after packets arrived and each XMLTV guide that is built. With `QVNTUNER_SENTRY_DSN` set, info lines go to Sentry logs along with warnings.
 
 ### Fixed
+- An event broadcast without a title is written to XMLTV under the name of its channel, since XMLTV requires a `title`.
 - The XMLTV description of an event keeps its short text when there is an extended one. Text split across the two is joined again, and a space lost between two words comes back if the rest of the guide contains those words. An event whose description is only punctuation gets no `desc`.
 - The TSDuck bridge interface is 2.8. 1.2.0 added a status to it without raising the number.
 

@@ -14,6 +14,7 @@
 #include <spdlog/spdlog.h>
 
 #include "adapters/failure_log_level.hpp"
+#include "adapters/telemetry_log_level.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_tuner.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
@@ -65,18 +66,7 @@ public:
     /// @inheritdoc
     void report(application::TelemetryLevel level, std::string_view site, std::string_view message) override
     {
-        switch (level) {
-        case application::TelemetryLevel::warning:
-            logger_->log(spdlog::level::warn, "{}: {}", site, message);
-            return;
-        case application::TelemetryLevel::error:
-            logger_->log(spdlog::level::err, "{}: {}", site, message);
-            return;
-        case application::TelemetryLevel::info:
-            logger_->log(spdlog::level::info, "{}: {}", site, message);
-            return;
-        }
-        logger_->warn("Unknown telemetry level.");
+        logger_->log(TelemetryLogLevel().of(level), "{}: {}", site, message);
     }
 private:
     std::shared_ptr<spdlog::logger> logger_;

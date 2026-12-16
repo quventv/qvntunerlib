@@ -13,6 +13,7 @@
 #include "application/lineup_persistence.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/scan_control.hpp"
+#include "application/scan_log.hpp"
 #include "application/scan_use_case.hpp"
 #include "application/signal_board.hpp"
 #include "application/telemetry.hpp"
@@ -75,6 +76,11 @@ public:
 
     /// @brief Stops a running scan and joins its thread.
     ~ScanJob() override = default;
+
+    /// @brief Gives the job a port to write how each scan starts and ends.
+    /// @details Called before the first scan is started.
+    /// @param diagnostics The port; it outlives the job.
+    void log_to(Diagnostics& diagnostics) noexcept { log_.use(diagnostics); }
 
     /// @brief Starts a new scan, or resumes the next pending group on interruption.
     /// @details The start holds the state lock while the generation of the scan is stored, so a call of `status` or `request_stop` made
@@ -217,6 +223,8 @@ private:
     /// @param what What the scan was doing.
     void report_failure(std::string_view site, std::string_view what) noexcept;
 
+    /// @brief Words how each scan starts and ends.
+    ScanLog log_;
     /// @brief The scan use case that visits the groups.
     const ScanUseCase& scan_;
     /// @brief Reserves the tuner of the scan and gives it back.

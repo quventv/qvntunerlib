@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "application/device_inventory.hpp"
+#include "application/device_log.hpp"
 #include "application/device_roster.hpp"
 #include "application/device_views.hpp"
 #include "application/diagnostics.hpp"
@@ -64,7 +65,7 @@ public:
     void log_to(Diagnostics& diagnostics)
     {
         const std::scoped_lock lock(mutex_);
-        diagnostics_ = &diagnostics;
+        log_.use(diagnostics);
     }
 
     /// @brief Records that the attempt to open or tune a tuner failed, whether or not its device was listed yet.
@@ -98,7 +99,7 @@ private:
     mutable std::vector<std::optional<std::size_t>> tuner_ordinals_;
     mutable bool listed_once_ = false;
     mutable std::vector<bool> tuner_failed_;
-    Diagnostics* diagnostics_ = nullptr;
+    DeviceLog log_;
 };
 
 } // namespace qvn::application

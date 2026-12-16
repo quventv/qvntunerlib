@@ -18,6 +18,7 @@
 #include "application/scan_job.hpp"
 #include "application/signal_board.hpp"
 #include "../support/eventually.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "refusal.hpp"
 #include "../support/precondition_trap.hpp"
 
@@ -206,6 +207,124 @@ struct Fixture {
 };
 
 } // namespace
+
+TEST_CASE("A scan that completes writes that it started and what it found, and nothing above info", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::info, "scan.start") == 1);
+    CHECK(diagnostics.last_message("scan.start") == "Scan 1 started on tuner 0: 2 of 2 carrier groups to ask.");
+    CHECK(diagnostics.last_message("scan.end") == "Scan 1 completed: 2 services from 2 carrier groups, 0 groups without services.");
+    CHECK(diagnostics.count(DiagnosticLevel::warning) == 0);
+    CHECK(diagnostics.count(DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("Each carrier that fails for a reason other than silence is a warning, and so is a scan that finds nothing", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.script.refusal = TunerError::failed;
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.carrier") == 2);
+    CHECK(diagnostics.last_message("scan.carrier") == "The carrier at 546000000 Hz gave no services: tuner.failed.");
+}
+
+TEST_CASE("A silent carrier is written at debug alone", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.script.refusal = TunerError::no_signal;
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::debug, "scan.carrier") == 2);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.carrier") == 0);
+    CHECK(diagnostics.last_message("scan.end") == "Scan 1 asked 2 carrier groups and found no channel.");
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.end") == 1);
+}
+
+TEST_CASE("A scan whose tuner cannot be made is an error that says it cannot be resumed", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.script.no_tuner = true;
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::error, "scan.end") == 1);
+    CHECK(diagnostics.last_message("scan.end") == "Scan 1 failed after 0 of 2 carrier groups and cannot be resumed.");
+}
+
+TEST_CASE("A line-up that cannot be saved is an error", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.persistence.fail = true;
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::error, "scan.persistence") == 1);
+    CHECK(diagnostics.last_message("scan.persistence") == "The scan found 2 channels and they could not be saved.");
+}
+
+TEST_CASE("A start refused by storage is an error and one refused by a busy tuner is a warning", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.persistence.fail_begin = true;
+    CHECK_FALSE(fixture.job.start().has_value());
+    CHECK(diagnostics.count(DiagnosticLevel::error, "scan.start") == 1);
+
+    fixture.persistence.fail_begin = false;
+    const auto held = fixture.sharing.reserve();
+    REQUIRE(held.has_value());
+    CHECK_FALSE(fixture.job.start().has_value());
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.start") == 1);
+    CHECK(diagnostics.last_message("scan.start") == "A scan was not started: tuner.busy.");
+}
+
+TEST_CASE("A scan whose tuner leaves warns of the carrier and of the scan it lost", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.script.gone_at = 546'000'000;
+    REQUIRE(fixture.job.start().has_value());
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.last_message("scan.carrier") == "The carrier at 546000000 Hz gave no services: tuner.gone.");
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.end") == 1);
+    CHECK(diagnostics.last_message("scan.end") == "Scan 1 lost its tuner after 1 of 2 carrier groups.");
+    CHECK(diagnostics.count(DiagnosticLevel::error) == 0);
+}
+
+TEST_CASE("A scan the caller stops is information, not a warning", "[application][scan][job][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Fixture fixture;
+    fixture.job.log_to(diagnostics);
+    fixture.hold();
+    REQUIRE(fixture.job.start().has_value());
+    REQUIRE(fixture.script.tuning.try_acquire_for(2s));
+    fixture.job.request_stop();
+    fixture.script.may_tune.release(8);
+    static_cast<void>(fixture.ended());
+
+    CHECK(diagnostics.count(DiagnosticLevel::info, "scan.end") == 1);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "scan.end") == 0);
+    CHECK(diagnostics.count(DiagnosticLevel::error) == 0);
+}
 
 TEST_CASE("A scan that completes replaces the line-up and gives the tuner back closed", "[application][scan][job]")
 {

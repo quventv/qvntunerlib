@@ -17,6 +17,44 @@
 
 namespace qvn::application {
 
+namespace {
+
+/// @brief Passes the clock of the leases on, which must exist.
+TunedChannelStreams::Now clock_required(TunedChannelStreams::Now now)
+{
+    QVN_EXPECTS(now != nullptr);
+    return now;
+}
+
+/// @brief Passes the lease grace on, which must be positive.
+TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::duration grace)
+{
+    QVN_EXPECTS(grace > TunedChannelStreams::Clock::duration::zero());
+    return grace;
+}
+
+[[nodiscard]] constexpr ChannelOpenError refusal_of(TunerError error) noexcept
+{
+    switch (error) {
+    case TunerError::busy:
+        return ChannelOpenError::tuner_busy;
+    case TunerError::no_signal:
+    case TunerError::no_service_table:
+        return ChannelOpenError::no_signal;
+    case TunerError::plp_required:
+        return ChannelOpenError::plp_required;
+    case TunerError::plp_unsupported:
+        return ChannelOpenError::plp_unsupported;
+    case TunerError::cancelled:
+        return ChannelOpenError::cancelled;
+    case TunerError::gone:
+        return ChannelOpenError::tuner_gone;
+    case TunerError::failed:
+        return ChannelOpenError::failed;
+    }
+    return ChannelOpenError::failed;
+}
+
 /// @brief Holds what the start of a stream gave: its answer, or the exception it threw.
 class StartOutcome final {
 public:
@@ -58,44 +96,6 @@ private:
     std::expected<void, TunerError> answer_;
     std::exception_ptr thrown_;
 };
-
-namespace {
-
-/// @brief Passes the clock of the leases on, which must exist.
-TunedChannelStreams::Now clock_required(TunedChannelStreams::Now now)
-{
-    QVN_EXPECTS(now != nullptr);
-    return now;
-}
-
-/// @brief Passes the lease grace on, which must be positive.
-TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::duration grace)
-{
-    QVN_EXPECTS(grace > TunedChannelStreams::Clock::duration::zero());
-    return grace;
-}
-
-[[nodiscard]] constexpr ChannelOpenError refusal_of(TunerError error) noexcept
-{
-    switch (error) {
-    case TunerError::busy:
-        return ChannelOpenError::tuner_busy;
-    case TunerError::no_signal:
-    case TunerError::no_service_table:
-        return ChannelOpenError::no_signal;
-    case TunerError::plp_required:
-        return ChannelOpenError::plp_required;
-    case TunerError::plp_unsupported:
-        return ChannelOpenError::plp_unsupported;
-    case TunerError::cancelled:
-        return ChannelOpenError::cancelled;
-    case TunerError::gone:
-        return ChannelOpenError::tuner_gone;
-    case TunerError::failed:
-        return ChannelOpenError::failed;
-    }
-    return ChannelOpenError::failed;
-}
 
 [[nodiscard]] std::string encode_id(const std::array<std::uint8_t, 16>& bytes)
 {
@@ -409,33 +409,39 @@ std::expected<RecordingLease, ChannelOpenError> TunedChannelStreams::take(std::u
 {
     const auto channel = lineup_.channel(number);
     if (!channel) {
+        const std::scoped_lock lock(mutex_);
+        log_.unknown_channel(number);
         return std::unexpected(ChannelOpenError::unknown_channel);
     }
     Notices notices(*this);
     const std::scoped_lock lock(mutex_);
     const auto now = read_clock();
     expire(now, notices);
-    if (!now) { return std::unexpected(ChannelOpenError::failed); }
+    if (!now) { return lease_failure(number, "the clock could not be read"); }
     const auto bits = ids_.next();
-    if (!bits) {
-        return std::unexpected(ChannelOpenError::failed);
-    }
+    if (!bits) { return lease_failure(number, "no lease identifier could be made"); }
     auto id = encode_id(*bits);
-    if (recordings_.find(id) != recordings_.end()) {
-        return std::unexpected(ChannelOpenError::failed);
-    }
+    if (recordings_.find(id) != recordings_.end()) { return lease_failure(number, "the new lease identifier is already in use"); }
 
     const auto key = MultiplexKeyReader().read(*channel->carrier);
     auto lease = sharing_.lease<RecordingClaim>(key);
     if (!lease) {
+        log_.no_tuner_free(number);
         return std::unexpected(ChannelOpenError::tuner_busy);
     }
     stop_previous(lease->tuner(), key);
     RecordingLease info{std::move(id), number, lease->tuner()};
     recordings_.add(info, *channel, std::move(*lease), expires_after(*now));
+    log_.lease_taken(info);
     wake();
     notices.lease_taken(info);
     return info;
+}
+
+std::unexpected<ChannelOpenError> TunedChannelStreams::lease_failure(std::uint32_t number, std::string_view cause) const
+{
+    log_.lease_failed(number, cause);
+    return std::unexpected(ChannelOpenError::failed);
 }
 
 std::expected<void, ChannelOpenError> TunedChannelStreams::release(std::string_view id)
@@ -526,36 +532,23 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     const bool wanted = !reception->abandoned;
     if (outcome.started() && wanted) { receptions_[tuner] = reception; }
     changed_.notify_all();
-    log_start(tuner, outcome, wanted);
+    if (outcome.threw()) { log_.reception_threw(tuner); }
     // A thrown start still frees the waiting viewers.
     outcome.rethrow();
     if (!outcome.started()) {
+        log_.reception_refused(tuner, outcome.refusal());
         notices.reception_failed(tuner, outcome.refusal());
         return std::unexpected(refusal_of(outcome.refusal()));
     }
     if (!wanted) {
         // A stop came during the start; the starter stops it.
+        log_.reception_unwanted(tuner);
         reception->stop();
         return std::unexpected(ChannelOpenError::cancelled);
     }
+    log_.reception_started(tuner);
     notices.reception_started(tuner);
     return reception;
-}
-
-void TunedChannelStreams::log_start(std::size_t tuner, const StartOutcome& outcome, bool wanted) const
-{
-    if (!diagnostics_) { return; }
-    if (outcome.threw()) {
-        diagnostics_->error("streams.reception", "The reception of tuner {} threw while it was starting.", tuner);
-    } else if (!outcome.started()) {
-        const auto reason = outcome.refusal();
-        const bool expected = reason == TunerError::no_signal || reason == TunerError::busy || reason == TunerError::cancelled;
-        diagnostics_->say(expected ? DiagnosticLevel::info : DiagnosticLevel::warning, "streams.reception", "The reception of tuner {} did not start: {}.", tuner, code_of(reason));
-    } else if (!wanted) {
-        diagnostics_->info("streams.reception", "The reception of tuner {} started after its viewer had left, and is stopped.", tuner);
-    } else {
-        diagnostics_->info("streams.reception", "The reception of tuner {} started.", tuner);
-    }
 }
 
 std::shared_ptr<TunedChannelStreams::Reception> TunedChannelStreams::running_reception(std::size_t tuner, std::unique_lock<std::mutex>& lock)
@@ -634,8 +627,10 @@ void TunedChannelStreams::release_recording(RecordingBook::Iterator found, Lease
     recording->lease.reset();
     recordings_.erase(found);
     if (end == LeaseEnd::released) {
+        log_.lease_released(recording->info);
         notices.lease_released(recording->info);
     } else {
+        log_.lease_expired(recording->info);
         notices.lease_expired(recording->info);
     }
 }

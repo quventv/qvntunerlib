@@ -104,6 +104,10 @@ public:
     [[nodiscard]] std::string channels_only(std::span<const GuideChannel> channels) const;
 
 private:
+    /// @brief Writes one warning that counts the programmes broadcast without a title, when there is any.
+    /// @param written The programmes of the document with their channels.
+    void warn_of_untitled(std::span<const std::pair<const GuideChannel*, const GuideEvent*>> written) const;
+
     SilentDiagnostics quiet_;
     Diagnostics& diagnostics_;
 };

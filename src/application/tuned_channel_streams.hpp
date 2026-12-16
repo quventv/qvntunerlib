@@ -22,12 +22,11 @@
 #include "application/recording_book.hpp"
 #include "application/recording_leases.hpp"
 #include "application/recording_lease_ids.hpp"
+#include "application/stream_log.hpp"
 #include "application/stream_observer.hpp"
 #include "domain/service_identity.hpp"
 
 namespace qvn::application {
-
-class StartOutcome;
 
 /// @brief Opens channels on shared tuners and holds priority recording claims.
 /// @details It outlives every stream it opened. One lock serializes its calls and the closing of its streams, and it is held while a
@@ -79,6 +78,7 @@ public:
     {
         const std::scoped_lock lock(mutex_);
         diagnostics_ = std::move(diagnostics);
+        if (diagnostics_) { log_.use(*diagnostics_); }
     }
 
     /// @inheritdoc
@@ -138,11 +138,11 @@ private:
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_found(const Channel& channel, const ComponentPicks& picks);
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
-    /// @brief Writes how the start of a reception ended.
-    /// @param tuner The tuner.
-    /// @param outcome What the start gave.
-    /// @param wanted Whether a viewer still waits for the reception.
-    void log_start(std::size_t tuner, const StartOutcome& outcome, bool wanted) const;
+    /// @brief Writes that a recording got no lease through a fault and answers with the refusal; the lock is held.
+    /// @param number The channel the recording asked for.
+    /// @param cause What failed.
+    /// @return The refusal.
+    [[nodiscard]] std::unexpected<ChannelOpenError> lease_failure(std::uint32_t number, std::string_view cause) const;
     /// @brief Finds the reception a tuner holds for viewers to share, waiting while another viewer starts it.
     /// @param tuner The tuner.
     /// @param lock The lock of the streams, which the wait releases.
@@ -180,6 +180,7 @@ private:
     std::mutex telling_mutex_;
     std::condition_variable told_;
     std::shared_ptr<Diagnostics> diagnostics_;
+    StreamLog log_;
     RecordingBook recordings_;
     // Driven under the lock of the opener.
     mutable RateWindow clock_warnings_{1, std::chrono::minutes(1)};

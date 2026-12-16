@@ -91,26 +91,18 @@ std::expected<LocatedDevice, LocateRefusal> DeviceDirectory::locate(std::size_t 
 
 void DeviceDirectory::listing_failed(TunerError reason) const
 {
-    if (diagnostics_ != nullptr) {
-        diagnostics_->say(failed_at_ ? DiagnosticLevel::debug : DiagnosticLevel::warning, "devices.listing",
-            "The tuner devices of this machine could not be listed: {}.", code_of(reason));
-    }
+    log_.listing_failed(reason, failed_at_.has_value());
     failed_at_ = clock_.now();
 }
 
 void DeviceDirectory::adopt(std::vector<TunerDevice> listed) const
 {
-    if (diagnostics_ != nullptr) {
-        if (failed_at_) { diagnostics_->info("devices.listing", "The tuner devices of this machine are listed again."); }
-        if (!listed_once_) { diagnostics_->info("devices.listing", "{} tuner devices are listed on this machine.", listed.size()); }
-    }
+    if (failed_at_) { log_.listing_recovered(); }
+    if (!listed_once_) { log_.first_listing(listed.size()); }
     failed_at_.reset();
     const bool listed_before = listed_once_;
     for (const auto& update : roster_.merge(listed)) {
-        if (listed_before && diagnostics_ != nullptr) {
-            if (update.change == DeviceRoster::Change::added) { diagnostics_->info("devices.change", "Tuner device {} is connected.", update.ordinal); }
-            else { diagnostics_->warning("devices.change", "Tuner device {} is no longer connected.", update.ordinal); }
-        }
+        if (listed_before) { log_.changed(update); }
         if (!listed_before || update.change != DeviceRoster::Change::added) { continue; }
         // A returning device drops failures noted while away.
         for (std::size_t tuner = 0; tuner < tuner_failed_.size(); ++tuner) {

@@ -38,7 +38,7 @@ public:
     /// @brief Gets the description of an event.
     /// @param event The event.
     /// @return The text, or an empty string when neither description holds more than spaces and punctuation.
-    [[nodiscard]] std::string of(const GuideEvent& event) const;
+    [[nodiscard]] std::string of(const GuideEvent& event);
 
 private:
     /// @brief Hashes a stored word and a looked-up view alike.
@@ -76,11 +76,11 @@ private:
     /// @brief Joins the two descriptions of an event that both say something.
     /// @param event The event.
     /// @return The joined text.
-    [[nodiscard]] std::string joined(const GuideEvent& event) const;
+    [[nodiscard]] std::string joined(const GuideEvent& event);
 
     std::unordered_set<std::string, Hash, std::equal_to<>> words_;
     Diagnostics& diagnostics_;
-    mutable Tally tally_;
+    Tally tally_;
 };
 
 } // namespace qvn::application

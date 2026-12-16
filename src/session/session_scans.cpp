@@ -15,6 +15,7 @@ SessionScans::SessionScans(const Sources& sources)
       guide_tuners(sources.sharing),
       guide_refresh(carriers, guide_tuners, sources.receptions, sources.events, sources.diagnostics, sources.clock, sources.refresh_timing)
 {
+    scans.log_to(sources.diagnostics);
 }
 
 SessionScans::~SessionScans()

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -48,10 +49,24 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
     return kept;
 }
 
-std::string programme(const GuideEvent& event, std::string_view channel, const GuideDescriptions& descriptions)
+/// @brief Determines whether an event was broadcast without a title.
+/// @param event The event.
+/// @return True when the title is empty or holds only spaces.
+bool untitled(const GuideEvent& event) noexcept
+{
+    return event.title.find_first_not_of(' ') == std::string::npos;
+}
+
+/// @brief Writes one programme element.
+/// @param event The event.
+/// @param channel The identifier of its channel in the document.
+/// @param stand_in The title of an event broadcast without one, which XMLTV requires.
+/// @param descriptions The descriptions of the guide being written.
+/// @return The element.
+std::string programme(const GuideEvent& event, std::string_view channel, std::string_view stand_in, GuideDescriptions& descriptions)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
-        instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
+        instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(untitled(event) ? stand_in : std::string_view(event.title)));
     const std::string described = descriptions.of(event);
     if (!described.empty()) {
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
@@ -125,7 +140,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
             < std::tuple(right->original_network, right->transport_stream, right->service.value(), right->starts);
     });
 
-    const GuideDescriptions descriptions(ordered, diagnostics_);
+    GuideDescriptions descriptions(ordered, diagnostics_);
     std::string document(opening);
     std::string previous;
     for (const GuideEvent* event : ordered) {
@@ -136,10 +151,23 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         }
     }
     for (const GuideEvent* event : ordered) {
-        document += programme(*event, channel_of(*event), descriptions);
+        document += programme(*event, channel_of(*event), channel_of(*event), descriptions);
     }
     document += "</tv>\n";
     return document;
+}
+
+void GuideAssembler::warn_of_untitled(std::span<const std::pair<const GuideChannel*, const GuideEvent*>> written) const
+{
+    std::size_t programmes = 0;
+    std::set<std::uint32_t> channels;
+    for (const auto& [channel, event] : written) {
+        if (!untitled(*event)) { continue; }
+        ++programmes;
+        channels.insert(channel->number);
+    }
+    if (programmes == 0) { return; }
+    diagnostics_.warning("guide.xmltv", "{} programmes of {} channels were broadcast without a title and carry the name of their channel.", programmes, channels.size());
 }
 
 std::string GuideAssembler::channels_only(std::span<const GuideChannel> channels) const
@@ -160,7 +188,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
     const auto listed = write_channels(channels, document);
 
     const std::vector<const GuideEvent*> current = announced(events);
-    const GuideDescriptions descriptions(current, diagnostics_);
+    GuideDescriptions descriptions(current, diagnostics_);
     std::vector<std::pair<const GuideChannel*, const GuideEvent*>> ordered;
     for (const GuideEvent* event : current) {
         const auto channel = listed.find(ServiceKey(event->original_network, event->transport_stream, event->service.value()));
@@ -172,9 +200,10 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         return std::tuple(left.first->number, left.second->starts) < std::tuple(right.first->number, right.second->starts);
     });
     for (const auto& [channel, event] : ordered) {
-        document += programme(*event, std::to_string(channel->number), descriptions);
+        document += programme(*event, std::to_string(channel->number), channel->name, descriptions);
     }
     document += "</tv>\n";
+    warn_of_untitled(ordered);
     const auto& done = descriptions.tally();
     diagnostics_.info("guide.xmltv", "The XMLTV guide was written: {} programmes on {} channels, {} split descriptions rejoined ({} with a space), {} programmes without a description.",
         ordered.size(), listed.size(), done.rejoined, done.spaced, done.without);

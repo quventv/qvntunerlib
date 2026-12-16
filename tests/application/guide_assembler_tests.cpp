@@ -398,6 +398,33 @@ TEST_CASE("A guide refused for a time XMLTV cannot hold says so once, at warning
     CHECK(diagnostics.count(DiagnosticLevel::info) == 0);
 }
 
+TEST_CASE("An event without a title is written under the name of its channel, with one warning for all of them", "[application][guide][log]")
+{
+    const std::vector events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, ""), event(1551, 2, at(2026, 12, 7, 7, 0), 10min, "   "),
+        event(1551, 3, at(2026, 12, 7, 8, 0), 10min, "Telegiornale"), event(1552, 4, at(2026, 12, 7, 9, 0), 10min, "")};
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 1, "Canale <Uno>"}, GuideChannel{8572, 203, ServiceId(1552), 2, "Due"}};
+    qvn::testing::RecordingDiagnostics diagnostics;
+
+    const auto guide = GuideAssembler(diagnostics).assemble(events, channels).value();
+
+    CHECK(count(guide, "<title>Canale &lt;Uno&gt;</title>") == 2);
+    CHECK(count(guide, "<title>Due</title>") == 1);
+    CHECK(count(guide, "<title>Telegiornale</title>") == 1);
+    CHECK(count(guide, "<title></title>") == 0);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "guide.xmltv") == 1);
+    const auto lines = diagnostics.lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) { return line.message == "3 programmes of 2 channels were broadcast without a title and carry the name of their channel."; }));
+}
+
+TEST_CASE("An event without a title in a guide without channel names carries its channel identifier", "[application][guide]")
+{
+    const std::vector events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "")};
+
+    const auto guide = GuideAssembler().assemble(events).value();
+
+    CHECK_THAT(guide, ContainsSubstring("<title>8572.203.1551</title>"));
+}
+
 TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")
 {
     auto genred = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T");
