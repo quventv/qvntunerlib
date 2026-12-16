@@ -2,6 +2,7 @@
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/tsduck/tsduck_status.hpp"
+#include "adapters/tsduck/untabled_scan.hpp"
 
 #include <array>
 #include <cstdint>
@@ -162,4 +163,24 @@ TEST_CASE("A measure whose unit or scale the wire does not know reads as absent 
     CHECK(qvn::testing::present(counters.noise_ratio).scale == application::SignalScale::unspecified);
     REQUIRE(counters.quality);
     CHECK(qvn::testing::present(counters.quality).scale == application::SignalScale::ses1_level);
+}
+
+TEST_CASE("A scan without a programme table is told apart from silence by its packets, and keeps any other cause")
+{
+    using qvn::application::StreamCounts;
+    using qvn::application::TunerError;
+    const qvn::adapters::UntabledScan scan;
+    StreamCounts none{};
+    StreamCounts one{};
+    one.bytes = 188;
+    CHECK(scan.reason(std::nullopt, none) == TunerError::no_signal);
+    CHECK(scan.reason(std::nullopt, one) == TunerError::no_service_table);
+    CHECK(scan.reason(TunerError::no_signal, none) == TunerError::no_signal);
+    CHECK(scan.reason(TunerError::no_signal, one) == TunerError::no_service_table);
+    for (const auto other : {TunerError::busy, TunerError::gone, TunerError::failed, TunerError::plp_required, TunerError::plp_unsupported,
+             TunerError::cancelled}) {
+        CAPTURE(qvn::application::code_of(other));
+        CHECK(scan.reason(other, none) == other);
+        CHECK(scan.reason(other, one) == other);
+    }
 }

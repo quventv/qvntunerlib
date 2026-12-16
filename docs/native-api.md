@@ -80,14 +80,18 @@ The `open` event starts the stream and a comment arrives every 15 seconds. Up to
 
 An event is `{event, start, stop, title, description, extendedDescription, genres, ratings: [{country, age}], seriesCrid, episodeCrid, runningStatus}` with Unix times and main genres only. Ages run from 4 to 18. Episode numbers, pictures and accessibility flags are not published. In XMLTV the CRIDs are `episode-num` with systems `crid` and `crid-series`, and ratings are named `DVB-<country>`. A clock skew above 120 seconds is `suspect`.
 
-JSON keeps `description` and `extendedDescription` apart. The XMLTV `desc` is the extended text when it already starts with the short one, otherwise the short text followed by the extended one:
+JSON returns `description` and `extendedDescription` as broadcast. XMLTV puts both in one `desc`, writes once a short text that the extended one repeats and leaves out text that is only spaces and punctuation. The two count as one text cut in half when the title and the short text take 236 bytes or more, enough to fill the DVB descriptor.
 
 | The two texts | Between them |
 |---|---|
-| Short ends with a space, or extended starts with a space, `,`, `;`, `:` or `)` | nothing |
-| Short is 64 bytes or more and ends with an apostrophe, or both sides of the cut are digits | nothing |
-| Short is 64 bytes or more, ends no sentence, extended starts with a small letter of ASCII or Latin-1 | nothing |
-| Anything else | a new line |
+| Either side has a space or a line break at the join, or the second starts with `,`, `;`, `:` or `)` | nothing |
+| Not cut | a new line |
+| Cut before closing punctuation | nothing |
+| Cut after `.`, `!`, `?` or an ellipsis | a new line |
+| Cut beside the apostrophe of an elision, inside a number or at a hyphen | nothing |
+| Cut between letters, the second a capital | a space |
+| Cut between letters, the second a small letter | a space when the words of the guide show two words, otherwise nothing |
+| Any other cut | a space |
 
 The guide fills at start, while channels are watched and on `POST /guide/refresh`.
 

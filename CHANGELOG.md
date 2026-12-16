@@ -5,7 +5,8 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 ## [Unreleased]
 
 ### Fixed
-- The XMLTV description of an event with an extended text no longer drops its short text. A sentence split across the two is joined again.
+- The XMLTV description of an event keeps its short text when there is an extended one. Text split across the two is joined again, and a space lost between two words comes back if the rest of the guide contains those words. An event whose description is only punctuation gets no `desc`.
+- The TSDuck bridge interface is 2.8. 1.2.0 added a status to it without raising the number.
 
 ## [1.2.0] - 2026-12-16
 

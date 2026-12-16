@@ -15,6 +15,7 @@ add_library(qvn_application STATIC
     grid_band_plans.cpp
     logo_archive.cpp
     guide_assembler.cpp
+    guide_descriptions.cpp
     guide_checkpoint.cpp
     guide_now.cpp
     guide_refresh_job.cpp

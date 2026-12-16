@@ -1,6 +1,6 @@
 #include "application/guide_assembler.hpp"
+#include "application/guide_descriptions.hpp"
 #include "application/service_identity_text.hpp"
-#include "application/utf8_scalar.hpp"
 #include "application/xml_text.hpp"
 #include "domain/event_vocabulary.hpp"
 
@@ -48,59 +48,11 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
     return kept;
 }
 
-/// @brief Joins the short and the extended description of an event into one text.
-class JoinedDescription final {
-public:
-    /// @brief Initializes the join of the descriptions of an event.
-    /// @param event The event, which outlives this object.
-    explicit JoinedDescription(const GuideEvent& event) noexcept : brief_(event.description), extended_(event.details.extended_description) {}
-
-    /// @brief Gets the joined text.
-    /// @return One description when the other adds nothing; otherwise both, on two lines unless one sentence spans them.
-    [[nodiscard]] std::string text() const
-    {
-        if (extended_.empty()) { return std::string(brief_); }
-        if (extended_.starts_with(brief_)) { return std::string(extended_); }
-        std::string joined(brief_);
-        if (!spans()) { joined += '\n'; }
-        joined += extended_;
-        return joined;
-    }
-
-private:
-    // A shorter text did not fill its descriptor.
-    static constexpr std::size_t shortest_cut = 64;
-
-    [[nodiscard]] bool spans() const noexcept
-    {
-        if (brief_.ends_with(' ') || std::string_view(" ,;:)").contains(extended_.front())) { return true; }
-        return brief_.size() >= shortest_cut && (splits_word() || splits_number());
-    }
-
-    [[nodiscard]] bool splits_word() const noexcept
-    {
-        if (brief_.ends_with('\'') || brief_.ends_with("\xE2\x80\x99")) { return true; }
-        if (std::string_view(".!?\n").contains(brief_.back()) || brief_.ends_with("\xE2\x80\xA6")) { return false; }
-        const std::uint32_t first = Utf8Scalar(extended_).value;
-        return (first >= 'a' && first <= 'z') || (first >= 0xDF && first <= 0xFF && first != 0xF7);
-    }
-
-    [[nodiscard]] bool splits_number() const noexcept
-    {
-        return is_digit(brief_.back()) && is_digit(extended_.front());
-    }
-
-    [[nodiscard]] static constexpr bool is_digit(char unit) noexcept { return unit >= '0' && unit <= '9'; }
-
-    std::string_view brief_;
-    std::string_view extended_;
-};
-
-std::string programme(const GuideEvent& event, std::string_view channel)
+std::string programme(const GuideEvent& event, std::string_view channel, const GuideDescriptions& descriptions)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
         instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
-    const std::string described = JoinedDescription(event).text();
+    const std::string described = descriptions.of(event);
     if (!described.empty()) {
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
     }
@@ -123,9 +75,6 @@ std::string programme(const GuideEvent& event, std::string_view channel)
 
 constexpr std::string_view opening = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"qvntuner\">\n";
 
-/// @brief Validates the calendar range of every positive event.
-/// @param events The events to validate.
-/// @return Nothing when valid, or the refusal.
 using ServiceKey = std::tuple<std::uint16_t, std::uint16_t, std::uint16_t>;
 using ListedChannels = std::map<ServiceKey, const GuideChannel*>;
 
@@ -142,6 +91,9 @@ ListedChannels write_channels(std::span<const GuideChannel> channels, std::strin
     return listed;
 }
 
+/// @brief Validates the calendar range of every positive event.
+/// @param events The events to validate.
+/// @return Nothing when valid, or the refusal.
 std::expected<void, GuideAssemblyError> validate(std::span<const GuideEvent> events)
 {
     for (const auto& event : events) {
@@ -173,6 +125,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
             < std::tuple(right->original_network, right->transport_stream, right->service.value(), right->starts);
     });
 
+    const GuideDescriptions descriptions(ordered);
     std::string document(opening);
     std::string previous;
     for (const GuideEvent* event : ordered) {
@@ -183,7 +136,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         }
     }
     for (const GuideEvent* event : ordered) {
-        document += programme(*event, channel_of(*event));
+        document += programme(*event, channel_of(*event), descriptions);
     }
     document += "</tv>\n";
     return document;
@@ -203,8 +156,10 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
     std::string document(opening);
     const auto listed = write_channels(channels, document);
 
+    const std::vector<const GuideEvent*> current = announced(events);
+    const GuideDescriptions descriptions(current);
     std::vector<std::pair<const GuideChannel*, const GuideEvent*>> ordered;
-    for (const GuideEvent* event : announced(events)) {
+    for (const GuideEvent* event : current) {
         const auto channel = listed.find(ServiceKey(event->original_network, event->transport_stream, event->service.value()));
         if (channel != listed.end()) {
             ordered.emplace_back(channel->second, event);
@@ -214,7 +169,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         return std::tuple(left.first->number, left.second->starts) < std::tuple(right.first->number, right.second->starts);
     });
     for (const auto& [channel, event] : ordered) {
-        document += programme(*event, std::to_string(channel->number));
+        document += programme(*event, std::to_string(channel->number), descriptions);
     }
     document += "</tv>\n";
     return document;

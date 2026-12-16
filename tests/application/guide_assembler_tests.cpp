@@ -1,4 +1,5 @@
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -176,69 +177,192 @@ TEST_CASE("XMLTV timestamps accept the four-digit calendar edges, not neighbouri
     }
 }
 
-TEST_CASE("The short and the long description of an event are written as one text", "[application][guide][details]")
-{
-    const auto desc = [](std::string brief, std::string extended) {
-        auto described = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", std::move(brief));
-        described.details.extended_description = std::move(extended);
-        const auto guide = GuideAssembler().assemble(std::vector{described}).value();
-        const auto opened = guide.find("<desc>");
-        if (opened == std::string::npos) { return std::string(); }
-        const auto from = opened + 6;
-        return guide.substr(from, guide.find("</desc>") - from);
-    };
-    const std::string lead = "Il documentario racconta il viaggio di una famiglia siciliana lungo ";
-    REQUIRE(lead.size() >= 64);
-    const auto joined = [&](std::string end, std::string extended) { return desc(lead + std::move(end), std::move(extended)); };
+namespace {
 
-    SECTION("one description adds nothing") {
-        CHECK(desc("", "") == "");
-        CHECK(desc("Solo breve", "") == "Solo breve");
-        CHECK(desc("", "Solo <lungo> & completo") == "Solo &lt;lungo&gt; &amp; completo");
-        CHECK(desc("Una storia", "Una storia di mare") == "Una storia di mare");
-        CHECK(desc("Uguale", "Uguale") == "Uguale");
+/// @brief Writes a guide of one split event among others that only lend their words.
+class SplitGuide final {
+public:
+    /// @brief Adds an event whose description holds words and nothing to join.
+    SplitGuide& knowing(std::string words)
+    {
+        events_.push_back(event(1551, next_++, at(2026, 12, 7, 6, 0), 10min, "T", std::move(words)));
+        return *this;
     }
-    SECTION("a word cut by a full descriptor is whole again") {
-        CHECK(joined("la cul", "tura italiana") == lead + "la cultura italiana");
-        CHECK(joined("la citt", "\xC3\xA0 di notte") == lead + "la citt\xC3\xA0 di notte");
-        CHECK(joined("il Fu", "\xC3\x9F" "ball") == lead + "il Fu\xC3\x9F" "ball");
-        CHECK(joined("le pagine dell'", "Arma") == lead + "le pagine dell'Arma");
-        CHECK(joined("le pagine dell\xE2\x80\x99", "Arma") == lead + "le pagine dell\xE2\x80\x99" "Arma");
-        CHECK(joined("gli anni dal 19", "98 a oggi") == lead + "gli anni dal 1998 a oggi");
+
+    /// @brief Gets the description written for two texts, or nothing when no element is written.
+    [[nodiscard]] std::optional<std::string> desc(std::string brief, std::string extended) const
+    {
+        std::vector<GuideEvent> events = events_;
+        events.push_back(event(1552, 1, at(2026, 12, 7, 12, 0), 10min, "T", std::move(brief)));
+        events.back().details.extended_description = std::move(extended);
+        const auto guide = GuideAssembler().assemble(events).value();
+        const auto channel = guide.find("channel=\"8572.203.1552\">");
+        const auto opened = guide.find("<desc>", channel);
+        if (opened == std::string::npos || opened > guide.find("</programme>", channel)) { return std::nullopt; }
+        const auto from = opened + 6;
+        return guide.substr(from, guide.find("</desc>", from) - from);
     }
-    SECTION("a cut beside a space or before punctuation stays on its line") {
-        CHECK(joined("la costa", " orientale") == lead + "la costa orientale");
-        CHECK(desc("Commedia ", "di Mario Monicelli") == "Commedia di Mario Monicelli");
-        CHECK(joined("la costa", ", poi il mare") == lead + "la costa, poi il mare");
-        CHECK(desc("Regia di Rosi", "; replica") == "Regia di Rosi; replica");
-    }
-    SECTION("two texts of their own are never glued") {
-        CHECK(desc("Commedia", "di Mario Monicelli") == "Commedia\ndi Mario Monicelli");
-        CHECK(desc("Film del 2024", "90 minuti") == "Film del 2024\n90 minuti");
-        CHECK(desc("Replica de 'Il film'", "Regia di Rosi") == "Replica de 'Il film'\nRegia di Rosi");
-        CHECK(joined("la costa.", "con Mario Rossi") == lead + "la costa.\ncon Mario Rossi");
-        CHECK(joined("la costa!", "con Mario Rossi") == lead + "la costa!\ncon Mario Rossi");
-        CHECK(joined("la costa?", "con Mario Rossi") == lead + "la costa?\ncon Mario Rossi");
-        CHECK(joined("la costa\xE2\x80\xA6", "con Mario Rossi") == lead + "la costa\xE2\x80\xA6\ncon Mario Rossi");
-        CHECK(joined("la costa\n", "con Mario Rossi") == lead + "la costa\n\ncon Mario Rossi");
-        CHECK(joined("la costa", "Regia di Rosi") == lead + "la costa\nRegia di Rosi");
-        CHECK(desc("Il riassunto.", "\xC3\x88 il testo") == "Il riassunto.\n\xC3\x88 il testo");
-        CHECK(desc("Replica", "\"Il film\"") == "Replica\n&quot;Il film&quot;");
-    }
-    SECTION("the length that makes a cut is exact") {
-        const std::string below(63, 'x');
-        const std::string at_bound(64, 'x');
-        CHECK(desc(below, "yz") == below + "\nyz");
-        CHECK(desc(at_bound, "yz") == at_bound + "yz");
-    }
-    SECTION("the edges of the small letters of Latin-1") {
-        CHECK(joined("x", "\xC3\x9E") == lead + "x\n\xC3\x9E");
-        CHECK(joined("x", "\xC3\xB7") == lead + "x\n\xC3\xB7");
-        CHECK(joined("x", "\xC3\xBF") == lead + "x\xC3\xBF");
-        CHECK(joined("x", "\xC4\x80") == lead + "x\n\xC4\x80");
-    }
+
+private:
+    std::vector<GuideEvent> events_;
+    std::uint16_t next_ = 1;
+};
+
+/// @brief Makes a short description that fills its descriptor beside the title "T" and ends as given.
+std::string full(std::string_view ending)
+{
+    std::string text;
+    while (text.size() < 236) { text += "0 "; }
+    return text + std::string(ending);
 }
 
+} // namespace
+
+TEST_CASE("A description is written once when the other adds nothing", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK_FALSE(guide.desc("", ""));
+    CHECK_FALSE(guide.desc(" ", ""));
+    CHECK_FALSE(guide.desc(" \n ", " "));
+    CHECK_FALSE(guide.desc(",.", ","));
+    CHECK_FALSE(guide.desc("", "\xE2\x80\xA6 - "));
+    CHECK(guide.desc(",.", "Solo lungo") == "Solo lungo");
+    CHECK(guide.desc("Solo breve", ".") == "Solo breve");
+    CHECK(guide.desc("7", "") == "7");
+    CHECK(guide.desc("\xCE\x95\xCE\xA1\xCE\xA4", "") == "\xCE\x95\xCE\xA1\xCE\xA4");
+    CHECK(guide.desc("Solo breve", "") == "Solo breve");
+    CHECK(guide.desc("Solo breve", " ") == "Solo breve");
+    CHECK(guide.desc("", "Solo <lungo> & completo") == "Solo &lt;lungo&gt; &amp; completo");
+    CHECK(guide.desc(" ", "Solo lungo") == "Solo lungo");
+    CHECK(guide.desc("Una storia", "Una storia di mare") == "Una storia di mare");
+    CHECK(guide.desc("Uguale", "Uguale") == "Uguale");
+    CHECK(guide.desc(full("il mar"), full("il mar") + "e calmo") == full("il mar") + "e calmo");
+}
+
+TEST_CASE("A short description that only begins like a word of the long one is kept", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc("Film", "Filmato in Sicilia") == "Film\nFilmato in Sicilia");
+    CHECK(guide.desc("Film", "Film, in Sicilia") == "Film, in Sicilia");
+    CHECK(guide.desc("Citt", "Citt\xC3\xA0 aperta") == "Citt\nCitt\xC3\xA0 aperta");
+}
+
+TEST_CASE("Two descriptions of their own stand on two lines", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc("Commedia", "di Mario Monicelli") == "Commedia\ndi Mario Monicelli");
+    CHECK(guide.desc("Interrogazioni a risposta immediata in diretta dalla Camera dei Deputati", "a cura di Rai Parlamento") ==
+        "Interrogazioni a risposta immediata in diretta dalla Camera dei Deputati\na cura di Rai Parlamento");
+    CHECK(guide.desc("Film del 2024", "90 minuti") == "Film del 2024\n90 minuti");
+    CHECK(guide.desc("Replica", "\"Il film\"") == "Replica\n&quot;Il film&quot;");
+    CHECK(guide.desc("Commedia ", "di Mario Monicelli") == "Commedia di Mario Monicelli");
+    CHECK(guide.desc("Commedia\n", "di Mario Monicelli") == "Commedia\ndi Mario Monicelli");
+    CHECK(guide.desc("Commedia", "\ndi Mario Monicelli") == "Commedia\ndi Mario Monicelli");
+    CHECK(guide.desc("Regia di Rosi", "; replica") == "Regia di Rosi; replica");
+}
+
+TEST_CASE("The title and the short description fill their descriptor from an exact length", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    const std::string below(234, '0');
+    const std::string at_bound(235, '0');
+    CHECK(guide.desc(below + "x", "yz").value() == below + "xyz");
+    CHECK(guide.desc(below, "9").value() == below + "\n9");
+    CHECK(guide.desc(at_bound, "9").value() == at_bound + "9");
+}
+
+TEST_CASE("A cut inside a word is closed", "[application][guide][details]")
+{
+    const SplitGuide none;
+    CHECK(none.desc(full("la squad"), "ra") == full("la squadra"));
+    CHECK(none.desc(full("la citt"), "\xC3\xA0 di notte") == full("la citt\xC3\xA0 di notte"));
+    CHECK(SplitGuide().knowing("tutti i giorni").desc(full("in onda tu"), "tti") == full("in onda tutti"));
+    CHECK(SplitGuide().knowing("p tutti principio").desc(full("in p"), "rincipio") == full("in principio"));
+    CHECK(SplitGuide().knowing("l'amore").desc(full("i l"), "ettori") == full("i lettori"));
+    CHECK(SplitGuide().knowing("la Voce").desc(full("la voc"), "e di Frances") == full("la voce di Frances"));
+}
+
+TEST_CASE("A cut between two words gets back its space when the guide knows the words", "[application][guide][details]")
+{
+    CHECK(SplitGuide().knowing("che ora").desc(full("Carabinieri, che"), "da cento anni") == full("Carabinieri, che da cento anni"));
+    CHECK(SplitGuide().knowing("i fatti").desc(full("risolvere i"), "casi") == full("risolvere i casi"));
+    CHECK(SplitGuide().knowing("\xC3\x88 tardi").desc(full("la notte \xC3\xA8"), "lunga") == full("la notte \xC3\xA8 lunga"));
+    CHECK(SplitGuide().knowing("nella notte").desc(full("e non crede"), "nella medicina") == full("e non crede nella medicina"));
+    CHECK(SplitGuide().desc(full("e non crede"), "nella medicina") == full("e non credenella medicina"));
+    CHECK(SplitGuide().knowing("con lei").desc(full("parla"), "con lui") == full("parlacon lui"));
+    CHECK(SplitGuide().desc(full("per dedicarsi"), "a lei") == full("per dedicarsi a lei"));
+    CHECK(SplitGuide().desc(full("la vita quotidian"), "a di tutti") == full("la vita quotidiana di tutti"));
+}
+
+TEST_CASE("A title lends its words to a cut", "[application][guide][details]")
+{
+    std::vector<GuideEvent> events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "Che tempo"),
+        event(1551, 2, at(2026, 12, 7, 7, 0), 10min, "T", full("Carabinieri, che"))};
+    events.back().details.extended_description = "da cento anni";
+    CHECK(count(GuideAssembler().assemble(events).value(), "Carabinieri, che da cento anni") == 1);
+}
+
+TEST_CASE("The halves of a cut word are not learned as words", "[application][guide][details]")
+{
+    std::vector<GuideEvent> events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "T", full("in onda ric")),
+        event(1551, 2, at(2026, 12, 7, 7, 0), 10min, "T", full("in onda ric"))};
+    for (auto& each : events) { each.details.extended_description = "orda tutto"; }
+    const auto written = GuideAssembler().assemble(events).value();
+    CHECK(count(written, "in onda ricorda tutto") == 2);
+}
+
+TEST_CASE("A cut before a capital gets a space", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc(full("introdotti da Sveva"), "Sagramola") == full("introdotti da Sveva Sagramola"));
+    CHECK(guide.desc(full("il famigerato"), "Dottore.") == full("il famigerato Dottore."));
+    CHECK(guide.desc(full("la citt\xC3\xA0"), "\xC3\x88 tardi") == full("la citt\xC3\xA0 \xC3\x88 tardi"));
+}
+
+TEST_CASE("A cut after the end of a sentence keeps its line break", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc(full("sui canali Rai.."), "un programma") == full("sui canali Rai..\nun programma"));
+    CHECK(guide.desc(full("Italiane."), "Realizzata") == full("Italiane.\nRealizzata"));
+    CHECK(guide.desc(full("davvero!"), "con Mario") == full("davvero!\ncon Mario"));
+    CHECK(guide.desc(full("davvero?"), "(USA, 2018)") == full("davvero?\n(USA, 2018)"));
+    CHECK(guide.desc(full("la costa\xE2\x80\xA6"), "con Mario") == full("la costa\xE2\x80\xA6\ncon Mario"));
+}
+
+TEST_CASE("A cut beside punctuation takes the space the punctuation asks for", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc(full("al largo"), "... - 6^ stagione") == full("al largo... - 6^ stagione"));
+    CHECK(guide.desc(full("al largo"), "\xE2\x80\xA6") == full("al largo\xE2\x80\xA6"));
+    CHECK(guide.desc(full("la costa"), ", poi il mare") == full("la costa, poi il mare"));
+    CHECK(guide.desc(full("le storie,"), "i popoli") == full("le storie, i popoli"));
+    CHECK(guide.desc(full("la regia;"), "poi") == full("la regia; poi"));
+    CHECK(guide.desc(full("il cast (2018)"), "con Rosi") == full("il cast (2018) con Rosi"));
+    CHECK(guide.desc(full("parole"), "- di L. Manfredi") == full("parole - di L. Manfredi"));
+    CHECK(guide.desc(full("il vice-"), "direttore") == full("il vice-direttore"));
+    CHECK(guide.desc(full("il vice"), "-direttore") == full("il vice-direttore"));
+}
+
+TEST_CASE("A cut beside an apostrophe tells an elision from a closing quote", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc(full("le pagine dell'"), "Arma") == full("le pagine dell'Arma"));
+    CHECK(guide.desc(full("le pagine dell\xE2\x80\x99"), "Arma") == full("le pagine dell\xE2\x80\x99" "Arma"));
+    CHECK(guide.desc(full("le pagine dell"), "'Arma") == full("le pagine dell'Arma"));
+    CHECK(guide.desc(full("il film 'Il Gattopardo'"), "Regia") == full("il film 'Il Gattopardo' Regia"));
+    CHECK(guide.desc(full("il film \xE2\x80\x98Roma\xE2\x80\x99"), "Regia") == full("il film \xE2\x80\x98Roma\xE2\x80\x99 Regia"));
+    CHECK(guide.desc(full("il film 'La vita'"), "Regia") == full("il film 'La vita' Regia"));
+    CHECK(guide.desc(full("il film 'Roma' e le pagine dell'"), "Arma") == full("il film 'Roma' e le pagine dell'Arma"));
+    CHECK(guide.desc(full("('Roma') poi l\xE2\x80\x99"), "Arma") == full("('Roma') poi l\xE2\x80\x99" "Arma"));
+}
+
+TEST_CASE("A cut beside a digit closes a number and nothing else", "[application][guide][details]")
+{
+    const SplitGuide guide;
+    CHECK(guide.desc(full("gli anni dal 19"), "98 a oggi") == full("gli anni dal 1998 a oggi"));
+    CHECK(guide.desc(full("girato nel 1960"), "con Elvis") == full("girato nel 1960 con Elvis"));
+    CHECK(guide.desc(full("la stagione"), "13 con Tom") == full("la stagione 13 con Tom"));
+}
 TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")
 {
     auto genred = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T");

@@ -1,4 +1,5 @@
 #include "adapters/tsduck/tsduck_session.hpp"
+#include "adapters/tsduck/untabled_scan.hpp"
 #include "adapters/tsduck/service_details_reader.hpp"
 #include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
@@ -234,8 +235,7 @@ public:
     /// @return The failure TSDuck reported, `no_service_table` when packets arrived and TSDuck named no other cause.
     [[nodiscard]] TunerError untabled() const
     {
-        const TunerError reason = report.last().empty() ? TunerError::no_signal : report.reason();
-        return reason == TunerError::no_signal && received.bytes != 0 ? TunerError::no_service_table : reason;
+        return UntabledScan().reason(report.last().empty() ? std::nullopt : std::optional(report.reason()), received);
     }
 
     const TsduckPlatform& platform;

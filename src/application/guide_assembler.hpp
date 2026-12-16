@@ -74,8 +74,8 @@ public:
     /// @param events Unordered events; the last duplicate wins.
     /// @return UTF-8 XMLTV or a time-overflow refusal. Channel IDs use `network.stream.service`.
     /// Programmes are ordered by channel and UTC start. Text is escaped, invalid UTF-8 replaced
-    /// by U+FFFD, and characters forbidden by XML 1.0 removed. Zero-length events are omitted. The long description
-    /// stands for the short one when the event has it; each main genre of the content descriptor is a category and
+    /// by U+FFFD, and characters forbidden by XML 1.0 removed. Zero-length events are omitted. The description of a
+    /// programme joins the short and the long one of its event; each main genre of the content descriptor is a category and
     /// each rating from 1 to 15 an age of that value plus three, named by its country.
     [[nodiscard]] std::expected<std::string, GuideAssemblyError> assemble(std::span<const GuideEvent> events) const;
 
