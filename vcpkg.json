@@ -1,6 +1,6 @@
 {
   "name": "qvntuner",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "builtin-baseline": "c424a39c3297a88fd83c6c797fcc3be932afed2a",
   "dependencies": [
     "catch2",
