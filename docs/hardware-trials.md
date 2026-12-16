@@ -16,6 +16,9 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.0 | 2026-12-12 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.3 | 2026-12-12 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Ubuntu in WSL | TSDuck on the Linux DVB interface | 1.1.3 | 2026-12-12 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.4 | 2026-12-15 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | Ubuntu in WSL | TSDuck on the Linux DVB interface | 1.1.5 before its tag | 2026-12-15 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS, Apple silicon | qvnusbdvb 0.3.2 | 1.1.4 | 2026-12-16 |
 
 The trials of 0.9.9-rc03 on 2026-12-11 ran its code under the version number 1.0.0, which was withdrawn before its release.
 
@@ -169,9 +172,9 @@ The WSL kernel carries no driver for this stick. Build `em28xx`, `si2168`, `si21
 | Removal under Windows | `removed` within a second, stream ended after 8 s, playing again 7 s after the replug |
 | Removal under Linux (WSL, `usbipd detach`) | The tuner stayed `locked`, the stream closed after 32 s, the reader stayed blocked in `read` on `dvr0`, about 85 frontend descriptors were open and the process did not stop |
 
-Causes of the Linux result, corrected in master after 1.1.4 and retried below: every listing left one frontend open per tuner, and the kernel does not finish removing a DVB device while one is open (`ListedTuners`); the receive timeout of TSDuck was a timer to the process, which a blocked `read` need not receive (a probe of twelve idle threads interrupted the read in none of ten trials with a process timer and in all ten with a timer to the reading thread), and the fork now aims it at the reading thread. `tuner.gone` replaces `tuner.failed` when a channel is opened on a removed tuner.
+Causes of the Linux result, corrected in 1.1.5 and retried below: every listing left one frontend open per tuner, and the kernel does not finish removing a DVB device while one is open (`ListedTuners`); the receive timeout of TSDuck was a timer to the process, which a blocked `read` need not receive (a probe of twelve idle threads interrupted the read in none of ten trials with a process timer and in all ten with a timer to the reading thread), and the fork now aims it at the reading thread. `tuner.gone` replaces `tuner.failed` when a channel is opened on a removed tuner.
 
-## Master after 1.1.4, 2026-12-15
+## Version 1.1.5 before its tag, Linux, 2026-12-15
 
 Ubuntu in WSL, WinTV-soloHD, a `linux-x64` payload built from master, Rai 1 on air, host started without `--device`, `usbipd detach` while the channel plays.
 
@@ -184,7 +187,18 @@ Ubuntu in WSL, WinTV-soloHD, a `linux-x64` payload built from master, Rai 1 on a
 | Replug | The kernel enumerated the stick again; the device read `ready` at 44 s, the channel reopened with 200 and the first bytes after 1.3 s, locked to the end |
 | Stop | SIGTERM ended the process in 0.2 s with code 0; a host with `--child` follows its parent and outlives the closing of its standard input |
 
-One `GET /devices` answered 503 `tuner.failed` once, at the instant of the detach: the listing is refused whole when a tuner cannot be opened while it is being removed, since a partial list would show the present devices as removed. The next read, a second later, answered 200 `removed`. macOS: the suite of the first commit after 1.1.4 passed on arm64 and on x64 under Rosetta (2385 cases, one skipped for lack of the address 127.0.0.2).
+One `GET /devices` answered 503 `tuner.failed` once, at the instant of the detach: the listing is refused whole when a tuner cannot be opened while it is being removed, since a partial list would show the present devices as removed. The next read, a second later, answered 200 `removed`. macOS: the suite of the tag `v1.1.5` passed on arm64 and on x64 under Rosetta (2400 cases, one skipped for lack of the address 127.0.0.2).
+
+## Version 1.1.4, macOS, 2026-12-16
+
+Apple silicon, qvnusbdvb 0.3.2 started with `--firmware`; without the demodulator firmware a scan finds nothing.
+
+| Trial | Result |
+|---|---|
+| Rai 1, host read and server dumps of 60 s | 286,512 to 367,329 packets, no transport error indicator, no continuity error, no invalid sync; also under six busy loops |
+| 22 channel switches between two multiplexes | All locked, 3.3 to 5.2 s to the picture; 8 s under a very loaded machine |
+| Lock reported right after a retune, 20 switches | No lock of the previous carrier; first lock after 439 to 631 ms |
+| One earlier server dump | 22,782 packets, 49 percent flagged; not seen again, cause not established |
 
 ## Measuring the scan window
 
