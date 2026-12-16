@@ -147,6 +147,7 @@ public:
     }
 
     [[nodiscard]] bool failed() const noexcept { return failed_; }
+    [[nodiscard]] application::StreamCounts received() const noexcept { return counters_.counts(); }
     void abort(bool silent) override { tuner_.abort(silent); }
 
     std::size_t receive(ts::TSPacket* packets, std::size_t maximum, const ts::AbortInterface* abort) override
@@ -158,7 +159,10 @@ public:
             return 0;
         }
         const auto received = tuner_.receive(packets, maximum, abort);
-        for (std::size_t at = 0; at < received; ++at) { programmes_.feed(packets[at]); }
+        for (std::size_t at = 0; at < received; ++at) {
+            programmes_.feed(packets[at]);
+            counters_.feed(packets[at].b);
+        }
         if (observer_ && received != 0 &&
             (first_packet_ || std::chrono::steady_clock::now() - sampled_at_ >= std::chrono::milliseconds(250))) {
             first_packet_ = false;
@@ -198,6 +202,7 @@ private:
     const domain::Multiplex& carrier_;
     application::ScanSignalObserver* observer_;
     ServiceProgrammes& programmes_;
+    application::StreamCounters counters_;
     std::chrono::steady_clock::time_point sampled_at_{};
     std::chrono::steady_clock::time_point deadline_{};
     bool first_packet_ = true;
@@ -221,8 +226,16 @@ public:
     /// the seconds a driver takes to build its graph again; any other refusal closes the device.
     [[nodiscard]] TunerError given_up(TunerError reason)
     {
-        if (reason != TunerError::no_signal) { tuner.close(true); }
+        if (reason != TunerError::no_signal && reason != TunerError::no_service_table) { tuner.close(true); }
         return reason;
+    }
+
+    /// @brief Names why a scan read no programme table.
+    /// @return The failure TSDuck reported, `no_service_table` when packets arrived and TSDuck named no other cause.
+    [[nodiscard]] TunerError untabled() const
+    {
+        const TunerError reason = report.last().empty() ? TunerError::no_signal : report.reason();
+        return reason == TunerError::no_signal && received.bytes != 0 ? TunerError::no_service_table : reason;
     }
 
     const TsduckPlatform& platform;
@@ -234,6 +247,7 @@ public:
     ts::Tuner tuner;
     std::unique_ptr<application::VendorExtension> extension;
     bool started = false;
+    application::StreamCounts received;
 };
 
 TsduckSession::Scanned::Scanned(std::unique_ptr<ts::TSScanner> taken, std::unique_ptr<ServiceProgrammes> seen)
@@ -250,6 +264,11 @@ TsduckSession::Scanned::~Scanned() = default;
 TsduckSession::TsduckSession(std::string device, std::chrono::milliseconds lock_wait, const TsduckPlatform& platform)
     : state_(std::make_unique<State>(std::move(device), lock_wait, platform))
 {
+}
+
+application::StreamCounts TsduckSession::received() const noexcept
+{
+    return state_->received;
 }
 
 PipeConfirmation TsduckSession::pipe_confirmation() const noexcept
@@ -326,8 +345,9 @@ std::expected<TsduckSession::Scanned, TunerError> TsduckSession::scan(const doma
     }
     std::shared_ptr<ts::PAT> pat;
     scanner->getPAT(pat);
+    state.received = observed.received();
     if (!pat) {
-        return std::unexpected(state.given_up(state.report.last().empty() ? TunerError::no_signal : state.report.reason()));
+        return std::unexpected(state.given_up(state.untabled()));
     }
     return Scanned{std::move(scanner), std::move(programmes)};
 }

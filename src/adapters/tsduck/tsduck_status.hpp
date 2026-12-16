@@ -24,6 +24,7 @@ class TsduckStatus final {
         std::pair{Error::plp_required, QVN_TD_PLP_REQUIRED}, std::pair{Error::plp_unsupported, QVN_TD_PLP_UNSUPPORTED},
         std::pair{Error::failed, QVN_TD_INVALID_REQUEST},
         std::pair{Error::cancelled, QVN_TD_CANCELLED},
+        std::pair{Error::no_service_table, QVN_TD_NO_SERVICE_TABLE},
     };
     static constexpr std::array notices{
         std::pair{BdaNotice::unknown_device, QVN_TD_NOTICE_BDA_UNKNOWN},
@@ -50,7 +51,7 @@ public:
         requires std::invocable<const OnUnknown&, std::int32_t>
     [[nodiscard]] Error read(std::int32_t status, const OnUnknown& on_unknown) const
     {
-        if (status < QVN_TD_BUSY || status > QVN_TD_CANCELLED) {
+        if (status < QVN_TD_BUSY || status > QVN_TD_NO_SERVICE_TABLE) {
             on_unknown(status);
             return Error::failed;
         }

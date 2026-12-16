@@ -38,6 +38,7 @@ std::expected<std::vector<application::ScannedService>, application::TunerError>
         return std::unexpected(application::TunerError::gone);
     }
     TsServiceReader reader;
+    application::StreamCounters received;
     std::array<std::uint8_t, domain::transport_packet_size> packet{};
     std::size_t read = 0;
     for (; read < TsServiceReader::most_packets && !reader.complete(); ++read) {
@@ -46,12 +47,14 @@ std::expected<std::vector<application::ScannedService>, application::TunerError>
             break;
         }
         reader.feed(packet);
+        received.feed(packet);
     }
     auto services = reader.services();
     // Packets came, yet none carried a service table.
     if (!services && read != 0) {
         last_failure_ = application::NoServiceTable::code;
-        application::NoServiceTable().warn(*diagnostics_);
+        application::NoServiceTable().warn(*diagnostics_, received.counts());
+        return std::unexpected(application::TunerError::no_service_table);
     }
     return services;
 }

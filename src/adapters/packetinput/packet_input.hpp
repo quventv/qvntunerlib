@@ -118,9 +118,7 @@ public:
         }
         if (!signal->locked) { return std::unexpected(application::TunerError::no_signal); }
         if (state.error) {
-            // Packets came, yet no decoding found a service table.
-            if (*state.error == application::TunerError::no_signal && !state.bytes.empty()) { application::NoServiceTable().warn(*diagnostics_); }
-            return std::unexpected(*state.error);
+            return std::unexpected(unlisted_reason(state));
         }
         unmapped_.note(state.services.size(), mapped_in(state.services));
         return std::move(state.services);
@@ -170,6 +168,18 @@ private:
     [[nodiscard]] static std::size_t mapped_in(const std::vector<application::ScannedService>& services) noexcept
     {
         return static_cast<std::size_t>(std::ranges::count_if(services, [](const application::ScannedService& each) { return each.details.components.has_value(); }));
+    }
+
+    /// @brief Names why a locked carrier gave no services, warning of packets without tables.
+    /// @param state What the scan gathered, with the failure of its last decoding.
+    /// @return `TunerError::no_service_table` once packets came and no table did, else that failure.
+    [[nodiscard]] application::TunerError unlisted_reason(const ScanState& state) const
+    {
+        if (*state.error != application::TunerError::no_signal || state.bytes.empty()) { return *state.error; }
+        application::StreamCounters received;
+        received.feed(state.bytes);
+        application::NoServiceTable().warn(*diagnostics_, received.counts());
+        return application::TunerError::no_service_table;
     }
 
     /// @brief Decodes what has been gathered, keeping the services or the cause of the failure.

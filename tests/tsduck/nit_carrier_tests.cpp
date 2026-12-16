@@ -153,6 +153,8 @@ public:
         services,
         /// @brief The network table is left out.
         network,
+        /// @brief The programme association table is left out.
+        association,
     };
 
     explicit EmulatedTuner(bool multiple, bool nonstandard_nit = false, bool announces_nit = true, const Amend& amend = {},
@@ -173,7 +175,7 @@ public:
         if (amend) { amend(duck, pat, sdt, nit); }
         {
             std::ofstream file(recording_, std::ios::binary);
-            append(file, duck, pat, 0);
+            if (omitted != Omitted::association) { append(file, duck, pat, 0); }
             if (omitted != Omitted::services) { append(file, duck, sdt, 0x11); }
             if (omitted != Omitted::network) { record_network(file, duck, nit, nonstandard_nit); }
             for (int at = 0; at < 100; ++at) { file.write(reinterpret_cast<const char*>(ts::NullPacket.b), ts::PKT_SIZE); }
@@ -584,7 +586,7 @@ TEST_CASE("A network numbers a service by a visible entry under a known specifie
     CHECK_FALSE(numbers.hidden(1, 11, 1));
 }
 
-TEST_CASE("A carrier that gives its programme table and no service table is skipped as without signal, and says so once each time", "[tsduck][nit]")
+TEST_CASE("A carrier that gives its programme table and no service table is skipped as without one, and says so once each time", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::services);
     TestPlatform platform;
@@ -595,7 +597,7 @@ TEST_CASE("A carrier that gives its programme table and no service table is skip
     const auto services = tuner.read_services();
 
     REQUIRE_FALSE(services);
-    CHECK(services.error() == application::TunerError::no_signal);
+    CHECK(services.error() == application::TunerError::no_service_table);
     CHECK(tuner.last_failure() == "tuner.no_service_table");
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 1);
@@ -607,7 +609,7 @@ TEST_CASE("A carrier that gives its programme table and no service table is skip
 
     CHECK(report.services.empty());
     REQUIRE(report.skipped.size() == 1);
-    CHECK(report.skipped.front().reason == application::TunerError::no_signal);
+    CHECK(report.skipped.front().reason == application::TunerError::no_service_table);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 2);
 }
 
@@ -622,7 +624,22 @@ TEST_CASE("A service table of another transport stream names nothing and the car
     const auto services = tuner.read_services();
 
     REQUIRE_FALSE(services);
-    CHECK(services.error() == application::TunerError::no_signal);
+    CHECK(services.error() == application::TunerError::no_service_table);
+    CHECK(tuner.last_failure() == "tuner.no_service_table");
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
+}
+
+TEST_CASE("A carrier whose packets carry no programme table is refused at the tune as without a service table", "[tsduck][nit]")
+{
+    const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::association);
+    TestPlatform platform;
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
+
+    const auto tuned = tuner.tune(requested, nullptr);
+
+    REQUIRE_FALSE(tuned);
+    CHECK(tuned.error() == application::TunerError::no_service_table);
     CHECK(tuner.last_failure() == "tuner.no_service_table");
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
 }

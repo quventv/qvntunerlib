@@ -6,6 +6,7 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ### Added
 - Add the workflow Native on hosted runners, started by hand, which builds and tests one revision on the GitHub hosted runners of the six platforms and publishes nothing.
+- Name a carrier whose packets arrived and gave no service table: `tuner.no_service_table` among the issues of a scan, `Error::no_service_table` and `QVN_STATUS_NO_SERVICE_TABLE` (41, interface 1.2), where such a carrier read `tuner.no_signal` like one without signal. The warning of the refusal counts the packets received and those flagged as errors. A carrier without a programme table is told the same way when its packets arrived.
 
 ### Changed
 - Register the check of the exports of the library on Windows only where objdump is GNU objdump: the Arm64 environment carries LLVM's, whose export table the check does not read, and the case failed on every export.

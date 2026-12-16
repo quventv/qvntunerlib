@@ -66,7 +66,7 @@ TEST_CASE("The texts the pinned TSDuck writes are read as the failure they stand
 TEST_CASE("The text of a stream failure names its failure with or without what the receiver said", "[tsduck][failure]")
 {
     constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed, TunerError::plp_required,
-        TunerError::plp_unsupported, TunerError::cancelled};
+        TunerError::plp_unsupported, TunerError::no_service_table, TunerError::cancelled};
     const FailureText text;
 
     for (const auto reason : all) {

@@ -17,6 +17,7 @@ Error ErrorMapping::of(application::TunerError error) const noexcept
     case TunerError::plp_required: return Error::plp_required;
     case TunerError::plp_unsupported: return Error::plp_unsupported;
     case TunerError::cancelled: return Error::cancelled;
+    case TunerError::no_service_table: return Error::no_service_table;
     }
     std::unreachable();
 }

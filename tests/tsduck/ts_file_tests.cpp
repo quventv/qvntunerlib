@@ -260,7 +260,7 @@ TEST_CASE("A file that is missing, too short, no transport stream or without tab
     CHECK(TsFileTuner(words.path(), silent_port()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
     CHECK(TsFileTuner(brief.path(), silent_port()).tune(any_carrier, nullptr).error() == TunerError::no_signal);
     CHECK(TsFileTuner(silent.path(), silent_port()).tune(any_carrier, nullptr).has_value());
-    CHECK(TsFileTuner(silent.path(), silent_port()).read_services().error() == TunerError::no_signal);
+    CHECK(TsFileTuner(silent.path(), silent_port()).read_services().error() == TunerError::no_service_table);
 }
 
 TEST_CASE("A recording whose packets carry no service table says so once, and a described or empty one says nothing", "[tsduck][file]")
@@ -275,7 +275,7 @@ TEST_CASE("A recording whose packets carry no service table says so once, and a 
     TsFileTuner untabled(silent.path(), diagnostics);
     const auto refused = untabled.read_services();
     REQUIRE_FALSE(refused);
-    CHECK(refused.error() == TunerError::no_signal);
+    CHECK(refused.error() == TunerError::no_service_table);
     CHECK(untabled.last_failure() == "tuner.no_service_table");
     CHECK(diagnostics->count(qvn::application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
     CHECK(diagnostics->count(qvn::application::DiagnosticLevel::warning) == 1);

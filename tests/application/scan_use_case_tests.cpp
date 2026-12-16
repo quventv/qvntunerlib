@@ -201,7 +201,7 @@ TEST_CASE("Every tuner failure carries a stable code", "[application][scan]")
 TEST_CASE("Every tuner failure is read back from its code, and only the unnamed one is a fault", "[application][scan]")
 {
     constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed,
-        TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+        TunerError::plp_required, TunerError::plp_unsupported, TunerError::no_service_table, TunerError::cancelled};
     for (const TunerError each : all) {
         CAPTURE(code_of(each));
         CHECK(tuner_error_of(code_of(each)) == each);

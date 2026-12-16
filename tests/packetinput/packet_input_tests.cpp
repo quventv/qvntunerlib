@@ -234,6 +234,7 @@ public:
             return std::unexpected(application::TunerError::busy);
         }
         bytes_.fill(0x47);
+        for (std::size_t at = 1; script_ == "flagged" && at < bytes_.size(); at += 188) { bytes_[at] = 0xC7; }
         return {};
     }
     void stop() {}
@@ -478,7 +479,7 @@ TEST_CASE("A scan whose service table comes late waits for it and returns the na
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
 }
 
-TEST_CASE("A locked carrier whose packets never give a service table is skipped as without signal and says so once")
+TEST_CASE("A locked carrier whose packets never give a service table is refused as without one and says so once")
 {
     const ScriptedTime time;
     auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
@@ -487,10 +488,23 @@ TEST_CASE("A locked carrier whose packets never give a service table is skipped 
     REQUIRE(tuner.tune(carrier, nullptr));
     const auto result = tuner.read_services();
     REQUIRE_FALSE(result);
-    CHECK(result.error() == application::TunerError::no_signal);
+    CHECK(result.error() == application::TunerError::no_service_table);
     CHECK(decoder->calls > 1);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 1);
     CHECK(diagnostics->count(application::DiagnosticLevel::warning) == 1);
+    CHECK(told(*diagnostics, ", flagged as errors: 0.") == 1);
+}
+
+TEST_CASE("The refusal of a carrier without a service table counts the packets flagged as errors")
+{
+    const ScriptedTime time;
+    auto decoder = std::make_shared<ScanDecoder>(ScanDecoder::Mode::absent);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    adapters::PacketInputTuner<ScriptedSession> tuner(application::BackendRequest{diagnostics, "flagged", 10ms, decoder}, 0, time.timing(10ms, 2ms, 5ms, 1ms));
+    REQUIRE(tuner.tune(carrier, nullptr));
+    REQUIRE_FALSE(tuner.read_services());
+    const auto packets = std::to_string(decoder->greatest / 188);
+    CHECK(told(*diagnostics, "Packets received: " + packets + ", flagged as errors: " + packets + ".") == 1);
 }
 
 TEST_CASE("A carrier without signal or without packets says nothing of a missing service table")

@@ -24,7 +24,7 @@ extern "C" {
  * on a thread different from start after start returns, and join the reading thread.
  * A callback must not call operations on its own handle. */
 enum : int32_t { QVN_TD_ABI_VERSION = 2, QVN_TD_ABI_MINOR = 7 };
-enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8 };
+enum : int32_t { QVN_TD_OK = 0, QVN_TD_BUSY = 1, QVN_TD_NO_SIGNAL = 2, QVN_TD_GONE = 3, QVN_TD_FAILED = 4, QVN_TD_PLP_REQUIRED = 5, QVN_TD_PLP_UNSUPPORTED = 6, QVN_TD_INVALID_REQUEST = 7, QVN_TD_CANCELLED = 8, QVN_TD_NO_SERVICE_TABLE = 9 };
 // The layout of the cancel status is fixed.
 static_assert(QVN_TD_CANCELLED == 8);
 /** @brief Source kinds. */

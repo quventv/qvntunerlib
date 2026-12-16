@@ -47,7 +47,7 @@ extern "C" {
 /// @brief The major number of the interface; it changes when a function or a field is removed or changes meaning.
 #define QVN_ABI_MAJOR 1
 /// @brief The minor number of the interface; it changes when a function, a field at the end of a structure or a constant is added.
-#define QVN_ABI_MINOR 1
+#define QVN_ABI_MINOR 2
 /// @brief The number of the interface as `qvn_abi_version` gives it: the major in the high sixteen bits, the minor in the low ones.
 #define QVN_ABI_VERSION ((QVN_ABI_MAJOR << 16) | QVN_ABI_MINOR)
 
@@ -151,7 +151,9 @@ enum : qvn_status {
     /// @brief The session already serves the most subscriptions to events it allows, which is 64, or the HTTP interface the most streams of them, which is eight; `events.busy`.
     QVN_STATUS_EVENTS_BUSY = 39,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one that is not valid; `stream.invalid_components`.
-    QVN_STATUS_INVALID_COMPONENT_SELECTION = 40
+    QVN_STATUS_INVALID_COMPONENT_SELECTION = 40,
+    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan; `tuner.no_service_table`.
+    QVN_STATUS_NO_SERVICE_TABLE = 41
 };
 
 /// @brief Tells whether a fact is known.

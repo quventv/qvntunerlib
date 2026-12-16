@@ -70,12 +70,12 @@ std::optional<std::shared_ptr<ts::SDT>> service_table_of(const ts::TSScanner& sc
 /// @brief Refuses a carrier whose services no table names, so they never take the numbers of named ones.
 /// @param session The session that records the code as its last failure.
 /// @param diagnostics The port that receives the warning.
-/// @return The refusal, as for a carrier without signal.
+/// @return The refusal of a carrier without a service table.
 std::unexpected<TunerError> refuse_unnamed(TsduckSession& session, application::Diagnostics& diagnostics)
 {
     session.note_failure(application::NoServiceTable::code);
-    application::NoServiceTable().warn(diagnostics);
-    return std::unexpected(TunerError::no_signal);
+    application::NoServiceTable().warn(diagnostics, session.received());
+    return std::unexpected(TunerError::no_service_table);
 }
 
 } // namespace
@@ -97,6 +97,7 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
     programmes_.reset();
     auto scanned = session_->scan(multiplex, observer);
     if (!scanned) {
+        if (scanned.error() == TunerError::no_service_table) { return refuse_unnamed(*session_, *diagnostics_); }
         say_refusal(scanned.error());
         return std::unexpected(scanned.error());
     }

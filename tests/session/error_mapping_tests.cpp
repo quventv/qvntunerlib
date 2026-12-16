@@ -21,7 +21,7 @@ constexpr std::array every_error{Error::invalid_option, Error::unknown_backend, 
     Error::guide_refresh_empty_lineup, Error::guide_refresh_worker_unavailable,
     Error::events_busy, Error::invalid_component_selection, Error::teletext_absent, Error::teletext_session_limit, Error::teletext_opening,
     Error::teletext_busy, Error::teletext_page_unknown, Error::invalid_carrier, Error::invalid_channel_identity, Error::invalid_guide_window,
-    Error::logo_absent, Error::logo_too_large, Error::logo_unsupported, Error::logo_store_full};
+    Error::logo_absent, Error::logo_too_large, Error::logo_unsupported, Error::logo_store_full, Error::no_service_table};
 
 constexpr std::string_view unknown_code = "error.unknown";
 
@@ -64,7 +64,7 @@ TEST_CASE("A failure of a tuner keeps its code through the mapping", "[session][
 {
     using application::TunerError;
     constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed, TunerError::plp_required,
-        TunerError::plp_unsupported, TunerError::cancelled};
+        TunerError::plp_unsupported, TunerError::no_service_table, TunerError::cancelled};
     for (const TunerError error : all) {
         INFO(application::code_of(error));
         CHECK(qvntuner::code_of(ErrorMapping().of(error)) == application::code_of(error));

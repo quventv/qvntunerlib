@@ -50,7 +50,8 @@ TEST_CASE("TSDuck status and notice tables preserve every defined value and refu
     const qvn::adapters::TsduckStatus mapper;
     using qvn::application::TunerError;
     const std::array errors{TunerError::busy, TunerError::no_signal, TunerError::gone,
-        TunerError::failed, TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+        TunerError::failed, TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled,
+        TunerError::no_service_table};
     int unknown = 0;
     for (const auto error : errors) {
         const auto written = mapper.write(error, [&](TunerError) { ++unknown; });

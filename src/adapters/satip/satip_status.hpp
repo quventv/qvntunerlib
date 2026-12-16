@@ -28,7 +28,9 @@ class SatIpStatus final {
         std::pair{Tuner::busy, QVN_SI_BUSY}, std::pair{Tuner::no_signal, QVN_SI_NO_SIGNAL},
         std::pair{Tuner::gone, QVN_SI_GONE}, std::pair{Tuner::failed, QVN_SI_FAILED},
         std::pair{Tuner::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Tuner::plp_unsupported, QVN_SI_PLP_UNSUPPORTED},
-        std::pair{Tuner::cancelled, QVN_SI_CANCELLED}};
+        std::pair{Tuner::cancelled, QVN_SI_CANCELLED},
+        // A SAT>IP bridge never scans.
+        std::pair{Tuner::no_service_table, QVN_SI_NO_SIGNAL}};
     static constexpr std::array channel_table{
         std::pair{Channel::tuner_busy, QVN_SI_BUSY}, std::pair{Channel::no_signal, QVN_SI_NO_SIGNAL},
         std::pair{Channel::plp_required, QVN_SI_PLP_REQUIRED}, std::pair{Channel::plp_unsupported, QVN_SI_PLP_UNSUPPORTED},

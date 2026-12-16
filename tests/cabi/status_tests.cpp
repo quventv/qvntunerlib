@@ -60,6 +60,7 @@ constexpr std::array<Pair, 40> table{{
     {Error::logo_store_full, QVN_STATUS_LOGO_STORE_FULL},
     {Error::events_busy, QVN_STATUS_EVENTS_BUSY},
     {Error::invalid_component_selection, QVN_STATUS_INVALID_COMPONENT_SELECTION},
+    {Error::no_service_table, QVN_STATUS_NO_SERVICE_TABLE},
 }};
 
 std::size_t errors_of_the_interface()

@@ -39,6 +39,7 @@ TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::
     case TunerError::busy:
         return ChannelOpenError::tuner_busy;
     case TunerError::no_signal:
+    case TunerError::no_service_table:
         return ChannelOpenError::no_signal;
     case TunerError::plp_required:
         return ChannelOpenError::plp_required;

@@ -35,6 +35,8 @@ enum class TunerError {
     plp_required,
     /// @brief The platform cannot select the requested DVB-T2 pipe.
     plp_unsupported,
+    /// @brief Packets of the carrier arrived and no service table did within the wait of its scan.
+    no_service_table,
     /// @brief The operation was cancelled by its caller.
     cancelled,
 };
@@ -57,6 +59,8 @@ enum class TunerError {
         return "tuner.plp_required";
     case TunerError::plp_unsupported:
         return "tuner.plp_unsupported";
+    case TunerError::no_service_table:
+        return "tuner.no_service_table";
     case TunerError::cancelled:
         return "tuner.cancelled";
     }
@@ -69,7 +73,8 @@ enum class TunerError {
 [[nodiscard]] constexpr std::optional<TunerError> tuner_error_of(std::string_view code) noexcept
 {
     constexpr std::array all{TunerError::busy, TunerError::no_signal, TunerError::gone, TunerError::failed,
-        TunerError::plp_required, TunerError::plp_unsupported, TunerError::cancelled};
+        TunerError::plp_required, TunerError::plp_unsupported, TunerError::no_service_table,
+        TunerError::cancelled};
     static_assert(all.size() == static_cast<std::size_t>(TunerError::cancelled) + 1, "A failure was added: list it here, and keep `cancelled` last.");
     for (const TunerError each : all) {
         if (code_of(each) == code) { return each; }

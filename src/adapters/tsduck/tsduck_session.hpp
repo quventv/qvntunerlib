@@ -9,6 +9,7 @@
 #include "adapters/tsduck/pipe_confirmation.hpp"
 #include "application/tuner.hpp"
 #include "application/signal_board.hpp"
+#include "application/stream_counters.hpp"
 
 namespace ts {
 class DuckContext;
@@ -90,8 +91,13 @@ public:
     /// @brief Tunes and reads tables with one scanner-owned start and stop.
     /// @param multiplex The carrier.
     /// @param observer Optional live measurements from the scanner-owned reception.
-    /// @return The completed scanner with the programme maps seen in the same reception, or the tune refusal.
+    /// @return The completed scanner with the programme maps seen in the same reception, or the tune refusal;
+    /// `TunerError::no_service_table` when packets arrived and no programme table did.
     [[nodiscard]] std::expected<Scanned, application::TunerError> scan(const domain::Multiplex& multiplex, application::ScanSignalObserver* observer);
+
+    /// @brief Gets what the last scan received.
+    /// @return The bytes read and the packets among them flagged as errors.
+    [[nodiscard]] application::StreamCounts received() const noexcept;
 
     /// @brief Reads calibrated platform signal information, if available.
     [[nodiscard]] std::optional<application::SignalReading> read_signal();

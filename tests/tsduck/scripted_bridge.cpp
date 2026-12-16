@@ -31,6 +31,7 @@ constexpr std::array scripts{
     Script{"gone", QVN_TD_GONE, QVN_TD_GONE, QVN_TD_OK, 0, false, Descriptions::complete},
     Script{"cancelled", QVN_TD_CANCELLED, QVN_TD_CANCELLED, QVN_TD_OK, 0, false, Descriptions::complete},
     Script{"beyond-the-abi", 99, 99, QVN_TD_OK, 0, false, Descriptions::complete},
+    Script{"untabled", QVN_TD_NO_SERVICE_TABLE, QVN_TD_NO_SERVICE_TABLE, QVN_TD_OK, 0, false, Descriptions::complete},
     Script{"unread-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_FAILED, 1, false, Descriptions::complete},
     Script{"two-actual-carriers", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 2, false, Descriptions::complete},
     Script{"null-service", QVN_TD_OK, QVN_TD_OK, QVN_TD_OK, 1, true, Descriptions::complete},

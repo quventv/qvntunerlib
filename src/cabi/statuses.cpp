@@ -39,6 +39,7 @@ static_assert(QVN_STATUS_GUIDE_REFRESH_EMPTY_LINEUP == after(Error::guide_refres
 static_assert(QVN_STATUS_GUIDE_REFRESH_WORKER_UNAVAILABLE == after(Error::guide_refresh_worker_unavailable));
 static_assert(QVN_STATUS_EVENTS_BUSY == after(Error::events_busy));
 static_assert(QVN_STATUS_INVALID_COMPONENT_SELECTION == after(Error::invalid_component_selection));
+static_assert(QVN_STATUS_NO_SERVICE_TABLE == after(Error::no_service_table));
 static_assert(QVN_STATUS_TELETEXT_ABSENT == after(Error::teletext_absent));
 static_assert(QVN_STATUS_TELETEXT_SESSION_LIMIT == after(Error::teletext_session_limit));
 static_assert(QVN_STATUS_TELETEXT_OPENING == after(Error::teletext_opening));

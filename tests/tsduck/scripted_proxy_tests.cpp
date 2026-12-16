@@ -155,7 +155,7 @@ TEST_CASE("A refused tune keeps its meaning and is logged at the level of its ca
         const char* level;
     };
     for (const auto& each : {Case{"silent", TunerError::no_signal, "debug"}, Case{"cancelled", TunerError::cancelled, "debug"},
-             Case{"busy", TunerError::busy, "info"}, Case{"gone", TunerError::gone, "warning"}, Case{"beyond-the-abi", TunerError::failed, "error"}}) {
+             Case{"untabled", TunerError::no_service_table, "debug"}, Case{"busy", TunerError::busy, "info"}, Case{"gone", TunerError::gone, "warning"}, Case{"beyond-the-abi", TunerError::failed, "error"}}) {
         CAPTURE(each.script);
         ScriptedTuner scripted(each.script);
         Readings readings;

@@ -91,6 +91,8 @@ enum class Error {
     events_busy,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one the grammar refuses.
     invalid_component_selection,
+    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan.
+    no_service_table,
 };
 
 /// @brief Gets the stable code of an error.
@@ -140,6 +142,7 @@ enum class Error {
     case Error::logo_store_full: return "logo.store_full";
     case Error::events_busy: return "events.busy";
     case Error::invalid_component_selection: return "stream.invalid_components";
+    case Error::no_service_table: return "tuner.no_service_table";
     }
     return "error.unknown";
 }

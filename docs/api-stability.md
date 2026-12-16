@@ -30,7 +30,7 @@ The C++ interface is a source interface. Its signatures carry types of the stand
 
 ## The C interface: version and structures
 
-`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 1.0.0 is version 1.0, and library 1.1.0 is version 1.1.
+`QVN_ABI_MAJOR` and `QVN_ABI_MINOR` give the version of the interface, and `qvn_abi_version` gives it as the major in the high sixteen bits and the minor in the low ones. Library 1.0.0 is version 1.0, library 1.1.0 is version 1.1, and library 1.2.0 is version 1.2.
 
 Each structure of the header starts with `struct_size`, which is its only version. The caller sets it to the `sizeof` of the structure in the header it compiled with, and `qvn_options_init` does it for the options. The library then follows these rules:
 
@@ -143,6 +143,7 @@ The numbers, the names of the constants and the codes of this table never change
 | `Error::logo_store_full` | `QVN_STATUS_LOGO_STORE_FULL` | 38 | `logo.store_full` |
 | `Error::events_busy` | `QVN_STATUS_EVENTS_BUSY` | 39 | `events.busy` |
 | `Error::invalid_component_selection` | `QVN_STATUS_INVALID_COMPONENT_SELECTION` | 40 | `stream.invalid_components` |
+| `Error::no_service_table` | `QVN_STATUS_NO_SERVICE_TABLE` | 41 | `tuner.no_service_table` |
 
 Three negative statuses belong to the boundary and have no value in `Error`: `QVN_STATUS_INVALID_ARGUMENT` is -1, `QVN_STATUS_INTERNAL_FAULT` is -2 and `QVN_STATUS_OUT_OF_MEMORY` is -3. Zero is `QVN_STATUS_OK`.
 

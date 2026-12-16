@@ -549,7 +549,7 @@ private:
     // A band scan expects silent carriers and its own cancellation.
     void report_refusal(std::string_view operation, TunerError reason) const noexcept
     {
-        const bool expected = reason == TunerError::no_signal || reason == TunerError::cancelled;
+        const bool expected = reason == TunerError::no_signal || reason == TunerError::no_service_table || reason == TunerError::cancelled;
         bridge().report([&](spdlog::logger& logger) {
             const auto diagnostic = bridge().diagnostic(handle_.get());
             if (diagnostic == application::NoServiceTable::code) {
