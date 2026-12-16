@@ -64,10 +64,10 @@ export QVNTUNER_TOKEN=change-me-0123456789   # PowerShell: $env:QVNTUNER_TOKEN =
 The first run scans the European bands, reads the guide and starts serving:
 
 ```text
-[2026-12-16 14:40:54.546] [qvntuner] [info] [main.cpp:282] The line-up holds 3 channels.
-[2026-12-16 14:40:59.650] [qvntuner] [info] [main.cpp:218] The guide holds 6 events.
-[2026-12-16 14:40:59.665] [qvntuner] [info] [server.native:1] server.native: The native interface listens on port 5005.
-[2026-12-16 14:40:59.681] [qvntuner] [info] [server.hdhomerun:1] server.hdhomerun: The HDHomeRun frontend listens on port 5004.
+[info] The line-up holds 3 channels.
+[info] The guide holds 6 events.
+[info] server.native: The native interface listens on port 5005.
+[info] server.hdhomerun: The HDHomeRun frontend listens on port 5004.
 ```
 
 The channels in the examples come from a test recording with three made-up services (`--emulate`).
@@ -96,9 +96,14 @@ curl http://127.0.0.1:5004/lineup.json
 ```
 
 ```json
-[{"GuideNumber":"1","GuideName":"News HD","VideoCodec":"H264","AudioCodec":"MPEG","HD":1,"URL":"http://127.0.0.1:5004/auto/v1"},
- {"GuideNumber":"2","GuideName":"Nature","VideoCodec":"H264","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v2"},
- {"GuideNumber":"3","GuideName":"Jazz Radio","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v3"}]
+[
+  {"GuideNumber":"1","GuideName":"News HD","VideoCodec":"H264","AudioCodec":"MPEG","HD":1,
+   "URL":"http://127.0.0.1:5004/auto/v1"},
+  {"GuideNumber":"2","GuideName":"Nature","VideoCodec":"H264","AudioCodec":"MPEG",
+   "URL":"http://127.0.0.1:5004/auto/v2"},
+  {"GuideNumber":"3","GuideName":"Jazz Radio","AudioCodec":"MPEG",
+   "URL":"http://127.0.0.1:5004/auto/v3"}
+]
 ```
 
 One channel with its streams:
@@ -143,8 +148,9 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 ```
 
 ```json
-{"running":true,"asked":0,"total":1,"services":0,"outcome":"completed","resumedFrom":null,"issues":[],
- "band":[{"frequency":474000000,"channels":null}],"preview":[],"generation":2,"origin":"configured","plan":null}
+{"running":true,"asked":0,"total":1,"services":0,"outcome":"completed",
+ "resumedFrom":null,"issues":[],"band":[{"frequency":474000000,"channels":null}],
+ "preview":[],"generation":2,"origin":"configured","plan":null}
 ```
 
 Without it the answer is `401` with `{"code":"token.invalid"}`. All routes: [HTTP API](docs/native-api.md).
