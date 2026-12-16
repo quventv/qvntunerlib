@@ -7,7 +7,8 @@ Starts the host on a scratch data folder, runs one scan, and reads from the host
 input tuner (the HDHomeRun and SAT>IP tuners) writes at debug level: what ended the gathering (every programme map found, the window,
 or the byte limit), how long it took, how many services were decoded and how many of them had their programme map, and when the
 services and the programme maps last grew. The script reports the figures per carrier and in total. It starts nothing else and changes
-no setting of the device; close every program that uses the tuner first, as docs/hardware-trials.md says.
+no setting of the device; close every program that uses the tuner first, the vendor's application and tray service included. Run it on
+the antenna and in the place whose carriers are in question.
 
 .PARAMETER Executable
 The path of the qvntuner executable. Omit it with -Log to read a log that a run already wrote.
