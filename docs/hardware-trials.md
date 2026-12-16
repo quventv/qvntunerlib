@@ -200,6 +200,19 @@ Apple silicon, qvnusbdvb 0.3.2 started with `--firmware`; without the demodulato
 | Lock reported right after a retune, 20 switches | No lock of the previous carrier; first lock after 439 to 631 ms |
 | One earlier server dump | 22,782 packets, 49 percent flagged; not seen again, cause not established |
 
+## Version 1.1.5, macOS, 2026-12-16: carriers without tables
+
+Apple silicon, qvnusbdvb 0.3.3, repeated scans of one antenna. A locked carrier whose packets gave no service table within the window was reported as `tuner.no_signal`; 1.2.0 reports it as `tuner.no_service_table` and has not been tried on a tuner.
+
+| Carrier | Services across the scans |
+|---|---|
+| 674 MHz | 19 in four scans; none in two, with 8.8 MB read |
+| 658 MHz | none in three of three |
+| 666 MHz | none or 5 |
+| 682 MHz | never locked |
+
+Why the tables do not arrive is not established: marginal reception or the reading of the tables.
+
 ## Measuring the scan window
 
 The gathering window of a carrier scan through the HDHomeRun or SAT>IP tuner is four seconds, and ends earlier when every service found has its programme map. `tools/measure-scan-window.ps1` runs one scan on a scratch data folder and reads the debug line each carrier writes: what ended the gathering (`mapped`, `window` or `bytes`), its duration, the services decoded and those with their programme map, and the time of the first services and of the last change. The report gives the median, 90th and 99th percentile and the maximum of each time, the carriers whose services last changed in the last quarter of the window, and the carriers that ended by the window with a service lacking its programme map, which are the ones a longer window could complete.

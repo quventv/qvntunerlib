@@ -97,6 +97,8 @@ Interface 1.1 is `QVN_ABI_MINOR` 1. Each row below names what a program may rely
 
 Two limits apply to the HTTP interface of 1.1: a body is at most 64 KiB, except the image of a logo, which may hold 262144 bytes, and a request that declares a transfer coding instead of a length is refused with 411 `request.length_required`.
 
+Interface 1.2, of library 1.2.0, adds the status of a carrier without a service table and no function or structure.
+
 ## Error codes
 
 The numbers, the names of the constants and the codes of this table never change. A positive status is one plus the position of its `Error` value, and `code_of` and `qvn_status_code` give the same text, the one the HTTP interface writes in its refusals. A new refusal takes the next value, the next number and a new code.
