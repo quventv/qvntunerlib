@@ -12,7 +12,7 @@ namespace qvn::host {
 
 /// @brief Says whether a host that serves an empty guide asks for its first refresh once its first scan ends.
 enum class FirstRefresh {
-    /// @brief The guide holds events, or the host scanned before it served and listened to the guide itself.
+    /// @brief The guide holds events, or the host is a child, or it read the guide while scanning before it served.
     unwanted,
     /// @brief The guide holds no event, as after a long stop that left every restored event ended.
     wanted,

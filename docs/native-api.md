@@ -80,7 +80,7 @@ The `open` event starts the stream and a comment arrives every 15 seconds. Up to
 
 An event is `{event, start, stop, title, description, extendedDescription, genres, ratings: [{country, age}], seriesCrid, episodeCrid, runningStatus}` with Unix times and main genres only. Ages run from 4 to 18. Episode numbers, pictures and accessibility flags are not published. In XMLTV the CRIDs are `episode-num` with systems `crid` and `crid-series`, and ratings are named `DVB-<country>`. A clock skew above 120 seconds is `suspect`.
 
-JSON returns `description` and `extendedDescription` as broadcast. XMLTV puts both in one `desc`, writes once a short text that the extended one repeats and leaves out text that is only spaces and punctuation. The two count as one text cut in half when the title and the short text take 236 bytes or more, enough to fill the DVB descriptor.
+JSON returns `description` and `extendedDescription` as broadcast. XMLTV puts both in one `desc`, writes once a short text that the extended one repeats and leaves out text that is only spaces and punctuation. The two count as one text cut in half when the title and the short text take 236 bytes or more, enough to fill the DVB descriptor. An event broadcast without a title takes the name of its channel as `title`, or the channel number if the channel has no name.
 
 | The two texts | Between them |
 |---|---|

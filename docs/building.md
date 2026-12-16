@@ -65,11 +65,11 @@ For an Intel package, run it on an Intel Mac or under Rosetta.
 | CMake option | Effect |
 |---|---|
 | `QVN_C_ABI`, `QVN_EXAMPLES` | C library and examples, on by default |
-| `QVN_SENTRY`, `QVN_SENTRY_PREFIX` | Telemetry |
+| `QVN_SENTRY`, `QVN_SENTRY_PREFIX` | Telemetry, on by default except under MinGW without a prefix. `-DQVN_SENTRY=OFF` builds without the Sentry package |
 | `QVN_REQUIRE_DOCS` | Fails without Doxygen |
 | `QVN_HARDENING` | Release hardening flags |
 | `QVN_VERSION_SUFFIX` | `-rcNN` |
 
 ## Tests
 
-`ctest` runs the suites. The sanitizer presets are `gcc-asan`, `gcc-tsan`, `asan` and `tsan`, and `msvc-fuzz` is the fuzzing one. The `multicast` test is excluded on Windows and macOS (`-LE '^multicast$'`). The workflow `Native on hosted runners` builds and tests a revision on GitHub runners for Linux, Windows and macOS, x64 and arm64.
+`ctest` runs the suites. The systemd test of the daemon exists only on Linux, with PowerShell and `tsp` installed. The sanitizer presets are `gcc-asan`, `gcc-tsan`, `asan` and `tsan`, and `msvc-fuzz` is the fuzzing one. The `multicast` test is excluded on Windows and macOS (`-LE '^multicast$'`). The workflow `Native on hosted runners` builds and tests a revision on GitHub runners for Linux, Windows and macOS, x64 and arm64.

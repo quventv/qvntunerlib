@@ -70,6 +70,8 @@ The first run scans the European bands, reads the guide and starts serving:
 [info] server.hdhomerun: The HDHomeRun frontend listens on port 5004.
 ```
 
+Later runs serve the stored channels at once. They scan again when a client asks, or when the daemon is started with `--rescan`.
+
 The channels in the examples come from a test recording with three made-up services (`--emulate`).
 
 On Linux the user needs access to `/dev/dvb`, usually through the `video` group. On macOS start the USB driver first, with its [firmware](https://github.com/quventv/qvnusbdvblib#get-started), and the daemon in a second terminal:
@@ -164,6 +166,7 @@ Without it the answer is `401` with `{"code":"token.invalid"}`. The [HTTP API](d
 | `--plan europe\|uk\|france\|usa` | `europe` |
 | `--carrier <spec>`, repeatable | The plan |
 | `--data <folder>` | Nothing is kept |
+| `--rescan` | Off; scans at startup even with a stored line-up |
 | `--listen <ipv4>` | `127.0.0.1` |
 | `--port`, `--api-port` | 5004, 5005 |
 | `--discovery`, `--satip` | Off |
