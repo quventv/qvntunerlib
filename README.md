@@ -42,13 +42,13 @@ Hauppauge WinTV-soloHD (USB `2040:8268`):
 
 | System | Verified on air |
 |---|---|
-| Windows x64 | DVB-T and DVB-T2: scan, streams, guide, teletext, unplug and replug |
+| Windows x64 | DVB-T: scan, streams, guide, teletext, unplug and replug. DVB-T2: one carrier scanned and opened |
 | Linux x64 (WSL) | DVB-T: scan, stream, guide, teletext, unplug and replug |
 | macOS, Apple silicon | DVB-T: scan, stream, guide, teletext. Unplug and replug with the driver alone |
 
 Not tried on hardware: DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, HDHomeRun and SAT>IP devices (simulated only), teletext subtitle cues, the Windows service and systemd accounts.
 
-On Windows this stick reports the lock only; on macOS also strength and noise ratio. In the macOS trials some carriers locked but gave no service tables in some scans. The cause is unknown, and a scan reports such a carrier as `tuner.no_service_table`.
+On Windows this stick reports the lock only; on macOS also strength and noise ratio. A carrier can lock and still deliver corrupted packets, with no service table. A scan reports it as `tuner.no_service_table`, as seen in a macOS trial.
 
 ## Quick start
 
