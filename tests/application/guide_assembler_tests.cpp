@@ -176,17 +176,24 @@ TEST_CASE("XMLTV timestamps accept the four-digit calendar edges, not neighbouri
     }
 }
 
-TEST_CASE("The long description stands for the short one when the event has it", "[application][guide][details]")
+TEST_CASE("The short and the long description of an event are written as one text", "[application][guide][details]")
 {
-    auto described = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", "Breve");
-    described.details.extended_description = "Il testo <lungo> & completo";
-    const std::vector events{described, event(1551, 2, at(2026, 12, 7, 13, 0), 10min, "U", "Solo breve")};
+    const auto desc = [](std::string brief, std::string extended) {
+        auto described = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T", std::move(brief));
+        described.details.extended_description = std::move(extended);
+        const auto guide = GuideAssembler().assemble(std::vector{described}).value();
+        const auto from = guide.find("<desc>") + 6;
+        return guide.substr(from, guide.find("</desc>") - from);
+    };
 
-    const auto guide = GuideAssembler().assemble(events).value();
-
-    CHECK_THAT(guide, ContainsSubstring("<desc>Il testo &lt;lungo&gt; &amp; completo</desc>"));
-    CHECK_THAT(guide, ContainsSubstring("<desc>Solo breve</desc>"));
-    CHECK(guide.find("Breve") == std::string::npos);
+    CHECK(desc("Solo breve", "") == "Solo breve");
+    CHECK(desc("", "Solo <lungo> & completo") == "Solo &lt;lungo&gt; &amp; completo");
+    CHECK(desc("Una storia", "Una storia di mare") == "Una storia di mare");
+    CHECK(desc("La storia della cul", "tura italiana") == "La storia della cultura italiana");
+    CHECK(desc("La citt", "\xC3\xA0 di notte") == "La citt\xC3\xA0 di notte");
+    CHECK(desc("Il riassunto.", "Il testo intero") == "Il riassunto.\nIl testo intero");
+    CHECK(desc("Il riassunto.", "\xC3\x88 il testo") == "Il riassunto.\n\xC3\x88 il testo");
+    CHECK(desc("Replica", "\"Il film\"") == "Replica\n&quot;Il film&quot;");
 }
 
 TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")

@@ -1,5 +1,6 @@
 #include "application/guide_assembler.hpp"
 #include "application/service_identity_text.hpp"
+#include "application/utf8_scalar.hpp"
 #include "application/xml_text.hpp"
 #include "domain/event_vocabulary.hpp"
 
@@ -47,11 +48,26 @@ std::vector<const GuideEvent*> announced(std::span<const GuideEvent> events)
     return kept;
 }
 
+/// @brief Joins the short and the extended description of an event into one text.
+/// @param event The event.
+/// @return The extended one when it repeats the short one; otherwise both, on two lines unless the second goes on in lower case.
+std::string description_of(const GuideEvent& event)
+{
+    const std::string& brief = event.description;
+    const std::string& extended = event.details.extended_description;
+    if (extended.empty()) { return brief; }
+    if (extended.starts_with(brief)) { return extended; }
+    // A broadcaster may cut mid-word; Latin-1 small letters continue.
+    const std::uint32_t first = Utf8Scalar(extended).value;
+    const bool goes_on = (first >= 'a' && first <= 'z') || (first >= 0xDF && first <= 0xFF && first != 0xF7);
+    return brief + (goes_on ? "" : "\n") + extended;
+}
+
 std::string programme(const GuideEvent& event, std::string_view channel)
 {
     std::string written = std::format("  <programme start=\"{}\" stop=\"{}\" channel=\"{}\">\n    <title>{}</title>\n",
         instant(event.starts), instant(event.starts + event.lasts), channel, XmlText().escaped(event.title));
-    const std::string& described = event.details.extended_description.empty() ? event.description : event.details.extended_description;
+    const std::string described = description_of(event);
     if (!described.empty()) {
         written += std::format("    <desc>{}</desc>\n", XmlText().escaped(described));
     }
