@@ -9,6 +9,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - Log lines for connected and disconnected tuners, device listing failures, reception starts, the teletext PID search, scans that fail after packets arrived and each XMLTV guide that is built. With `QVNTUNER_SENTRY_DSN` set, info lines go to Sentry logs along with warnings.
 
 ### Fixed
+- A viewer or a recording cut off for reading too slowly is logged as a warning. Until now the stream ended without a line.
 - A daemon restarted with a stored line-up no longer scans at startup, which kept its tuner busy for the length of a full scan.
 - The USB bridge no longer warns about bytes discarded before a stream connection is open, which every channel change produced.
 - An event broadcast without a title is written to XMLTV under the name of its channel, since XMLTV requires a `title`.

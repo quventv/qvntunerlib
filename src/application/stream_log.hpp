@@ -75,7 +75,26 @@ public:
         slot_.port().warning(lease, "The recording lease of channel {} on tuner {} expired with nobody reading it.", info.channel, info.tuner);
     }
 
+    /// @brief Writes that a viewer was cut off for reading too slowly.
+    /// @param channel The channel it watched.
+    void viewer_cut_off(std::uint32_t channel) const noexcept { slot_.port().warning(reader, "A viewer of channel {} read too slowly and was cut off.", channel); }
+
+    /// @brief Writes that a recording was cut off for reading too slowly.
+    /// @param channel The channel it records.
+    void recording_cut_off(std::uint32_t channel) const noexcept
+    {
+        slot_.port().warning(reader, "The recording of channel {} read too slowly and was cut off, so part of it is missing.", channel);
+    }
+
+    /// @brief Writes that a reader of a whole carrier was cut off for reading too slowly.
+    /// @param tuner The tuner of the carrier.
+    void carrier_reader_cut_off(std::size_t tuner) const noexcept
+    {
+        slot_.port().warning(reader, "A reader of the whole carrier on tuner {} read too slowly and was cut off.", tuner);
+    }
+
 private:
+    static constexpr std::string_view reader = "streams.reader";
     static constexpr std::string_view reception = "streams.reception";
     static constexpr std::string_view lease = "recordings.lease";
 

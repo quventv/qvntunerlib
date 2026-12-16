@@ -415,6 +415,73 @@ TEST_CASE("A viewer that falls behind is cut off while the other keeps its chann
     CHECK((*quick)->read(0ms).value() == std::vector<std::uint8_t>{2});
 }
 
+TEST_CASE("A viewer that falls behind is written once, as a warning naming its channel", "[application][channels][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto site = std::string_view("streams.reader");
+    const auto viewer = rig.streams.open(2);
+    REQUIRE(viewer.has_value());
+
+    rig.publish({2, 2, 2, 2});
+    rig.publish({2});
+    CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 0);
+
+    CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::too_slow);
+    CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::too_slow);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, site) == 1);
+    CHECK(diagnostics->last_message(site) == "A viewer of channel 2 read too slowly and was cut off.");
+}
+
+TEST_CASE("A recording that falls behind is a warning that says part of it is missing", "[application][recordings][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto lease = rig.streams.take(1);
+    REQUIRE(lease);
+    const auto recording = rig.streams.open(1, lease->id);
+    REQUIRE(recording.has_value());
+
+    rig.publish({1, 1, 1, 1});
+    rig.publish({1});
+
+    CHECK(refusal_of((*recording)->read(0ms)) == StreamEnd::too_slow);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.reader") == 1);
+    CHECK(diagnostics->last_message("streams.reader") == "The recording of channel 1 read too slowly and was cut off, so part of it is missing.");
+    for (const auto& line : diagnostics->lines()) { CHECK_FALSE(line.message.contains(lease->id)); }
+}
+
+TEST_CASE("A reader of a whole carrier that falls behind is a warning naming the tuner", "[application][channels][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto view = rig.streams.open_multiplex(*rig.first);
+    REQUIRE(view.has_value());
+
+    rig.publish({7, 7, 7, 7});
+    rig.publish({7});
+
+    CHECK(refusal_of(view->stream->read(0ms)) == StreamEnd::too_slow);
+    CHECK(diagnostics->last_message("streams.reader") == "A reader of the whole carrier on tuner 0 read too slowly and was cut off.");
+}
+
+TEST_CASE("A stream that is idle or whose source ends writes nothing about a slow reader", "[application][channels][log]")
+{
+    Rig rig(1, 4);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    const auto viewer = rig.streams.open(1);
+    REQUIRE(viewer.has_value());
+
+    CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::idle);
+    rig.tuners.publishing->close();
+    CHECK(refusal_of((*viewer)->read(0ms)) == StreamEnd::source_ended);
+    CHECK(diagnostics->count(DiagnosticLevel::warning, "streams.reader") == 0);
+}
+
 TEST_CASE("A line-up leaves out a channel without a carrier and the second of two with one number", "[application][lineup]")
 {
     Rig rig;

@@ -266,6 +266,7 @@ public:
                 return std::unexpected(StreamEnd::source_ended);
             }
             if (!packets) {
+                if (packets.error() == StreamEnd::too_slow) { report_cut_off(); }
                 return std::unexpected(packets.error());
             }
             if (!filter_) {
@@ -290,6 +291,19 @@ public:
 
     std::vector<ListedComponent> components() const override { return listing_ != nullptr ? listing_->listed() : std::vector<ListedComponent>{}; }
 private:
+    /// @brief Writes once that this reader was cut off, in the words of what it was reading for.
+    void report_cut_off()
+    {
+        if (std::exchange(cut_off_reported_, true)) { return; }
+        if (const auto* recording = std::get_if<std::shared_ptr<Recording>>(&claim_)) {
+            owner_.log_.recording_cut_off((*recording)->info.channel);
+        } else if (channel_) {
+            owner_.log_.viewer_cut_off(*channel_);
+        } else {
+            owner_.log_.carrier_reader_cut_off(std::get<Lease<ViewerClaim>>(claim_).tuner());
+        }
+    }
+
     [[nodiscard]] bool revoked() const
     {
         if (interrupted_.load()) {
@@ -310,6 +324,7 @@ private:
     std::vector<std::uint8_t> incoming_;
     std::atomic<bool> interrupted_{false};
     std::optional<std::uint32_t> channel_;
+    bool cut_off_reported_ = false;
 };
 
 TunedChannelStreams::TunedChannelStreams(const Lineup& lineup, MultiplexSharing& sharing, ReceptionFactory& factory,
