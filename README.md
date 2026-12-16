@@ -217,6 +217,8 @@ The scripts in `cmake/ci` build, test and assemble a package with a SHA-256 mani
 | `build-linux-docker.sh <platform> <work> <revision>` | The pinned Ubuntu 22.04 builder, for `linux/amd64` or `linux/arm64` |
 | `build-macos.sh` | A Mac |
 
+The workflow `Native on hosted runners` (Actions, Run workflow) builds and tests one revision on the GitHub hosted runners for linux-x64, linux-arm64, win-x64, win-arm64, osx-x64 and osx-arm64, and the `builder` choice runs the pinned Linux builder image. It publishes nothing; the macOS jobs also run the kernel suite of the driver, whose device cases take seconds and can fail on a loaded runner.
+
 The sanitizers run through the `gcc-asan`, `gcc-tsan`, `asan` and `tsan` presets, and the fuzz harnesses through `msvc-fuzz`. One SAT>IP case joins a multicast group: it carries the CTest label `multicast`, which the Windows and macOS builders leave out with `-LE '^multicast$'` so that no test opens the firewall of a developer machine, and the Linux builder runs it in its container.
 
 ## Source layout

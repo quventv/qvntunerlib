@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Added
+- Add the workflow Native on hosted runners, started by hand, which builds and tests one revision on the GitHub hosted runners of the six platforms and publishes nothing.
+
 ### Changed
 - Register the check of the exports of the library on Windows only where objdump is GNU objdump: the Arm64 environment carries LLVM's, whose export table the check does not read, and the case failed on every export.
 

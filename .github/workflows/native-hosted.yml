@@ -1,0 +1,188 @@
+name: Native on hosted runners
+# By hand only: Actions > Native on hosted runners > Run workflow. Each job builds and tests one revision on the hardware of its
+# runner and publishes nothing; the payloads come from the scripts of cmake/ci on the machines of the project.
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: What to run; builder is the pinned Linux builder image, which compiles GCC and takes hours
+        type: choice
+        options: [all, linux, windows, macos, builder]
+        default: all
+permissions:
+  contents: read
+# A newer run of the same ref replaces the one before it.
+concurrency:
+  group: native-hosted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # Verification on the distribution compiler of the gcc:16 image, natively on x64 and on Arm64.
+  linux:
+    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    name: linux ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    container: gcc:16-trixie@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash cmake/ci/linux-dependencies.sh
+      - name: Build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          CC=gcc CXX=g++ cmake --preset gcc -B build/ci-gcc -DCMAKE_BUILD_TYPE=Release -DQVN_TEST_SHARDS=4 \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DQVN_SOURCE_COMMIT="$GITHUB_SHA" \
+            '-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build'
+          cmake --build build/ci-gcc --parallel "$(nproc)"
+          ctest --test-dir build/ci-gcc --output-on-failure --timeout 90 --parallel "$(nproc)"
+  # The builder of the project, as it runs on a machine of ours: the image with GCC 16.2, the release preset, no package.
+  builder:
+    if: inputs.platforms == 'builder'
+    name: builder ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Builder contracts
+        shell: bash
+        run: bash tests/packaging/jammy_builder_contract_tests.sh cmake/ci/jammy-build-contract.sh
+      # Kept between runs: vcpkg, its downloads and the packages it has built.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qvn-cache
+          key: builder-${{ matrix.platform }}-${{ hashFiles('vcpkg.json', 'cmake/ci/linux-jammy.Dockerfile') }}
+          restore-keys: builder-${{ matrix.platform }}-
+      - name: Build and test
+        shell: bash
+        env:
+          QVN_PRESET: gcc-check
+          QVN_BUILD_CACHE: ${{ runner.temp }}/qvn-cache
+        run: bash cmake/ci/build-linux-docker.sh "${{ matrix.platform }}" "$RUNNER_TEMP/qvn-jammy" "$GITHUB_SHA"
+  windows:
+    if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+    name: windows ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GCC in MSYS2 UCRT64 builds the x64 host; MSYS2 has no GCC for Arm64, so clang in CLANGARM64 builds that one.
+          # No MSYS2 git: the runner's Git for Windows checks the TSDuck fork out with CRLF, which MSYS2's git reads as changes.
+          - runner: windows-2025-vs2026
+            rid: win-x64
+            msvc: amd64
+            msystem: UCRT64
+            packages: >-
+              mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+              mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-catch
+              mingw-w64-ucrt-x86_64-spdlog mingw-w64-ucrt-x86_64-nlohmann-json
+              mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
+              mingw-w64-ucrt-x86_64-zstd mingw-w64-ucrt-x86_64-brotli
+          - runner: windows-11-arm
+            rid: win-arm64
+            msvc: arm64
+            msystem: CLANGARM64
+            packages: >-
+              mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-lld
+              mingw-w64-clang-aarch64-llvm-tools mingw-w64-clang-aarch64-cmake
+              mingw-w64-clang-aarch64-ninja mingw-w64-clang-aarch64-catch
+              mingw-w64-clang-aarch64-spdlog mingw-w64-clang-aarch64-nlohmann-json
+              mingw-w64-clang-aarch64-openssl mingw-w64-clang-aarch64-zlib
+              mingw-w64-clang-aarch64-zstd mingw-w64-clang-aarch64-brotli
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: ${{ matrix.msvc }}
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        id: msys2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          path-type: inherit
+          install: ${{ matrix.packages }}
+      # Kept between runs: the TSDuck fork with its build, and the packages vcpkg has built, in the folders the script reads them from.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            C:\qvn-native-inputs\${{ matrix.msystem }}\tsduck-fork
+            C:\qvn-native-inputs\${{ matrix.msystem }}\binary-cache-v1
+          key: hosted-${{ matrix.rid }}-${{ hashFiles('cmake/ci/tsduck-revision', 'vcpkg.json') }}
+          restore-keys: hosted-${{ matrix.rid }}-
+      - name: Build and test
+        shell: pwsh
+        run: ./cmake/ci/build-windows.ps1 -SourceCommit $env:GITHUB_SHA -WorkRoot "$env:RUNNER_TEMP/work" -Output "$env:RUNNER_TEMP/qvntuner" -Msys2Root '${{ steps.msys2.outputs.msys2-location }}' -Environment '${{ matrix.msystem }}'
+  macos:
+    if: inputs.platforms == 'all' || inputs.platforms == 'macos'
+    name: macos ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            rid: osx-arm64
+          - runner: macos-26-intel
+            rid: osx-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install ninja pkgconf autoconf automake libtool
+          baseline=$(python3 -c 'import json; print(json.load(open("vcpkg.json"))["builtin-baseline"])')
+          git clone --filter=blob:none --no-checkout https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout --detach "$baseline"
+          test "$(git -C "$RUNNER_TEMP/vcpkg" rev-parse HEAD)" = "$baseline"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          printf 'VCPKG_ROOT=%s\n' "$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+      # Kept between runs: OpenSSL, TSDuck and the driver, each built once per version, and the packages vcpkg has built.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/qvn-cache
+            ${{ runner.temp }}/vcpkg-archives
+          key: hosted-${{ matrix.rid }}-${{ hashFiles('cmake/ci/tsduck-revision', 'cmake/ci/build-macos.sh', 'vcpkg.json') }}
+          restore-keys: hosted-${{ matrix.rid }}-
+      # Ad hoc signed: the identity and the notary profile of the project are not on the runner.
+      - name: Build and test
+        shell: bash
+        env:
+          QVN_BUILD_CACHE: ${{ runner.temp }}/qvn-cache
+          VCPKG_BINARY_SOURCES: clear;files,${{ runner.temp }}/vcpkg-archives,readwrite
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vcpkg-archives"
+          bash cmake/ci/build-macos.sh "$GITHUB_SHA" "$RUNNER_TEMP/qvn-mac"
