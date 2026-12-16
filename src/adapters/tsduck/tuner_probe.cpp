@@ -66,7 +66,7 @@ public:
     /// @inheritdoc
     void report(application::TelemetryLevel level, std::string_view site, std::string_view message) override
     {
-        logger_->log(TelemetryLogLevel().of(level), "{}: {}", site, message);
+        logger_->log(adapters::TelemetryLogLevel().of(level), "{}: {}", site, message);
     }
 private:
     std::shared_ptr<spdlog::logger> logger_;
