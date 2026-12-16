@@ -679,6 +679,8 @@ TEST_CASE("A channel the line-up holds with no components is absent once its pro
     CHECK(rig.streams.opens == 1);
     CHECK_FALSE(rig.streams.state_of(30)->alive.load());
     CHECK(rig.sessions.size() == 0);
+    CHECK(rig.diagnostics.last_message("teletext.session") == "The programme map of channel 30 lists 2 components and no teletext.");
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 0);
 }
 
 TEST_CASE("A channel the line-up holds with no components has no signal when no programme map comes in the open wait", "[teletext][sessions]")
@@ -694,6 +696,7 @@ TEST_CASE("A channel the line-up holds with no components has no signal when no 
 
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error() == TeletextOpenError::no_signal);
+    CHECK(rig.diagnostics.count(DiagnosticLevel::warning) == 1);
     CHECK(rig.sessions.size() == 0);
     CHECK_FALSE(rig.streams.state_of(30)->alive.load());
 }

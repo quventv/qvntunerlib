@@ -251,12 +251,17 @@ bool TeletextSessions::learns(std::uint32_t channel) const
     return pids_.lists(channel) && !pids_.described(channel);
 }
 
-std::expected<std::uint16_t, TeletextOpenError> TeletextSessions::learn(ChannelStream& stream) const
+std::expected<std::uint16_t, TeletextOpenError> TeletextSessions::learn(std::uint32_t channel, ChannelStream& stream) const
 {
-    const auto give_up = clock_.now() + limits_.open_wait;
+    const auto began = clock_.now();
+    const auto give_up = began + limits_.open_wait;
+    diagnostics_.debug(site, "Channel {} has no components in the line-up; its programme map is read for a teletext PID.", channel);
     while (clock_.now() < give_up) {
         const auto read = stream.read(limits_.read_wait);
-        if (!read.has_value() && read.error() != StreamEnd::idle) { return std::unexpected(TeletextOpenError::no_signal); }
+        if (!read.has_value() && read.error() != StreamEnd::idle) {
+            diagnostics_.warning(site, "The reception of channel {} ended before its programme map came, so its teletext was not opened.", channel);
+            return std::unexpected(TeletextOpenError::no_signal);
+        }
         const auto listed = stream.components();
         // No component listed means no map read yet.
         if (listed.empty()) { continue; }
@@ -264,9 +269,16 @@ std::expected<std::uint16_t, TeletextOpenError> TeletextSessions::learn(ChannelS
         for (const auto& component : listed) {
             if (component.kind == ComponentClass::teletext && (!found.has_value() || component.pid < *found)) { found = component.pid; }
         }
-        if (!found.has_value()) { return std::unexpected(TeletextOpenError::absent); }
+        if (!found.has_value()) {
+            diagnostics_.info(site, "The programme map of channel {} lists {} components and no teletext.", channel, listed.size());
+            return std::unexpected(TeletextOpenError::absent);
+        }
+        const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(clock_.now() - began);
+        diagnostics_.debug(site, "The programme map of channel {} gave teletext PID {} after {} ms.", channel, static_cast<unsigned>(*found), waited.count());
         return *found;
     }
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(limits_.open_wait);
+    diagnostics_.warning(site, "No programme map came for channel {} within {} ms, so its teletext was not opened.", channel, wait.count());
     return std::unexpected(TeletextOpenError::no_signal);
 }
 
@@ -280,7 +292,7 @@ std::expected<TeletextLease, TeletextOpenError> TeletextSessions::open_marked(st
             return std::unexpected(refusal_of(stream.error()));
         }
         if (!pid.has_value()) {
-            const auto learned = learn(**stream);
+            const auto learned = learn(channel, **stream);
             if (!learned.has_value()) {
                 end_opening(channel);
                 return std::unexpected(learned.error());

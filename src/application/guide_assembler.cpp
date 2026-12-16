@@ -125,7 +125,7 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
             < std::tuple(right->original_network, right->transport_stream, right->service.value(), right->starts);
     });
 
-    const GuideDescriptions descriptions(ordered);
+    const GuideDescriptions descriptions(ordered, diagnostics_);
     std::string document(opening);
     std::string previous;
     for (const GuideEvent* event : ordered) {
@@ -152,12 +152,15 @@ std::string GuideAssembler::channels_only(std::span<const GuideChannel> channels
 
 std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::span<const GuideEvent> events, std::span<const GuideChannel> channels) const
 {
-    if (const auto checked = validate(events); !checked) { return std::unexpected(checked.error()); }
+    if (const auto checked = validate(events); !checked) {
+        diagnostics_.warning("guide.xmltv", "The XMLTV guide was refused: an event has a time the format cannot hold.");
+        return std::unexpected(checked.error());
+    }
     std::string document(opening);
     const auto listed = write_channels(channels, document);
 
     const std::vector<const GuideEvent*> current = announced(events);
-    const GuideDescriptions descriptions(current);
+    const GuideDescriptions descriptions(current, diagnostics_);
     std::vector<std::pair<const GuideChannel*, const GuideEvent*>> ordered;
     for (const GuideEvent* event : current) {
         const auto channel = listed.find(ServiceKey(event->original_network, event->transport_stream, event->service.value()));
@@ -172,6 +175,12 @@ std::expected<std::string, GuideAssemblyError> GuideAssembler::assemble(std::spa
         document += programme(*event, std::to_string(channel->number), descriptions);
     }
     document += "</tv>\n";
+    const auto& done = descriptions.tally();
+    diagnostics_.info("guide.xmltv", "The XMLTV guide was written: {} programmes on {} channels, {} split descriptions rejoined ({} with a space), {} programmes without a description.",
+        ordered.size(), listed.size(), done.rejoined, done.spaced, done.without);
+    if (const auto unlisted = current.size() - ordered.size(); unlisted != 0) {
+        diagnostics_.debug("guide.xmltv", "{} events belong to services the line-up does not hold and were left out.", unlisted);
+    }
     return document;
 }
 

@@ -305,6 +305,40 @@ TEST_CASE("A tuner that does not lock names why and is left free", "[application
     CHECK(rig.streams.open(3).has_value());
 }
 
+TEST_CASE("The start of a reception is logged at the level its outcome deserves", "[application][channels][log]")
+{
+    struct Case {
+        std::optional<TunerError> refusal;
+        DiagnosticLevel level;
+        std::string_view line;
+    };
+    for (const auto& [refusal, level, line] : {Case{std::nullopt, DiagnosticLevel::info, "The reception of tuner 0 started."},
+             Case{TunerError::no_signal, DiagnosticLevel::info, "The reception of tuner 0 did not start: tuner.no_signal."},
+             Case{TunerError::busy, DiagnosticLevel::info, "The reception of tuner 0 did not start: tuner.busy."},
+             Case{TunerError::gone, DiagnosticLevel::warning, "The reception of tuner 0 did not start: tuner.gone."},
+             Case{TunerError::failed, DiagnosticLevel::warning, "The reception of tuner 0 did not start: tuner.failed."}}) {
+        Rig rig(1);
+        const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+        rig.streams.log_to(diagnostics);
+        rig.tuners.refusal = refusal;
+        const auto opened = rig.streams.open(1);
+        CHECK(opened.has_value() == !refusal.has_value());
+        CAPTURE(std::string(line));
+        CHECK(diagnostics->count(level, "streams.reception") == 1);
+        CHECK(diagnostics->last_message("streams.reception") == line);
+    }
+}
+
+TEST_CASE("A reception whose start throws is logged as an error before the exception leaves", "[application][channels][log]")
+{
+    Rig rig(1);
+    const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
+    rig.streams.log_to(diagnostics);
+    rig.tuners.start_throws = true;
+    CHECK_THROWS_AS(static_cast<void>(rig.streams.open(1)), std::runtime_error);
+    CHECK(diagnostics->count(DiagnosticLevel::error, "streams.reception") == 1);
+}
+
 TEST_CASE("A recording that takes the tuner ends the viewer, and the next viewer gets the recording's multiplex", "[application][channels]")
 {
     Rig rig;

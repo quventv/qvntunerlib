@@ -219,7 +219,7 @@ bool repeated(const GuideEvent& event) noexcept
 
 } // namespace
 
-GuideDescriptions::GuideDescriptions(std::span<const GuideEvent* const> events)
+GuideDescriptions::GuideDescriptions(std::span<const GuideEvent* const> events, Diagnostics& diagnostics) : diagnostics_(diagnostics)
 {
     for (const GuideEvent* event : events) { learn(*event); }
 }
@@ -245,13 +245,29 @@ std::string GuideDescriptions::of(const GuideEvent& event) const
     const std::string& brief = event.description;
     const std::string& extended = event.details.extended_description;
     const TextEdge second(extended);
-    if (!TextEdge(brief).says_something()) { return second.says_something() ? extended : std::string(); }
+    if (!TextEdge(brief).says_something()) {
+        if (second.says_something()) { return extended; }
+        ++tally_.without;
+        return {};
+    }
     if (second.blank() || (!second.says_something() && !filled(event))) { return brief; }
     if (repeated(event)) { return extended; }
-    std::string joined(brief);
-    joined += between(event);
-    joined += extended;
-    return joined;
+    return joined(event);
+}
+
+std::string GuideDescriptions::joined(const GuideEvent& event) const
+{
+    const std::string_view separator = between(event);
+    if (filled(event)) {
+        ++tally_.rejoined;
+        tally_.spaced += separator == " " ? 1 : 0;
+        diagnostics_.trace("guide.description", "Event {} of service {}: a text cut after {} bytes was joined with {}.", event.event,
+            event.service.value(), event.description.size(), separator == " " ? "a space" : separator.empty() ? "nothing" : "a line break");
+    }
+    std::string text(event.description);
+    text += separator;
+    text += event.details.extended_description;
+    return text;
 }
 
 std::string_view GuideDescriptions::between(const GuideEvent& event) const

@@ -10,6 +10,7 @@
 #include "application/device_inventory.hpp"
 #include "application/device_roster.hpp"
 #include "application/device_views.hpp"
+#include "application/diagnostics.hpp"
 #include "application/multiplex_sharing.hpp"
 #include "application/signal_board.hpp"
 #include "application/steady_clock.hpp"
@@ -58,6 +59,14 @@ public:
     /// @return The position, or nothing when the backend does not say, the machine could not be listed or the device was not kept.
     [[nodiscard]] std::optional<std::size_t> ordinal_of_tuner(std::size_t tuner) const;
 
+    /// @brief Gives the directory a port to write what changes in the devices and why they could not be listed.
+    /// @param diagnostics The port; it outlives the directory.
+    void log_to(Diagnostics& diagnostics)
+    {
+        const std::scoped_lock lock(mutex_);
+        diagnostics_ = &diagnostics;
+    }
+
     /// @brief Records that the attempt to open or tune a tuner failed, whether or not its device was listed yet.
     /// @param tuner The zero-based index of the tuner; one the backend does not have is ignored.
     void note_failure(std::size_t tuner);
@@ -70,6 +79,9 @@ private:
     [[nodiscard]] std::vector<DeviceView> describe(const std::vector<DeviceRoster::Entry>& entries) const;
     /// @brief Takes a listing of the machine into the roster; the lock is held.
     void adopt(std::vector<TunerDevice> listed) const;
+    /// @brief Notes a listing the machine refused and writes it, at Warning once a run; the lock is held.
+    /// @param reason Why the machine could not be listed.
+    void listing_failed(TunerError reason) const;
 
     const DeviceInventory& inventory_;
     const MultiplexSharing& sharing_;
@@ -86,6 +98,7 @@ private:
     mutable std::vector<std::optional<std::size_t>> tuner_ordinals_;
     mutable bool listed_once_ = false;
     mutable std::vector<bool> tuner_failed_;
+    Diagnostics* diagnostics_ = nullptr;
 };
 
 } // namespace qvn::application

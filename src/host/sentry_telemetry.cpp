@@ -77,7 +77,9 @@ sentry_value_t before_log(sentry_value_t log, void*)
     if (!approved_body(body)) { sentry_value_decref(log); return sentry_value_new_null(); }
     auto clean = sentry_value_new_object();
     for (const char* key : {"body", "timestamp"}) { retain(clean, log, key); }
-    sentry_value_set_by_key(clean, "level", sentry_value_new_string("warn"));
+    const auto given = sentry_value_get_by_key(log, "level");
+    const bool informative = sentry_value_get_type(given) == SENTRY_VALUE_TYPE_STRING && std::string_view(sentry_value_as_string(given)) == "info";
+    sentry_value_set_by_key(clean, "level", sentry_value_new_string(informative ? "info" : "warn"));
     const auto trace = sentry_uuid_new_v4();
     std::array<char, 16> bytes{};
     sentry_uuid_as_bytes(&trace, bytes.data());
@@ -159,13 +161,16 @@ void SentryTelemetry::report(application::TelemetryLevel level, std::string_view
     case application::TelemetryLevel::error:
         static_cast<void>(sentry_capture_event(sentry_value_new_message_event(SENTRY_LEVEL_ERROR, "qvntuner", body.c_str())));
         return;
+    case application::TelemetryLevel::info:
+        static_cast<void>(sentry_log(SENTRY_LEVEL_INFO, body.c_str(), sentry_value_new_null()));
+        return;
     }
 }
 
 SentryLogSink::SentryLogSink(std::unique_ptr<application::Telemetry> telemetry) : telemetry_(std::move(telemetry))
 {
     if (!telemetry_) { throw std::invalid_argument("telemetry"); }
-    set_level(spdlog::level::warn);
+    set_level(spdlog::level::info);
 }
 
 void SentryLogSink::sink_it_(const spdlog::details::log_msg& message)
@@ -181,9 +186,9 @@ void SentryLogSink::sink_it_(const spdlog::details::log_msg& message)
     case spdlog::level::warn: telemetry_->report(application::TelemetryLevel::warning, site, {}); return;
     case spdlog::level::err:
     case spdlog::level::critical: telemetry_->report(application::TelemetryLevel::error, site, {}); return;
+    case spdlog::level::info: telemetry_->report(application::TelemetryLevel::info, site, {}); return;
     case spdlog::level::trace:
     case spdlog::level::debug:
-    case spdlog::level::info:
     case spdlog::level::off:
     case spdlog::level::n_levels: return;
     }

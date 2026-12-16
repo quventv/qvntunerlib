@@ -6,6 +6,8 @@
 #include <span>
 #include <string>
 
+#include "application/diagnostics.hpp"
+#include "application/silent_diagnostics.hpp"
 #include "domain/event_details.hpp"
 #include "domain/service_id.hpp"
 #include "domain/service_identity.hpp"
@@ -70,6 +72,16 @@ struct GuideChannel {
 /// @brief Writes the events of a scan as an XMLTV document.
 class GuideAssembler final {
 public:
+    /// @brief Makes an assembler that writes no log line.
+    GuideAssembler() : diagnostics_(quiet_) {}
+
+    /// @brief Makes an assembler that writes what it did with each guide.
+    /// @param diagnostics The port; it outlives the assembler.
+    explicit GuideAssembler(Diagnostics& diagnostics) : diagnostics_(diagnostics) {}
+
+    GuideAssembler(const GuideAssembler&) = delete;
+    GuideAssembler& operator=(const GuideAssembler&) = delete;
+
     /// @brief Assembles the guide.
     /// @param events Unordered events; the last duplicate wins.
     /// @return UTF-8 XMLTV or a time-overflow refusal. Channel IDs use `network.stream.service`.
@@ -90,6 +102,10 @@ public:
     /// @param channels Output order; the first channel for each service wins.
     /// @return XMLTV. It cannot be refused, since no event is checked.
     [[nodiscard]] std::string channels_only(std::span<const GuideChannel> channels) const;
+
+private:
+    SilentDiagnostics quiet_;
+    Diagnostics& diagnostics_;
 };
 
 } // namespace qvn::application

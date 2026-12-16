@@ -24,6 +24,9 @@ void LoggerTelemetry::report(application::TelemetryLevel level, std::string_view
         case application::TelemetryLevel::error:
             logger_->log(source, spdlog::level::err, "{}: {}", site, message);
             return;
+        case application::TelemetryLevel::info:
+            logger_->log(source, spdlog::level::info, "{}: {}", site, message);
+            return;
         }
         logger_->warn("Unknown telemetry level.");
     } catch (...) {

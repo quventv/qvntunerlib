@@ -17,6 +17,48 @@
 
 namespace qvn::application {
 
+/// @brief Holds what the start of a stream gave: its answer, or the exception it threw.
+class StartOutcome final {
+public:
+    /// @brief Starts a stream and keeps the result.
+    /// @param stream The stream.
+    /// @param multiplex The multiplex to read; it must outlive the call.
+    StartOutcome(MultiplexStream& stream, const domain::Multiplex& multiplex) noexcept
+    {
+        try {
+            answer_ = stream.start(multiplex);
+        } catch (...) {
+            thrown_ = std::current_exception();
+        }
+    }
+
+    /// @brief Tells whether the stream started.
+    /// @return `true` when the start answered without a refusal and threw nothing; otherwise, `false`.
+    [[nodiscard]] bool started() const noexcept { return !thrown_ && answer_.has_value(); }
+
+    /// @brief Gets why the start was refused.
+    /// @return The refusal; defined only when the start answered with one and threw nothing.
+    [[nodiscard]] TunerError refusal() const
+    {
+        QVN_EXPECTS(!thrown_ && !answer_.has_value());
+        return answer_.error();
+    }
+
+    /// @brief Tells whether the start threw.
+    /// @return `true` when the start ended in an exception; otherwise, `false`.
+    [[nodiscard]] bool threw() const noexcept { return thrown_ != nullptr; }
+
+    /// @brief Throws again the exception the start threw, if any.
+    void rethrow() const
+    {
+        if (thrown_) { std::rethrow_exception(thrown_); }
+    }
+
+private:
+    std::expected<void, TunerError> answer_;
+    std::exception_ptr thrown_;
+};
+
 namespace {
 
 /// @brief Passes the clock of the leases on, which must exist.
@@ -54,44 +96,6 @@ TunedChannelStreams::Clock::duration grace_positive(TunedChannelStreams::Clock::
     }
     return ChannelOpenError::failed;
 }
-
-/// @brief Holds what the start of a stream gave: its answer, or the exception it threw.
-class StartOutcome final {
-public:
-    /// @brief Starts a stream and keeps the result.
-    /// @param stream The stream.
-    /// @param multiplex The multiplex to read; it must outlive the call.
-    StartOutcome(MultiplexStream& stream, const domain::Multiplex& multiplex) noexcept
-    {
-        try {
-            answer_ = stream.start(multiplex);
-        } catch (...) {
-            thrown_ = std::current_exception();
-        }
-    }
-
-    /// @brief Tells whether the stream started.
-    /// @return `true` when the start answered without a refusal and threw nothing; otherwise, `false`.
-    [[nodiscard]] bool started() const noexcept { return !thrown_ && answer_.has_value(); }
-
-    /// @brief Gets why the start was refused.
-    /// @return The refusal; defined only when the start answered with one and threw nothing.
-    [[nodiscard]] TunerError refusal() const
-    {
-        QVN_EXPECTS(!thrown_ && !answer_.has_value());
-        return answer_.error();
-    }
-
-    /// @brief Throws again the exception the start threw, if any.
-    void rethrow() const
-    {
-        if (thrown_) { std::rethrow_exception(thrown_); }
-    }
-
-private:
-    std::expected<void, TunerError> answer_;
-    std::exception_ptr thrown_;
-};
 
 [[nodiscard]] std::string encode_id(const std::array<std::uint8_t, 16>& bytes)
 {
@@ -522,6 +526,7 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     const bool wanted = !reception->abandoned;
     if (outcome.started() && wanted) { receptions_[tuner] = reception; }
     changed_.notify_all();
+    log_start(tuner, outcome, wanted);
     // A thrown start still frees the waiting viewers.
     outcome.rethrow();
     if (!outcome.started()) {
@@ -535,6 +540,22 @@ std::expected<std::shared_ptr<TunedChannelStreams::Reception>, ChannelOpenError>
     }
     notices.reception_started(tuner);
     return reception;
+}
+
+void TunedChannelStreams::log_start(std::size_t tuner, const StartOutcome& outcome, bool wanted) const
+{
+    if (!diagnostics_) { return; }
+    if (outcome.threw()) {
+        diagnostics_->error("streams.reception", "The reception of tuner {} threw while it was starting.", tuner);
+    } else if (!outcome.started()) {
+        const auto reason = outcome.refusal();
+        const bool expected = reason == TunerError::no_signal || reason == TunerError::busy || reason == TunerError::cancelled;
+        diagnostics_->say(expected ? DiagnosticLevel::info : DiagnosticLevel::warning, "streams.reception", "The reception of tuner {} did not start: {}.", tuner, code_of(reason));
+    } else if (!wanted) {
+        diagnostics_->info("streams.reception", "The reception of tuner {} started after its viewer had left, and is stopped.", tuner);
+    } else {
+        diagnostics_->info("streams.reception", "The reception of tuner {} started.", tuner);
+    }
 }
 
 std::shared_ptr<TunedChannelStreams::Reception> TunedChannelStreams::running_reception(std::size_t tuner, std::unique_lock<std::mutex>& lock)

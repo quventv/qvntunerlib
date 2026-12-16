@@ -16,6 +16,7 @@
 
 #include "../support/eventually.hpp"
 #include "../support/manual_steady_clock.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "application/device_directory.hpp"
 #include "application/tuner_usage.hpp"
 
@@ -104,6 +105,48 @@ public:
 };
 
 } // namespace
+
+TEST_CASE("A listing that keeps failing warns once, then writes at debug, and says when it works again", "[directory][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Rig rig;
+    rig.directory.log_to(diagnostics);
+    rig.inventory.fail_with(TunerError::failed);
+    CHECK_FALSE(rig.directory.list().has_value());
+    CHECK_FALSE(rig.directory.list().has_value());
+    CHECK_FALSE(rig.directory.locate(0).has_value());
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "devices.listing") == 1);
+    CHECK(diagnostics.count(DiagnosticLevel::debug, "devices.listing") == 2);
+    CHECK(diagnostics.count(DiagnosticLevel::info, "devices.listing") == 0);
+
+    rig.inventory.fail_with(std::nullopt);
+    rig.inventory.list_devices({"A"});
+    REQUIRE(rig.directory.list().has_value());
+    CHECK(diagnostics.count(DiagnosticLevel::info, "devices.listing") == 2);
+    REQUIRE(rig.directory.list().has_value());
+    CHECK(diagnostics.count(DiagnosticLevel::info, "devices.listing") == 2);
+}
+
+TEST_CASE("A device that goes is a warning and one that comes is information, and the first listing is neither", "[directory][log]")
+{
+    qvn::testing::RecordingDiagnostics diagnostics;
+    Rig rig;
+    rig.directory.log_to(diagnostics);
+    rig.inventory.list_devices({"A", "B"});
+    static_cast<void>(rig.directory.list());
+    CHECK(diagnostics.count(DiagnosticLevel::info, "devices.change") == 0);
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "devices.change") == 0);
+
+    rig.inventory.list_devices({"B"});
+    static_cast<void>(rig.directory.list());
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "devices.change") == 1);
+    CHECK(diagnostics.last_message("devices.change") == "Tuner device 0 is no longer connected.");
+
+    rig.inventory.list_devices({"A", "B"});
+    static_cast<void>(rig.directory.list());
+    CHECK(diagnostics.count(DiagnosticLevel::info, "devices.change") == 1);
+    CHECK(diagnostics.last_message("devices.change") == "Tuner device 0 is connected.");
+}
 
 TEST_CASE("A device no tuner holds is ready, and one that is held is tuning until its tuner locks", "[directory]")
 {

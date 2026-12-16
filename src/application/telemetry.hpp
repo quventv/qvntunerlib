@@ -10,6 +10,8 @@ enum class TelemetryLevel {
     warning,
     /// @brief A failure that ended an operation.
     error,
+    /// @brief A step in the life of a component.
+    info,
 };
 
 /// @brief Carries conditions worth knowing outside the process; it never carries what identifies a person.

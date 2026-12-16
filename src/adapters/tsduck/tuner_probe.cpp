@@ -72,6 +72,9 @@ public:
         case application::TelemetryLevel::error:
             logger_->log(spdlog::level::err, "{}: {}", site, message);
             return;
+        case application::TelemetryLevel::info:
+            logger_->log(spdlog::level::info, "{}: {}", site, message);
+            return;
         }
         logger_->warn("Unknown telemetry level.");
     }

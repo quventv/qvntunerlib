@@ -6,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "../support/recording_diagnostics.hpp"
 #include "application/guide_assembler.hpp"
 
 using namespace qvn::application;
@@ -363,6 +364,40 @@ TEST_CASE("A cut beside a digit closes a number and nothing else", "[application
     CHECK(guide.desc(full("girato nel 1960"), "con Elvis") == full("girato nel 1960 con Elvis"));
     CHECK(guide.desc(full("la stagione"), "13 con Tom") == full("la stagione 13 con Tom"));
 }
+TEST_CASE("A written guide says how many descriptions it rejoined and how many programmes have none", "[application][guide][log]")
+{
+    std::vector<GuideEvent> events{event(1551, 1, at(2026, 12, 7, 6, 0), 10min, "T", "che ora"),
+        event(1551, 2, at(2026, 12, 7, 7, 0), 10min, "T", full("Carabinieri, che")), event(1551, 3, at(2026, 12, 7, 8, 0), 10min, "T", full("la squad")),
+        event(1551, 4, at(2026, 12, 7, 9, 0), 10min, "T", ",."), event(9999, 5, at(2026, 12, 7, 9, 0), 10min, "Altrove")};
+    events[1].details.extended_description = "da cento anni";
+    events[2].details.extended_description = "ra";
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 1, "One"}};
+    qvn::testing::RecordingDiagnostics diagnostics;
+
+    REQUIRE(GuideAssembler(diagnostics).assemble(events, channels).has_value());
+
+    CHECK(diagnostics.count(DiagnosticLevel::info, "guide.xmltv") == 1);
+    CHECK(diagnostics.last_message("guide.xmltv") == "1 events belong to services the line-up does not hold and were left out.");
+    const auto lines = diagnostics.lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) {
+        return line.message == "The XMLTV guide was written: 4 programmes on 1 channels, 2 split descriptions rejoined (1 with a space), 1 programmes without a description.";
+    }));
+    CHECK(diagnostics.count(DiagnosticLevel::trace, "guide.description") == 2);
+    CHECK(diagnostics.count(DiagnosticLevel::warning) == 0);
+}
+
+TEST_CASE("A guide refused for a time XMLTV cannot hold says so once, at warning", "[application][guide][log]")
+{
+    const std::vector events{event(1551, 1, std::chrono::sys_seconds::max() - 1s, 2s, "Overflow")};
+    const std::vector channels{GuideChannel{8572, 203, ServiceId(1551), 1, "One"}};
+    qvn::testing::RecordingDiagnostics diagnostics;
+
+    CHECK_FALSE(GuideAssembler(diagnostics).assemble(events, channels).has_value());
+
+    CHECK(diagnostics.count(DiagnosticLevel::warning, "guide.xmltv") == 1);
+    CHECK(diagnostics.count(DiagnosticLevel::info) == 0);
+}
+
 TEST_CASE("Each main genre of an event is one category, once, and the others are left out", "[application][guide][details]")
 {
     auto genred = event(1551, 1, at(2026, 12, 7, 12, 0), 10min, "T");

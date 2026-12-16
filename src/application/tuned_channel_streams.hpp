@@ -27,6 +27,8 @@
 
 namespace qvn::application {
 
+class StartOutcome;
+
 /// @brief Opens channels on shared tuners and holds priority recording claims.
 /// @details It outlives every stream it opened. One lock serializes its calls and the closing of its streams, and it is held while a
 /// tuner is leased: a call that takes the tuner from a scan or a guide refresh waits at most the `scan_release_wait` of the sharing for
@@ -136,6 +138,11 @@ private:
     [[nodiscard]] std::expected<std::unique_ptr<ChannelStream>, ChannelOpenError> open_found(const Channel& channel, const ComponentPicks& picks);
     [[nodiscard]] std::expected<std::shared_ptr<Reception>, ChannelOpenError> receive(const domain::Multiplex& multiplex, std::size_t tuner,
         Notices& notices, std::unique_lock<std::mutex>& lock);
+    /// @brief Writes how the start of a reception ended.
+    /// @param tuner The tuner.
+    /// @param outcome What the start gave.
+    /// @param wanted Whether a viewer still waits for the reception.
+    void log_start(std::size_t tuner, const StartOutcome& outcome, bool wanted) const;
     /// @brief Finds the reception a tuner holds for viewers to share, waiting while another viewer starts it.
     /// @param tuner The tuner.
     /// @param lock The lock of the streams, which the wait releases.

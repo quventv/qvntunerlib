@@ -83,6 +83,9 @@ TEST_CASE("Actual SDK log and event envelopes contain only sanitized condition I
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition "));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition fixture.cpp:14"));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition fixture.cpp:15"));
+    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition fixture.cpp:16"));
+    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("\"level\":\"info\""));
+    CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("\"level\":\"warn\""));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("qvntuner condition unlocated"));
     CHECK_THAT(captured.bytes, Catch::Matchers::ContainsSubstring("\"release\":\"qvntuner@" QVN_VERSION "+" QVN_SOURCE_COMMIT "\""));
     const auto environment = std::string_view(QVN_SOURCE_COMMIT) == "dev" ? "development" : "production";

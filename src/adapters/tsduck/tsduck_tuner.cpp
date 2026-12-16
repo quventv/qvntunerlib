@@ -98,6 +98,10 @@ std::expected<void, TunerError> TsduckTuner::tune(const domain::Multiplex& multi
     auto scanned = session_->scan(multiplex, observer);
     if (!scanned) {
         if (scanned.error() == TunerError::no_service_table) { return refuse_unnamed(*session_, *diagnostics_); }
+        if (const auto received = session_->received(); received.bytes != 0) {
+            diagnostics_->info("tsduck.scan", "The scan of a carrier read {} bytes, {} packets flagged as errors, and ended on {}.", received.bytes,
+                received.flagged_packets, code_of(scanned.error()));
+        }
         say_refusal(scanned.error());
         return std::unexpected(scanned.error());
     }

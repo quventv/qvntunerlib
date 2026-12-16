@@ -175,7 +175,12 @@ private:
     /// @return `TunerError::no_service_table` once packets came and no table did, else that failure.
     [[nodiscard]] application::TunerError unlisted_reason(const ScanState& state) const
     {
-        if (*state.error != application::TunerError::no_signal || state.bytes.empty()) { return *state.error; }
+        if (*state.error != application::TunerError::no_signal || state.bytes.empty()) {
+            if (!state.bytes.empty()) {
+                diagnostics_->info(packet_input_site, "A locked carrier brought {} bytes and its scan ended on {}.", state.bytes.size(), application::code_of(*state.error));
+            }
+            return *state.error;
+        }
         application::StreamCounters received;
         received.feed(state.bytes);
         application::NoServiceTable().warn(*diagnostics_, received.counts());

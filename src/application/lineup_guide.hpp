@@ -6,19 +6,27 @@
 #include <string>
 #include <vector>
 
+#include "application/diagnostics.hpp"
 #include "application/guide_source.hpp"
 #include "application/guide_store.hpp"
 #include "application/lineup_source.hpp"
+#include "application/silent_diagnostics.hpp"
 
 namespace qvn::application {
 
 /// @brief Builds a lineup guide from stored events.
 class LineupGuide final : public GuideSource {
 public:
-    /// @brief Initializes the guide of a line-up.
+    /// @brief Initializes the guide of a line-up, with no log.
     /// @param lineup The line-up; it outlives this object.
     /// @param events The store; it outlives this object.
     LineupGuide(const LineupSource& lineup, const GuideEventSource& events);
+
+    /// @brief Initializes the guide of a line-up that writes what it builds.
+    /// @param lineup The line-up; it outlives this object.
+    /// @param events The store; it outlives this object.
+    /// @param diagnostics The port; it outlives this object.
+    LineupGuide(const LineupSource& lineup, const GuideEventSource& events, Diagnostics& diagnostics);
 
     /// @brief Writes the guide as it stands.
     /// @details Builds the document again only when the line-up or the event revision changed.
@@ -35,6 +43,8 @@ private:
 
     [[nodiscard]] std::string build(const std::vector<NumberedService>& lineup) const;
 
+    SilentDiagnostics quiet_;
+    Diagnostics& diagnostics_;
     const LineupSource& lineup_;
     const GuideEventSource& events_;
     mutable std::mutex mutex_;

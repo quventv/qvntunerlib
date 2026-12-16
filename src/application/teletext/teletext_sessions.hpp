@@ -391,10 +391,11 @@ private:
     [[nodiscard]] std::expected<TeletextLease, TeletextOpenError> open_marked(std::uint32_t channel, std::optional<std::uint16_t> pid);
 
     /// @brief Finds the PID of the teletext of a channel in the programme map its stream carries.
+    /// @param channel The number the line-up gives the channel, for the log.
     /// @param stream The open stream of the channel.
     /// @return The lowest PID of a teletext component; `absent` when the map lists none; `no_signal` when no map came within the open
     /// wait or the stream ended first.
-    [[nodiscard]] std::expected<std::uint16_t, TeletextOpenError> learn(ChannelStream& stream) const;
+    [[nodiscard]] std::expected<std::uint16_t, TeletextOpenError> learn(std::uint32_t channel, ChannelStream& stream) const;
 
     /// @brief Tells whether the PID of the teletext of a channel can be learned from its stream.
     /// @param channel The number the line-up gives the channel.

@@ -539,6 +539,8 @@ TEST_CASE("Packets that came before another failure do not turn it into a missin
         CHECK(result.error() == refusal);
         CHECK(decoder->calls > 0);
         CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tuner.no_service_table") == 0);
+        // A lost signal is returned before decoding.
+        CHECK(told(*diagnostics, "A locked carrier brought") == (refusal == application::TunerError::failed ? 1U : 0U));
     }
 }
 

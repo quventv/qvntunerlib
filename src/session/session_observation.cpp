@@ -20,6 +20,7 @@ SessionObservation::SessionObservation(const Sources& sources, std::shared_ptr<a
       watcher(std::move(reader), [this](const qvntuner::EventBody& body) { event_bus.publish(qvntuner::Event{0, body}); },
           [this] { return event_bus.subscriptions(); }, diagnostics, timing)
 {
+    directory.log_to(*diagnostics);
 }
 
 SessionObservation::~SessionObservation()
