@@ -14,6 +14,12 @@
 
 A C++ library, a C interface and a daemon for digital television tuners, on the computer or on the network. The daemon `qvntuner` answers as an HDHomeRun device and serves a guide in XMLTV plus an HTTP API.
 
+- [Get started](#get-started)
+- [HTTP examples](#http-examples)
+- [C++ library](#c-library)
+- [Platforms and hardware](#platforms-and-hardware)
+- [Documentation](#documentation)
+
 ## Features
 
 | Area | Support |
@@ -27,50 +33,123 @@ A C++ library, a C interface and a daemon for digital television tuners, on the 
 | Signal | Lock and, where the driver reports them, strength and noise ratio. A probe mode helps to aim an antenna |
 | Events | Server-sent events over HTTP, callbacks in C++ and C |
 
-## Platforms
+## Get started
 
-| Platform | Local tuners | Compiler |
-|---|---|---|
-| Windows x64 | BDA drivers | GCC 16.2 (MSYS2 UCRT64), MSVC for the TSDuck and SAT>IP bridges |
-| Linux x64 and arm64 | Linux DVB drivers | GCC 16.2, glibc 2.35 or later |
-| macOS 14 or later | USB tuners through qvnusbdvb | AppleClang |
-| Windows arm64 | No package. The `mingw-clang` preset is unsupported | |
+### 1. Build
 
-## Tested hardware
-
-Hauppauge WinTV-soloHD (USB `2040:8268`):
-
-| System | Verified on air |
-|---|---|
-| Windows x64 | DVB-T: scan, streams, guide, teletext, unplug and replug. DVB-T2: one carrier scanned and opened |
-| Linux x64 (WSL) | DVB-T: scan, stream, guide, teletext, unplug and replug |
-| macOS, Apple silicon | DVB-T: scan, stream, guide, teletext. Unplug and replug with the driver alone |
-
-Not tried on hardware: DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, HDHomeRun and SAT>IP devices (simulated only), teletext subtitle cues, the Windows service and systemd accounts.
-
-On Windows this stick reports the lock only; on macOS also strength and noise ratio. A carrier can lock and still deliver corrupted packets, with no service table. A scan reports it as `tuner.no_service_table`, as seen in a macOS trial.
-
-## Quick start
+No binaries are published, so build a package from a clone:
 
 ```sh
-export QVNTUNER_TOKEN=<16 or more characters>
-qvntuner --data ./tuner-data
+git clone https://github.com/quventv/qvntunerlib
+cd qvntunerlib
 ```
 
-The first run scans the European bands, then serves:
+| System | Command | Package |
+|---|---|---|
+| Linux (Docker) | `bash cmake/ci/build-linux-docker.sh linux/amd64 /tmp/qvn "$(git rev-parse HEAD)"` | `/tmp/qvn/payloads/<revision>` |
+| macOS | `bash cmake/ci/build-macos.sh "$(git rev-parse HEAD)" ~/qvn-work` | `~/qvn-work/payload` |
+| Windows (Visual Studio prompt, MSYS2) | `./cmake/ci/build-windows.ps1 -SourceCommit (git rev-parse HEAD) -WorkRoot C:\qvn-work -Output C:\qvn-package` | `C:\qvn-package` |
 
-| Address | Content |
-|---|---|
-| `http://127.0.0.1:5004/lineup.json` | Channels, as an HDHomeRun device lists them |
-| `http://127.0.0.1:5004/auto/v<number>` | A channel as `video/mp2t` |
-| `http://127.0.0.1:5005/api/v1/lineup` | Channels with their details |
-| `http://127.0.0.1:5005/api/v1/guide.xml` | XMLTV guide |
+The first Linux run compiles GCC and takes hours. Requirements and local builds: [building](docs/building.md).
 
-Changes to the device need the token:
+### 2. Run
+
+Set a token of 16 characters or more to allow changes, then start the daemon from the package folder:
+
+```sh
+export QVNTUNER_TOKEN=change-me-0123456789   # PowerShell: $env:QVNTUNER_TOKEN = "change-me-0123456789"
+./qvntuner --data ./tuner-data
+```
+
+The first run scans the European bands, reads the guide and starts serving:
+
+```text
+[2026-12-16 14:40:54.546] [qvntuner] [info] [main.cpp:282] The line-up holds 3 channels.
+[2026-12-16 14:40:59.650] [qvntuner] [info] [main.cpp:218] The guide holds 6 events.
+[2026-12-16 14:40:59.665] [qvntuner] [info] [server.native:1] server.native: The native interface listens on port 5005.
+[2026-12-16 14:40:59.681] [qvntuner] [info] [server.hdhomerun:1] server.hdhomerun: The HDHomeRun frontend listens on port 5004.
+```
+
+The channels in the examples come from a test recording with three made-up services (`--emulate`).
+
+On Linux the user needs access to `/dev/dvb`, usually through the `video` group. On macOS start the USB driver first, with its [firmware](https://github.com/quventv/qvnusbdvblib#get-started), and the daemon in a second terminal:
+
+```sh
+./qvnusbdvb serve --socket /tmp/qvn.sock --firmware <folder>
+./qvntuner --backend usbhost --device /tmp/qvn.sock --data ./tuner-data   # second terminal
+```
+
+```text
+serving Silicon Labs Si2168 on /tmp/qvn.sock
+```
+
+### 3. Watch
+
+Add the device at `http://127.0.0.1:5004` to a client that accepts HDHomeRun tuners, or open a channel such as `http://127.0.0.1:5004/auto/v1` in a media player.
+
+## HTTP examples
+
+The channels, as an HDHomeRun device lists them:
+
+```sh
+curl http://127.0.0.1:5004/lineup.json
+```
+
+```json
+[{"GuideNumber":"1","GuideName":"News HD","VideoCodec":"H264","AudioCodec":"MPEG","HD":1,"URL":"http://127.0.0.1:5004/auto/v1"},
+ {"GuideNumber":"2","GuideName":"Nature","VideoCodec":"H264","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v2"},
+ {"GuideNumber":"3","GuideName":"Jazz Radio","AudioCodec":"MPEG","URL":"http://127.0.0.1:5004/auto/v3"}]
+```
+
+One channel with its streams:
+
+```sh
+curl http://127.0.0.1:5005/api/v1/channels/1
+```
+
+```json
+{"number":1,"name":"News HD","originalNetwork":1,"transportStream":1,"service":101,"kind":"television",
+ "provider":"Demo","scrambled":false,"highDefinition":true,"logo":null,"serviceType":25,
+ "components":[{"pid":257,"kind":"video","codec":"h264"},
+  {"pid":258,"kind":"audio","codec":"mpeg","language":"eng","purpose":"unspecified"},
+  {"pid":259,"kind":"teletext","language":"eng","purpose":"initial","page":100}]}
+```
+
+The guide in XMLTV:
+
+```sh
+curl http://127.0.0.1:5005/api/v1/guide.xml
+```
+
+```xml
+<tv generator-info-name="qvntuner">
+  <channel id="1">
+    <display-name>News HD</display-name>
+  </channel>
+  ...
+  <programme start="20261216130000 +0000" stop="20261216140000 +0000" channel="1">
+    <title>Evening News</title>
+    <desc>Demo programme.</desc>
+    <category>News/Current affairs</category>
+  </programme>
+  ...
+</tv>
+```
+
+A new scan, which needs the token:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/api/v1/scan
 ```
+
+```json
+{"running":true,"asked":0,"total":1,"services":0,"outcome":"completed","resumedFrom":null,"issues":[],
+ "band":[{"frequency":474000000,"channels":null}],"preview":[],"generation":2,"origin":"configured","plan":null}
+```
+
+Without it the answer is `401` with `{"code":"token.invalid"}`. All routes: [HTTP API](docs/native-api.md).
+
+## Daemon options
 
 | Option | Default |
 |---|---|
@@ -82,13 +161,13 @@ curl -X POST -H "Authorization: Bearer $QVNTUNER_TOKEN" http://127.0.0.1:5005/ap
 | `--listen <ipv4>` | `127.0.0.1` |
 | `--port`, `--api-port` | 5004, 5005 |
 | `--discovery`, `--satip` | Off |
-| `--emulate <file.ts>` | |
+| `--emulate <file.ts>` | Off; plays a recording in place of a tuner |
 
 All options, the configuration file and service installation: [running the daemon](docs/host-configuration.md).
 
-## Library
+## C++ library
 
-A session is opened from a catalog of backends. Errors come back as `std::expected`, and no exception crosses the interface.
+A session is opened from a catalog of backends. Errors come back as `std::expected`, and no exception crosses the interface. This program prints the line-up stored in `tuner-data`; `Session::start_scan` fills it.
 
 ```cpp
 #include <iostream>
@@ -110,8 +189,6 @@ int main()
 }
 ```
 
-This prints the line-up stored in `tuner-data`. `Session::start_scan` fills it.
-
 ```cmake
 cmake_minimum_required(VERSION 3.31)
 project(channels CXX)
@@ -121,7 +198,44 @@ add_executable(channels main.cpp)
 target_link_libraries(channels PRIVATE qvntuner::qvntuner)
 ```
 
+Install the SDK from a build with `cmake --install <build> --prefix <folder>`, then:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="<folder>;<dependencies>"
+cmake --build build
+./build/channels
+```
+
+```text
+1 News HD
+2 Nature
+3 Jazz Radio
+```
+
+On Windows and macOS the [TSDuck bridge](docs/sdk.md#install-and-link) goes beside the program.
+
 The C interface is [`qvntuner.h`](include/qvntuner/qvntuner.h), implemented by the shared library `qvntuner`. Each program in [examples](examples) shows one feature. Details: [library guide](docs/sdk.md).
+
+## Platforms and hardware
+
+| Platform | Local tuners | Compiler |
+|---|---|---|
+| Windows x64 | BDA drivers | GCC 16.2 (MSYS2 UCRT64), MSVC for the TSDuck and SAT>IP bridges |
+| Linux x64 and arm64 | Linux DVB drivers | GCC 16.2, glibc 2.35 or later |
+| macOS 14 or later | USB tuners through qvnusbdvb | AppleClang |
+| Windows arm64 | Unsupported | |
+
+Tested with a Hauppauge WinTV-soloHD (USB `2040:8268`):
+
+| System | Verified on air |
+|---|---|
+| Windows x64 | DVB-T: scan, streams, guide, teletext, unplug and replug. DVB-T2: one carrier scanned and opened |
+| Linux x64 (WSL) | DVB-T: scan, stream, guide, teletext, unplug and replug |
+| macOS, Apple silicon | DVB-T: scan, stream, guide, teletext. Unplug and replug with the driver alone |
+
+Not tried on hardware: DVB-C, DVB-S, ATSC, DVB-T2 pipe selection, two tuners at once, Linux arm64, Intel Macs, HDHomeRun and SAT>IP devices (simulated only), teletext subtitle cues, the Windows service and systemd accounts.
+
+On Windows this stick reports the lock only; on macOS also strength and noise ratio. A carrier can lock and still deliver corrupted packets, with no service table. A scan reports it as `tuner.no_service_table`, as seen in a macOS trial.
 
 ## Limits
 

@@ -10,7 +10,7 @@ qvntuner --config qvntuner.conf
 | Option | Meaning | Default |
 |---|---|---|
 | `--backend <name>` | `tsduck` (local tuners), `hdhomerun`, `satip` or `usbhost` (the macOS driver socket) | `tsduck` |
-| `--device <name>` | Tuner as listed. Twins of one model add `:<n>`. `satip` takes a server, `usbhost` a socket | First tuner that receives the plan |
+| `--device <name>` | `tsduck`: a tuner by its listed name, or `:<n>` for the n-th from 0. `hdhomerun`: device id or address. `satip`: server. `usbhost`: socket path. Required for the last three | First tuner that receives the plan |
 | `--plan <name>` | `europe` (VHF 5-12, UHF 21-48), `uk` or `france` (UHF 21-48), `usa` (ATSC 2-36) | `europe` |
 | `--plan-file <file>` | Your own plan table | |
 | `--carrier <spec>` | Scan these [carriers](#carriers) only, repeatable | |
@@ -20,8 +20,8 @@ qvntuner --config qvntuner.conf
 | `--port`, `--api-port` | HDHomeRun port, API port | 5004, 5005 |
 | `--discovery` | Answer HDHomeRun discovery on every interface | off |
 | `--name <text>` | Name shown to HDHomeRun clients: 1 to 64 printable ASCII characters, no quote or backslash | `Quven tuner` |
-| `--device-id <hex>` | Eight hex digits | `10AB12CD` |
-| `--guide-seconds <n>` | Guide reading per carrier at start, 0 to 600 | 20 |
+| `--device-id <hex>` | Eight hex digits, not all `0` or all `F` | `10AB12CD` |
+| `--guide-seconds <n>` | Guide reading per carrier, at start and in a [refresh](native-api.md#routes), 0 to 600. 0 skips the read at start | 20 |
 | `--lock-wait-ms <n>` | Time to wait for a lock, or for a lost signal to return, 1 to 60000 | 8000 |
 | `--device-quirks <file>` | Delivery systems some devices list but cannot tune | |
 | `--satip`, `--satip-port`, `--satip-description-port` | SAT>IP server | off, 8554, 8555 |
@@ -48,21 +48,25 @@ Secrets stay in the environment: `QVNTUNER_TOKEN` (16 characters or more) and `Q
 | Spec | System |
 |---|---|
 | `<hz>` | DVB-T, 8 MHz |
-| `t:<hz>:<bandwidth>` | DVB-T |
-| `t2:<hz>:<bandwidth>[:<plp>]` | DVB-T2 |
+| `t:<hz>[:<bandwidth>]` | DVB-T |
+| `t2:<hz>[:<bandwidth>[:<plp>]]` | DVB-T2 |
 | `c:<hz>:<symbols/s>` | DVB-C |
 | `s:<hz>:<h\|v\|l\|r>:<symbols/s>[:2]` | DVB-S, `:2` for DVB-S2 |
 | `a:<hz>` | ATSC |
 
-`t:` takes 5 to 8 MHz; 1.712 and 10 MHz exist in DVB-T2 only. `--plan` cannot be combined with `--carrier` or `--emulate`.
+The bandwidth is in hertz, 8000000 by default, 5 to 8 MHz; 1712000 and 10000000 exist in DVB-T2 only. `--plan` cannot be combined with `--carrier` or `--emulate`, and `--emulate` also excludes `--carrier` and `--backend`.
 
-A plan file replaces the built-in table. One plan per line: `name kind first/width*channels ...` with the centre of the first channel, the width in hertz and the count; `kind` is `terrestrial`, `atsc` or `cable`. Cable plans add `symbols=a,b`, the likeliest first:
+A plan file replaces the built-in table, so name a plan with `--plan` unless the file defines `europe`. One plan per line: `name kind first/width*channels ...` with the centre of the first channel, the width in hertz and the count. `name` is lowercase letters, digits and hyphens; `kind` is `terrestrial`, `atsc` or `cable`. Cable plans add `symbols=a,b`, the likeliest first. `title=Words_with_underscores` and `countries=IT,SM` describe a plan in `GET /scan/plans`:
 
 ```
-cable-eu cable 114000000/8000000*94 symbols=6900000,6875000
+cable-eu cable 114000000/8000000*94 symbols=6900000,6875000 title=Cable countries=IT
 ```
 
-A quirk file has one device per line: `<vendor>:<product> without <system> ...`.
+A quirk file has one device per line: `<vendor>:<product> without <system> ...`, with four hex digits each and systems such as `DVB-T2` or `DVB-C`:
+
+```
+2040:8268 without DVB-C
+```
 
 ## Startup
 
@@ -73,6 +77,15 @@ A quirk file has one device per line: `<vendor>:<product> without <system> ...`.
 | `--child` | Serves it, never scans on its own | Serves an empty line-up |
 
 A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh after the first scan.
+
+## macOS
+
+Start the [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) driver, then point the daemon at its socket:
+
+```sh
+qvnusbdvb serve --socket /tmp/qvn.sock --firmware <folder>
+qvntuner --backend usbhost --device /tmp/qvn.sock --data ./tuner-data
+```
 
 ## Child process
 
@@ -91,7 +104,7 @@ qvntuner --install-service --config <absolute file> [--data <absolute folder>] [
 qvntuner --remove-service [--user]
 ```
 
-Installing registers the service without starting it.
+Installing registers the service to start at boot and does not start it now. A `--data` given here must equal `data=` in the configuration file.
 
 | System | Behaviour |
 |---|---|
@@ -104,8 +117,8 @@ Installing registers the service without starting it.
 | Status | Meaning |
 |---|---|
 | 0 | Stopped on request |
-| 1 | Reception or HTTP could not start |
-| 2 | Invalid configuration, unknown backend, missing token for `--child`, or no tuner receives the plan |
+| 1 | The HTTP servers could not start, or a console start found no channel |
+| 2 | Invalid configuration, unknown backend or one that could not be opened, missing token for `--child`, or no listed tuner receives the plan |
 | 3 | The parent of `--child` is gone or not the real parent |
 
 ## Data folder

@@ -16,7 +16,7 @@ Version 1, under `/api/v1` on port 5005. JSON in UTF-8, errors as `{"code":"<cod
 | `GET /lineup` | `[{number, name, originalNetwork, transportStream, service, kind: television\|radio\|data\|unclassified, provider, scrambled, highDefinition, logo: null\|{version, contentType}}]` | |
 | `GET /channels?service=<onid>.<tsid>.<sid>` | As `GET /channels/<number>`, found by DVB identity, which a rescan keeps | 400 `channel.invalid_identity`, 404 `channel.unknown` |
 | `GET /channels/<number>/logo` | The image, with `ETag` | 400 `channel.invalid`, 404 `channel.unknown`, `logo.absent` |
-| `PUT /channels/<number>/logo` | Token. PNG, JPEG or WebP up to 256 KiB, at most 2,048 services | 400, 401, 403 `logo.disabled`, 404, 409 `logo.store_full`, 411, 413 `logo.too_large`, 415 `logo.unsupported` |
+| `PUT /channels/<number>/logo` | Token. Body: PNG, JPEG or WebP up to 256 KiB, at most 2,048 services. Returns `{version, contentType, size}` | 400, 401, 403 `logo.disabled`, 404, 409 `logo.store_full`, 411, 413 `logo.too_large`, 415 `logo.unsupported` |
 | `DELETE /channels/<number>/logo` | Token. 204 | 400, 401, 403, 404 |
 | `GET /channels/<number>` | Line-up entry plus `serviceType` and `components: [{pid, kind: video\|audio\|subtitle\|teletext\|data, ...}]`, `null` if not read | 400 `channel.invalid`, 404 `channel.unknown` |
 | `GET /guide/now` | `[{number, name, now, next}]`, each [event](#guide) or `null` | |
@@ -24,19 +24,19 @@ Version 1, under `/api/v1` on port 5005. JSON in UTF-8, errors as `{"code":"<cod
 | `GET /guide.xml` | XMLTV. Channel ids are line-up numbers | |
 | `GET /guide/clock` | `{known, skewSeconds, observed, suspect, toleranceSeconds}` against the broadcast time | |
 | `GET /guide/refresh` | `{running, total, visited, skipped, events, outcome: none\|completed\|interrupted\|failed, refusal}` | |
-| `POST /guide/refresh` | Token. 202. Reads every line-up carrier on idle tuners, 20 seconds each | 401, 403 `guide.refresh_disabled`, 409 `guide.refresh_running`, `guide.refresh_empty_lineup`, 503 `guide.refresh_worker_unavailable` |
+| `POST /guide/refresh` | Token. 202. Reads every line-up carrier on idle tuners, `--guide-seconds` each (20) | 401, 403 `guide.refresh_disabled`, 409 `guide.refresh_running`, `guide.refresh_empty_lineup`, 503 `guide.refresh_worker_unavailable` |
 | `DELETE /guide/refresh` | Token. 204 | 401, 403 |
 | `GET /scan` | [Scan status](#scan) | |
-| `POST /scan` with no body, `{}` or `{"plan":"<name>"}` | Token. 202. Scans the configured plan, or the named one | 400 `scan.invalid`, `scan.plan_unavailable`; 401; 403 `scan.disabled`; 404 `band_plan.unknown_plan`; 409 `scan.already_running`, `tuner.busy`, `scan.generation_exhausted`; 503 `scan.persistence_refused`, `scan.worker_unavailable` |
+| `POST /scan` with no body, `{}` or `{"plan":"<name>"}` | Token. 202 with the scan status. Scans the configured plan, or the named one | 400 `scan.invalid`, `scan.plan_unavailable`; 401; 403 `scan.disabled`; 404 `band_plan.unknown_plan`; 409 `scan.already_running`, `tuner.busy`, `scan.generation_exhausted`; 503 `scan.persistence_refused`, `scan.worker_unavailable` |
 | `POST /scan` with `{"carriers":["<spec>",...]}` | Token. 202. One to 64 distinct [carriers](host-configuration.md#carriers). Never resumes | 400 `scan.invalid`, `scan.invalid_carrier`, then as above |
 | `GET /scan/plans` | `[{name, title, countries, systems, carriers, estimatedSeconds}]` | |
 | `DELETE /scan` | Token. 204 | 401, 403 `scan.disabled` |
-| `GET /signal` | `[{tuner, open, locked, strength, noiseRatio, quality}]`. A measure is `{value, unit: counter\|percent\|millidecibel}` or `null` | |
+| `GET /signal` | `[{tuner, open, locked, strength, noiseRatio, quality}]`, only `{tuner, open: false}` for a closed tuner. A measure is `{value, unit: counter\|percent\|millidecibel}` or `null` | |
 | `GET /signal` with `Accept: text/event-stream` | The same once a second, up to eight streams | 503 `signal.busy` |
 | `POST /recordings/leases` with `{"channel":<number>}` | Token. 201 `{lease, channel, tuner}` | 400 `recording.invalid`, 401, 403 `recording.disabled`, 404 `channel.unknown`, 409 `tuner.busy`, 503 tuner code |
 | `GET /recordings/leases` | Token. The leases held | 401, 403 |
-| `DELETE /recordings/leases/<id>` | Token. 204 | 401, 403, 503 `tuner.failed` |
-| `GET /channels/<n>/teletext` | `{sequence, pages: [{page, subcodes}]}`. `?wait=<ms>`, up to 10 s | 400, 404 `channel.unknown`, `teletext.absent`; 503 `teletext.session_limit`, `teletext.opening`, `teletext.busy` |
+| `DELETE /recordings/leases/<id>` | Token. 204, also for an unknown id | 401, 403, 503 `tuner.failed` |
+| `GET /channels/<n>/teletext` | `{sequence, pages: [{page, subcodes}]}`. `?wait=<ms>`, up to 10 s | 400, 404 `channel.unknown`, `teletext.absent`; 409, 503 tuner code; 503 `teletext.session_limit`, `teletext.opening`, `teletext.busy` |
 | `GET /channels/<n>/teletext/<page>[/<subcode>]` | [Teletext page](#teletext). `?wait=<ms>` | 404 `teletext.page_unknown`, plus the above |
 | `GET /channels/<n>/teletext/events` | Event stream: `open`, `page`, `missed` | as above |
 | `GET /channels/<n>/teletext/subtitles/<page>` | Event stream: `open`, `cue {start, duration, lines}` in 90 kHz ticks | as above |
@@ -47,7 +47,7 @@ Version 1, under `/api/v1` on port 5005. JSON in UTF-8, errors as `{"code":"<cod
 
 | Member | Meaning |
 |---|---|
-| `outcome` | `none`, `completed`, `interrupted` or `nothing_found` |
+| `outcome` | `none`, `completed`, `interrupted` or `nothing_found`, of the last scan that ended |
 | `resumedFrom` | Carrier groups already done when a scan resumes, else `null` |
 | `issues` | `[{frequency, delivery, plp, code}]`, the carriers skipped: `tuner.no_signal` (no lock or no packets) or `tuner.no_service_table` (packets but no service table) |
 | `band` | `[{frequency, channels}]` in scan order. `channels` is `null` while pending |
@@ -113,8 +113,8 @@ Port 5004, `GET` only, no token.
 
 | Path | Content |
 |---|---|
-| `/discover.json` | `FriendlyName`, `ModelNumber`, `FirmwareVersion`, `DeviceID`, `TunerCount`, `BaseURL`, `LineupURL` |
-| `/lineup.json` | `[{GuideNumber, GuideName, URL, VideoCodec, AudioCodec, HD, DRM}]` |
+| `/discover.json` | `FriendlyName`, `ModelNumber`, `FirmwareName`, `FirmwareVersion`, `DeviceID`, `TunerCount`, `BaseURL`, `LineupURL` |
+| `/lineup.json` | `[{GuideNumber, GuideName, URL, VideoCodec, AudioCodec, HD, DRM}]`, the last four when they apply |
 | `/lineup_status.json` | Scan progress and source |
 | `/auto/v<number>` | The channel as `video/mp2t`, ending after 30 seconds without data |
 
@@ -122,6 +122,6 @@ Port 5004, `GET` only, no token.
 
 ## SAT>IP
 
-`--satip` serves DVB-T, DVB-T2 and DVB-C over RTSP (port 8554, description at `:8555/satip.xml`) with unicast RTP and RTCP. It supports `OPTIONS`, `SETUP`, `PLAY` and `TEARDOWN` with all PIDs or up to 32. A session that loses its control connection stays for 30 seconds. Changing the carrier or the PIDs needs a new session. Recording takes priority. DVB-S, multicast and RTP over TCP are not served. With `--discovery` and a LAN address it also announces itself and answers SSDP searches. It needs a build with LIVE555.
+`--satip` serves DVB-T, DVB-T2 and DVB-C over RTSP (port 8554, description at `:8555/satip.xml`) with unicast RTP and RTCP. It supports `OPTIONS`, `SETUP`, `PLAY` and `TEARDOWN` with all PIDs or up to 32. A session with no RTSP request or RTCP report for 30 seconds is closed, and 64 sessions can be open. Changing the carrier or the PIDs needs a new session. Recording takes priority. DVB-S, multicast and RTP over TCP are not served, so a plan with no terrestrial or cable carrier (`usa`) cannot start it. With `--discovery` and a LAN address it also announces itself and answers SSDP searches. It needs a build with LIVE555.
 
 The `satip` backend receives from a SAT>IP server. It has been tested against a simulated server only.

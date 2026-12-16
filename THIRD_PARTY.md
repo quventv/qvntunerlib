@@ -10,7 +10,7 @@ The artifact manifest lists the delivered files and SHA-256 checksums. Required 
 | [LIVE555](third-party/live555/VERSION.json) | LGPL-3.0-or-later | SAT>IP RTSP/RTP/RTCP reception |
 | [cpp-httplib](https://github.com/yhirose/cpp-httplib) 0.70.0 | MIT | HTTP frontends |
 | [spdlog](https://github.com/gabime/spdlog) 1.17 and [fmt](https://github.com/fmtlib/fmt) 12.2.1 | MIT | logging |
-| [JSON for Modern C++](https://github.com/nlohmann/json) 3.12 | MIT | versioned line-up storage and tests |
+| [JSON for Modern C++](https://github.com/nlohmann/json) 3.12 | MIT | JSON documents and storage, tests |
 | [Sentry Native](https://github.com/getsentry/sentry-native) 0.17.7 | MIT, Apache-2.0, BSD-3-Clause, ICU | optional transport-only diagnostics |
 | [OpenSSL](https://www.openssl.org/) | Apache-2.0 | TLS runtime |
 | [Catch2](https://github.com/catchorg/Catch2) 3.16.1 | BSL-1.0 | tests only |
