@@ -24,12 +24,14 @@ enum class InitialScan {
     in_background,
     /// @brief The host scans before it serves, since it has nothing to serve.
     before_serving,
+    /// @brief The host serves the line-up it restored and scans only when a client asks, so its tuner stays free for the viewers.
+    serve_restored,
 };
 
 /// @brief Chooses how the host meets its first scan, from the way it was started and what it restored.
-/// @details A child never scans unasked. A service and a console host that restored a line-up serve it at once and scan in
-/// the background, so a restart does not leave the clients without the channels they had. A console host with nothing
-/// restored scans before it serves, and stops when the scan finds nothing.
+/// @details A child never scans unasked. A service or a console host that restored a line-up serves it and does not scan:
+/// a scan holds the tuner for minutes, and no viewer could watch meanwhile. With nothing restored, a console host scans
+/// before it serves and a service scans in the background.
 class InitialScanChoice final {
 public:
     /// @brief Makes the choice.
@@ -40,8 +42,8 @@ public:
     {
         switch (mode) {
         case HostMode::child: return InitialScan::none;
-        case HostMode::service: return InitialScan::in_background;
-        case HostMode::console: return origin == application::LineupOrigin::empty ? InitialScan::before_serving : InitialScan::in_background;
+        case HostMode::service: return origin == application::LineupOrigin::empty ? InitialScan::in_background : InitialScan::serve_restored;
+        case HostMode::console: return origin == application::LineupOrigin::empty ? InitialScan::before_serving : InitialScan::serve_restored;
         }
         std::unreachable();
     }

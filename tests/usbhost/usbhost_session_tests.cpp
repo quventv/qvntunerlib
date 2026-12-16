@@ -295,6 +295,57 @@ TEST_CASE("Data the bridge reports lost is a warning when the count grows, with 
     CHECK(said("The bridge discarded 1000 more bytes for want of a stream connection (1000 since the start).") == 1);
 }
 
+TEST_CASE("Bytes the bridge discarded before its stream connection was open are no warning, and the ones discarded after are", "[usbhost][losses][log]")
+{
+    testing::FakeBridge peer;
+    REQUIRE(peer.listening());
+    peer.run([&](testing::FakeBridge& fake) {
+        const auto control = fake.accept();
+        static_cast<void>(fake.line(control));
+        fake.send(control, std::string(greeting));
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":1,\"ok\":true}\n");
+        static_cast<void>(fake.line(control));
+        fake.send(control, "{\"id\":2,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":4000}\n");
+        const auto stream = fake.accept();
+        static_cast<void>(fake.line(stream));
+        fake.send(stream, std::string(greeting));
+        const std::array<std::string_view, 3> answers{
+            "{\"id\":3,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":9000}\n",
+            "{\"id\":4,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":9000}\n",
+            "{\"id\":5,\"ok\":true,\"state\":\"locked\",\"discarded_bytes\":9188}\n"};
+        for (const std::string_view answer : answers) {
+            static_cast<void>(fake.line(control));
+            fake.send(control, std::string(answer));
+        }
+        static_cast<void>(fake.line(control));
+        fake.close(stream);
+        fake.close(control);
+    });
+    testing::RecordingDiagnostics diagnostics;
+    diagnostics.take_from(application::DiagnosticLevel::debug);
+    adapters::UsbHostSession bridge(peer.path(), 0, 1s, diagnostics);
+    REQUIRE(bridge.start(domain::TerrestrialMultiplex(*domain::Frequency::from_hertz(546'000'000), 8'000'000, std::nullopt)));
+    const auto warnings = [&] { return diagnostics.count(application::DiagnosticLevel::warning); };
+
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 0);
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 0);
+    REQUIRE(bridge.signal());
+    CHECK(warnings() == 1);
+    bridge.stop();
+    peer.join();
+
+    const auto lines = diagnostics.lines();
+    CHECK(std::ranges::any_of(lines, [](const auto& line) {
+        return line.level == application::DiagnosticLevel::debug && line.message == "The bridge discarded 5000 bytes before its stream connection was open.";
+    }));
+    CHECK(std::ranges::any_of(lines, [](const auto& line) {
+        return line.level == application::DiagnosticLevel::warning && line.message == "The bridge discarded 188 more bytes for want of a stream connection (9188 since the start).";
+    }));
+}
+
 TEST_CASE("The USB bridge refuses the wrong protocol version and says so")
 {
     testing::RecordingDiagnostics diagnostics;

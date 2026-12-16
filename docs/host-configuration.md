@@ -72,11 +72,11 @@ Each line of a quirk file describes one device as `<vendor>:<product> without <s
 
 | Started as | With a stored line-up | Without |
 |---|---|---|
-| Console | Serves at once, scans in the background | Scans, then serves |
-| Service | Serves, then scans | Serves, then scans |
+| Console | Serves it, scans only when asked | Scans, then serves |
+| Service | Serves it, scans only when asked | Serves, then scans |
 | `--child` | Serves it, never scans on its own | Serves an empty line-up |
 
-A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh after the first scan.
+A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh. `POST /scan` renews a stored line-up.
 
 ## macOS
 

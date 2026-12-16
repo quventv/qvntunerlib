@@ -48,6 +48,7 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
     connection_ = std::move(opened);
     overflows_seen_ = 0;
     discarded_seen_ = 0;
+    stream_phase_ = StreamPhase::waiting;
     const auto deadline = Clock::now() + wait_;
     do {
         const auto status = signal();
@@ -61,6 +62,7 @@ std::expected<void, TunerError> UsbHostSession::start(const domain::Multiplex& m
                 stop();
                 return stream;
             }
+            stream_phase_ = StreamPhase::opened;
             return {};
         }
         std::this_thread::sleep_for(lock_poll);
@@ -118,9 +120,15 @@ void UsbHostSession::report_losses(const Json& status)
     if (const auto more = lost("overflows", overflows_seen_); more != 0) {
         diagnostics_.warning(site, "The driver dropped data the bridge did not read in time: {} more overflows ({} since the start).", more, overflows_seen_);
     }
-    if (const auto more = lost("discarded_bytes", discarded_seen_); more != 0) {
-        diagnostics_.warning(site, "The bridge discarded {} more bytes for want of a stream connection ({} since the start).", more, discarded_seen_);
+    const bool unread_by_design = stream_phase_ != StreamPhase::settled;
+    if (stream_phase_ == StreamPhase::opened) { stream_phase_ = StreamPhase::settled; }
+    const auto more = lost("discarded_bytes", discarded_seen_);
+    if (more == 0) { return; }
+    if (unread_by_design) {
+        diagnostics_.debug(site, "The bridge discarded {} bytes before its stream connection was open.", more);
+        return;
     }
+    diagnostics_.warning(site, "The bridge discarded {} more bytes for want of a stream connection ({} since the start).", more, discarded_seen_);
 }
 
 std::string usb_identity_of(const BridgeCapabilities& capabilities)

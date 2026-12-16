@@ -101,7 +101,17 @@ public:
 
 private:
     struct Connection;
+    /// @brief Names how far the stream connection of a tune has come.
+    enum class StreamPhase {
+        /// @brief No stream connection is open yet.
+        waiting,
+        /// @brief The stream connection is open and no status was read since.
+        opened,
+        /// @brief A status was read with the stream connection open.
+        settled,
+    };
     /// @brief Writes a warning when the bridge reports data lost since the last status it gave.
+    /// @details Bytes discarded up to the first status after the stream connection opens had no reader by design, and are written at Debug.
     /// @param status The status answer of the bridge.
     void report_losses(const nlohmann::json& status);
 
@@ -109,6 +119,7 @@ private:
     // The counts of the last status the bridge gave.
     std::uint64_t overflows_seen_ = 0;
     std::uint64_t discarded_seen_ = 0;
+    StreamPhase stream_phase_ = StreamPhase::waiting;
     std::string source_;
     std::size_t index_;
     std::chrono::milliseconds wait_;

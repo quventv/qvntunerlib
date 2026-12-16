@@ -248,7 +248,7 @@ void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles
         }
     }
     host::FirstGuideRefresh first_refresh(roles.scan_status, roles.guide_refresh, *roles.diagnostics,
-        initial == host::InitialScan::in_background && roles.events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
+        (initial == host::InitialScan::in_background || initial == host::InitialScan::serve_restored) && roles.events.size() == 0 ? host::FirstRefresh::wanted : host::FirstRefresh::unwanted);
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
         std::this_thread::sleep_for(stop_step);
