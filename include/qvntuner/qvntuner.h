@@ -1555,6 +1555,7 @@ QVN_API void qvn_scan_report_destroy(qvn_scan_report* report);
 QVN_API void qvn_stream_destroy(qvn_stream* stream);
 
 /// @brief Writes the guide as an XMLTV document in UTF-8 whose channel identifiers are the numbers of the line-up.
+/// @details The `desc` of a programme is the extended description when it starts with the short one, else both.
 /// @param session The session.
 /// @param out Receives the snapshot, or null on failure.
 /// @return `QVN_STATUS_OK`, `QVN_STATUS_TUNER_FAILED` when an internal fault stopped the writing, or a failure of this boundary.

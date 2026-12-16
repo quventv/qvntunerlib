@@ -184,6 +184,7 @@ public:
     [[nodiscard]] std::expected<ChannelStream, Error> open_recording(const RecordingLease& lease, const OpenOptions& options = {});
 
     /// @brief Writes the guide as an XMLTV document in UTF-8, whose channel identifiers are the numbers of the line-up.
+    /// @details The `desc` of a programme is the long description when it starts with the short one, else both.
     /// @return The document, or `Error::tuner_failed` when an internal fault stopped the writing, which is not an empty guide:
     /// a caller that replaces its own guide with the answer must not do so on an error.
     [[nodiscard]] std::expected<std::string, Error> guide_xmltv() const;
