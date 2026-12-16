@@ -248,6 +248,7 @@ try {
         $consoleInfo.UseShellExecute = $false
         $consoleInfo.RedirectStandardOutput = $true
         $consoleInfo.RedirectStandardError = $true
+        $consoleInfo.Environment['QVNTUNER_TOKEN'] = $childToken
         foreach ($arg in @('--emulate', $gate, '--data', $DataDirectory, '--port', "$device", '--api-port', "$api", '--guide-seconds', '0')) {
             $consoleInfo.ArgumentList.Add($arg)
         }
@@ -262,17 +263,22 @@ try {
         $restoredConsole = $null
         try {
             $restoredConsole = Start-ConsoleFixture $data
-            # Health answers before the background scan is asked.
             $deadline = [DateTime]::UtcNow.AddSeconds(10)
             $health = $null
             do {
                 try { $health = Invoke-RestMethod "http://127.0.0.1:$($restoredConsole.Api)/api/v1/health" -TimeoutSec 1 }
                 catch { $health = $null }
-                if ($health.scanRefusal -or $restoredConsole.Process.HasExited) { break }
+                if ($health -or $restoredConsole.Process.HasExited) { break }
                 Start-Sleep -Milliseconds 50
             } while ([DateTime]::UtcNow -lt $deadline)
-            if (-not $health -or $health.lineup -ne 'restored' -or $health.scanRefusal -ne 'scan.persistence_refused') {
-                throw 'Console with restored channels did not serve the refused initial scan'
+            if (-not $health -or $health.lineup -ne 'restored' -or $health.scanRefusal) {
+                throw 'Console with restored channels did not serve them without a scan'
+            }
+            $scan = Invoke-RestMethod "http://127.0.0.1:$($restoredConsole.Api)/api/v1/scan" -TimeoutSec 3
+            if ($scan.running -or $scan.generation -ne 2) { throw 'Console scanned a restored line-up unasked' }
+            $refused = Invoke-WebRequest "http://127.0.0.1:$($restoredConsole.Api)/api/v1/scan" -Method Post -Headers @{Authorization="Bearer $childToken"} -SkipHttpErrorCheck -TimeoutSec 3
+            if ($refused.StatusCode -ne 503 -or ($refused.Content | ConvertFrom-Json).code -ne 'scan.persistence_refused') {
+                throw 'Read-only storage did not refuse the scan asked of the console'
             }
             $scan = Invoke-RestMethod "http://127.0.0.1:$($restoredConsole.Api)/api/v1/scan" -TimeoutSec 3
             if ($scan.running -or $scan.generation -ne 2) { throw 'Console changed the refused generation' }
@@ -306,7 +312,7 @@ try {
             }
             [IO.File]::SetUnixFileMode($emptyData, $emptyMode)
         }
-        Write-Output 'Read-only console: restored mapping served with named refusal; empty mapping exited one.'
+        Write-Output 'Read-only console: restored mapping served without a scan, asked scan refused by name; empty mapping exited one.'
     }
 } finally {
     foreach ($owned in @($process, $child, $readonlyHost, $restoredConsole.Process, $emptyConsole.Process)) {
