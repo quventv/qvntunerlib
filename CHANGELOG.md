@@ -4,6 +4,9 @@ All notable changes to qvntuner are documented in this file. Versions follow Sem
 
 ## [Unreleased]
 
+### Fixed
+- State what the entry of 1.2.0 overstates: the scan status of the C++ and C interfaces carries no issues, so a carrier refused as `tuner.no_service_table` reaches a program through `GET /scan` `issues[]` alone, although `Error::no_service_table` and status 41 are defined; on Windows the warning of the refusal carries no packet counts, since the TSDuck bridge writes no diagnostics of its own.
+
 ## [1.2.0] - 2026-12-16
 
 ### Added

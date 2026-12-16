@@ -97,7 +97,7 @@ Interface 1.1 is `QVN_ABI_MINOR` 1. Each row below names what a program may rely
 
 Two limits apply to the HTTP interface of 1.1: a body is at most 64 KiB, except the image of a logo, which may hold 262144 bytes, and a request that declares a transfer coding instead of a length is refused with 411 `request.length_required`.
 
-Interface 1.2, of library 1.2.0, adds the status of a carrier without a service table and no function or structure.
+Interface 1.2, of library 1.2.0, adds the status of a carrier without a service table and no function or structure. No function returns it for a scan: the scan status of the C++ and C interfaces carries no issues, and `GET /scan` reports the code among them.
 
 ## Error codes
 

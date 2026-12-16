@@ -19,6 +19,7 @@ The test suites run on synthetic streams and scripted bridges, so they pass on a
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Windows 11 x64 | TSDuck on DirectShow BDA | 1.1.4 | 2026-12-15 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | Ubuntu in WSL | TSDuck on the Linux DVB interface | 1.1.5 before its tag | 2026-12-15 |
 | Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS, Apple silicon | qvnusbdvb 0.3.2 | 1.1.4 | 2026-12-16 |
+| Hauppauge WinTV-soloHD (USB `2040:8268`) | macOS, Apple silicon | qvnusbdvb 0.3.3 | 1.1.5 | 2026-12-16 |
 
 The trials of 0.9.9-rc03 on 2026-12-11 ran its code under the version number 1.0.0, which was withdrawn before its release.
 

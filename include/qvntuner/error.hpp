@@ -92,6 +92,7 @@ enum class Error {
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one the grammar refuses.
     invalid_component_selection,
     /// @brief Packets of a carrier arrived and no service table did within the wait of its scan.
+    /// @details No function of this version returns it for a scan, whose status carries no issues; `GET /scan` names its code.
     no_service_table,
 };
 

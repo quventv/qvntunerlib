@@ -8,7 +8,7 @@ Measured on 7 December 2026 on an Apple silicon Mac with macOS 27.2.1.
 
 | Component | Version |
 |---|---|
-| TSDuck | 3.45-4798, the latest release (Homebrew bottle `3.45-4798_1`; the GitHub release has no macOS asset) |
+| TSDuck | 3.45-4798, the release this proof ran with (Homebrew bottle `3.45-4798_1`; the GitHub release has no macOS asset); packages build the fork at `cmake/ci/tsduck-revision` |
 | CMake | 4.5.1 |
 | Ninja | 1.13.2 |
 | Compiler | Apple clang 21.0.0, Xcode 27.2, SDK 27.2 |

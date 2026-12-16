@@ -152,7 +152,7 @@ enum : qvn_status {
     QVN_STATUS_EVENTS_BUSY = 39,
     /// @brief The selection of the components of a stream is empty, too long, repeats a selector or holds one that is not valid; `stream.invalid_components`.
     QVN_STATUS_INVALID_COMPONENT_SELECTION = 40,
-    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan; `tuner.no_service_table`.
+    /// @brief Packets of a carrier arrived and no service table did within the wait of its scan; `tuner.no_service_table`. No function of this version returns it for a scan.
     QVN_STATUS_NO_SERVICE_TABLE = 41
 };
 

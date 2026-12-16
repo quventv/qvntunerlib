@@ -4,7 +4,7 @@ The artifact manifest lists the delivered files and SHA-256 checksums. Required 
 
 | Component | Licence | Use |
 |---|---|---|
-| [TSDuck](https://tsduck.io) 3.45 | BSD-2-Clause | tuner access, programme tables, service filter |
+| [TSDuck](https://tsduck.io), the 3.47 development line of [our fork](https://github.com/quventv/tsduck) at `cmake/ci/tsduck-revision` (3.45 is the least a system package needs) | BSD-2-Clause | tuner access, programme tables, service filter |
 | [libhdhomerun](https://download.silicondust.com/hdhomerun/libhdhomerun_20261204.tgz) 20261204 | LGPL-2.1-or-later | network tuner reception |
 | [qvnusbdvb](https://github.com/quventv/qvnusbdvblib) | GPL-2.0-only, with BSD-2-Clause parts of webcamd and libusb (LGPL-2.1-or-later) linked in | USB tuner driver of the macOS package, a separate program |
 | [LIVE555](third-party/live555/VERSION.json) | LGPL-3.0-or-later | SAT>IP RTSP/RTP/RTCP reception |
