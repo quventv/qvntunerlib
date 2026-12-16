@@ -19,7 +19,7 @@ struct Pair {
     qvn_status status;
 };
 
-constexpr std::array<Pair, 40> table{{
+constexpr std::array<Pair, 41> table{{
     {Error::invalid_option, QVN_STATUS_INVALID_OPTION},
     {Error::unknown_backend, QVN_STATUS_UNKNOWN_BACKEND},
     {Error::backend_unavailable, QVN_STATUS_BACKEND_UNAVAILABLE},
