@@ -190,7 +190,9 @@ int main()
         std::cerr << qvntuner::code_of(session.error()) << '\n';
         return 1;
     }
-    for (const auto& channel : session->channels()) { std::cout << channel.number << ' ' << channel.name << '\n'; }
+    for (const auto& channel : session->channels()) {
+        std::cout << channel.number << ' ' << channel.name << '\n';
+    }
     return 0;
 }
 ```
