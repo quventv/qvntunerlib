@@ -82,11 +82,12 @@ struct Rig {
     }
 
     // Moves the clock and waits for the probe to look.
+    /// @brief Moves the clock once the probe waits for it, so that no reading of the clock falls after the move.
+    /// @param total How far.
     void advance(std::chrono::milliseconds total)
     {
-        const auto before = clock.pauses();
+        REQUIRE(clock.until_paused(++parked));
         clock.advance(total);
-        REQUIRE(clock.until_paused(before + 1));
     }
 
     std::shared_ptr<const TerrestrialMultiplex> carrier = std::make_shared<TerrestrialMultiplex>(Frequency::from_hertz(546'000'000).value(), 8'000'000u, std::nullopt);
@@ -96,6 +97,8 @@ struct Rig {
     SignalBoard board;
     Reception reception;
     SignalProbe probe;
+    /// The pauses the probe has been waited for in.
+    std::size_t parked = 0;
 };
 
 } // namespace
