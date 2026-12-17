@@ -160,11 +160,8 @@ TEST_CASE("A DLL-backed replay publishes whole packets and closes every reader o
     const auto logger = std::make_shared<spdlog::logger>("stream-test", std::make_shared<spdlog::sinks::ostream_sink_mt>(messages));
     logger->set_level(spdlog::level::debug);
     const qvn::testing::BridgeLogScope scope(logger);
-    const auto path = qvn::testing::ScratchPath("qvn-proxy", ".ts").path();
-    const struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
-    } cleanup{path};
+    qvn::testing::ScratchPaths scratch;
+    const auto path = qvn::testing::ScratchPath("qvn-proxy", ".ts", scratch).path();
     std::vector<uint8_t> recorded(std::size_t{188} * 40, 0xFF);
     for (std::size_t at = 0; at < recorded.size(); at += 188) {
         recorded[at] = 0x47;

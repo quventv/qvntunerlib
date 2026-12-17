@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "section_crc.hpp"
+
 /// @file
 /// @brief Builds the transport stream of one service of several components, to test what reads or filters a programme map.
 
@@ -15,15 +17,6 @@ namespace qvn::testing::synthetic {
 
 inline constexpr std::size_t packet_size = 188;
 inline constexpr std::uint16_t map_pid = 0x1000;
-inline std::uint32_t crc_of(const std::vector<std::uint8_t>& bytes)
-{
-    std::uint32_t crc = 0xFFFFFFFFU;
-    for (const auto byte : bytes) {
-        crc ^= static_cast<std::uint32_t>(byte) << 24;
-        for (int bit = 0; bit < 8; ++bit) { crc = (crc << 1) ^ ((crc & 0x80000000U) != 0 ? 0x04C11DB7U : 0U); }
-    }
-    return crc;
-}
 
 /// How one repetition of the tables is made: the version the map carries, the continuity counter its first packets start at, whether the
 /// map is the current one, and the identifier it travels on.
@@ -85,7 +78,7 @@ inline std::vector<std::uint8_t> section_with_crc(std::vector<std::uint8_t> sect
     const auto length = section.size() - 3 + 4;
     section[1] = static_cast<std::uint8_t>(0xB0 | (length >> 8));
     section[2] = static_cast<std::uint8_t>(length);
-    const auto crc = crc_of(section);
+    const auto crc = qvn::testing::section_crc(section);
     for (int shift = 24; shift >= 0; shift -= 8) { section.push_back(static_cast<std::uint8_t>(crc >> shift)); }
     std::vector<std::uint8_t> payload{0};
     payload.insert(payload.end(), section.begin(), section.end());
@@ -169,7 +162,7 @@ inline ReadMap map_of(const std::vector<std::uint8_t>& stream)
     const std::vector<std::uint8_t> whole(section.begin(), section.begin() + static_cast<std::ptrdiff_t>(3 + length));
     read.version = static_cast<std::uint8_t>((whole[5] >> 1) & 0x1F);
     read.clock = static_cast<std::uint16_t>(((whole[8] & 0x1F) << 8) | whole[9]);
-    read.crc_ok = crc_of(whole) == 0;
+    read.crc_ok = qvn::testing::section_crc(whole) == 0;
     const auto info = static_cast<std::size_t>(((whole[10] & 0x0F) << 8) | whole[11]);
     for (std::size_t entry = 12 + info; entry + 5 <= whole.size() - 4;) {
         read.pids.push_back(static_cast<std::uint16_t>(((whole[entry + 1] & 0x1F) << 8) | whole[entry + 2]));

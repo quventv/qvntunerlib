@@ -5,6 +5,7 @@
 #include "host/built_in_backends.hpp"
 
 #include <concepts>
+#include <format>
 #include <memory>
 #include <utility>
 #include <exception>
@@ -43,16 +44,26 @@ namespace qvn::host {
 
 namespace {
 
+/// @brief Turns the answer of a registration into the outcome of the composition.
+/// @param added Whether the catalogue took the name.
+/// @param name The name of the backend.
+/// @return Nothing, or that the name was added twice.
+[[nodiscard]] std::expected<void, std::string> registered(bool added, std::string_view name)
+{
+    if (added) { return {}; }
+    return std::unexpected(std::format("Duplicate backend registration: {}", name));
+}
+
 template <typename Backend>
     requires std::derived_from<Backend, application::TunerBackend> && std::constructible_from<Backend, application::BackendRequest>
-bool add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
+std::expected<void, std::string> add(session::BackendCatalogue& catalogue, const char* name, std::shared_ptr<const application::MultiplexDecoding> decoding,
     std::shared_ptr<application::StreamDiagnostic> diagnostic = {})
 {
-    return catalogue.add(name, [decoding = std::move(decoding), diagnostic = std::move(diagnostic)](application::BackendRequest request) {
+    return registered(catalogue.add(name, [decoding = std::move(decoding), diagnostic = std::move(diagnostic)](application::BackendRequest request) {
         request.decoding = decoding;
         request.stream_diagnostic = diagnostic;
         return std::make_unique<Backend>(std::move(request));
-    });
+    }), name);
 }
 
 #if defined(QVN_HAS_TSDUCK)
@@ -81,19 +92,19 @@ std::expected<void, std::string> add_decoding_backends(session::BackendCatalogue
     [[maybe_unused]] const std::shared_ptr<spdlog::logger>& log)
 {
 #if defined(QVN_TSDUCK_BRIDGED)
-    if (!add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding)) { return std::unexpected("Duplicate backend registration: tsduck"); }
-    if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding)) { return std::unexpected("Duplicate backend registration: recording"); }
+    if (const auto added = add<adapters::TsduckBridgeBackend>(catalogue, "tsduck", decoding); !added) { return added; }
+    return add<adapters::TsFileBackend>(catalogue, "recording", decoding);
 #else
     auto platform = std::shared_ptr<adapters::TsduckPlatform>(adapters::TsduckPlatform::create());
     auto diagnostic = std::make_shared<NativeStreamDiagnostic>("TSDuck", log, failures);
-    if (!catalogue.add("tsduck", [decoding, platform, diagnostic](application::BackendRequest request) {
+    const auto added = registered(catalogue.add("tsduck", [decoding, platform, diagnostic](application::BackendRequest request) {
         request.decoding = decoding;
         request.stream_diagnostic = diagnostic;
         return std::make_unique<adapters::TsduckBackend>(std::move(request), platform);
-    })) { return std::unexpected("Duplicate backend registration: tsduck"); }
-    if (!add<adapters::TsFileBackend>(catalogue, "recording", decoding, diagnostic)) { return std::unexpected("Duplicate backend registration: recording"); }
+    }), "tsduck");
+    if (!added) { return added; }
+    return add<adapters::TsFileBackend>(catalogue, "recording", decoding, diagnostic);
 #endif
-    return {};
 }
 #endif
 
@@ -115,21 +126,21 @@ std::expected<bool, std::string> BuiltInBackends::add_to([[maybe_unused]] sessio
     }
 #endif
 #if defined(QVN_HAS_HDHOMERUN)
-    if (!add<adapters::HdHomeRunBackend>(catalogue, "hdhomerun", decoding,
-        std::make_shared<NativeStreamDiagnostic>("HDHomeRun", log_, failures))) {
-        return std::unexpected("Duplicate backend registration: hdhomerun");
+    if (const auto added = add<adapters::HdHomeRunBackend>(catalogue, "hdhomerun", decoding,
+        std::make_shared<NativeStreamDiagnostic>("HDHomeRun", log_, failures)); !added) {
+        return std::unexpected(added.error());
     }
 #endif
 #if defined(QVN_HAS_SATIP)
-    if (!add<adapters::SatIpBackend>(catalogue, "satip", decoding,
-        std::make_shared<NativeStreamDiagnostic>("SAT>IP", log_, failures))) {
-        return std::unexpected("Duplicate backend registration: satip");
+    if (const auto added = add<adapters::SatIpBackend>(catalogue, "satip", decoding,
+        std::make_shared<NativeStreamDiagnostic>("SAT>IP", log_, failures)); !added) {
+        return std::unexpected(added.error());
     }
 #endif
 #if defined(QVN_HAS_USBHOST)
-    if (!add<adapters::UsbHostBackend>(catalogue, "usbhost", decoding,
-        std::make_shared<NativeStreamDiagnostic>("USB", log_, failures))) {
-        return std::unexpected("Duplicate backend registration: usbhost");
+    if (const auto added = add<adapters::UsbHostBackend>(catalogue, "usbhost", decoding,
+        std::make_shared<NativeStreamDiagnostic>("USB", log_, failures)); !added) {
+        return std::unexpected(added.error());
     }
 #endif
     return static_cast<bool>(decoding);

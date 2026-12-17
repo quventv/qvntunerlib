@@ -57,9 +57,12 @@ qvn_status qvn_catalog_open(const qvn_catalog* catalog, const qvn_options* optio
     return Boundary().run("session opening", [&]() -> qvn_status {
         const auto request = qvn::cabi::OptionsReader().read(*options);
         if (!request) { return request.error(); }
-        auto opened = catalog->source->open(request->options);
-        if (!opened) { return Statuses().of(opened.error()); }
-        HandOver().give(out, std::make_unique<qvn_session>(std::move(*opened), request->log));
-        return QVN_STATUS_OK;
+        // A fault from here on reaches the caller's log.
+        return Boundary(request->log.get()).run("session opening", [&]() -> qvn_status {
+            auto opened = catalog->source->open(request->options);
+            if (!opened) { return Statuses().of(opened.error()); }
+            HandOver().give(out, std::make_unique<qvn_session>(std::move(*opened), request->log));
+            return QVN_STATUS_OK;
+        });
     });
 }

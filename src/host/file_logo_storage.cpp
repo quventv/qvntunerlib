@@ -53,7 +53,10 @@ std::expected<std::vector<application::LogoEntry>, LogoError> FileLogoStorage::l
     std::error_code failure;
     std::vector<application::LogoEntry> entries;
     const bool present = std::filesystem::exists(folder_, failure);
-    if (failure) { return std::unexpected(LogoError::storage); }
+    if (failure) {
+        log_.warn_once("folder could not be examined");
+        return std::unexpected(LogoError::storage);
+    }
     if (!present) { return entries; }
     // Two files of one service: the newest is the logo.
     std::map<domain::ServiceIdentity, std::pair<application::LogoEntry, std::filesystem::file_time_type>> newest;

@@ -1,6 +1,7 @@
 #include "application/silent_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_bridge_backend.hpp"
 #include "../support/bridge_log_scope.hpp"
+#include "component_text.hpp"
 
 #include <chrono>
 #include <memory>
@@ -18,6 +19,7 @@
 using namespace qvn;
 using namespace std::chrono_literals;
 using application::TunerError;
+using qvn::testing::texts_of;
 
 namespace {
 
@@ -63,43 +65,6 @@ private:
     adapters::TsduckBridgeBackend backend_;
     std::optional<qvn::testing::BridgeLogScope> scope_;
 };
-
-/// @brief Names a component in one line, so a test compares whole components.
-class ComponentText final : public domain::ServiceComponentVisitor<std::string> {
-public:
-    std::string visit(const domain::VideoComponent& component) override
-    {
-        return "video " + std::to_string(component.pid()) + " " + std::to_string(static_cast<int>(component.codec()));
-    }
-    std::string visit(const domain::AudioComponent& component) override
-    {
-        return "audio " + std::to_string(component.pid()) + " " + std::to_string(static_cast<int>(component.codec())) + " " +
-            component.language().text() + " " + std::to_string(static_cast<int>(component.purpose()));
-    }
-    std::string visit(const domain::SubtitleComponent& component) override
-    {
-        return "subtitle " + std::to_string(component.pid()) + " " + component.language().text() + " " +
-            std::to_string(static_cast<int>(component.style())) + " " + std::to_string(component.composition_page()) + " " +
-            std::to_string(component.ancillary_page());
-    }
-    std::string visit(const domain::TeletextComponent& component) override
-    {
-        return "teletext " + std::to_string(component.pid()) + " " + component.language().text() + " " +
-            std::to_string(static_cast<int>(component.purpose())) + " " + std::to_string(component.page());
-    }
-    std::string visit(const domain::DataComponent& component) override
-    {
-        return "data " + std::to_string(component.pid()) + " " + std::to_string(component.stream_type());
-    }
-};
-
-[[nodiscard]] std::vector<std::string> texts_of(const domain::ServiceDetails& details)
-{
-    std::vector<std::string> texts;
-    ComponentText visitor;
-    for (const auto& component : details.components.value_or(std::vector<std::shared_ptr<const domain::ServiceComponent>>{})) { texts.push_back(component->accept(visitor)); }
-    return texts;
-}
 
 /// @brief Reads the services of a scripted tuner after a successful tune.
 [[nodiscard]] std::vector<application::ScannedService> services_of(ScriptedTuner& scripted)

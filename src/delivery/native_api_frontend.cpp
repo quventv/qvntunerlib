@@ -231,7 +231,7 @@ void NativeApiFrontend::serve_health(httplib::Response& response) const
         JsonReply(response).refuse(httplib::StatusCode::ServiceUnavailable_503, "lineup.unknown");
         return;
     }
-    auto document = std::format(R"({{"status":"ok","api":1,"lineup":"{}","version":"{}"}})", *origin, product_version);
+    auto document = std::format(R"({{"status":"ok","api":{},"lineup":"{}","version":"{}"}})", version, *origin, product_version);
     if (const auto refusal = scans_.control().status().start_refusal) {
         document.insert(document.size() - 1, std::format(R"(,"scanRefusal":"{}")", application::code_of(*refusal)));
     }
@@ -264,12 +264,10 @@ void NativeApiFrontend::serve_devices(httplib::Response& response) const
     JsonArray document;
     for (const application::DeviceView& view : *devices) {
         const application::TunerDevice& device = view.device;
-        std::string systems;
-        for (const std::string& system : device.systems) {
-            systems += (systems.empty() ? "" : ",") + JsonText().quoted(system);
-        }
-        document.add(std::format(R"({{"name":{},"detail":{},"systems":[{}],"vendorId":{},"productId":{},"state":"{}","connection":"{}"}})", JsonText().quoted(device.name),
-            JsonText().quoted(device.detail), systems, usb_id(device.vendor_id), usb_id(device.product_id), application::code_of(view.status),
+        JsonArray systems;
+        for (const std::string& system : device.systems) { systems.add(JsonText().quoted(system)); }
+        document.add(std::format(R"({{"name":{},"detail":{},"systems":{},"vendorId":{},"productId":{},"state":"{}","connection":"{}"}})", JsonText().quoted(device.name),
+            JsonText().quoted(device.detail), std::move(systems).close(), usb_id(device.vendor_id), usb_id(device.product_id), application::code_of(view.status),
             application::code_of(device.link)));
     }
     JsonReply(response).document(std::move(document).close());
@@ -298,7 +296,7 @@ void NativeApiFrontend::serve_signal(const httplib::Request& request, httplib::R
             const std::string event = ServerSentEvents().data(signal_document());
             return sink.write(event.data(), event.size());
         } catch (...) {
-            diagnostics().error("native.signal_stream_failed", "Signal stream could not continue.");
+            diagnostics().error("native.signal_stream_failed", "Signal stream could not continue: {}.", application::HandledException().text());
             return false;
         }
     }, [this](bool) { signal_streams_.fetch_sub(1); });
@@ -421,19 +419,15 @@ std::string NativeApiFrontend::signal_document() const
         }
         return std::string("null");
     };
-    std::string document = "[";
+    JsonArray document;
     for (std::size_t tuner = 0; tuner < signal_.tuners(); ++tuner) {
-        if (tuner > 0) {
-            document += ',';
-        }
         const auto reading = signal_.read(tuner);
-        document += reading ? std::format(R"({{"tuner":{},"open":true,"locked":{},"strength":{},"noiseRatio":{},"quality":{}{}}})", tuner,
+        document.add(reading ? std::format(R"({{"tuner":{},"open":true,"locked":{},"strength":{},"noiseRatio":{},"quality":{}{}}})", tuner,
                                   reading->locked, measure(reading->strength), measure(reading->noise_ratio), measure(reading->quality, true),
                                   reading->probe ? R"(,"probe":true)" : "")
-                            : std::format(R"({{"tuner":{},"open":false}})", tuner);
+                             : std::format(R"({{"tuner":{},"open":false}})", tuner));
     }
-    document += ']';
-    return document;
+    return std::move(document).close();
 }
 
 bool NativeApiFrontend::permits_recordings(const httplib::Request& request, httplib::Response& response) const
@@ -443,7 +437,9 @@ bool NativeApiFrontend::permits_recordings(const httplib::Request& request, http
         JsonReply(response).refuse(httplib::StatusCode::Forbidden_403, "recording.disabled");
         return false;
     }
-    return TokenGate(token_).admits(request, response, "recording.disabled");
+    if (TokenGate(token_).admits(request, response, "recording.disabled")) { return true; }
+    diagnostics().warning("native.recording_unauthorized", "A recording request without the token was refused.");
+    return false;
 }
 
 } // namespace qvn::delivery

@@ -16,7 +16,7 @@ public:
 // Each procedure is declared and resolved from this one list.
 #define QVN_SI_PROCEDURES(X) \
     X(source_commit) X(client_create) X(client_destroy) X(client_present) X(client_start) X(client_packets) \
-    X(client_signal) X(client_stop) X(server_create) X(server_start) X(server_stop) X(server_destroy) X(last_error)
+    X(client_signal) X(client_stop) X(client_dropped_frames) X(server_create) X(server_start) X(server_stop) X(server_destroy) X(last_error)
 
     /// @brief Loads the bridge and resolves every procedure.
     /// @param diagnostics Receives a warning when the bridge came from the folder of the executable; it outlives the call.

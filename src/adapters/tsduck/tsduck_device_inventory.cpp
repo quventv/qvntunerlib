@@ -15,6 +15,7 @@
 
 #include "adapters/tsduck/tsduck_listed_tuners.hpp"
 #include "application/device_source.hpp"
+#include "application/handled_exception.hpp"
 #include "tsDeliverySystem.h"
 #include "tsDuckContext.h"
 #include "tsNullReport.h"
@@ -114,8 +115,9 @@ void number_groups(std::vector<TsduckDeviceInventory::Candidate>& candidates)
 TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform)
     : TsduckDeviceInventory(std::move(platform), read_devices) {}
 
-TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source)
-    : TsduckDeviceInventory(std::move(platform), read_devices)
+TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source,
+    std::shared_ptr<application::Diagnostics> diagnostics)
+    : TsduckDeviceInventory(std::move(platform), read_devices, std::move(diagnostics))
 {
     source_ = std::move(source);
 }
@@ -125,8 +127,9 @@ std::optional<std::size_t> TsduckDeviceInventory::device_of_tuner(std::size_t tu
     return tuner == 0 ? application::DeviceSource::position_in(listed, source_) : std::nullopt;
 }
 
-TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, Reader reader)
-    : platform_(std::move(platform)), reader_(std::move(reader))
+TsduckDeviceInventory::TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, Reader reader,
+    std::shared_ptr<application::Diagnostics> diagnostics)
+    : platform_(std::move(platform)), reader_(std::move(reader)), diagnostics_(std::move(diagnostics))
 {
     if (!platform_ || !reader_) { throw std::invalid_argument("inventory dependencies"); }
 }
@@ -144,6 +147,9 @@ std::expected<std::vector<TsduckDeviceInventory::Candidate>, application::TunerE
                 number_groups(*result);
             }
         } catch (...) {
+            if (diagnostics_) {
+                diagnostics_->warning("tsduck.inventory", "The devices could not be read: {}.", application::HandledException().text());
+            }
             result = std::unexpected(application::TunerError::failed);
         }
     }).join();

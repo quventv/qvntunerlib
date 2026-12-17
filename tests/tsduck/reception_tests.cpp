@@ -9,24 +9,13 @@
 #include "../support/quiet_parts.hpp"
 #include "../support/recording_telemetry.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_reception.hpp"
-#if defined(_WIN32)
-#include "adapters/bda/bda_vendor_extensions.hpp"
-#endif
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
-
-struct TestPlatform {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create();
-#endif
-};
 
 struct Rig {
     qvn::testing::RecordingTelemetry telemetry;
@@ -34,7 +23,7 @@ struct Rig {
     application::SignalBoard signal{2};
     qvn::testing::QuietParts quiet{events, signal};
     application::PacketFanOut packets{1 << 16};
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
 };
 
 } // namespace

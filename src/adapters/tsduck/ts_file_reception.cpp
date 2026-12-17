@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <stdexcept>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "adapters/tsduck/ts_file_tuner.hpp"
 #include "adapters/tsduck/tsduck_event_reader.hpp"
 #include "adapters/tsduck/tsduck_service_filter.hpp"
+#include "application/handled_exception.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "tsTSPacket.h"
 
@@ -94,10 +96,17 @@ std::expected<void, application::TunerError> TsFileMultiplexStream::start(const 
 void TsFileMultiplexStream::run(std::stop_token stop)
 {
     bool failed = false;
-    try { replay(stop); } catch (...) { failed = true; }
-    try { output_.end(); } catch (...) { failed = true; }
+    std::string cause;
+    try { replay(stop); } catch (...) {
+        failed = true;
+        cause = application::HandledException().text();
+    }
+    try { output_.end(); } catch (...) {
+        failed = true;
+        cause = application::HandledException().text();
+    }
     if (!output_.diagnostic) { return; }
-    if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed, {}); }
+    if (failed || !stop.stop_requested()) { output_.diagnostic->failed(application::TunerError::failed, cause); }
     else { output_.diagnostic->ended(); }
 }
 

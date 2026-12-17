@@ -14,8 +14,9 @@ namespace qvn::adapters {
 
 /// @brief The pipe field of a carrier that selects no DVB-T2 pipe.
 inline constexpr std::int32_t no_pipe = -1;
-/// @brief The generation field of a carrier of the second generation, and of the first.
+/// @brief The generation field of a carrier of the second generation.
 inline constexpr std::int32_t second_generation = 1;
+/// @brief The generation field of a carrier of the first generation.
 inline constexpr std::int32_t first_generation = 0;
 
 /// @brief Writes every multiplex leaf to the fixed-width carrier boundary.

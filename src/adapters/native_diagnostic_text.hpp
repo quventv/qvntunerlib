@@ -39,7 +39,7 @@ public:
             std::string_view("bridge.invalid_request"), std::string_view("bridge.unknown_failure"),
             std::string_view("bridge.invalid_batch"), std::string_view("bridge.internal_failure"),
             std::string_view("bridge.viewer_creation_failed"), std::string_view("bridge.invalid_handle"),
-            std::string_view("bridge.transport_read_failed"), std::string_view("bridge.notice_failed"),
+            std::string_view("bridge.transport_read_failed"), std::string_view("bridge.notice_failed"), std::string_view("bridge.unknown_status"),
             std::string_view("tuner.cancelled"), std::string_view("tuner.inventory_failed"),
             std::string_view("tuner.busy"), std::string_view("tuner.no_signal"), std::string_view("tuner.gone"),
             std::string_view("tuner.failed"), std::string_view("tuner.plp_required"), std::string_view("tuner.plp_unsupported"),

@@ -67,6 +67,7 @@ public:
 
     /// @brief Gets the `QVN_LOGO_*` value of a logo format.
     /// @param format The format.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::LogoFormat format) const noexcept;
 
     /// @brief Gets the `QVN_SCAN_*` value of the outcome of a scan.
@@ -90,27 +91,43 @@ public:
     [[nodiscard]] std::uint32_t of(qvntuner::StreamEnd end) const noexcept;
 
     /// @brief Gets the `QVN_DEVICE_*` value of the state of a device.
+    /// @param state The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::DeviceState state) const noexcept;
 
     /// @brief Gets the `QVN_CONNECTION_*` value of the connection of a device.
+    /// @param connection The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::DeviceConnection connection) const noexcept;
 
     /// @brief Gets the `QVN_TUNER_*` value of what holds a tuner.
+    /// @param use The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::TunerUse use) const noexcept;
 
     /// @brief Gets the `QVN_DEVICE_CHANGE_*` value of what happened to a device.
+    /// @param change The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::DeviceChange change) const noexcept;
 
     /// @brief Gets the `QVN_GUIDE_CHANGE_*` value of what happened to the guide.
+    /// @param change The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::GuideChange change) const noexcept;
 
     /// @brief Gets the `QVN_LEASE_CHANGE_*` value of what happened to a lease.
+    /// @param change The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::LeaseChange change) const noexcept;
 
     /// @brief Gets the `QVN_END_*` value of why a subscription ended.
+    /// @param reason The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::EndReason reason) const noexcept;
 
     /// @brief Gets the `QVN_COMPONENT_*` value of a kind of component that a selector picks.
+    /// @param kind The value.
+    /// @return The constant.
     [[nodiscard]] std::uint32_t of(qvntuner::ComponentKind kind) const noexcept;
 
     /// @brief Gets the kind of component a `QVN_COMPONENT_*` value stands for.

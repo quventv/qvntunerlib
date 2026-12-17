@@ -5,12 +5,10 @@
 #include "adapters/tsduck/tsduck_observed_tune.hpp"
 #include "adapters/tsduck/tsduck_multiplex_stream.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "application/silent_diagnostics.hpp"
 #include "session/backend_catalogue.hpp"
-#if defined(_WIN32)
-#include "adapters/bda/bda_vendor_extensions.hpp"
-#endif
 #include "application/multiplex_key.hpp"
 
 #include <algorithm>
@@ -38,6 +36,7 @@
 #include "tsTerrestrialDeliverySystemDescriptor.h"
 #include "tsTSPacket.h"
 #include "../support/scratch_path.hpp"
+#include "emulation_file.hpp"
 #include "../support/recording_diagnostics.hpp"
 #include "application/channel_numbering.hpp"
 #include "application/scan_use_case.hpp"
@@ -49,12 +48,8 @@ using namespace std::chrono_literals;
 
 TEST_CASE("A native backend retains its platform when its catalogue is destroyed", "[tsduck][composition]")
 {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
-#endif
+    qvn::testing::NativePlatform native;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = std::move(native.value);
     std::weak_ptr<const adapters::TsduckPlatform> observer = platform;
     std::unique_ptr<application::TunerBackend> backend;
     {
@@ -78,15 +73,6 @@ TEST_CASE("A native backend retains its platform when its catalogue is destroyed
 }
 
 namespace {
-
-struct TestPlatform {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create();
-#endif
-};
 
 
 class MeasuredExtension final : public application::VendorExtension {
@@ -181,20 +167,7 @@ public:
             for (int at = 0; at < 100; ++at) { file.write(reinterpret_cast<const char*>(ts::NullPacket.b), ts::PKT_SIZE); }
             REQUIRE(file.good());
         }
-        {
-            std::ofstream file(xml_);
-            const auto absolute = recording_.generic_u8string();
-            std::string name;
-            for (const auto each : absolute) {
-                if (each == u8'&') { name += "&amp;"; }
-                else if (each == u8'"') { name += "&quot;"; }
-                else if (each == u8'<') { name += "&lt;"; }
-                else { name.push_back(static_cast<char>(each)); }
-            }
-            file << "<tsduck><tuner type=\"DVB-T\"/><channel frequency=\"546000000\" delivery=\"DVB-T2\""
-                << " bandwidth=\"8000000\" file=\"" << name << "\"/></tsduck>";
-            REQUIRE(file.good());
-        }
+        REQUIRE(qvn::testing::write_emulation(xml_, recording_));
     }
 
     ~EmulatedTuner()
@@ -266,7 +239,7 @@ TEST_CASE("A single T2 pipe locks without selection on the tuner emulator; multi
 {
     for (const bool multiple : {false, true}) {
         const EmulatedTuner emulation(multiple);
-        TestPlatform platform;
+        qvn::testing::NativePlatform platform;
         adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
         const auto lock = tuner.tune(requested, nullptr);
         INFO(tuner.last_failure());
@@ -291,7 +264,7 @@ TEST_CASE("A single T2 pipe locks without selection on the tuner emulator; multi
 TEST_CASE("A carrier of a delivery system the tuner lacks is refused whatever its kind, and the tuner stays usable", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     const auto frequency = requested.frequency();
     const auto satellite = domain::Frequency::from_hertz(11700000000).value();
@@ -350,7 +323,7 @@ TEST_CASE("An announced selected pipe is accepted, an ignored or unconfirmed sel
 TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wrong transport as success", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     const auto frequency = requested.frequency();
     const domain::TerrestrialMultiplex honoured(frequency, 8000000, domain::Plp::from(0).value());
@@ -366,7 +339,7 @@ TEST_CASE("The tuner emulator that ignores a selected pipe cannot return the wro
 TEST_CASE("The strict emulator starts once per scan and repeated service reads use its retained tables", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     REQUIRE(tuner.tune(requested, nullptr));
     const auto first = tuner.read_services();
@@ -383,7 +356,7 @@ TEST_CASE("Scanner observations preserve injected measured values through the na
 {
     using namespace application;
     const EmulatedTuner emulation(false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, std::make_shared<MeasuredPlatform>(platform.value, SignalReading{true, SignalMeasure{74, SignalUnit::percent},
         SignalMeasure{23800, SignalUnit::millidecibel}, SignalMeasure{91, SignalUnit::percent}}), std::make_shared<application::SilentDiagnostics>());
     SignalBoard board(1);
@@ -423,7 +396,7 @@ TEST_CASE("Live selected-pipe verification reads the running emulator without re
         [] {},
         no_time
     };
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
     const domain::TerrestrialMultiplex ignored(requested.frequency(), 8000000, domain::Plp::from(1).value());
@@ -440,7 +413,7 @@ TEST_CASE("Live verification uses the NIT PID named by the PAT, not a misleading
     qvn::application::IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](application::GuideEvent) {},
         [](const application::SignalReading&) {}, [] {}, no_time};
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckMultiplexStream stream(emulation.name(), 500ms, std::move(output), platform.value);
     const domain::TerrestrialMultiplex honoured(requested.frequency(), 8000000, domain::Plp::from(0).value());
     REQUIRE(stream.start(honoured));
@@ -459,7 +432,7 @@ TEST_CASE("The device stream ends when a measured signal loses lock", "[tsduck][
         std::string cause;
     };
     const EmulatedTuner emulation(false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     auto measurement = std::make_shared<MeasuredPlatform>(platform.value, SignalReading{false, {}, {}, {}});
     auto diagnostic = std::make_shared<Diagnostic>();
     std::promise<void> ended;
@@ -489,7 +462,7 @@ TEST_CASE("A stream that cannot open its device tells the receiver what TSDuck s
         std::optional<TunerError> failure;
         std::string cause;
     };
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     auto diagnostic = std::make_shared<Diagnostic>();
     IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](GuideEvent) {}, [](const SignalReading&) {}, [] {}, no_time, diagnostic};
@@ -504,7 +477,7 @@ TEST_CASE("A stream that cannot open its device tells the receiver what TSDuck s
 TEST_CASE("Selected-pipe confirmation needs a network table named by the PAT", "[tsduck][nit][lifecycle]")
 {
     const EmulatedTuner emulation(false, false, false);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     qvn::application::IgnoredTime no_time;
     adapters::StreamOutput output{[](std::span<const std::uint8_t>) {}, [](application::GuideEvent) {},
         [](const application::SignalReading&) {}, [] {}, no_time};
@@ -541,7 +514,7 @@ TEST_CASE("A service the network announces as hidden has no channel number on th
         // Service 1 hidden as 5, service 2 visible as 7.
         number_services(nit, 0x28, {0x00, 0x01, 0x7C, 0x05, 0x00, 0x02, 0xFC, 0x07});
     });
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, std::make_shared<application::SilentDiagnostics>());
     REQUIRE(tuner.tune(requested, nullptr));
 
@@ -589,7 +562,7 @@ TEST_CASE("A network numbers a service by a visible entry under a known specifie
 TEST_CASE("A carrier that gives its programme table and no service table is skipped as without one, and says so once each time", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::services);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
     REQUIRE(tuner.tune(requested, nullptr));
@@ -616,7 +589,7 @@ TEST_CASE("A carrier that gives its programme table and no service table is skip
 TEST_CASE("A service table of another transport stream names nothing and the carrier is refused as without a service table", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, [](ts::DuckContext&, ts::PAT&, ts::SDT& sdt, ts::NIT&) { sdt.ts_id = 99; });
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
     REQUIRE(tuner.tune(requested, nullptr));
@@ -632,7 +605,7 @@ TEST_CASE("A service table of another transport stream names nothing and the car
 TEST_CASE("A carrier whose packets carry no programme table is refused at the tune as without a service table", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::association);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
 
@@ -646,7 +619,7 @@ TEST_CASE("A carrier whose packets carry no programme table is refused at the tu
 TEST_CASE("A carrier with its service table and no network table keeps its named services without channel numbers", "[tsduck][nit]")
 {
     const EmulatedTuner emulation(false, false, true, {}, EmulatedTuner::Omitted::network);
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     adapters::TsduckTuner tuner(emulation.name(), 500ms, platform.value, diagnostics);
     REQUIRE(tuner.tune(requested, nullptr));
@@ -664,7 +637,7 @@ TEST_CASE("A carrier with its service table and no network table keeps its named
 
 TEST_CASE("A carrier the tuner refuses is told to the diagnostics with the words TSDuck gave", "[tsduck][nit]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     const auto diagnostics = std::make_shared<qvn::testing::RecordingDiagnostics>();
     adapters::TsduckTuner tuner("__absent_fixture_device__", 500ms, platform.value, diagnostics);
     const auto tuned = tuner.tune(requested, nullptr);
@@ -680,6 +653,6 @@ TEST_CASE("A carrier the tuner refuses is told to the diagnostics with the words
 
 TEST_CASE("A tuner needs a diagnostics port", "[tsduck][nit]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     CHECK_THROWS_AS(adapters::TsduckTuner("unused", 500ms, platform.value, nullptr), std::invalid_argument);
 }

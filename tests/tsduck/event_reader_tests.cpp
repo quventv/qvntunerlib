@@ -1,5 +1,6 @@
 #include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
+#include "../support/section_crc.hpp"
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
@@ -460,11 +461,7 @@ Bytes time_packet(std::uint8_t table, std::initializer_list<std::uint8_t> payloa
     if (with_crc) { section.insert(section.end(), {0xF0, 0x00}); }
     section[2] = static_cast<std::uint8_t>(section.size() - 3 + (with_crc ? 4 : 0));
     if (with_crc) {
-        std::uint32_t crc = 0xFFFFFFFF;
-        for (const std::uint8_t byte : section) {
-            crc ^= static_cast<std::uint32_t>(byte) << 24;
-            for (unsigned bit = 0; bit < 8; ++bit) { crc = (crc << 1) ^ ((crc & 0x80000000u) != 0 ? 0x04C11DB7u : 0u); }
-        }
+        const auto crc = qvn::testing::section_crc(section);
         for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<std::uint8_t>(crc >> (24 - at * 8))); }
     }
     Bytes packet{0x47, 0x40, 0x14, 0x10, 0x00};

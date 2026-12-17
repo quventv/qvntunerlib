@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "application/handled_exception.hpp"
 #include "delivery/udp_socket.hpp"
 
 namespace qvn::delivery {
@@ -45,6 +46,7 @@ std::expected<std::uint16_t, FrontendError> HdHomeRunDiscoveryResponder::start(c
             restarts.run(stop, [&] { answer_until(stop, restarts); });
         });
     } catch (...) {
+        diagnostics_->warning("discovery.thread_not_started", "HDHomeRun discovery could not start its thread: {}.", application::HandledException().text());
         socket_.reset();
         return std::unexpected(FrontendError::bind_failed);
     }

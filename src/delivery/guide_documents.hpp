@@ -17,8 +17,8 @@ public:
     /// @brief Writes what each channel has on the air and what follows.
     /// @param answers One answer for each channel, in the order they are listed.
     /// @return A JSON array of `{"number","name","now","next"}`; `now` and `next` are `null` when the guide holds no such event,
-    /// otherwise `{"event","start","stop","title","description","extendedDescription","genres","ratings"}` with the
-    /// instants in Unix seconds, each main genre named once and each rating from 1 to 15 as `{"country","age"}`.
+    /// otherwise the event document with the instants in Unix seconds, each main genre named once, each rating from 1 to 15 as
+    /// `{"country","age"}`, a CRID or `null` in `seriesCrid` and `episodeCrid` and one of the six codes in `runningStatus`.
     [[nodiscard]] std::string now(std::span<const application::ChannelNow> answers) const;
 
     /// @brief Writes the events of one channel that overlap a window.

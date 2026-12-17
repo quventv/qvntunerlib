@@ -210,11 +210,8 @@ std::expected<std::unique_ptr<application::ChannelStream>, application::ChannelO
 void HdHomeRunFrontend::refuse_channel(application::ChannelOpenError error, application::Requester requester, std::uint32_t number, httplib::Response& response) const
 {
     ChannelRefusalDocuments().write(error, requester, response);
-    if (requester != application::Requester::recording && error == application::ChannelOpenError::tuner_gone) {
-        diagnostics().warning("hdhomerun.channel_refused", "Channel {} was not opened: {}.", number, application::code_of(error));
-    }
     if (requester == application::Requester::recording || error == application::ChannelOpenError::plp_required || error == application::ChannelOpenError::plp_unsupported
-        || error == application::ChannelOpenError::cancelled || error == application::ChannelOpenError::tuner_gone) {
+        || error == application::ChannelOpenError::cancelled) {
         return;
     }
     if (error == application::ChannelOpenError::tuner_busy) {

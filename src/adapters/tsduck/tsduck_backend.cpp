@@ -31,7 +31,7 @@ std::unique_ptr<application::ReceptionFactory> TsduckBackend::reception(const ap
 
 std::unique_ptr<application::DeviceInventory> TsduckBackend::inventory() const
 {
-    return std::make_unique<TsduckDeviceInventory>(platform_, request_.source);
+    return std::make_unique<TsduckDeviceInventory>(platform_, request_.source, request_.diagnostics);
 }
 
 TsFileBackend::TsFileBackend(application::BackendRequest request) : request_(std::move(request)) {}

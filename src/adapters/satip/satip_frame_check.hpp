@@ -5,6 +5,7 @@
 #include <span>
 
 #include "adapters/packetinput/packet_batch.hpp"
+#include "adapters/satip/satip_frame_report.hpp"
 #include "application/diagnostics.hpp"
 #include "application/drop_report.hpp"
 
@@ -35,14 +36,12 @@ public:
     /// @param now Current instant.
     void tell(application::Diagnostics& diagnostics, application::DropReport::Clock::time_point now)
     {
-        if (const auto fresh = report_.due(dropped_, now)) {
-            diagnostics.warning("satip.frames", "{} received frames were dropped: empty, truncated or not whole transport packets.", *fresh);
-        }
+        report_.tell(diagnostics, dropped_, now);
     }
 
 private:
     std::uint64_t dropped_ = 0;
-    application::DropReport report_;
+    SatIpFrameReport report_;
 };
 
 } // namespace qvn::adapters

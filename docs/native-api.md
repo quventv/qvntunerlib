@@ -49,7 +49,7 @@ Version 1, under `/api/v1` on port 5005. JSON in UTF-8, errors as `{"code":"<cod
 |---|---|
 | `outcome` | `none`, `completed`, `interrupted` or `nothing_found`, of the last scan that ended |
 | `resumedFrom` | Carrier groups already done when a scan resumes, else `null` |
-| `issues` | `[{frequency, delivery, plp, code}]`, the carriers skipped: `tuner.no_signal` (no lock or no packets) or `tuner.no_service_table` (packets but no service table) |
+| `issues` | `[{frequency, delivery, plp, code}]`, the carriers skipped. `tuner.no_signal` means no lock or no packets, `tuner.no_service_table` packets without a service table, and `tuner.busy` a scan that stopped for a tuner in use. A carrier can also report `tuner.plp_required`, `tuner.plp_unsupported`, `tuner.failed` or `tuner.gone` |
 | `band` | `[{frequency, channels}]` in scan order. `channels` is `null` while pending |
 | `preview` | The first 12 service names found |
 | `generation` | Rises by one at each accepted scan, and survives restarts with `--data` |

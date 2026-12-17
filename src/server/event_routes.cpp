@@ -11,6 +11,7 @@
 
 #include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
+#include "delivery/native_api_frontend.hpp"
 #include "delivery/server_sent_events.hpp"
 #include "domain/contract.hpp"
 
@@ -230,7 +231,7 @@ std::optional<EventRoutes::Reservation> EventRoutes::reserve(httplib::Response& 
 void EventRoutes::serve(const httplib::Request& request, httplib::Response& response, const delivery::BearerToken& token)
 {
     if (!delivery::TokenGate(token).admits(request, response, "events.disabled")) {
-        diagnostics_->debug("events.unauthorized", "A request for the events without the token was refused.");
+        diagnostics_->warning("events.unauthorized", "A request for the events without the token was refused.");
         return;
     }
     const auto asked = kinds_of(request);
@@ -287,7 +288,7 @@ void EventRoutes::stream(httplib::Response& response, Reservation reservation, s
                 std::string chunk;
                 if (!stream->opened) {
                     stream->opened = true;
-                    chunk = "event: open\ndata: {\"api\":1}\n\n";
+                    chunk = std::format("event: open\ndata: {{\"api\":{}}}\n\n", delivery::NativeApiFrontend::version);
                 } else if (const auto event = stream->handoff->take(keep_alive_)) {
                     chunk = frame_of(*event);
                     stream->finished = std::holds_alternative<qvntuner::EndedEvent>(event->body);

@@ -32,6 +32,10 @@ if(EXISTS "${_qvn_tsduck_fork}/.git")
     set_tests_properties(architecture_tsduck_sentences PROPERTIES TIMEOUT 90)
 endif()
 
+add_test(NAME architecture_coverage_layers COMMAND ${CMAKE_COMMAND} "-DPROJECT_ROOT=${PROJECT_SOURCE_DIR}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/CoverageLayers.cmake")
+set_tests_properties(architecture_coverage_layers PROPERTIES TIMEOUT 90)
+
 # One census per rule; each list only shrinks.
 foreach(_rule IN ITEMS comments defaults bare_macros long_functions trailing_returns packet_literals)
     add_test(NAME architecture_census_${_rule} COMMAND ${CMAKE_COMMAND}

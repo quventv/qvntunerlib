@@ -66,7 +66,6 @@ public:
         domain::Frequency carrier, std::span<const std::string_view> fields) const = 0;
 };
 
-/// @brief Tells whether a terrestrial width exists in a generation.
 /// The channel width a terrestrial carrier takes when the text names none.
 constexpr std::uint32_t default_bandwidth_hertz = 8'000'000;
 /// The most bytes of a carrier text.
@@ -74,6 +73,7 @@ constexpr std::size_t longest_text = 128;
 /// The most fields of a carrier text: the kind, the frequency and up to three more.
 constexpr std::size_t most_fields = 5;
 
+/// @brief Tells whether a terrestrial width exists in a generation.
 bool bandwidth_supported(std::uint32_t hertz, bool second)
 {
     constexpr std::array first_generation{5'000'000u, 6'000'000u, 7'000'000u, 8'000'000u};

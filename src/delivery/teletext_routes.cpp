@@ -180,6 +180,7 @@ std::optional<std::uint32_t> TeletextRoutes::channel_of(const httplib::Request& 
 {
     const auto number = ChannelNumber::from_text(request.matches[1].str());
     if (!number.has_value()) {
+        diagnostics_->debug("teletext.channel_invalid", "A teletext request named no valid number.");
         JsonReply(response).refuse(httplib::StatusCode::BadRequest_400, "channel.invalid");
         return std::nullopt;
     }
@@ -217,6 +218,7 @@ std::optional<TeletextRoutes::Admitted> TeletextRoutes::admit(const httplib::Req
     if (!channel.has_value()) { return std::nullopt; }
     PageWait wait(request, times_, waits_);
     if (!wait.admitted()) {
+        diagnostics_->info("teletext.busy", "A teletext request was refused: every wait is taken.");
         wait.refuse(response);
         return std::nullopt;
     }
@@ -275,7 +277,10 @@ void TeletextRoutes::open_stream(const httplib::Request& request, httplib::Respo
     const auto channel = channel_of(request, response);
     if (!channel.has_value()) { return; }
     auto seat = streams_.take();
-    if (!seat.has_value()) { return refuse_busy(response); }
+    if (!seat.has_value()) {
+        diagnostics_->info("teletext.busy", "A teletext stream was refused: every seat is taken.");
+        return refuse_busy(response);
+    }
     auto lease = open_channel(*channel, response);
     if (!lease.has_value()) { return; }
     auto feed = make_feed((*lease)->cache());

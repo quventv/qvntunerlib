@@ -128,6 +128,7 @@ Installing registers the service to start at boot and does not start it now. A `
 |---|---|
 | `lineup.json` | Channels and their streams |
 | `guide.json` | Upcoming events, saved every minute |
+| `logos/` | One image for each channel that has a logo |
 | `qvntuner.log` | Rotated at 5 MiB, three archives |
 
 A file that cannot be read is kept aside with the suffix `.rejected`.

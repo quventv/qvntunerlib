@@ -12,25 +12,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_session.hpp"
 #include "domain/multiplex.hpp"
-#if defined(_WIN32)
-#include "adapters/bda/bda_vendor_extensions.hpp"
-#endif
 
 using namespace qvn;
 using namespace std::chrono_literals;
 
 namespace {
-
-struct TestPlatform {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> value = adapters::TsduckPlatform::create();
-#endif
-};
 
 const domain::TerrestrialMultiplex carrier(domain::Frequency::from_hertz(546000000).value(), 8000000, std::nullopt);
 
@@ -56,7 +45,7 @@ public:
 
 TEST_CASE("A session of a device that is not there refuses a tune and names the failure it kept", "[tsduck][session]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckSession session("__absent_fixture_device__", 500ms, *platform.value);
 
     const auto tuned = session.tune(carrier);
@@ -71,7 +60,7 @@ TEST_CASE("A session of a device that is not there refuses a tune and names the 
 
 TEST_CASE("A session of a device that is not there refuses a scan the same way", "[tsduck][session]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckSession session("__absent_fixture_device__", 500ms, *platform.value);
 
     const auto scanned = session.scan(carrier, nullptr);
@@ -83,7 +72,7 @@ TEST_CASE("A session of a device that is not there refuses a scan the same way",
 
 TEST_CASE("A session reads no signal before a device is open and keeps its settings", "[tsduck][session]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckSession session("__absent_fixture_device__", 750ms, *platform.value);
 
     CHECK_FALSE(session.read_signal().has_value());
@@ -93,7 +82,7 @@ TEST_CASE("A session reads no signal before a device is open and keeps its setti
 
 TEST_CASE("A carrier with no pipe to confirm, or that is not terrestrial, is verified without reading anything", "[tsduck][session]")
 {
-    TestPlatform platform;
+    qvn::testing::NativePlatform platform;
     adapters::TsduckSession session("__absent_fixture_device__", 500ms, *platform.value);
     const domain::CableMultiplex cable(domain::Frequency::from_hertz(546000000).value(), 6900000);
 

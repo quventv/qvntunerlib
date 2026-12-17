@@ -4,6 +4,7 @@
 #include "adapters/satip/satip_transport.hpp"
 #include "adapters/satip/satip_reception_report.hpp"
 #include "adapters/socket_runtime.hpp"
+#include "application/handled_exception.hpp"
 #include "domain/transport_packet.hpp"
 
 #if defined(_WIN32)
@@ -221,7 +222,7 @@ private:
             static_cast<void>(rtcp->RTCPgs()->output(envir(), packet.data(), static_cast<unsigned>(packet.size())));
             announcement_ = envir().taskScheduler().scheduleDelayedTask(announcement_period_us, scheduled, this);
         } catch (...) {
-            diagnostics_.error("satip.signal_report_failed", "SAT>IP signal reporting failed.");
+            diagnostics_.error("satip.signal_report_failed", "SAT>IP signal reporting failed: {}.", application::HandledException().text());
             cancel_announcement();
             if (ended_) { ended_(); }
         }
@@ -509,7 +510,7 @@ public:
                     catch (...) { runtime_.scheduler().unscheduleDelayedTask(timer); throw; }
                 }
             } catch (...) {
-                diagnostics_.error("satip.worker_failed", "SAT>IP serving worker failed.");
+                diagnostics_.error("satip.worker_failed", "SAT>IP serving worker failed: {}.", application::HandledException().text());
                 server_.reset();
             }
         });
@@ -545,7 +546,7 @@ std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(con
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
-        diagnostics().error("satip.runtime_not_started", "SAT>IP runtime could not start.");
+        diagnostics().error("satip.runtime_not_started", "SAT>IP runtime could not start: {}.", application::HandledException().text());
         return std::unexpected(application::FrontendError::bind_failed);
     }
 }

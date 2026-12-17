@@ -210,7 +210,7 @@ enum {
     QVN_REFRESH_COMPLETED = 1,
     /// @brief The refresh was stopped.
     QVN_REFRESH_INTERRUPTED = 2,
-    /// @brief The refresh could not run.
+    /// @brief A fault ended the refresh before it had visited every carrier.
     QVN_REFRESH_FAILED = 3
 };
 
@@ -802,7 +802,7 @@ typedef struct qvn_clock_comparison {
     uint32_t reserved;
     /// @brief The broadcast time minus the local time, in seconds.
     int64_t skew_seconds;
-    /// @brief The broadcast time of the last comparison, in seconds since 1970-01-01 00:00:00 UTC.
+    /// @brief The instant of the last comparison by the clock of the machine, in seconds since 1970-01-01 00:00:00 UTC.
     int64_t observed;
 } qvn_clock_comparison;
 
@@ -814,9 +814,9 @@ typedef struct qvn_guide_refresh_status {
     uint32_t running;
     /// @brief A `QVN_REFRESH_*` value.
     uint32_t outcome;
-    /// @brief Nonzero when the refresh could not run and `refusal` holds why.
+    /// @brief Nonzero when the last request to start a refresh was refused and `refusal` holds why.
     uint32_t has_refusal;
-    /// @brief The `qvn_status` that says why the refresh could not run.
+    /// @brief The `qvn_status` that says why the last request to start was refused.
     int32_t refusal;
     /// @brief Reserved, zero.
     uint32_t reserved;
@@ -826,7 +826,7 @@ typedef struct qvn_guide_refresh_status {
     uint64_t visited;
     /// @brief The carriers given up.
     uint64_t skipped;
-    /// @brief The events read so far.
+    /// @brief The events the guide holds now.
     uint64_t events;
 } qvn_guide_refresh_status;
 
@@ -1533,8 +1533,8 @@ QVN_API void qvn_scan_report_destroy(qvn_scan_report* report);
 /// @param number The number the line-up gives the channel.
 /// @param out Receives the stream, or null on failure.
 /// @return `QVN_STATUS_OK`, `QVN_STATUS_UNKNOWN_CHANNEL`, `QVN_STATUS_TUNER_BUSY`, `QVN_STATUS_NO_SIGNAL`,
-/// `QVN_STATUS_PLP_REQUIRED`, `QVN_STATUS_PLP_UNSUPPORTED`, `QVN_STATUS_CANCELLED`, `QVN_STATUS_TUNER_FAILED` or a failure of
-/// this boundary.
+/// `QVN_STATUS_PLP_REQUIRED`, `QVN_STATUS_PLP_UNSUPPORTED`, `QVN_STATUS_CANCELLED`, `QVN_STATUS_TUNER_GONE`,
+/// `QVN_STATUS_TUNER_FAILED` or a failure of this boundary.
 [[nodiscard]] QVN_API qvn_status qvn_session_open_channel(qvn_session* session, uint32_t number, qvn_stream** out);
 
 /// @brief Reads the next bytes of the transport stream of a channel into a buffer of the caller.

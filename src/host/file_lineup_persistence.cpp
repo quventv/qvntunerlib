@@ -367,7 +367,10 @@ std::vector<Channel> FileLineupPersistence::load() noexcept
         const std::scoped_lock lock(mutex_);
         const auto read = SnapshotFiles().read(path_, limits_.bytes);
         if (!read) { log_.warn_once(code_of(read.error())); return {}; }
-        if (!*read) { return {}; }
+        if (!*read) {
+            log_.debug("no snapshot was found");
+            return {};
+        }
         if (auto snapshot = restored(**read, log_, limits_)) {
             generation_.store((std::max)(generation_.load(), snapshot->generation));
             return std::move(snapshot->channels);

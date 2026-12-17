@@ -67,6 +67,17 @@ TEST_CASE("A failure is written at the level its reason has", "[host][diagnostic
         + line("error", "SAT>IP", application::code_of(application::TunerError::failed)));
 }
 
+TEST_CASE("Each reason of failure is a condition of its own", "[host][diagnostics]")
+{
+    const Written written;
+    written.logger->set_pattern("%s", spdlog::pattern_time_type::utc);
+    host::NativeStreamDiagnostic diagnostic("TSDuck", written.logger, std::make_shared<Failures>());
+    diagnostic.failed(application::TunerError::no_signal, {});
+    diagnostic.failed(application::TunerError::gone, {});
+    CHECK(written.output.str().contains(application::code_of(application::TunerError::no_signal)));
+    CHECK(written.output.str().contains(application::code_of(application::TunerError::gone)));
+    CHECK_FALSE(written.output.str().contains("reception.stream"));
+}
 TEST_CASE("A failure carries what the receiver said about it after its code", "[host][diagnostics]")
 {
     const Written written;

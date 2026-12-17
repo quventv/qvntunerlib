@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <expected>
 #include <filesystem>
@@ -7,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,7 @@
 #include "application/silent_diagnostics.hpp"
 #include "adapters/usbhost/usbhost_session.hpp"
 #include "adapters/usbhost/usbhost_backend.hpp"
+#include "fake_bridge.hpp"
 
 using namespace qvn;
 using namespace std::chrono_literals;
@@ -67,12 +70,6 @@ TEST_CASE("An absent bridge cannot be reported as a tuned USB device")
     CHECK(tuned.error() == application::TunerError::gone);
 }
 
-#include <array>
-#include <string_view>
-#include <atomic>
-#include <thread>
-#include "fake_bridge.hpp"
-
 namespace {
 
 constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"qvnusbdvb\",\"extension\":true}\n";
@@ -80,7 +77,7 @@ constexpr std::string_view greeting = "{\"ok\":true,\"protocol\":3,\"server\":\"
 
 }
 
-TEST_CASE("The USB bridge version two sends a split packet without losing its boundaries")
+TEST_CASE("The USB bridge sends a split packet without losing its boundaries")
 {
     std::array<std::string, 4> commands;
     std::atomic<unsigned> reads{0};

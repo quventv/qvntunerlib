@@ -11,6 +11,7 @@
 #include <thread>
 #include <utility>
 
+#include "application/handled_exception.hpp"
 #include "delivery/json_reply.hpp"
 
 namespace qvn::delivery {
@@ -29,7 +30,6 @@ httplib::Server::HandlerResponse HttpDeliveryFrontend::admit_body(const httplib:
     using Answer = httplib::Server::HandlerResponse;
     // A body without a length cannot meet its limit.
     if (request.has_header("Transfer-Encoding")) {
-        response.status = httplib::StatusCode::LengthRequired_411;
         JsonReply(response).refuse(httplib::StatusCode::LengthRequired_411, "request.length_required");
         diagnostics().debug("frontend.length_required", "A {} request with no declared length was refused.", name());
         return Answer::Handled;
@@ -41,7 +41,6 @@ httplib::Server::HandlerResponse HttpDeliveryFrontend::admit_body(const httplib:
     // The library refuses a length that is no number.
     if (parsed.ec == std::errc::invalid_argument) { return Answer::Unhandled; }
     if (parsed.ec != std::errc::result_out_of_range && length <= body_limit(request)) { return Answer::Unhandled; }
-    response.status = httplib::StatusCode::PayloadTooLarge_413;
     refuse_oversized(request, response);
     diagnostics().debug("frontend.body_too_large", "A {} request whose body is over its limit was refused.", name());
     return Answer::Handled;
@@ -79,10 +78,9 @@ void HttpDeliveryFrontend::configure(httplib::Server& server)
     server.set_exception_handler([this](const httplib::Request&, httplib::Response& response, std::exception_ptr failure) {
         // The cause is written; the answer keeps its fixed code.
         try {
-            std::string cause = "not a standard exception";
+            std::string cause = "unknown";
             try { if (failure) { std::rethrow_exception(failure); } }
-            catch (const std::exception& error) { cause = error.what(); }
-            catch (...) { cause = "not a standard exception"; }
+            catch (...) { cause = application::HandledException().text(); }
             diagnostics().error("frontend.request_failed", "The {} request failed: {}.", name(), cause);
         } catch (...) {
             diagnostics().error("frontend.request_failed", "The {} request failed and its cause could not be read.", name());
@@ -113,10 +111,11 @@ std::expected<std::uint16_t, FrontendError> HttpDeliveryFrontend::bind(const std
             catch (...) {
                 server_->stop();
                 server_->decommission();
-                diagnostics().error("frontend.worker_failed", "The HTTP serving worker failed.");
+                diagnostics().error("frontend.worker_failed", "The HTTP serving worker failed: {}.", application::HandledException().text());
             }
         });
     } catch (...) {
+        diagnostics().warning("frontend.thread_not_started", "The serving thread of {} could not be started: {}.", name(), application::HandledException().text());
         shutdown();
         return std::unexpected(FrontendError::bind_failed);
     }

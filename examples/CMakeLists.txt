@@ -1,5 +1,7 @@
 # Each example is one program over the public interface.
 set(_examples channels chosen_carriers find_channel guide guide_refresh guide_window logo now_and_next plans scan signal stream_to_file)
+# The host tests run the command line of every example.
+set_property(GLOBAL PROPERTY qvn_examples "${_examples}")
 foreach(_example IN LISTS _examples)
     set(_target qvn_example_${_example})
     add_executable(${_target} ${_example}.cpp)

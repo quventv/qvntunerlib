@@ -340,6 +340,7 @@ public:
         try {
             worker_ = std::jthread([this](std::stop_token stop) { receive(std::move(stop)); });
         } catch (...) {
+            diagnostics_->warning(packet_input_site, "A reception thread could not be started: {}.", application::HandledException().text());
             session_.stop();
             return std::unexpected(application::TunerError::failed);
         }

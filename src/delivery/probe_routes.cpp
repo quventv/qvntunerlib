@@ -71,7 +71,7 @@ void ProbeRoutes::start(const httplib::Request& request, httplib::Response& resp
         case application::ProbeRefusal::tuner_busy: reply.refuse(httplib::StatusCode::Conflict_409, "tuner.busy"); return;
         case application::ProbeRefusal::thread_unavailable: reply.refuse(httplib::StatusCode::ServiceUnavailable_503, "tuner.failed"); return;
         }
-        return;
+        std::unreachable();
     }
     response.status = httplib::StatusCode::Accepted_202;
     reply.document(std::format(R"({{"tuner":{}}})", *started));

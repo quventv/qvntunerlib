@@ -8,6 +8,13 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - On Windows the log keeps the code of a failed TSDuck stream when the receiver adds its own text, and takes its level from it. Every such failure was logged as `bridge.foreign_diagnostic` at error level, a momentary loss of signal included.
 - A tuner that is unplugged is reported as `tuner.gone` for TSDuck's `No tuner device` on Windows and for a missing device node on Linux. Both were `tuner.failed` and logged as errors.
 - The host no longer logs an error when the tuner is held or absent as the session opens, when no tuner receives the plan or when a scan finds no channel. A held tuner is logged as information, the rest as warnings.
+- SAT>IP, TSDuck, the HTTP servers and discovery now put the cause of a failure in the log. A thread that cannot start is a warning.
+- On Windows the log warns of the frames SAT>IP dropped. The SAT>IP bridge interface is 1.2.
+- A fault while a session opens reaches the log function given to the C interface.
+- Sentry groups reception failures by their code instead of putting them all under one.
+- Recording and events requests sent without the token are warnings.
+- The SSDP announcement warns when it cannot open its search port and when it stops on a fault.
+- `qvntuner.h` now agrees with the C++ headers on the guide refresh status and the clock comparison, and lists `QVN_STATUS_TUNER_GONE` among the results of `qvn_session_open_channel`.
 
 ## [1.3.0] - 2026-12-17
 

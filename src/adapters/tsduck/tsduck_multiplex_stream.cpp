@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "adapters/tsduck/tsduck_session.hpp"
+#include "application/handled_exception.hpp"
 #include "application/reception_watch.hpp"
 #include "tsAbortInterface.h"
 #include "tsTSPacket.h"
@@ -95,9 +96,10 @@ void TsduckMultiplexStream::run(std::stop_token stop, const domain::Multiplex& m
         ending = read(stop, session);
     } catch (...) {
         ending.failed = true;
+        ending.detail = application::HandledException().text();
         if (!announced) {
             tuned.set_value(std::unexpected(TunerError::failed));
-            if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed, {}); }
+            if (output_.diagnostic) { output_.diagnostic->failed(TunerError::failed, ending.detail); }
             return;
         }
     }
@@ -151,13 +153,17 @@ TsduckMultiplexStream::Ending TsduckMultiplexStream::read(const std::stop_token&
         }
     } catch (...) {
         ending.failed = true;
+        ending.detail = application::HandledException().text();
     }
     return ending;
 }
 
 void TsduckMultiplexStream::finish(const std::stop_token& stop, Ending ending)
 {
-    try { output_.end(); } catch (...) { ending.failed = true; }
+    try { output_.end(); } catch (...) {
+        ending.failed = true;
+        ending.detail = application::HandledException().text();
+    }
     if (!output_.diagnostic) { return; }
     if (ending.failed || !stop.stop_requested()) { output_.diagnostic->failed(ending.failure, ending.detail); }
     else { output_.diagnostic->ended(); }

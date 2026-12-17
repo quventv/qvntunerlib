@@ -1,11 +1,13 @@
 #include "adapters/satip/satip_session.hpp"
 
 #include "adapters/failure_log_level.hpp"
+#include "application/handled_exception.hpp"
 
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_handle.hpp"
 #include "adapters/native_signal_wire.hpp"
 #include "adapters/satip/satip_bridge.hpp"
+#include "adapters/satip/satip_frame_report.hpp"
 #include "adapters/satip/satip_packet_batch.hpp"
 #include "adapters/satip/satip_status.hpp"
 
@@ -67,9 +69,13 @@ public:
                 static_cast<void>(SatIpStatus().tuner(status, diagnostics_));
                 diagnostics_.warning(site, "A packet read was refused: {}.", status == QVN_SI_OK ? "bridge.invalid_batch" : bridge_.diagnostic(handle_.get(), nullptr));
             }
+            // The bridge writes no line of its own.
+            report_.tell(diagnostics_, dropped(), application::DropReport::Clock::now());
         }
         return bytes_;
     }
+
+    [[nodiscard]] std::uint64_t dropped() const noexcept { return handle_ ? bridge_.client_dropped_frames(handle_.get()) : 0; }
 
     [[nodiscard]] std::expected<application::SignalReading, TunerError> signal()
     {
@@ -88,6 +94,7 @@ private:
     NativeHandle<qvn_si_client, &SatIpBridge::client_destroy> handle_;
     std::vector<std::uint8_t> bytes_;
     application::Diagnostics& diagnostics_;
+    SatIpFrameReport report_;
 };
 
 SatIpSession::SatIpSession(std::string source, std::size_t index, std::chrono::milliseconds wait, application::Diagnostics& diagnostics)
@@ -107,13 +114,15 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
         connection_ = std::move(connection);
         return {};
     } catch (...) {
-        diagnostics_.warning(site, "The bridge could not be opened.");
+        diagnostics_.warning(site, "The bridge could not be opened: {}.", application::HandledException().text());
         return std::unexpected(TunerError::failed);
     }
 }
 
 void SatIpSession::stop() noexcept { connection_.reset(); }
 std::span<const std::uint8_t> SatIpSession::packets() { return connection_ ? connection_->packets() : std::span<const std::uint8_t>{}; }
+
+std::uint64_t SatIpSession::dropped_frames() const noexcept { return connection_ ? connection_->dropped() : 0; }
 
 std::expected<application::SignalReading, TunerError> SatIpSession::signal()
 {
@@ -126,7 +135,7 @@ std::expected<void, TunerError> SatIpSession::present() const
         const Connection connection(source_, index_, wait_, diagnostics_);
         return connection.present();
     } catch (...) {
-        diagnostics_.warning(site, "The bridge could not be probed.");
+        diagnostics_.warning(site, "The bridge could not be probed: {}.", application::HandledException().text());
         return std::unexpected(TunerError::failed);
     }
 }

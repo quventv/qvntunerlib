@@ -13,6 +13,7 @@
 
 #include "adapters/tsduck/tsduck_platform.hpp"
 #include "application/device_inventory.hpp"
+#include "application/diagnostics.hpp"
 
 namespace qvn::adapters {
 
@@ -42,12 +43,16 @@ public:
     /// @brief Initializes the inventory with a shared platform and the source the backend receives from.
     /// @param platform The platform; null is refused.
     /// @param source The tuner the backend receives from: a name as the inventory writes it, or a position as `:<n>`.
-    TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source);
+    /// @param diagnostics Takes the line of a reading that threw; null writes none.
+    TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, std::string source,
+        std::shared_ptr<application::Diagnostics> diagnostics = {});
 
     /// @brief Initializes the inventory with a platform and reader.
     /// @param platform The platform; null is refused.
     /// @param reader The device reader; empty is refused.
-    TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, Reader reader);
+    /// @param diagnostics Takes the line of a reading that threw; null writes none.
+    TsduckDeviceInventory(std::shared_ptr<const TsduckPlatform> platform, Reader reader,
+        std::shared_ptr<application::Diagnostics> diagnostics = {});
 
     /// @brief Gets tuners now, asking on a thread of its own.
     [[nodiscard]] std::expected<std::vector<application::TunerDevice>, application::TunerError> list() const override;
@@ -81,6 +86,7 @@ private:
     std::shared_ptr<const TsduckPlatform> platform_;
     Reader reader_;
     std::string source_ = ":0";
+    std::shared_ptr<application::Diagnostics> diagnostics_;
 };
 
 } // namespace qvn::adapters

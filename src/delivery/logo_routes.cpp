@@ -185,6 +185,7 @@ void LogoRoutes::drop(const httplib::Request& request, httplib::Response& respon
         fail(response, removed.error());
         return;
     }
+    diagnostics_->debug("logo.removed", "A logo was removed.");
     JsonReply(response).uncached();
     response.status = httplib::StatusCode::NoContent_204;
 }

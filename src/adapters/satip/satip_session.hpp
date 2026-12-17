@@ -40,6 +40,9 @@ public:
     /// @details Invalid frames are dropped and counted; the loss is warned at most every twelve seconds.
     /// @return Whole packets, valid until the next call.
     [[nodiscard]] std::span<const std::uint8_t> packets();
+    /// @brief Gets the frames the reception dropped since it opened.
+    /// @return The count, zero while no reception is open.
+    [[nodiscard]] std::uint64_t dropped_frames() const noexcept;
     /// @brief Reads the most recent real-time reception announcement.
     /// @return Its reading or the refusal when the session or announcement is lost.
     [[nodiscard]] std::expected<application::SignalReading, application::TunerError> signal();

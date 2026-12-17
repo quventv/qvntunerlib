@@ -142,4 +142,5 @@ $rows = foreach ($fraction in 0.5, 0.9, 0.99, 1.0) {
 $rows | Format-Table -AutoSize
 Write-Host ("Carriers whose services last changed at {0} ms or later (three quarters of the {1} ms window): {2} of {3}." -f $lateEnough, $Window, $late.Count, $withServices.Count)
 Write-Host ("Carriers that ended by the window with a service lacking its programme map: {0}." -f $unmapped.Count)
-Write-Host ("Time the window cost in carriers that never mapped every service: {0} ms in all." -f (($byWindow | Measure-Object -Property Elapsed -Sum).Sum))if ($ownLog) { Remove-Item -Force $Log -ErrorAction SilentlyContinue }
+Write-Host ("Time the window cost in carriers that never mapped every service: {0} ms in all." -f (($byWindow | Measure-Object -Property Elapsed -Sum).Sum))
+if ($ownLog) { Remove-Item -Force $Log -ErrorAction SilentlyContinue }

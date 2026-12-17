@@ -13,9 +13,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "adapters/tsduck/tsduck_service_wire.hpp"
+#include "component_text.hpp"
 
 using namespace qvn;
 using adapters::ServiceDetailsWire;
+using qvn::testing::texts_of;
 
 namespace {
 
@@ -53,37 +55,6 @@ struct Written {
     written.wire.provider = {written.provider.data(), written.provider.size()};
     written.wire.components = written.components.empty() ? nullptr : written.components.data();
     return written;
-}
-
-/// @brief Describes a component in one line.
-class Text final : public domain::ServiceComponentVisitor<std::string> {
-public:
-    std::string visit(const domain::VideoComponent& component) override { return "video " + n(component.pid()) + " " + n(static_cast<int>(component.codec())); }
-    std::string visit(const domain::AudioComponent& component) override
-    {
-        return "audio " + n(component.pid()) + " " + n(static_cast<int>(component.codec())) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose()));
-    }
-    std::string visit(const domain::SubtitleComponent& component) override
-    {
-        return "subtitle " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.style())) + " " +
-            n(component.composition_page()) + " " + n(component.ancillary_page());
-    }
-    std::string visit(const domain::TeletextComponent& component) override
-    {
-        return "teletext " + n(component.pid()) + " " + component.language().text() + " " + n(static_cast<int>(component.purpose())) + " " + n(component.page());
-    }
-    std::string visit(const domain::DataComponent& component) override { return "data " + n(component.pid()) + " " + n(component.stream_type()); }
-
-private:
-    static std::string n(int value) { return std::to_string(value); }
-};
-
-[[nodiscard]] std::vector<std::string> texts(const domain::ServiceDetails& details)
-{
-    std::vector<std::string> listed;
-    Text visitor;
-    for (const auto& component : details.components.value_or(std::vector<Component>{})) { listed.push_back(component->accept(visitor)); }
-    return listed;
 }
 
 /// @brief Gives every kind of component and every codec, purpose and style once.
@@ -136,7 +107,7 @@ TEST_CASE("Every enumerator of a description survives the boundary", "[tsduck][w
     CHECK(read->details.scrambled == true);
     CHECK(read->details.high_definition == false);
     CHECK(read->details.components.has_value());
-    CHECK(texts(read->details) == texts(sent));
+    CHECK(texts_of(read->details) == texts_of(sent));
 }
 
 TEST_CASE("Every service kind survives the boundary", "[tsduck][wire]")
@@ -197,7 +168,7 @@ TEST_CASE("Components are read by the stride the bridge declares", "[tsduck][wir
     const auto read = ServiceDetailsWire().read(written.wire);
 
     REQUIRE(read);
-    CHECK(texts(read->details) == texts(everything()));
+    CHECK(texts_of(read->details) == texts_of(everything()));
 }
 
 TEST_CASE("A description outside the contract is refused whole", "[tsduck][wire]")
@@ -304,7 +275,7 @@ TEST_CASE("Components may carry no language at all", "[tsduck][wire]")
     const auto read = ServiceDetailsWire().read(write(service_of(details)).wire);
 
     REQUIRE(read);
-    CHECK(texts(read->details) == std::vector<std::string>{"audio 257 0  0"});
+    CHECK(texts_of(read->details) == std::vector<std::string>{"audio 257 0  0"});
 }
 
 TEST_CASE("A programme map that lists no stream restores as empty and one never read as unknown", "[tsduck][wire]")

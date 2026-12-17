@@ -26,6 +26,7 @@ TEST_CASE("The SAT>IP C ABI rejects incomplete handles and validates the shared 
     CHECK(bridge.client_signal(nullptr, nullptr) == QVN_SI_FAILED);
     CHECK(bridge.server_create({}, 1) == nullptr);
     CHECK(bridge.server_start(nullptr, {"127.0.0.1", 9}, 0, nullptr) == QVN_SI_FAILED);
+    CHECK(bridge.client_dropped_frames(nullptr) == 0);
     bridge.client_stop(nullptr);
     bridge.client_destroy(nullptr);
     bridge.server_stop(nullptr);

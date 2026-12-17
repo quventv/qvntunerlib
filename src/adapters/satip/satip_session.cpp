@@ -2,6 +2,7 @@
 
 #include "adapters/failure_log_level.hpp"
 #include "adapters/satip/live555_environment.hpp"
+#include "application/handled_exception.hpp"
 
 #include <algorithm>
 #include <array>
@@ -155,7 +156,7 @@ public:
                 client_->sendTeardownCommand(*session_, SatIpClient::answered);
                 static_cast<void>(wait_response(Clock::now() + teardown_wait, TunerError::gone));
             }
-        } catch (...) { diagnostics_.debug("satip.session", "The teardown of the session failed."); }
+        } catch (...) { diagnostics_.debug("satip.session", "The teardown of the session failed: {}.", application::HandledException().text()); }
     }
 
     [[nodiscard]] std::expected<void, TunerError> probe()
@@ -432,7 +433,7 @@ std::expected<void, TunerError> SatIpSession::start(const domain::Multiplex& mul
     connection_ = std::move(connection);
     return {};
 } catch (...) {
-    diagnostics_.warning("satip.session", "The reception could not be opened.");
+    diagnostics_.warning("satip.session", "The reception could not be opened: {}.", application::HandledException().text());
     return std::unexpected(TunerError::failed);
 }
 
@@ -451,6 +452,8 @@ void SatIpSession::report_dropped_frames()
     connection_->frames().tell(diagnostics_, Clock::now());
 }
 
+std::uint64_t SatIpSession::dropped_frames() const noexcept { return connection_ ? connection_->frames().dropped() : 0; }
+
 std::expected<application::SignalReading, TunerError> SatIpSession::signal()
 {
     return connection_ ? connection_->signal() : std::expected<application::SignalReading, TunerError>(std::unexpected(TunerError::gone));
@@ -465,7 +468,7 @@ std::expected<void, TunerError> SatIpSession::present() const try
     Connection probe(*endpoint, endpoint->root(), diagnostics_);
     return probe.probe();
 } catch (...) {
-    diagnostics_.warning("satip.session", "The server could not be probed.");
+    diagnostics_.warning("satip.session", "The server could not be probed: {}.", application::HandledException().text());
     return std::unexpected(TunerError::failed);
 }
 

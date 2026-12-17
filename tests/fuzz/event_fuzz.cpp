@@ -1,6 +1,6 @@
+/// @file Fuzzes event sections with valid checksums.
 #include "../support/recording_diagnostics.hpp"
 #include "../support/recording_telemetry.hpp"
-/// @file Fuzzes event sections with valid checksums.
 #include <algorithm>
 #include <chrono>
 #include <cstddef>

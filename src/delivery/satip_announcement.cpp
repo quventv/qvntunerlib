@@ -1,5 +1,6 @@
 #include "delivery/satip_announcement.hpp"
 
+#include "application/handled_exception.hpp"
 #include "application/xml_text.hpp"
 #include "domain/contract.hpp"
 
@@ -19,6 +20,9 @@ constexpr std::chrono::seconds alive_pace{30};
 /// @brief The pause of the listener when it does not search, and its wait for a search when it does, in milliseconds.
 constexpr std::chrono::milliseconds idle_pause{100};
 constexpr int search_wait_ms = 100;
+/// @brief How long a notification or an answer stands, in seconds, and the product it names.
+constexpr std::chrono::seconds advertised_for{60};
+constexpr std::string_view server_product = "qvntuner UPnP/1.0 SATIP/1.2";
 
 } // namespace
 
@@ -71,9 +75,11 @@ std::string SatIpDeviceDescription::xml() const
 std::string SatIpDeviceDescription::notification(std::string_view location, Presence presence) const
 {
     const bool alive = presence == Presence::alive;
-    const auto present = alive ? std::format("CACHE-CONTROL: max-age=60\r\nLOCATION: {}\r\nSERVER: qvntuner UPnP/1.0 SATIP/1.2\r\n", location) : "";
-    return std::format("NOTIFY * HTTP/1.1\r\nHOST: {}:1900\r\nNT: {}\r\nNTS: ssdp:{}\r\nUSN: {}::{}\r\n{}\r\n",
-        ssdp_address, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
+    const auto present = alive
+        ? std::format("CACHE-CONTROL: max-age={}\r\nLOCATION: {}\r\nSERVER: {}\r\n", advertised_for.count(), location, server_product)
+        : std::string();
+    return std::format("NOTIFY * HTTP/1.1\r\nHOST: {}:{}\r\nNT: {}\r\nNTS: ssdp:{}\r\nUSN: {}::{}\r\n{}\r\n",
+        ssdp_address, ssdp_port, device_type, alive ? "alive" : "byebye", uuid_, device_type, present);
 }
 
 std::optional<std::string> SatIpDeviceDescription::searched(std::string_view datagram) const
@@ -117,8 +123,8 @@ std::string SatIpDeviceDescription::search_response(std::string_view location, s
 {
     const std::string_view answered = target == "ssdp:all" ? device_type : target;
     const auto usn = target == uuid_ ? uuid_ : std::format("{}::{}", uuid_, answered);
-    return std::format("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=60\r\nEXT:\r\nLOCATION: {}\r\nSERVER: qvntuner UPnP/1.0 SATIP/1.2\r\nST: {}\r\nUSN: {}\r\n\r\n",
-        location, answered, usn);
+    return std::format("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age={}\r\nEXT:\r\nLOCATION: {}\r\nSERVER: {}\r\nST: {}\r\nUSN: {}\r\n\r\n",
+        advertised_for.count(), location, server_product, answered, usn);
 }
 
 SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::string& host, std::uint16_t http_port,
@@ -148,6 +154,7 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
     byebye_ = device_.notification(location_, Presence::byebye);
     // Without the group, announcements alone find the device.
     const bool bound = search_socket_.bind_shared(group.bind_address, group.port).has_value();
+    if (!bound) { diagnostics_->warning("satip.announcement", "The SSDP search port could not be opened: searches go unanswered."); }
     const auto joined = search_socket_.join_group(group.address, *local);
     if (!joined) {
         diagnostics_->warning("satip.announcement", "The SSDP group {} was not joined (system error {}).",
@@ -170,18 +177,22 @@ SatIpAnnouncement::SatIpAnnouncement(SatIpDeviceDescription device, const std::s
 
 void SatIpAnnouncement::listen_and_announce(const std::stop_token& stop)
 {
-    auto next = std::chrono::steady_clock::now() + alive_pace;
-    while (!stop.stop_requested()) {
-        sockaddr_in sender{};
-        if (!searching_) {
-            std::this_thread::sleep_for(idle_pause);
-        } else if (const auto datagram = search_socket_.receive(search_wait_ms, sender)) {
-            answer(*datagram, sender);
+    try {
+        auto next = std::chrono::steady_clock::now() + alive_pace;
+        while (!stop.stop_requested()) {
+            sockaddr_in sender{};
+            if (!searching_) {
+                std::this_thread::sleep_for(idle_pause);
+            } else if (const auto datagram = search_socket_.receive(search_wait_ms, sender)) {
+                answer(*datagram, sender);
+            }
+            if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
+                if (!transmit(alive_, peer_)) { diagnostics_->debug("satip.announcement", "An SSDP alive notification was not sent."); }
+                next = std::chrono::steady_clock::now() + alive_pace;
+            }
         }
-        if (std::chrono::steady_clock::now() >= next && !stop.stop_requested()) {
-            if (!transmit(alive_, peer_)) { diagnostics_->debug("satip.announcement", "An SSDP alive notification was not sent."); }
-            next = std::chrono::steady_clock::now() + alive_pace;
-        }
+    } catch (...) {
+        diagnostics_->warning("satip.announcement", "The SSDP announcement stopped: {}.", application::HandledException().text());
     }
 }
 

@@ -10,7 +10,7 @@ The public surfaces are the C++ headers in `include/qvntuner`, the C interface (
 | C | `QVN_ABI_MAJOR.QVN_ABI_MINOR` (`qvn_abi_version`: major in the high 16 bits) | Functions, constants, released structure layouts, status numbers and codes |
 | HTTP | `/api/v1` | Routes, fields and error codes |
 
-Library 1.x.y has C interface 1.x. A minor release may add functions, constants, fields at the end of a structure, and new values in `QVN_*` groups; treat unknown values as unrecognised. A new major renames the shared library (`libqvntuner.so.2`). Log texts and error messages are not part of the contract.
+The C interface keeps its own minor number, raised only when it changes: library 1.3.0 has C interface 1.2. A minor release may add functions, constants, fields at the end of a structure, and new values in `QVN_*` groups; treat unknown values as unrecognised. A new major renames the shared library (`libqvntuner.so.2`). Log texts and error messages are not part of the contract.
 
 Deprecations are marked in the header and the changelog in a minor release and removed no sooner than the next major.
 

@@ -1,6 +1,7 @@
 #include "adapters/satip/satip_frontend.hpp"
 
 #include "adapters/boundary_guard.hpp"
+#include "application/handled_exception.hpp"
 #include "adapters/native_carrier_wire.hpp"
 #include "adapters/native_handle.hpp"
 #include "adapters/native_signal_wire.hpp"
@@ -58,7 +59,10 @@ private:
             }
             std::expected<application::MultiplexView, application::ChannelOpenError> view = std::unexpected(application::ChannelOpenError::failed);
             try { view = self.streams_.open_multiplex(**tuning); }
-            catch (...) { return QVN_SI_INTERNAL_FAILURE; }
+            catch (...) {
+                self.diagnostics_.warning("satip.callback_refused", "SAT>IP viewer creation threw.");
+                return QVN_SI_INTERNAL_FAILURE;
+            }
             if (!view) {
                 const auto level = view.error() == application::ChannelOpenError::tuner_busy ? application::DiagnosticLevel::info : application::DiagnosticLevel::debug;
                 self.diagnostics_.say(level, "satip.viewer_refused", "SAT>IP viewer refused: {}.", application::code_of(view.error()));
@@ -81,6 +85,7 @@ private:
             output(context, bytes->data(), bytes->size());
             return QVN_SI_OK;
         } catch (...) {
+            static_cast<Runtime*>(value)->diagnostics_.warning("satip.callback_refused", "SAT>IP stream read threw.");
             return QVN_SI_INTERNAL_FAILURE;
         }
     }
@@ -157,7 +162,7 @@ std::expected<std::uint16_t, application::FrontendError> SatIpFrontend::bind(con
         runtime_ = std::move(runtime);
         return *bound;
     } catch (...) {
-        diagnostics().warning("satip.bridge_not_opened", "SAT>IP bridge could not be opened.");
+        diagnostics().warning("satip.bridge_not_opened", "SAT>IP bridge could not be opened: {}.", application::HandledException().text());
         return std::unexpected(application::FrontendError::bind_failed);
     }
 }

@@ -11,7 +11,9 @@
 
 #include "../support/recording_diagnostics.hpp"
 #include "application/silent_diagnostics.hpp"
+#include "adapters/hdhomerun/hdhomerun_backend.hpp"
 #include "adapters/hdhomerun/hdhomerun_channel.hpp"
+#include "fake_hdhomerun.hpp"
 #include "adapters/hdhomerun/hdhomerun_signal.hpp"
 
 using namespace qvn;
@@ -52,8 +54,6 @@ TEST_CASE("An HDHomeRun carrier cannot silently discard a satellite polarisation
     CHECK_FALSE(channel.encode(domain::TerrestrialMultiplex(frequency, 7'500'000, std::nullopt)));
     REQUIRE((channel.encode(domain::TerrestrialMultiplex(frequency, 8'000'000, std::nullopt)) == "auto:546000000"));
 }
-
-#include "adapters/hdhomerun/hdhomerun_backend.hpp"
 
 TEST_CASE("An invalid HDHomeRun source is not treated as a discovered device", "[hdhomerun][backend]")
 {
@@ -111,8 +111,6 @@ TEST_CASE("A missing decoder warning is written once to the diagnostics of the r
     CHECK(diagnostics->count(application::DiagnosticLevel::warning, "hdhomerun.backend") == 1);
     CHECK(diagnostics->last_message("hdhomerun.backend").find("no multiplex decoder") != std::string::npos);
 }
-#include "fake_hdhomerun.hpp"
-
 TEST_CASE("The libhdhomerun adapter discovers, locks, receives and releases a scripted local device", "[hdhomerun][wire]")
 {
     using namespace std::chrono_literals;

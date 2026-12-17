@@ -1,13 +1,12 @@
 #include "application/silent_diagnostics.hpp"
+#include "../support/recording_diagnostics.hpp"
 #include "adapters/tsduck/tsduck_backend.hpp"
 #include "adapters/tsduck/tsduck_platform.hpp"
+#include "native_platform.hpp"
 #include "adapters/tsduck/tsduck_device_inventory.hpp"
 #include "session/backend_catalogue.hpp"
 #include "tsSignalState.h"
 #include "tsjsonObject.h"
-#if defined(_WIN32)
-#include "adapters/bda/bda_vendor_extensions.hpp"
-#endif
 
 #include <chrono>
 #include <memory>
@@ -22,12 +21,8 @@ using namespace std::chrono_literals;
 
 TEST_CASE("A tuner and inventory retain the platform after their backend and catalogue are destroyed", "[tsduck][composition]")
 {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
-#endif
+    qvn::testing::NativePlatform native;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = std::move(native.value);
     std::weak_ptr<const adapters::TsduckPlatform> observer = platform;
     std::unique_ptr<application::TunerBackend> backend;
     {
@@ -55,12 +50,8 @@ TEST_CASE("A tuner and inventory retain the platform after their backend and cat
 
 TEST_CASE("Inventory distinguishes an empty device list from enumeration and metadata failures", "[tsduck][inventory]")
 {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
-#endif
+    qvn::testing::NativePlatform native;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = std::move(native.value);
     const auto caller = std::this_thread::get_id();
     std::thread::id reader;
     const adapters::TsduckDeviceInventory empty(platform, [&](const adapters::TsduckPlatform&) {
@@ -78,24 +69,22 @@ TEST_CASE("Inventory distinguishes an empty device list from enumeration and met
     const auto refused = failed.list();
     REQUIRE_FALSE(refused);
     CHECK(refused.error() == application::TunerError::failed);
+    const auto diagnostics = std::make_shared<testing::RecordingDiagnostics>();
     const adapters::TsduckDeviceInventory thrown(platform, [](const adapters::TsduckPlatform&)
         -> std::expected<std::vector<adapters::TsduckDeviceInventory::Candidate>, application::TunerError> {
         throw std::runtime_error("device metadata");
-    });
+    }, diagnostics);
     const auto broken = thrown.list();
     REQUIRE_FALSE(broken);
     CHECK(broken.error() == application::TunerError::failed);
+    CHECK(diagnostics->count(application::DiagnosticLevel::warning, "tsduck.inventory") == 1);
     CHECK_THROWS_AS(adapters::TsduckDeviceInventory(platform, adapters::TsduckDeviceInventory::Reader{}), std::invalid_argument);
 }
 
 TEST_CASE("Identical driver names select their own platform paths and ambiguous paths are refused", "[tsduck][inventory]")
 {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
-#endif
+    qvn::testing::NativePlatform native;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = std::move(native.value);
     using Candidate = adapters::TsduckDeviceInventory::Candidate;
     std::vector<Candidate> candidates{
         {{"Twin", "", {"DVB-T"}}, "selector-one"},
@@ -312,12 +301,8 @@ TEST_CASE("TSDuck signal state retains quality independently across its represen
 
 TEST_CASE("The tuner of the backend is on the device its source names, among devices of one model", "[tsduck][inventory]")
 {
-#if defined(_WIN32)
-    adapters::BdaVendorExtensions registry;
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create(registry);
-#else
-    std::shared_ptr<const adapters::TsduckPlatform> platform = adapters::TsduckPlatform::create();
-#endif
+    qvn::testing::NativePlatform native;
+    std::shared_ptr<const adapters::TsduckPlatform> platform = std::move(native.value);
     const std::vector<application::TunerDevice> twins{
         application::TunerDevice{"Hauppauge WinTV-soloHD DVBC Tuner", {}, {}}, application::TunerDevice{"Hauppauge WinTV-soloHD DVBT Tuner", {}, {}}};
     const adapters::TsduckDeviceInventory by_name(platform, "hauppauge wintv-solohd dvbt tuner");

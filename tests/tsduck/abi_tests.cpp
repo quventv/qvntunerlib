@@ -2,6 +2,8 @@
 #include "adapters/native_signal_wire.hpp"
 #include "../support/eventually.hpp"
 #include "../support/scratch_path.hpp"
+#include "../support/section_crc.hpp"
+#include "emulation_file.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
 #include <array>
@@ -162,11 +164,8 @@ TEST_CASE("C ABI validation refuses null arguments, oversized text and partial p
 TEST_CASE("Stopping or destroying a stream waits for the callback to return", "[tsduck][abi]")
 {
     using namespace std::chrono_literals;
-    const auto path = qvn::testing::ScratchPath("qvn-abi", ".ts").path();
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
-    } cleanup{path};
+    qvn::testing::ScratchPaths scratch;
+    const auto path = qvn::testing::ScratchPath("qvn-abi", ".ts", scratch).path();
     {
         std::array<uint8_t, 376> bytes{};
         bytes[0] = bytes[188] = 0x47;
@@ -223,13 +222,7 @@ std::array<uint8_t, 188> raw_section(uint16_t pid, std::vector<uint8_t> section,
     const auto length = section.size() + 1;
     section[1] = static_cast<uint8_t>((section[0] == 0 ? 0xB0 : 0xF0) | (length >> 8));
     section[2] = static_cast<uint8_t>(length);
-    uint32_t crc = 0xFFFFFFFF;
-    for (const uint8_t byte : section) {
-        crc ^= static_cast<uint32_t>(byte) << 24;
-        for (unsigned bit = 0; bit < 8; ++bit) {
-            crc = (crc << 1) ^ ((crc & 0x80000000u) != 0 ? 0x04C11DB7u : 0u);
-        }
-    }
+    const auto crc = qvn::testing::section_crc(section);
     for (unsigned at = 0; at < 4; ++at) { section.push_back(static_cast<uint8_t>(crc >> (24 - at * 8))); }
     std::array<uint8_t, 188> result{};
     result.fill(0xFF);
@@ -370,14 +363,9 @@ TEST_CASE("Recording inventory has no USB identity and clearing a notice receive
 TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe refusals across the DLL", "[tsduck][abi]")
 {
     using namespace std::chrono_literals;
-    const auto base = qvn::testing::ScratchPath("qvn-abi-t2").path();
-    auto xml = base, recording = base;
-    xml += ".xml";
-    recording += ".ts";
-    struct Cleanup {
-        std::filesystem::path xml, recording;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(xml, error); std::filesystem::remove(recording, error); }
-    } cleanup{xml, recording};
+    qvn::testing::ScratchPaths scratch;
+    const auto recording = qvn::testing::ScratchPath("qvn-abi-t2", ".ts", scratch).path();
+    const auto xml = qvn::testing::ScratchPath("qvn-abi-t2", ".xml", scratch).path();
     const auto pat = raw_section(0, {0, 0, 0, 0, 0xCB, 0xC1, 0, 0, 0, 0, 0xE0, 0x10, 0x06, 0x0F, 0xE1, 0x00});
     const auto sdt = described_service({'T','V'});
     std::vector<uint8_t> nit{0x40, 0, 0, 0, 1, 0xC1, 0, 0, 0xF0, 0, 0xF0, 0};
@@ -409,19 +397,7 @@ TEST_CASE("ABI v2 carries NIT discoveries, actual generation and explicit pipe r
         }
         REQUIRE(file.good());
     }
-    {
-        std::string name;
-        for (const auto each : recording.generic_u8string()) {
-            if (each == u8'&') { name += "&amp;"; }
-            else if (each == u8'"') { name += "&quot;"; }
-            else if (each == u8'<') { name += "&lt;"; }
-            else { name.push_back(static_cast<char>(each)); }
-        }
-        std::ofstream file(xml);
-        file << "<tsduck><tuner type=\"DVB-T\"/><channel frequency=\"546000000\" delivery=\"DVB-T2\""
-            << " bandwidth=\"8000000\" file=\"" << name << "\"/></tsduck>";
-        REQUIRE(file.good());
-    }
+    REQUIRE(qvn::testing::write_emulation(xml, recording));
     auto xml_utf8 = xml.u8string();
     const std::string source(xml_utf8.begin(), xml_utf8.end());
     auto* tuner = qvn_td_tuner_create({source.data(), source.size()}, 500, QVN_TD_SOURCE_DEVICE);
@@ -479,11 +455,8 @@ TEST_CASE("TSDuck ABI 2.1 retains a bounded diagnostic for each native handle", 
 TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback failure", "[tsduck][abi][stream-notice]")
 {
     using namespace std::chrono_literals;
-    const auto path = qvn::testing::ScratchPath("qvn-abi-notice", ".ts").path();
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
-    } cleanup{path};
+    qvn::testing::ScratchPaths scratch;
+    const auto path = qvn::testing::ScratchPath("qvn-abi-notice", ".ts", scratch).path();
     {
         std::array<uint8_t, 376> bytes{};
         bytes[0] = bytes[188] = 0x47;
@@ -528,17 +501,14 @@ TEST_CASE("Stream outcome notices distinguish a stopped replay from a callback f
     }
     CHECK(notices.ended == 1);
     CHECK(notices.failed == 1);
-    CHECK(std::string_view(notices.reason.data(), notices.reason_size) == "tuner.failed");
+    CHECK(std::string_view(notices.reason.data(), notices.reason_size) == "tuner.failed: test packet callback");
 }
 
 TEST_CASE("Clearing a notice recipient waits for an in-flight stream callback", "[tsduck][abi][stream-notice]")
 {
     using namespace std::chrono_literals;
-    const auto path = qvn::testing::ScratchPath("qvn-abi-drain", ".ts").path();
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
-    } cleanup{path};
+    qvn::testing::ScratchPaths scratch;
+    const auto path = qvn::testing::ScratchPath("qvn-abi-drain", ".ts", scratch).path();
     {
         std::array<uint8_t, 376> bytes{};
         bytes[0] = bytes[188] = 0x47;
@@ -933,11 +903,8 @@ TEST_CASE("A receiver replaced while the reader runs is never seen half changed"
 TEST_CASE("Destroying a started stream never calls a receiver that was already freed", "[tsduck][abi][threads]")
 {
     using namespace std::chrono_literals;
-    const auto path = qvn::testing::ScratchPath("qvn-abi-time-destroy", ".ts").path();
-    struct Cleanup {
-        std::filesystem::path path;
-        ~Cleanup() { std::error_code error; std::filesystem::remove(path, error); }
-    } cleanup{path};
+    qvn::testing::ScratchPaths scratch;
+    const auto path = qvn::testing::ScratchPath("qvn-abi-time-destroy", ".ts", scratch).path();
     {
         // Sixteen time tables with running counters loop without a break.
         std::vector<uint8_t> bytes;

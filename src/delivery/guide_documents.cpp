@@ -13,18 +13,18 @@ namespace qvn::delivery {
 
 std::string GuideDocuments::genres(std::span<const domain::ContentNibble> content) const
 {
-    std::string document = "[";
-    for (const auto genre : domain::EventVocabulary().genres_of(content)) { document += (document.size() > 1 ? "," : "") + JsonText().quoted(genre); }
-    return document + ']';
+    JsonArray document;
+    for (const auto genre : domain::EventVocabulary().genres_of(content)) { document.add(JsonText().quoted(genre)); }
+    return std::move(document).close();
 }
 
 std::string GuideDocuments::ratings(std::span<const domain::ParentalRating> held) const
 {
-    std::string document = "[";
+    JsonArray document;
     for (const auto& rating : domain::EventVocabulary().ages_of(held)) {
-        document += std::format(R"({}{{"country":{},"age":{}}})", document.size() > 1 ? "," : "", JsonText().quoted(rating.country), rating.age);
+        document.add(std::format(R"({{"country":{},"age":{}}})", JsonText().quoted(rating.country), rating.age));
     }
-    return document + ']';
+    return std::move(document).close();
 }
 
 std::string GuideDocuments::crid(const std::string& text)
@@ -39,9 +39,9 @@ std::string GuideDocuments::event(const std::optional<application::GuideEvent>& 
 
 std::string GuideDocuments::window(std::span<const application::GuideEvent> events) const
 {
-    std::string document = "[";
-    for (const auto& each : events) { document += (document.size() > 1 ? "," : "") + event(each); }
-    return document + ']';
+    JsonArray document;
+    for (const auto& each : events) { document.add(event(each)); }
+    return std::move(document).close();
 }
 
 std::string GuideDocuments::event(const application::GuideEvent& held) const

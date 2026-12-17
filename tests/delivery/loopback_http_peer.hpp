@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "raw_socket.hpp"
+
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -73,24 +75,7 @@ public:
     /// @brief Sends a bounded fixture request.
     [[nodiscard]] bool send(std::string_view bytes)
     {
-        while (!bytes.empty()) {
-#if defined(_WIN32)
-            const auto sent = ::send(socket_, bytes.data(), static_cast<int>(bytes.size()), 0);
-#elif defined(MSG_NOSIGNAL)
-            const auto sent = ::send(socket_, bytes.data(), bytes.size(), MSG_NOSIGNAL);
-#else
-            const int enabled = 1;
-            if (::setsockopt(socket_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) != 0) {
-                return false;
-            }
-            const auto sent = ::send(socket_, bytes.data(), bytes.size(), 0);
-#endif
-            if (sent <= 0) {
-                return false;
-            }
-            bytes.remove_prefix(static_cast<std::size_t>(sent));
-        }
-        return true;
+        return send_all(socket_, bytes);
     }
 
     /// @brief Reads the answer until closure, timeout or the fixture byte bound.

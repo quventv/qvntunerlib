@@ -18,6 +18,7 @@
 #include "delivery/hdhomerun_discovery_responder.hpp"
 #include "delivery/udp_socket.hpp"
 #include "hdhomerun_wire_fixture.hpp"
+#include "raw_socket.hpp"
 
 namespace qvn::testing {
 
@@ -164,22 +165,7 @@ private:
 
     [[nodiscard]] bool send(Socket socket, std::span<const std::uint8_t> bytes)
     {
-        while (!bytes.empty()) {
-#if defined(_WIN32)
-            const auto count = ::send(socket, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), 0);
-#elif defined(MSG_NOSIGNAL)
-            const auto count = ::send(socket, bytes.data(), bytes.size(), MSG_NOSIGNAL);
-#else
-            const int enabled = 1;
-            ::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
-            const auto count = ::send(socket, bytes.data(), bytes.size(), 0);
-#endif
-            if (count <= 0) {
-                return false;
-            }
-            bytes = bytes.subspan(static_cast<std::size_t>(count));
-        }
-        return true;
+        return send_all(socket, {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
     }
 
     [[nodiscard]] std::optional<Command> request(Socket socket, std::stop_token stop)

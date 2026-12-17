@@ -179,6 +179,20 @@ TEST_CASE("A catalog that throws anything else answers with a fault in every fun
     }
 }
 
+TEST_CASE("A fault while a session opens writes a line to the log of the caller", "[cabi][catalog][faults]")
+{
+    const auto catalog = catalog_over(std::make_shared<ThrowingSource>(ThrowingSource::Way::runtime));
+    LineKeeper keeper;
+    auto options = options_for("fake");
+    options.log_function = &LineKeeper::keep;
+    options.log_user = &keeper;
+    qvn_session* session = nullptr;
+
+    CHECK(qvn_catalog_open(catalog.get(), &options, &session) == QVN_STATUS_INTERNAL_FAULT);
+
+    CHECK(keeper.holds("session opening"));
+}
+
 TEST_CASE("The version and the number of the interface are those of the header and the build", "[cabi][catalog]")
 {
     CHECK(std::string(qvn_version()) == std::string(qvntuner::version()));

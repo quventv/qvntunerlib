@@ -103,6 +103,8 @@ public:
         if (status != QVN_SI_OK) {
             if (status == QVN_SI_INTERNAL_FAILURE) {
                 notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.transport_read_failed");
+            } else if (!SatIpStatus().known(status)) {
+                notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.unknown_status");
             }
             return std::unexpected(SatIpStatus().stream(status));
         }
@@ -140,6 +142,7 @@ public:
                 callbacks_.close(callbacks_.context, handle);
             }
             if (status == QVN_SI_OK) { notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.invalid_handle"); }
+            else if (!SatIpStatus().known(status)) { notice(callbacks_, error_, QVN_SI_NOTICE_INTERNAL_FAILURE, "bridge.unknown_status"); }
             return std::unexpected(SatIpStatus().channel(status));
         }
         try {
@@ -278,6 +281,11 @@ void QVN_SI_CALL qvn_si_client_stop(qvn_si_client* client)
         client->error.clear();
         client->session.stop();
     }
+}
+
+uint64_t QVN_SI_CALL qvn_si_client_dropped_frames(qvn_si_client* client)
+{
+    return client ? client->session.dropped_frames() : 0;
 }
 
 qvn_si_server* QVN_SI_CALL qvn_si_server_create(qvn_si_callbacks callbacks, uint64_t tuners)

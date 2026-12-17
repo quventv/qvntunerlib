@@ -10,6 +10,8 @@
 #include <thread>
 #include <utility>
 
+#include "raw_socket.hpp"
+
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <afunix.h>
@@ -120,21 +122,7 @@ public:
         if (socket == invalid) {
             return;
         }
-        while (!bytes.empty()) {
-#if defined(_WIN32)
-            const auto count = ::send(socket, bytes.data(), static_cast<int>(bytes.size()), 0);
-#elif defined(MSG_NOSIGNAL)
-            const auto count = ::send(socket, bytes.data(), bytes.size(), MSG_NOSIGNAL);
-#else
-            const int enabled = 1;
-            ::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
-            const auto count = ::send(socket, bytes.data(), bytes.size(), 0);
-#endif
-            if (count <= 0) {
-                break;
-            }
-            bytes.remove_prefix(static_cast<std::size_t>(count));
-        }
+        static_cast<void>(send_all(socket, bytes));
     }
 
     void close(Socket socket) noexcept

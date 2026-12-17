@@ -68,6 +68,8 @@ For an Intel package, run it on an Intel Mac or under Rosetta.
 | `QVN_SENTRY`, `QVN_SENTRY_PREFIX` | Telemetry, on by default except under MinGW without a prefix. `-DQVN_SENTRY=OFF` builds without the Sentry package |
 | `QVN_REQUIRE_DOCS` | Fails without Doxygen |
 | `QVN_HARDENING` | Release hardening flags |
+| `QVN_BENCHMARKS` | Builds the benchmarks of `tests/bench`, off by default |
+| `QVN_SOURCE_COMMIT` | The full checkout SHA that packaged builds report, `dev` by default |
 | `QVN_VERSION_SUFFIX` | `-rcNN` |
 
 ## Tests

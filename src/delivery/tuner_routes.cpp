@@ -1,5 +1,6 @@
 #include "delivery/tuner_routes.hpp"
 
+#include <cstdint>
 #include <format>
 #include <string>
 #include <utility>
@@ -28,10 +29,6 @@ constexpr std::string_view tuners_path = "/api/v1/tuners";
     std::unreachable();
 }
 
-[[nodiscard]] std::string number_or_null(const std::optional<std::size_t>& value)
-{
-    return value ? std::to_string(*value) : std::string("null");
-}
 
 } // namespace
 
@@ -61,7 +58,8 @@ void TunerRoutes::serve(const httplib::Request& request, httplib::Response& resp
     JsonArray document;
     for (const application::TunerUsage& tuner : usage_.read()) {
         document.add(std::format(R"({{"index":{},"device":{},"state":"{}","channel":{},"viewers":{},"leases":{},"bytes":{},"continuityErrors":{},"flaggedPackets":{}}})", tuner.index,
-            number_or_null(tuner.device), code_of(tuner.use), tuner.channel ? std::to_string(*tuner.channel) : std::string("null"), tuner.viewers,
+            JsonText().number(tuner.device.transform([](std::size_t each) { return static_cast<std::int64_t>(each); })), code_of(tuner.use),
+            JsonText().number(tuner.channel), tuner.viewers,
             tuner.leases, tuner.counts.bytes, tuner.counts.continuity_errors, tuner.counts.flagged_packets));
     }
     diagnostics_->trace("tuners.served", "The usage of the tuners was served.");
