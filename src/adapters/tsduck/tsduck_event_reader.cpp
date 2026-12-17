@@ -71,12 +71,12 @@ public:
     }
 
     /// @brief Feeds the packets of the event and time PIDs to the demultiplexer.
-    /// @param packets Whole transport packets; other PIDs and a partial packet at the end are passed over.
+    /// @param packets Whole transport packets; other PIDs, flagged packets and a partial packet at the end are passed over.
     void read(std::span<const std::uint8_t> packets)
     {
         for (std::size_t at = 0; at + ts::PKT_SIZE <= packets.size(); at += ts::PKT_SIZE) {
             const auto header = domain::TransportPacketHeader::parse(std::span<const std::uint8_t, domain::transport_packet_size>(packets.data() + at, domain::transport_packet_size));
-            if (!header) { continue; }
+            if (!header || header->transport_error()) { continue; }
             const auto pid = static_cast<ts::PID>(header->pid());
             if (pid != event_information_pid && !(time_ && pid == time_pid)) { continue; }
             ts::TSPacket packet;

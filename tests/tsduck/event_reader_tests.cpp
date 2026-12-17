@@ -544,6 +544,22 @@ TEST_CASE("A time table that is short, of another kind or with an impossible tim
     CHECK(times.seen.empty());
 }
 
+TEST_CASE("A packet flagged as an error gives no instant and the next whole one does", "[tsduck][guide][time]")
+{
+    SeenTimes times;
+    TsduckEventReader reader([](GuideEvent) {}, times);
+    // A time and date table carries no checksum.
+    Bytes flagged = time_packet(0x70, {0x91, 0xC5, 0x12, 0x00, 0x00}, false);
+    flagged[1] |= 0x80;
+
+    reader.read(flagged);
+    CHECK(times.seen.empty());
+    reader.read(time_packet(0x70, {0xEF, 0xC5, 0x12, 0x00, 0x00}, false));
+
+    REQUIRE(times.seen.size() == 1);
+    CHECK(times.seen[0] == noon);
+}
+
 TEST_CASE("A reader built without a time receiver leaves the time tables alone and still reads events", "[tsduck][guide][time]")
 {
     Air air;

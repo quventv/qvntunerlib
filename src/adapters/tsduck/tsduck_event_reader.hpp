@@ -31,8 +31,8 @@ public:
     ~TsduckEventReader() override;
 
     /// @brief Reads the event information among the packets of a multiplex.
-    /// @param packets Whole 188-byte packets, as the multiplex carried them. A section whose checksum is
-    /// wrong is passed over, and so is an event whose start or length is not a date or a time.
+    /// @param packets Whole 188-byte packets, as the multiplex carried them. A packet flagged as an error is
+    /// passed over, and so are a section whose checksum is wrong and an event whose start or length is not a date or a time.
     void read(std::span<const std::uint8_t> packets) override;
 
 private:
