@@ -4,6 +4,8 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
 ### Added
 - `--rescan`, which scans at startup even with a stored line-up.
 - Log lines for every scan (start, carriers that fail, outcome) and for recording leases (taken, refused, released, expired).
@@ -13,6 +15,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - A daemon with a stored line-up no longer scans when it starts, since the scan kept its tuner busy for minutes. `POST /scan` or `--rescan` renews the line-up.
 - The TSDuck bridge interface is 2.8. 1.2.0 added a status to it without raising the number.
 - When the daemon passes over the first tuner for one that receives the plan, it logs the choice as information instead of a warning.
+- macOS packages carry qvnusbdvb 0.3.4.
 
 ### Fixed
 - A viewer or a recording cut off for reading too slowly is logged as a warning, at the latest when its connection closes. Until now the stream ended without a line.
