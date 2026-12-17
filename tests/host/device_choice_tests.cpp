@@ -78,6 +78,7 @@ TEST_CASE("A host told no tuner takes the first one that receives the plan, not 
     REQUIRE(chosen.has_value());
     CHECK(chosen->source == "Hauppauge WinTV-soloHD DVBT Tuner");
     CHECK_THAT(chosen->notice, ContainsSubstring("'Hauppauge WinTV-soloHD DVBT Tuner'"));
+    CHECK(chosen->routine);
 }
 
 TEST_CASE("A host keeps its default source when the first tuner receives the plan", "[host][device]")
@@ -141,6 +142,7 @@ TEST_CASE("A tuner named by the person that receives nothing of the plan is hono
     REQUIRE(chosen.has_value());
     CHECK(chosen->source == "hauppauge wintv-solohd dvbc tuner");
     CHECK(chosen->unfit);
+    CHECK_FALSE(chosen->routine);
     CHECK_THAT(chosen->notice, ContainsSubstring("'Hauppauge WinTV-soloHD DVBC Tuner' receives DVB-C"));
     CHECK_THAT(chosen->notice, ContainsSubstring("asks for DVB-T"));
     CHECK_THAT(chosen->notice, ContainsSubstring("no carrier can be tried"));
@@ -256,6 +258,7 @@ TEST_CASE("When the tuners cannot be listed the default stands and the notice sa
     REQUIRE(failed.has_value());
     CHECK(failed->source == ":0");
     CHECK_THAT(failed->notice, ContainsSubstring("tuner.failed"));
+    CHECK_FALSE(failed->routine);
     REQUIRE(none.has_value());
     CHECK(none->source == ":0");
     CHECK_THAT(none->notice, ContainsSubstring("No tuner was listed"));

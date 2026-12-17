@@ -102,7 +102,7 @@ Logging open_logging(const host::HostOptions& options)
     const auto failures = std::make_shared<application::LogFailureCounter<>>();
     const auto notice = std::make_shared<host::LogFailureNotice>(failures, std::cerr);
     log->set_error_handler([notice](const std::string& message) noexcept { (*notice)(message); });
-    if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable."); }
+    if (!external) { SPDLOG_LOGGER_WARN(log, "External telemetry unavailable: {}.", external.error()); }
     if (data_log_failed) { SPDLOG_LOGGER_WARN(log, "Data log unavailable; continuing on stderr."); }
     return {log, failures};
 }
@@ -137,7 +137,9 @@ std::expected<host::DeviceChoice::Chosen, int> source_of(const session::BackendC
         SPDLOG_LOGGER_ERROR(logging.log, "{}", chosen.error());
         return std::unexpected(exit_refused);
     }
-    if (!chosen->notice.empty()) { SPDLOG_LOGGER_WARN(logging.log, "{}", chosen->notice); }
+    if (!chosen->notice.empty()) {
+        SPDLOG_LOGGER_CALL(logging.log, chosen->routine ? spdlog::level::info : spdlog::level::warn, "{}", chosen->notice);
+    }
     return *chosen;
 }
 

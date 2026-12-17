@@ -87,7 +87,7 @@ std::expected<DeviceChoice::Chosen, std::string> DeviceChoice::of(const HostOpti
     if (!chosen) { return std::unexpected(refusal_of(chosen.error(), options.quirks.get())); }
     if (*chosen == 0) { return Chosen{options.device, {}, false}; }
     const auto& name = (*listed)[*chosen].name;
-    return Chosen{name, "The first tuner does not receive what the plan asks for; '" + name + "' does.", false};
+    return Chosen{name, "The first tuner does not receive what the plan asks for; '" + name + "' does.", false, true};
 }
 
 } // namespace qvn::host

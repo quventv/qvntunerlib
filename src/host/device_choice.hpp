@@ -21,6 +21,8 @@ public:
         std::string notice;
         /// @brief Whether the tuner chosen receives none of the systems the plan asks for, so that no carrier can be tried on it.
         bool unfit = false;
+        /// @brief Whether the notice reports an ordinary choice rather than something to look into.
+        bool routine = false;
     };
 
     /// @brief Makes what lists the tuners; it is called only when the choice needs the list, and gives null when it cannot.

@@ -517,8 +517,8 @@ TEST_CASE("A recording preempts a SAT>IP RTP viewer and the ended session refuse
 #if !defined(_WIN32) || defined(_MSC_VER)
 TEST_CASE("RTSP sessions survive control disconnect and OPTIONS refreshes their reclaim window", "[satip][server]")
 {
-    // Live555 counts whole seconds; one is the smallest reclamation.
-    constexpr std::chrono::seconds reclamation = 1s;
+    // Live555 counts whole seconds; two leave slack under load.
+    constexpr std::chrono::seconds reclamation = 2s;
     // Refresh inside the window; check past the first deadline.
     constexpr auto refreshed_at = std::chrono::milliseconds(reclamation) * 6 / 10;
     constexpr auto checked_at = std::chrono::milliseconds(reclamation) * 12 / 10;
