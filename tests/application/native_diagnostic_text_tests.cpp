@@ -19,6 +19,16 @@ TEST_CASE("A text the bridge may not pass is replaced by a fixed code", "[adapte
     CHECK(NativeDiagnosticText().safe("") == "bridge.foreign_diagnostic");
 }
 
+TEST_CASE("A known code is kept when the receiver adds what it said, which is dropped", "[adapters][diagnostic]")
+{
+    CHECK(NativeDiagnosticText().safe("tuner.no_signal: no input DVB signal after 8 seconds") == "tuner.no_signal");
+    CHECK(NativeDiagnosticText().safe("tuner.gone: unknown tuner \"C:\\Users\\someone\"") == "tuner.gone");
+    CHECK(NativeDiagnosticText().safe("tuner.failed: ") == "tuner.failed");
+    CHECK(NativeDiagnosticText().safe("rtsp refused: tuner.no_signal") == "bridge.foreign_diagnostic");
+    CHECK(NativeDiagnosticText().safe("tuner.no_signalling: x") == "bridge.foreign_diagnostic");
+    CHECK(NativeDiagnosticText().safe(": tuner.busy") == "bridge.foreign_diagnostic");
+}
+
 TEST_CASE("A diagnostic copied through the bridge is read whole when it is a known code", "[adapters][diagnostic]")
 {
     const std::string_view code = "tuner.unsupported_system";

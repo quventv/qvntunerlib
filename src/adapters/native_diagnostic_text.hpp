@@ -30,8 +30,11 @@ public:
     }
 
     /// @brief Reads the bounded diagnostic without exposing addresses, capability strings or paths.
+    /// @param text A diagnostic of a bridge: a message, or a code followed by `: ` and what the receiver said.
+    /// @return The known message the text begins with, without what follows it; a fixed code for any other text.
     [[nodiscard]] std::string_view safe(std::string_view text) const noexcept
     {
+        const std::string_view code = text.substr(0, text.find(": "));
         constexpr std::array known{
             std::string_view("bridge.invalid_request"), std::string_view("bridge.unknown_failure"),
             std::string_view("bridge.invalid_batch"), std::string_view("bridge.internal_failure"),
@@ -46,8 +49,9 @@ public:
             std::string_view("polarisation"), std::string_view("delivery"), std::string_view("text"), std::string_view("packets"),
             std::string_view("callback"), std::string_view("carrier"), std::string_view("inventory request"),
             std::string_view("tuner.invalid_request"), std::string_view("tuner.unknown"), std::string_view("tuner.unsupported_system"),
-            std::string_view("tuner.no_service_table")};
-        return std::ranges::find(known, text) != known.end() ? text : "bridge.foreign_diagnostic";
+            std::string_view("tuner.no_service_table"), std::string_view("reentrant notice registration"),
+            std::string_view("topology request")};
+        return std::ranges::find(known, code) != known.end() ? code : "bridge.foreign_diagnostic";
     }
 };
 

@@ -1,14 +1,33 @@
 #include <array>
+#include <fstream>
+#include <string>
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
+#include "adapters/failure_log_level.hpp"
+#include "adapters/native_diagnostic_text.hpp"
 #include "adapters/tsduck/tsduck_failure.hpp"
 #include "adapters/tsduck/tsduck_failure_text.hpp"
 
 using qvn::adapters::FailureText;
 using qvn::adapters::tuner_error_from_report;
 using qvn::application::TunerError;
+
+TEST_CASE("Every error sentence of the TSDuck tuners is read as the failure the case file names", "[tsduck][failure]")
+{
+    std::ifstream file(QVN_CONTRACT_DIR "/tsduckReports.json");
+    const auto cases = nlohmann::json::parse(file);
+    const auto& reports = cases.at("reports");
+    REQUIRE(reports.size() > 40);
+
+    for (const auto& each : reports) {
+        const auto example = each.at("example").get<std::string>();
+        INFO(example);
+        CHECK(qvn::application::code_of(tuner_error_from_report(example)) == each.at("code").get<std::string>());
+    }
+}
 
 TEST_CASE("A locator rejecting the requested pipe is distinct from a busy or missing tuner", "[tsduck][failure]")
 {
@@ -80,6 +99,30 @@ TEST_CASE("The text of a stream failure names its failure with or without what t
     }
     CHECK(text.write(TunerError::no_signal, {}) == "tuner.no_signal");
     CHECK(text.write(TunerError::busy, "in use") == "tuner.busy: in use");
+}
+
+TEST_CASE("A stream failure worded with a detail is logged at the level of its cause", "[tsduck][failure][diagnostic]")
+{
+    struct Ended {
+        TunerError reason;
+        spdlog::level::level_enum level;
+    };
+    constexpr std::array ended{
+        Ended{TunerError::no_signal, spdlog::level::warn},
+        Ended{TunerError::gone, spdlog::level::warn},
+        Ended{TunerError::failed, spdlog::level::err},
+    };
+    const FailureText text;
+
+    for (const auto& each : ended) {
+        const auto written = text.write(each.reason, "receive timeout on /dev/dvb/adapter0/frontend0");
+        const auto kept = qvn::adapters::NativeDiagnosticText().safe(written);
+        INFO(written);
+        CHECK(kept == qvn::application::code_of(each.reason));
+        const auto read = text.reason_of(kept);
+        REQUIRE(read.has_value());
+        CHECK(qvn::adapters::FailureLogLevel().of(*read) == each.level);
+    }
 }
 
 TEST_CASE("A text that does not begin with a code of a failure names none", "[tsduck][failure]")

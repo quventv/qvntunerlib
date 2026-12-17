@@ -18,6 +18,20 @@ add_test(NAME architecture_silent_handlers COMMAND ${CMAKE_COMMAND}
     -P "${CMAKE_CURRENT_SOURCE_DIR}/SilentHandlers.cmake")
 set_tests_properties(architecture_silent_handlers PROPERTIES TIMEOUT 90)
 
+add_test(NAME architecture_bridge_codes COMMAND ${CMAKE_COMMAND}
+    "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}/src" -P "${CMAKE_CURRENT_SOURCE_DIR}/BridgeCodes.cmake")
+set_tests_properties(architecture_bridge_codes PROPERTIES TIMEOUT 90)
+# TSDuck's error sentences, where its source is present.
+set(_qvn_tsduck_fork "$ENV{QVN_TSDUCK_SOURCE}")
+if(NOT _qvn_tsduck_fork)
+    set(_qvn_tsduck_fork "${PROJECT_SOURCE_DIR}/build/tsduck-fork")
+endif()
+if(EXISTS "${_qvn_tsduck_fork}/.git")
+    add_test(NAME architecture_tsduck_sentences COMMAND ${CMAKE_COMMAND}
+        "-DPROJECT_ROOT=${PROJECT_SOURCE_DIR}" "-DFORK=${_qvn_tsduck_fork}" -P "${CMAKE_CURRENT_SOURCE_DIR}/TsduckSentences.cmake")
+    set_tests_properties(architecture_tsduck_sentences PROPERTIES TIMEOUT 90)
+endif()
+
 # One census per rule; each list only shrinks.
 foreach(_rule IN ITEMS comments defaults bare_macros long_functions trailing_returns packet_literals)
     add_test(NAME architecture_census_${_rule} COMMAND ${CMAKE_COMMAND}

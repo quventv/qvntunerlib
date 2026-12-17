@@ -33,6 +33,7 @@
 #include "host/host_options.hpp"
 #include "host/initial_scan.hpp"
 #include "host/log_failure_notice.hpp"
+#include "host/refusal_log_level.hpp"
 #include "host/repeat_log_sink.hpp"
 #include "host/sentry_sink_factory.hpp"
 #include "host/service_management.hpp"
@@ -134,7 +135,7 @@ std::expected<host::DeviceChoice::Chosen, int> source_of(const session::BackendC
     };
     const auto chosen = host::DeviceChoice().of(options, inventory);
     if (!chosen) {
-        SPDLOG_LOGGER_ERROR(logging.log, "{}", chosen.error());
+        SPDLOG_LOGGER_WARN(logging.log, "{}", chosen.error());
         return std::unexpected(exit_refused);
     }
     if (!chosen->notice.empty()) {
@@ -174,7 +175,7 @@ std::expected<Opened, int> open_session(const host::HostOptions& options, const 
                                                                            : host::HostParts{}.guide_dwell};
     auto opened = host::SessionOpener(std::move(catalogue), built_in.satip_frontends()).open(opening, parts);
     if (!opened) {
-        SPDLOG_LOGGER_ERROR(logging.log, "{}: {}", qvntuner::code_of(opened.error()), options.backend);
+        SPDLOG_LOGGER_CALL(logging.log, host::RefusalLogLevel().of(opened.error()), "{}: {}", qvntuner::code_of(opened.error()), options.backend);
         return std::unexpected(exit_refused);
     }
     return Opened{std::move(*opened), source->unfit};
@@ -278,7 +279,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
     if (lifecycle.stop_requested()) { return 0; }
     const std::size_t channels = session.channels().size();
     if (channels == 0 && initial == host::InitialScan::before_serving) {
-        SPDLOG_LOGGER_ERROR(logging.log, "The scan found no channel: {}", tuner_unfit ? "no carrier was tried: the tuner does not receive the systems the plan asks for." : "nothing to serve.");
+        SPDLOG_LOGGER_WARN(logging.log, "The scan found no channel: {}", tuner_unfit ? "no carrier was tried: the tuner does not receive the systems the plan asks for." : "nothing to serve.");
         return exit_failed;
     }
     SPDLOG_LOGGER_INFO(logging.log, "The line-up holds {} channels.", channels);
