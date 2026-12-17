@@ -52,7 +52,8 @@ struct TeletextRenderStats {
 /// @details Level 1 follows clause 12.2: the 32 spacing attributes with their set-at and set-after timing, hold mosaics,
 /// double height, the national option sub-sets of the Latin G0 set and the block mosaics. Level 1.5 follows clause 12.3
 /// for packets X/26: the active position, G0 characters with or without a diacritical mark, and G2 characters. A
-/// triplet of any other function is counted and left. A row that was not received is spaces.
+/// triplet of any other function is counted and left. A row that was not received is spaces. The black colour codes,
+/// which the standard gives to level 2.5, are honoured at every level because broadcast pages rely on them.
 class TeletextPageRenderer final {
 public:
     /// @brief Renders a page.

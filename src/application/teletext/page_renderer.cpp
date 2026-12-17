@@ -138,7 +138,7 @@ private:
     void control(SpacingAttribute attribute)
     {
         switch (attribute) {
-        case SpacingAttribute::alpha_black: break;
+        case SpacingAttribute::alpha_black:
         case SpacingAttribute::alpha_red:
         case SpacingAttribute::alpha_green:
         case SpacingAttribute::alpha_yellow:
@@ -157,8 +157,8 @@ private:
             break;
         case SpacingAttribute::double_height: after_.double_height = true; break;
         case SpacingAttribute::double_width:
-        case SpacingAttribute::double_size:
-        case SpacingAttribute::mosaic_black: break;
+        case SpacingAttribute::double_size: break;
+        case SpacingAttribute::mosaic_black:
         case SpacingAttribute::mosaic_red:
         case SpacingAttribute::mosaic_green:
         case SpacingAttribute::mosaic_yellow:

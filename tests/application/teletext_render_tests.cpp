@@ -104,11 +104,20 @@ TEST_CASE("An alpha colour takes effect from the next position", "[teletext][ren
 
 TEST_CASE("Each alpha colour code gives its colour", "[teletext][render]")
 {
-    const auto code = GENERATE(Catch::Generators::range(1, 8));
+    const auto code = GENERATE(Catch::Generators::range(0, 8));
     const auto page = show_row(Codes{static_cast<std::uint8_t>(code), a});
 
     CHECK(static_cast<int>(page.at(1, 1).foreground) == code);
     CHECK_FALSE(page.at(1, 1).mosaic);
+}
+
+TEST_CASE("Black text on a coloured background is shown in black", "[teletext][render]")
+{
+    const auto page = show_row(Codes{0x03, 0x1D, 0x00, a});
+
+    CHECK(page.at(1, 3).character == U'A');
+    CHECK(page.at(1, 3).foreground == TeletextColour::black);
+    CHECK(page.at(1, 3).background == TeletextColour::yellow);
 }
 
 TEST_CASE("Flash starts after its code and steady stops it at its own position", "[teletext][render]")
@@ -152,7 +161,7 @@ TEST_CASE("Mosaic colours switch to mosaics and an alpha colour switches back", 
 
 TEST_CASE("Each mosaic colour code gives its colour", "[teletext][render]")
 {
-    const auto code = GENERATE(Catch::Generators::range(0x11, 0x18));
+    const auto code = GENERATE(Catch::Generators::range(0x10, 0x18));
     const auto page = show_row(Codes{static_cast<std::uint8_t>(code), 0x21});
 
     CHECK(static_cast<int>(page.at(1, 1).foreground) == code - 0x10);
@@ -336,15 +345,15 @@ TEST_CASE("A switch to a second character set is counted and nothing else change
 
 TEST_CASE("The attributes that levels 1 and 1.5 do not answer change nothing", "[teletext][render]")
 {
-    const auto page = show_row(Codes{0x00, a, 0x10, b, 0x0E, 'C', 0x0F, 'D'});
+    const auto page = show_row(Codes{0x0E, 'C', 0x0F, 'D'});
 
-    for (const std::size_t column : {1U, 3U, 5U, 7U}) {
+    for (const std::size_t column : {1U, 3U}) {
         CHECK(page.at(1, column).foreground == TeletextColour::white);
         CHECK_FALSE(page.at(1, column).mosaic);
         CHECK(page.at(1, column).size == CellSize::normal);
     }
-    for (const std::size_t column : {0U, 2U, 4U, 6U}) { CHECK(page.at(1, column).character == U' '); }
-    CHECK(page.at(1, 7).character == U'D');
+    for (const std::size_t column : {0U, 2U}) { CHECK(page.at(1, column).character == U' '); }
+    CHECK(page.at(1, 3).character == U'D');
 }
 
 TEST_CASE("A byte with wrong parity is a space and is counted, and it is not a control", "[teletext][render]")

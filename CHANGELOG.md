@@ -20,6 +20,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - An event broadcast without a title is written to XMLTV under the name of its channel, or its number if it has no name, since XMLTV requires a `title`.
 - The XMLTV description of an event keeps its short text when there is an extended one. Text split across the two is joined again, and a space lost between two words comes back if the rest of the guide contains those words. An event whose description is only punctuation gets no `desc`.
 - `--guide-seconds 0` now also stops the guide refresh that an empty guide started on its own, which held the tuner.
+- Teletext text and mosaics sent in black are drawn in black. They kept the previous colour, so black on a new background could not be read.
 
 ## [1.2.0] - 2026-12-16
 
