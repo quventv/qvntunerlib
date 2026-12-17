@@ -74,12 +74,22 @@ TEST_CASE("Only a host that serves before it has read a guide, and holds no even
 {
     using host::InitialScan;
     const host::FirstRefreshChoice choice;
-    CHECK(choice.of(InitialScan::serve_restored, 0) == FirstRefresh::wanted);
-    CHECK(choice.of(InitialScan::in_background, 0) == FirstRefresh::wanted);
-    CHECK(choice.of(InitialScan::before_serving, 0) == FirstRefresh::unwanted);
-    CHECK(choice.of(InitialScan::none, 0) == FirstRefresh::unwanted);
+    constexpr std::chrono::seconds listening{20};
+    CHECK(choice.of(InitialScan::serve_restored, 0, listening) == FirstRefresh::wanted);
+    CHECK(choice.of(InitialScan::in_background, 0, listening) == FirstRefresh::wanted);
+    CHECK(choice.of(InitialScan::before_serving, 0, listening) == FirstRefresh::unwanted);
+    CHECK(choice.of(InitialScan::none, 0, listening) == FirstRefresh::unwanted);
     for (const auto initial : {InitialScan::serve_restored, InitialScan::in_background, InitialScan::before_serving, InitialScan::none}) {
-        CHECK(choice.of(initial, 1) == FirstRefresh::unwanted);
+        CHECK(choice.of(initial, 1, listening) == FirstRefresh::unwanted);
+    }
+}
+
+TEST_CASE("A host told to skip the guide read at start asks for no first refresh", "[host][guide][first-refresh]")
+{
+    using host::InitialScan;
+    const host::FirstRefreshChoice choice;
+    for (const auto initial : {InitialScan::serve_restored, InitialScan::in_background}) {
+        CHECK(choice.of(initial, 0, std::chrono::seconds::zero()) == FirstRefresh::unwanted);
     }
 }
 

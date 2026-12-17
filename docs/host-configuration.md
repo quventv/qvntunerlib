@@ -22,7 +22,7 @@ qvntuner --config qvntuner.conf
 | `--discovery` | Answer HDHomeRun discovery on every interface | off |
 | `--name <text>` | Name shown to HDHomeRun clients: 1 to 64 printable ASCII characters, no quote or backslash | `Quven tuner` |
 | `--device-id <hex>` | Eight hex digits, not all `0` or all `F` | `10AB12CD` |
-| `--guide-seconds <n>` | Guide reading per carrier, at start and in a [refresh](native-api.md#routes), 0 to 600. 0 skips the read at start | 20 |
+| `--guide-seconds <n>` | Guide reading per carrier, at start and in a [refresh](native-api.md#routes), 0 to 600. 0 skips the reads at start | 20 |
 | `--lock-wait-ms <n>` | Time to wait for a lock, or for a lost signal to return, 1 to 60000 | 8000 |
 | `--device-quirks <file>` | Delivery systems some devices list but cannot tune | |
 | `--satip`, `--satip-port`, `--satip-description-port` | SAT>IP server | off, 8554, 8555 |
@@ -77,7 +77,7 @@ Each line of a quirk file describes one device as `<vendor>:<product> without <s
 | Service | Serves it, scans only when asked | Serves, then scans |
 | `--child` | Serves it, never scans on its own | Serves an empty line-up |
 
-A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh. A stored line-up is renewed by `POST /scan`, which needs the token, or by starting with `--rescan`.
+A console start that finds no channel exits with status 1. A scan that finds nothing keeps the previous line-up. After the first run the guide comes from `guide.json`, the viewers and `POST /guide/refresh`; an empty stored guide starts one refresh, unless `--guide-seconds` is 0. A stored line-up is renewed by `POST /scan`, which needs the token, or by starting with `--rescan`.
 
 ## macOS
 

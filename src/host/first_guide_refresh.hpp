@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <utility>
 
@@ -12,7 +13,7 @@ namespace qvn::host {
 
 /// @brief Says whether a host that serves an empty guide asks for its first refresh once its first scan ends.
 enum class FirstRefresh {
-    /// @brief The guide holds events, or the host is a child, or it read the guide while scanning before it served.
+    /// @brief The guide holds events, the read at start is skipped, the host is a child, or it scans before it serves.
     unwanted,
     /// @brief The guide holds no event, as after a long stop that left every restored event ended.
     wanted,
@@ -24,10 +25,11 @@ public:
     /// @brief Makes the choice.
     /// @param initial How the host meets its first scan.
     /// @param events The events the guide holds at the start.
-    /// @return `FirstRefresh::wanted` for an empty guide that no scan before serving has read.
-    [[nodiscard]] constexpr FirstRefresh of(InitialScan initial, std::size_t events) const noexcept
+    /// @param listen The guide reading per carrier at start; zero skips it.
+    /// @return `FirstRefresh::wanted` for an empty guide that a scan before serving does not read.
+    [[nodiscard]] constexpr FirstRefresh of(InitialScan initial, std::size_t events, std::chrono::seconds listen) const noexcept
     {
-        if (events != 0) { return FirstRefresh::unwanted; }
+        if (events != 0 || listen == std::chrono::seconds::zero()) { return FirstRefresh::unwanted; }
         switch (initial) {
         case InitialScan::in_background:
         case InitialScan::serve_restored: return FirstRefresh::wanted;

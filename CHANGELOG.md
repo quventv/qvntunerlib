@@ -19,6 +19,7 @@ Versions follow Semantic Versioning. The HTTP API keeps its own version.
 - The USB bridge no longer warns about bytes discarded before a stream connection is open, which every channel change produced.
 - An event broadcast without a title is written to XMLTV under the name of its channel, or its number if it has no name, since XMLTV requires a `title`.
 - The XMLTV description of an event keeps its short text when there is an extended one. Text split across the two is joined again, and a space lost between two words comes back if the rest of the guide contains those words. An event whose description is only punctuation gets no `desc`.
+- `--guide-seconds 0` now also stops the guide refresh that an empty guide started on its own, which held the tuner.
 
 ## [1.2.0] - 2026-12-16
 

@@ -242,7 +242,7 @@ qvntuner::ServerOptions server_options_of(const host::HostOptions& options, std:
 /// @param initial How the host meets its first scan.
 /// @param log The host logger.
 void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles, application::HostLifecycle& lifecycle, host::InitialScan initial,
-    spdlog::logger& log)
+    std::chrono::seconds guide_listen, spdlog::logger& log)
 {
     if (initial == host::InitialScan::in_background && !lifecycle.stop_requested()) {
         if (const auto started = session.start_scan(); !started) {
@@ -250,7 +250,7 @@ void serve_until_stopped(qvntuner::Session& session, const session::Roles& roles
         }
     }
     host::FirstGuideRefresh first_refresh(roles.scan_status, roles.guide_refresh, *roles.diagnostics,
-        host::FirstRefreshChoice().of(initial, roles.events.size()));
+        host::FirstRefreshChoice().of(initial, roles.events.size(), guide_listen));
     while (!lifecycle.stop_requested()) {
         first_refresh.poll();
         std::this_thread::sleep_for(stop_step);
@@ -293,7 +293,7 @@ int serve_session(const host::HostOptions& options, application::HostLifecycle& 
         return server.error() == qvntuner::Error::invalid_option ? exit_refused : exit_failed;
     }
     lifecycle.ready(application::ReadyNotice{delivery::NativeApiFrontend::version, server->port(), server->api_port()});
-    serve_until_stopped(session, roles, lifecycle, initial, *logging.log);
+    serve_until_stopped(session, roles, lifecycle, initial, options.guide_listen, *logging.log);
     return 0;
 }
 
