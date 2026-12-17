@@ -7,7 +7,8 @@
 # system the payload claims; everything it carries is built here or by vcpkg for that system.
 # QVN_SIGNING_IDENTITY names a Developer ID Application identity of the keychain and
 # QVN_NOTARY_PROFILE a stored notarytool profile. Without them the payload is signed ad hoc.
-# QVN_BUILD_CACHE may name a folder kept between runs for OpenSSL, TSDuck and the driver, each built once per version.
+# QVN_BUILD_CACHE may name a folder kept between runs for OpenSSL, TSDuck and the driver, each built once per version, and for the
+# compiler cache of the host, so that a run which starts from an empty work folder compiles only what changed.
 # One folder serves one architecture: a run removes the keys of its kinds that another architecture left.
 set -euo pipefail
 
@@ -41,7 +42,12 @@ export VCPKG_OVERLAY_TRIPLETS="$root/cmake/triplets"
 mkdir -p "$work"
 [[ -z "$(ls -A "$work")" ]]
 work=$(cd "$work" && pwd)
-jobs=$(sysctl -n hw.ncpu)
+# One job per core, and at most two per three gigabytes of memory, which the heaviest sources of this tree need.
+cores=$(sysctl -n hw.ncpu)
+memory_gigabytes=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+jobs=$(( memory_gigabytes * 2 / 3 ))
+(( jobs > cores )) && jobs=$cores
+(( jobs < 1 )) && jobs=1
 cache=${QVN_BUILD_CACHE:-}
 if [[ -n "$cache" ]]; then mkdir -p "$cache" && cache=$(cd "$cache" && pwd); fi
 
@@ -52,6 +58,9 @@ qvn_input_folder() {
     find "$cache" -mindepth 1 -maxdepth 1 -name "$kind-*" ! -name "$kind-$key" ! -name "$kind-$key.complete" -exec rm -rf {} +
     printf '%s\n' "$cache/$kind-$key"
 }
+
+# The presets generate with Ninja, which CMake would otherwise refuse with a message that names no remedy.
+command -v ninja > /dev/null || { echo "Ninja is required by the presets: brew install ninja" >&2; exit 2; }
 
 # A marker beside each input, written last, so an interrupted build is started again rather than read.
 driver_root=$(qvn_input_folder driver "$driver-$arch-$MACOSX_DEPLOYMENT_TARGET")
@@ -111,6 +120,22 @@ fi
 export TSDUCK="$tsduck_root/usr/local"
 printf '%s\n' "$producer" > "$work/tsduck-revision"
 
+# The compiler cache is kept beside the other inputs and keyed by what changes its objects. Without the cache folder or ccache the host
+# is compiled in full, which is said here rather than found in the timing.
+launcher_arguments=()
+if [[ -z "$cache" ]]; then
+    echo "QVN_BUILD_CACHE names no folder: the host is compiled without a compiler cache" >&2
+elif ! command -v ccache > /dev/null; then
+    echo "ccache is not installed (brew install ccache): the host is compiled without a compiler cache" >&2
+else
+    export CCACHE_DIR
+    CCACHE_DIR=$(qvn_input_folder ccache "$arch-$MACOSX_DEPLOYMENT_TARGET")
+    # The compiler named by /usr/bin is a shim of the selected Xcode: its version line, not its date, says which compiler made an object.
+    export CCACHE_COMPILERCHECK='%compiler% --version' CCACHE_MAXSIZE=5G
+    ccache --zero-stats > /dev/null
+    launcher_arguments=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+fi
+
 # The ports are installed in a folder shared by every run of this architecture, as the cache is, and named after no person: OpenSSL
 # compiles its install folder into the binary. One run per architecture at a time on a Mac uses it.
 vcpkg_installed=/private/var/tmp/qvn-vcpkg-$arch
@@ -120,8 +145,10 @@ vcpkg_installed=/private/var/tmp/qvn-vcpkg-$arch
 CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake --preset clang -S "$root" -B "$work/host" -DVCPKG_INSTALLED_DIR="$vcpkg_installed" \
     -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET="$triplet" \
-    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" "$suffix_argument" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF
+    -DCMAKE_OSX_ARCHITECTURES="$arch" -DQVN_SOURCE_COMMIT="$revision" "$suffix_argument" -DHTTPLIB_USE_ZSTD_IF_AVAILABLE=OFF -DHTTPLIB_USE_BROTLI_IF_AVAILABLE=OFF \
+    ${launcher_arguments[@]+"${launcher_arguments[@]}"}
 cmake --build "$work/host" --parallel "$jobs" 2>&1 | tee "$work/host.log"
+[[ -z "${CCACHE_DIR:-}" ]] || ccache --show-stats
 # The load command of a linked file states the target asked for, not what its static parts need.
 if grep -q "was built for newer 'macOS' version" "$work/host.log"; then
     echo "A dependency was built for a newer system than the payload claims" >&2
